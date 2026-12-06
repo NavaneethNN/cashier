@@ -45,11 +45,13 @@ type Item = { productId: string; productName: string; unit: string };
 
 /** Lets staff choose the order products appear in one-by-one counting. */
 export function OrderDialog({
+  sectionId,
   open,
   onOpenChange,
   items,
   isCustom,
 }: {
+  sectionId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Products in their current counting order. */
@@ -62,6 +64,7 @@ export function OrderDialog({
         {/* Remount on open so the list starts from the saved order. */}
         {open && (
           <OrderEditor
+            sectionId={sectionId}
             items={items}
             isCustom={isCustom}
             onClose={() => onOpenChange(false)}
@@ -73,10 +76,12 @@ export function OrderDialog({
 }
 
 function OrderEditor({
+  sectionId,
   items,
   isCustom,
   onClose,
 }: {
+  sectionId: string;
   items: Item[];
   isCustom: boolean;
   onClose: () => void;
@@ -112,7 +117,7 @@ function OrderEditor({
   }
 
   async function run(ids: string[]) {
-    if (await save.run(ids)) onClose();
+    if (await save.run(sectionId, ids)) onClose();
   }
 
   return (

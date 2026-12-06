@@ -30,9 +30,9 @@ export type LiveSnapshot = {
 };
 
 export type LiveWriteBody = {
+  sectionId: string;
   businessDate: string;
   stage: LiveStage;
-  staffName: string;
   device: string;
   changes: { productId: string; quantity: string | null }[];
   claim?: string | null;

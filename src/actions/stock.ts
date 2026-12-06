@@ -7,13 +7,13 @@ import { atomic, db } from "@/db";
 import { auditLogs, countDrafts, sections, stockEntries, stockEntryItems } from "@/db/schema";
 import { type ActionResult, runAction, UserError, type FieldErrors } from "@/lib/action";
 import { auditStatement } from "@/lib/audit";
-import { assertStaff } from "@/lib/auth/dal";
+import { assertCounter } from "@/lib/auth/dal";
 import { getCountableProducts } from "@/lib/data/products";
 import { getEntry } from "@/lib/data/stock";
 import { getBusinessDate } from "@/lib/dates";
 import { available, parseQuantity, sameQuantity, toDbQuantity, toNumber } from "@/lib/quantity";
 import { pgArray } from "@/lib/sql-arrays";
-import { fieldErrorsOf, staffNameSchema, uuidSchema } from "@/lib/validation";
+import { uuidSchema } from "@/lib/validation";
 
 /*
  * Each submission is validated against a fresh read, then written as ONE
@@ -31,30 +31,29 @@ import { fieldErrorsOf, staffNameSchema, uuidSchema } from "@/lib/validation";
  */
 
 export type CountInput = {
+  /** Section being counted; the signer must be allocated to it today. */
+  sectionId: string;
   /** The business date the form was rendered for; guards against day roll-over. */
   businessDate: string;
-  staffName: string;
   /** productId → raw quantity text */
   quantities: Record<string, string>;
 };
 
-function commonChecks(input: CountInput): string {
+function commonChecks(input: { businessDate: string; quantities: unknown }): void {
   if (!input || typeof input !== "object" || typeof input.quantities !== "object" || input.quantities === null) {
     throw new UserError("Invalid submission.");
   }
   if (input.businessDate !== getBusinessDate()) {
     throw new UserError("The business date has changed since this page was opened. Please reload the page.");
   }
-  const name = staffNameSchema.safeParse(input.staffName ?? "");
-  if (!name.success) throw new UserError("Please enter your name.", { staffName: fieldErrorsOf(name.error).form });
-  return name.data;
 }
 
 export async function submitOpening(input: CountInput): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertStaff();
-    const staffName = commonChecks(input);
-    const { id: sectionId, name: sectionName } = session.section;
+    const { session, section } = await assertCounter(input?.sectionId);
+    commonChecks(input);
+    const staffName = session.fullName;
+    const { id: sectionId, name: sectionName } = section;
     const businessDate = input.businessDate;
 
     const [productsList, drafts] = await Promise.all([
@@ -129,11 +128,12 @@ export async function submitOpening(input: CountInput): Promise<ActionResult> {
 
 export async function submitClosing(input: CountInput): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertStaff();
-    const staffName = commonChecks(input);
+    const { session, section } = await assertCounter(input?.sectionId);
+    commonChecks(input);
+    const staffName = session.fullName;
     const businessDate = input.businessDate;
 
-    const entry = await getEntry(session.section.id, businessDate);
+    const entry = await getEntry(section.id, businessDate);
     if (!entry) throw new UserError("Submit the opening stock before the closing stock.");
     if (entry.status === "COMPLETED") throw new UserError("Closing stock has already been submitted for today. Use “Edit counts” to change it.");
 
@@ -151,7 +151,7 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
     const submittedAt = new Date();
     const won = sql`EXISTS (SELECT 1 FROM ${stockEntries} e WHERE e.id = ${entry.id} AND e.status = 'COMPLETED' AND e.closing_submitted_at = ${submittedAt.toISOString()}::timestamptz)`;
     const auditValue = JSON.stringify({
-      section: session.section.name,
+      section: section.name,
       businessDate,
       staffName,
       items: values.map((v) => ({ product: v.productName, closing: v.closing })),
@@ -168,7 +168,7 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
         SET closing_quantity = v.q, updated_at = now(),
             closing_counted_by = coalesce((
               SELECT d.counted_by FROM ${countDrafts} d
-              WHERE d.section_id = ${session.section.id} AND d.business_date = ${businessDate} AND d.stage = 'CLOSING'
+              WHERE d.section_id = ${section.id} AND d.business_date = ${businessDate} AND d.stage = 'CLOSING'
                 AND d.product_id = i.product_id AND d.quantity = v.q
             ), ${staffName})
         FROM unnest(${pgArray(values.map((v) => v.id), "uuid")}, ${pgArray(values.map((v) => toDbQuantity(v.closing)), "numeric")}) AS v(id, q)
@@ -176,7 +176,7 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
       `),
       db.execute(sql`
         DELETE FROM ${countDrafts}
-        WHERE section_id = ${session.section.id} AND business_date = ${businessDate} AND stage = 'CLOSING' AND ${won}
+        WHERE section_id = ${section.id} AND business_date = ${businessDate} AND stage = 'CLOSING' AND ${won}
       `),
       db.execute(sql`
         INSERT INTO ${auditLogs} (user_id, action, entity_type, entity_id, new_value)
@@ -193,9 +193,8 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
 }
 
 export type EditInput = {
+  sectionId: string;
   businessDate: string;
-  /** Who is making this edit (recorded in the audit log). */
-  staffName: string;
   /** `updatedAt` (ISO) of the entry as the form was rendered; rejects stale edits. */
   version: string;
   /** productId → raw quantity text */
@@ -213,14 +212,15 @@ const LOCKED = "The administrator has closed today's stock. Counts can no longer
  */
 export async function editCounts(input: EditInput): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertStaff();
+    const { session, section } = await assertCounter(input?.sectionId);
     if (!input || typeof input.opening !== "object" || input.opening === null || typeof input.version !== "string") {
       throw new UserError("Invalid submission.");
     }
-    const staffName = commonChecks({ businessDate: input.businessDate, staffName: input.staffName, quantities: input.opening });
+    commonChecks({ businessDate: input.businessDate, quantities: input.opening });
+    const staffName = session.fullName;
     const businessDate = input.businessDate;
 
-    const entry = await getEntry(session.section.id, businessDate);
+    const entry = await getEntry(section.id, businessDate);
     if (!entry) throw new UserError("There is nothing to edit yet. Reload the page.");
     if (entry.closedAt) throw new UserError(LOCKED);
     if (entry.updatedAt.toISOString() !== input.version) throw new UserError(STALE);
@@ -263,7 +263,7 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
     });
     const oldValue = JSON.stringify({ items: changed.map((v) => snapshot(v, false)) });
     const newValue = JSON.stringify({
-      section: session.section.name,
+      section: section.name,
       businessDate,
       staffName,
       items: changed.map((v) => snapshot(v, true)),
@@ -303,7 +303,7 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
     ])) as [{ id: string }[], unknown, unknown];
 
     if (bumped.length === 0) {
-      const fresh = await getEntry(session.section.id, businessDate);
+      const fresh = await getEntry(section.id, businessDate);
       throw new UserError(fresh?.closedAt ? LOCKED : STALE);
     }
 
@@ -314,24 +314,24 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
 
 /**
  * Saves the order in which products appear in one-by-one counting for the
- * signed-in section (shared by every device on that account). An empty list
+ * section (shared by everyone counting it). An empty list
  * resets to the admin's order.
  */
-export async function saveCountOrder(productIds: string[]): Promise<ActionResult> {
+export async function saveCountOrder(sectionId: string, productIds: string[]): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertStaff();
+    const { session, section } = await assertCounter(sectionId);
     if (!Array.isArray(productIds) || productIds.length > 2000 || productIds.some((id) => !uuidSchema.safeParse(id).success)) {
       throw new UserError("Invalid order.");
     }
     const order = [...new Set(productIds)];
     await atomic([
-      db.update(sections).set({ countOrder: order }).where(eq(sections.id, session.section.id)),
+      db.update(sections).set({ countOrder: order }).where(eq(sections.id, section.id)),
       auditStatement({
         userId: session.userId,
         action: "COUNT_ORDER_CHANGED",
         entityType: "section",
-        entityId: session.section.id,
-        newValue: { section: session.section.name, products: order.length, reset: order.length === 0 },
+        entityId: section.id,
+        newValue: { section: section.name, products: order.length, reset: order.length === 0 },
       }),
     ]);
     refresh();

@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { Lock, PackageX } from "lucide-react";
+import Link from "next/link";
+import { ChevronLeft, Lock, PackageX } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { LogoutButton } from "@/components/logout-button";
 import { StatusBadge, StepPill } from "@/components/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { requireStaff } from "@/lib/auth/dal";
+import { requireCounter } from "@/lib/auth/dal";
 import { dayStatus } from "@/lib/constants";
 import { getLiveState } from "@/lib/data/live";
 import { getCountableProducts } from "@/lib/data/products";
@@ -30,8 +31,7 @@ async function StaffDashboard({
   params,
 }: Pick<PageProps<"/staff/[section]">, "params">) {
   const { section: slug } = await params;
-  const session = await requireStaff(slug);
-  const section = session.section;
+  const { session, section } = await requireCounter(slug);
   const businessDate = getBusinessDate();
   const [entry, products] = await Promise.all([
     getEntry(section.id, businessDate),
@@ -65,7 +65,9 @@ async function StaffDashboard({
   return (
     <LiveProvider
       key={stage ?? "watch"}
+      sectionId={section.id}
       sectionSlug={section.slug}
+      me={session.fullName}
       businessDate={businessDate}
       stage={stage}
       initial={live}
@@ -81,7 +83,16 @@ async function StaffDashboard({
       <div className="flex flex-1 flex-col">
         <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur supports-backdrop-filter:bg-background/70">
           <div className="mx-auto flex h-16 max-w-3xl items-center justify-between gap-3 px-4">
-            <Brand />
+            <div className="flex min-w-0 items-center gap-1">
+              <Link
+                href="/staff"
+                className="-ml-2 flex size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+                aria-label="Back to my duties"
+              >
+                <ChevronLeft className="size-5" />
+              </Link>
+              <Brand />
+            </div>
             <LogoutButton iconOnly />
           </div>
         </header>
@@ -99,9 +110,8 @@ async function StaffDashboard({
                 <p className="mt-1 text-sm text-muted-foreground">
                   Signed in as{" "}
                   <span className="font-medium text-foreground">
-                    {session.username}
-                  </span>{" "}
-                  (shared account)
+                    {session.fullName}
+                  </span>
                 </p>
               </div>
               <StatusBadge status={status} />
@@ -141,6 +151,7 @@ async function StaffDashboard({
             ) : (
               <CountForm
                 mode="opening"
+                sectionId={section.id}
                 sectionSlug={section.slug}
                 countOrder={section.countOrder}
                 businessDate={businessDate}
@@ -155,12 +166,14 @@ async function StaffDashboard({
           {status === "OPENING_COMPLETED" && editProps && (
             <EditableCounts
               {...editProps}
+              sectionId={section.id}
               withClosing={false}
               prompt="Opening stock is submitted. Found a mistake? You can edit it until the administrator closes today's stock."
               buttonLabel="Edit opening"
             >
               <CountForm
                 mode="closing"
+                sectionId={section.id}
                 sectionSlug={section.slug}
                 countOrder={section.countOrder}
                 businessDate={businessDate}
@@ -178,6 +191,7 @@ async function StaffDashboard({
           {status === "COMPLETED" && editProps && (
             <EditableCounts
               {...editProps}
+              sectionId={section.id}
               withClosing
               prompt="Today's counts are submitted. You can still edit them until the administrator closes today's stock."
               buttonLabel="Edit counts"

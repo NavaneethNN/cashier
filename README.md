@@ -4,8 +4,9 @@ Daily opening and closing stock counts for the four KG Cinemas sections
 (**Gold, Lobby, Kitchen, Lounge**), with an admin area for products, reports,
 Excel exports and audit history.
 
-- **Staff** sign in with their section's shared account, enter their name and
-  count every product at opening and at closing. Sale / stock reduction is
+- **Staff** (TLs and associates) each sign in with their own 4-digit Staff ID
+  and 4-digit PIN on a large keypad, and count the sections they are
+  allocated to that day, at opening and at closing. Sale / stock reduction is
   calculated automatically. Staff can edit their submitted counts until the
   admin closes that day's stock.
 - **Two counting modes.** *Automatic* shows one product at a time full-screen
@@ -25,31 +26,41 @@ Excel exports and audit history.
   product records who counted it; anyone can submit once everything is
   counted, and the other devices move on automatically. Edits made on another
   phone while you edit are merged in, keeping your own changes.
-- **Admin** manages products and their per-section display order, reviews
+- **Daily duty allocation.** Admin and TLs build each day's sheet on a board:
+  drag a name onto a section, a show/slot cell or an extra duty (or tap a
+  name, then tap places; or tap a place and tick names). Start by copying an
+  earlier day, then change only what differs. It saves automatically, and
+  **Download PDF** produces the sheet in the familiar layout (title, date,
+  `LOUNGE: …` lines, the colour-coded Lobby show/slot table, extra duties).
+  Being in a section's team, or anywhere in its show/slot table, is what
+  lets a person count that section today. TLs can put themselves in.
+- **Admin** manages staff (add, edit, reset PIN, disable), products and their per-section display order, reviews
   date-wise reports, closes each day's stock (locking it for staff), corrects
-  counts (fully audited), downloads Excel reports
-  and manages the shared section passwords.
+  counts (fully audited) and downloads Excel reports. There is exactly one
+  admin account; the admin does not count stock.
 
 ## Tech stack
 
 Next.js 16 (App Router, Cache Components / Partial Prerendering) · TypeScript ·
 Tailwind CSS 4 · shadcn/ui (Base UI) · Lucide · Drizzle ORM · Neon PostgreSQL ·
-ExcelJS · bcrypt · jose · dnd-kit · zod.
+ExcelJS · pdf-lib · bcrypt · jose · dnd-kit · zod.
 
-## Accounts and routing
+## Accounts and roles
 
-One login page (`/login`). The server identifies the account and redirects:
+One login page (`/login`): staff use the Staff ID + PIN keypad (the PIN's 4th
+digit signs in); the admin taps **Admin sign-in** for username and password.
 
-| Username  | Lands on          |
-| --------- | ----------------- |
-| `admin`   | `/admin`          |
-| `gold`    | `/staff/gold`     |
-| `lobby`   | `/staff/lobby`    |
-| `kitchen` | `/staff/kitchen`  |
-| `lounge`  | `/staff/lounge`   |
+| Role      | Can                                           | Lands on  |
+| --------- | --------------------------------------------- | --------- |
+| Admin     | Admin area, staff accounts, duty allocation   | `/admin`  |
+| TL        | Duty allocation, counting allocated sections  | `/staff`  |
+| Associate | Counting allocated sections                   | `/staff`  |
 
-A staff account can only ever reach its own section; trying another URL
-redirects back to its own dashboard.
+`/staff` lists today's sections (with status and team-mates) and the person's
+slots and duties. `/staff/<section>` only opens for people allocated to that
+section today; the check is repeated on every page, action and live update.
+The admin creates staff in **Admin → Staff** (a free Staff ID is suggested and
+a random PIN is shown once); staff can change their PIN from `/staff`.
 
 ## Local setup
 
@@ -59,7 +70,7 @@ Requirements: Node.js 20.9+ (22 recommended) and a Neon project.
 npm install
 cp .env.example .env.local      # fill in the values (see below)
 npm run db:migrate              # create tables
-npm run db:seed                 # 4 sections + 5 accounts (passwords from SEED_*)
+npm run db:seed                 # 4 sections + the admin account (SEED_ADMIN_PASSWORD)
 npm run dev                     # http://localhost:3000
 ```
 
@@ -74,7 +85,7 @@ so production data is never touched.
 | `DATABASE_URL_UNPOOLED` | for migrations | Direct Neon connection string |
 | `AUTH_SECRET` | yes | ≥ 32 chars, signs session cookies (`openssl rand -base64 32`) |
 | `BUSINESS_DAY_START_HOUR` | no | Business day cut-over hour in IST (default `4`) |
-| `SEED_ADMIN_PASSWORD`, `SEED_GOLD_PASSWORD`, `SEED_LOBBY_PASSWORD`, `SEED_KITCHEN_PASSWORD`, `SEED_LOUNGE_PASSWORD` | seed only | Initial passwords (min 8 chars) |
+| `SEED_ADMIN_PASSWORD` | seed only | Initial admin password (min 8 chars) |
 
 ### Scripts
 
@@ -85,8 +96,8 @@ so production data is never touched.
 | `npm test` | Unit tests (business date and quantity maths) |
 | `npm run db:generate` | Generate a migration after editing `src/db/schema.ts` |
 | `npm run db:migrate` | Apply pending migrations in `drizzle/` |
-| `npm run db:seed` | Idempotent: creates sections/accounts, never overwrites existing passwords |
-| `npm run db:seed -- --reset-passwords` | Re-applies the `SEED_*` passwords and signs those accounts out |
+| `npm run db:seed` | Idempotent: creates sections and the admin, never overwrites the admin password |
+| `npm run db:seed -- --reset-passwords` | Re-applies `SEED_ADMIN_PASSWORD` and signs the admin out |
 | `npm run db:studio` | Drizzle Studio |
 
 ## Deployment (Vercel + Neon)
@@ -102,12 +113,12 @@ so production data is never touched.
 4. Apply migrations and seed once, from your machine, against production:
    ```bash
    DATABASE_URL=... DATABASE_URL_UNPOOLED=... npm run db:migrate
-   DATABASE_URL=... SEED_ADMIN_PASSWORD=... SEED_GOLD_PASSWORD=... \
-     SEED_LOBBY_PASSWORD=... SEED_KITCHEN_PASSWORD=... SEED_LOUNGE_PASSWORD=... npm run db:seed
+   DATABASE_URL=... SEED_ADMIN_PASSWORD=... npm run db:seed
    ```
-   Then sign in as admin and change passwords from **Account Settings** if needed.
-5. Deploy. Check `/api/health` returns `{"status":"ok"}`, sign in with each
-   account, and download an Excel report from the admin dashboard.
+   Then sign in as admin, add staff in **Admin → Staff** and do the first
+   duty allocation.
+5. Deploy. Check `/api/health` returns `{"status":"ok"}`, sign in as admin and
+   as a staff member, and download an Excel report and an allocation PDF.
 
 Future schema changes: edit `src/db/schema.ts` → `npm run db:generate` →
 commit the new file in `drizzle/` → run `npm run db:migrate` before (or as
@@ -126,11 +137,17 @@ src/
   lib/dates.ts             IST business date, DD-MM-YYYY formatting
   lib/quantity.ts          parsing and exact (thousandths) arithmetic
   lib/excel.ts             ExcelJS workbook builder
-  actions/                 server actions (auth, stock, admin-stock, products, settings)
-  app/login                common login page
-  app/staff/[section]      one reusable staff dashboard for all four sections
-  app/admin/*              dashboard, products, sections, reports, activity, audit, settings
+  lib/allocation.ts        duty allocation document: zones, counters, validation
+  lib/allocation-pdf.ts    pdf-lib duty sheet
+  actions/                 server actions (auth, stock, admin-stock, products, settings,
+                           staff, allocation)
+  app/login                Staff ID + PIN keypad, admin sign-in
+  app/staff                staff home: today's sections and duties
+  app/staff/[section]      one reusable counting page for all four sections
+  app/allocation           drag-and-drop allocation board (admin and TLs)
+  app/admin/*              dashboard, staff, products, sections, reports, activity, audit, settings
   app/api/admin/export     Excel download (admin only)
+  app/api/allocation/pdf   allocation PDF (admin and TLs)
 drizzle/                   SQL migrations
 scripts/                   migrate + seed
 tests/                     unit tests
@@ -140,8 +157,12 @@ tests/                     unit tests
 
 `users`, `sections`, `products`, `section_products` (per-section
 `display_order`, unique per section/product), `stock_entries` (unique per
-section + business date), `stock_entry_items`, `audit_logs`, plus `sessions`
-and `login_attempts`.
+section + business date), `stock_entry_items`, `audit_logs`, `count_drafts`
+(live counting), `duty_allocations` (one JSON document per business date) and
+`section_assignments` (who may count which section on which date, rebuilt
+from the allocation on every save so access checks are one indexed lookup),
+plus `sessions` and `login_attempts`. A partial unique index allows only one
+admin; staff usernames must be 4 digits.
 
 - Counted items **snapshot** the product name, unit and display order at
   opening, so renaming, reordering, removing or deactivating products never
@@ -154,15 +175,19 @@ and `login_attempts`.
 
 ### Security
 
-- Passwords hashed with bcrypt (cost 12); constant-time path for unknown users.
+- Passwords and PINs hashed with bcrypt (cost 12); constant-time path for
+  unknown users. Generated and chosen PINs reject trivial ones (1111, 1234,
+  9876, the Staff ID).
 - HTTP-only, `SameSite=Lax`, `Secure` (in production) session cookie holding a
   signed reference to a server-side session row. A fresh session id is issued
   on every login (prevents fixation); sessions expire after 12 hours; logout,
-  password resets and account/section deactivation revoke sessions immediately.
+  password/PIN resets, role changes and disabling staff revoke sessions
+  immediately.
 - Every page, server action and route handler re-checks the session and role
   on the server (the proxy is only a fast pre-filter).
-- Login throttling in Postgres: 5 failures per IP+username or 20 per username
-  in 15 minutes lock that bucket for 15 minutes.
+- Login throttling in Postgres: 5 failures per IP+username, 20 per username or
+  30 per IP in 15 minutes lock that bucket for 15 minutes (PINs are short, so
+  one device cannot try many Staff IDs either).
 - All inputs validated server-side with zod; security headers set in
   `next.config.ts`; password hashes never leave the server.
 
@@ -200,11 +225,17 @@ and `login_attempts`.
   staff names, and can complete a missing closing count. A reason is required
   and before/after values are written to the audit log. If two people edit the
   same count, the later save is rejected instead of silently overwriting.
-- Staff names are typed by staff on shared accounts: they are an
-  accountability record, not a verified identity.
+- Counts record the signed-in person's name. Older counts from the shared
+  section accounts keep the names that were typed then.
+- **Allocation** can be edited from yesterday up to two weeks ahead. Saves are
+  version-checked: if two people edit the same day, the later one is told and
+  shown the latest version instead of overwriting. Audit logs record one
+  "Duty allocation" entry per person per day every 10 minutes (the board
+  autosaves on each change).
 - Excel exports contain **closing balances only**. A single date gives one
   sheet per section; a date range (max 93 days) gives one sheet per section
   with the business date on every row. Sections or days without a closing
   count are clearly marked.
-- Deactivating a section blocks and signs out its shared account; its history
-  stays in reports.
+- Deactivating a section stops all counting in it; its history stays in
+  reports. Disabling a staff member signs them out; their past counts keep
+  their name.

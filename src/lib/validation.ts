@@ -25,6 +25,22 @@ export const passwordSchema = z
   .max(MAX_PASSWORD_LENGTH, `Password must be at most ${MAX_PASSWORD_LENGTH} characters`)
   .refine((v) => /[A-Za-z]/.test(v) && /\d/.test(v), "Password must contain letters and numbers");
 
+/** Staff sign in with a 4-digit Staff ID and a 4-digit PIN. */
+export const staffIdSchema = z.string().trim().regex(/^\d{4}$/, "Staff ID must be 4 digits");
+export const pinSchema = z
+  .string()
+  .regex(/^\d{4}$/, "PIN must be 4 digits")
+  .refine((v) => !isWeakPin(v), "Too easy to guess — avoid 1234, 0000 and similar");
+export const staffRoleSchema = z.enum(["TL", "ASSOCIATE"], { error: "Choose TL or Associate" });
+
+/** Repeated digits (1111) and straight runs (1234, 9876). */
+export function isWeakPin(pin: string): boolean {
+  if (/^(\d)\1{3}$/.test(pin)) return true;
+  const d = [...pin].map(Number);
+  const step = d[1] - d[0];
+  return Math.abs(step) === 1 && d.every((v, i) => i === 0 || v - d[i - 1] === step);
+}
+
 export const uuidSchema = z.uuid("Invalid id");
 export const isoDateSchema = z.string().refine(isIsoDate, "Invalid date");
 

@@ -5,9 +5,11 @@ import { loginAttempts } from "@/db/schema";
 
 /**
  * Fixed-window login throttling stored in Postgres, so it holds across
- * serverless instances. Two buckets per attempt:
+ * serverless instances. Three buckets per attempt:
  *  - ip+username: 5 failures / 15 min → 15 min lock (stops a single guesser)
  *  - username:   20 failures / 15 min → 15 min lock (stops distributed guessing)
+ *  - ip:         30 failures / 15 min → 15 min lock (stops one device trying
+ *    many Staff IDs — PINs are only 4 digits)
  */
 const WINDOW_MS = 15 * 60 * 1000;
 const LOCK_MS = 15 * 60 * 1000;
@@ -18,6 +20,7 @@ export function loginBuckets(ip: string, username: string): Bucket[] {
   return [
     { key: `ip:${ip}|u:${username}`, limit: 5 },
     { key: `u:${username}`, limit: 20 },
+    { key: `ip:${ip}`, limit: 30 },
   ];
 }
 

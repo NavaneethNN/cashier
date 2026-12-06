@@ -146,3 +146,9 @@
     filter: invert(0.8);
   }
 }
+/* Wrong PIN feedback on the sign-in keypad. */
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}

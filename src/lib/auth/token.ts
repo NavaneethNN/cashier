@@ -13,9 +13,9 @@ export const SESSION_TTL_SECONDS = 12 * 60 * 60; // one long shift
 export type TokenPayload = {
   sid: string;
   role: Role;
-  /** Section slug for staff accounts, null for admin. */
-  section: string | null;
 };
+
+const ROLES = new Set<Role>(["ADMIN", "TL", "ASSOCIATE"]);
 
 let cachedKey: Uint8Array | null = null;
 function key(): Uint8Array {
@@ -40,16 +40,18 @@ export async function verifyToken(token: string | undefined): Promise<TokenPaylo
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, key(), { algorithms: ["HS256"] });
-    const { sid, role, section } = payload as Partial<TokenPayload>;
-    if (typeof sid !== "string" || (role !== "ADMIN" && role !== "STAFF")) return null;
-    if (role === "STAFF" && typeof section !== "string") return null;
-    return { sid, role, section: role === "STAFF" ? (section as string) : null };
+    const { sid, role } = payload as Partial<TokenPayload>;
+    if (typeof sid !== "string" || !role || !ROLES.has(role)) return null;
+    return { sid, role };
   } catch {
     return null;
   }
 }
 
 /** Where an account lands after signing in. */
-export function homePath(payload: Pick<TokenPayload, "role" | "section">): string {
-  return payload.role === "ADMIN" ? "/admin" : `/staff/${payload.section}`;
+export function homePath(payload: Pick<TokenPayload, "role">): string {
+  return payload.role === "ADMIN" ? "/admin" : "/staff";
 }
+
+/** Admin and team leads prepare the daily duty allocation. */
+export const canAllocate = (role: Role) => role === "ADMIN" || role === "TL";

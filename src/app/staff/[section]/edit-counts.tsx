@@ -15,9 +15,7 @@ import { cn } from "cn";
 import { editCounts } from "@/actions/stock";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { useAction } from "@/hooks/use-action";
-import { STAFF_NAME_MAX } from "@/lib/constants";
 import {
   available,
   formatQuantity,
@@ -37,6 +35,7 @@ export type EditRow = {
 };
 
 type Props = {
+  sectionId: string;
   businessDate: string;
   version: string;
   withClosing: boolean;
@@ -73,6 +72,7 @@ export function EditableCounts({
 const fmt = (n: number | null) => (n === null ? "" : String(n));
 
 function EditForm({
+  sectionId,
   businessDate,
   version,
   withClosing,
@@ -81,7 +81,6 @@ function EditForm({
 }: Omit<Props, "children" | "prompt" | "buttonLabel"> & {
   onDone: () => void;
 }) {
-  const [staffName, setStaffName] = useState("");
   const [opening, setOpening] = useState(() =>
     Object.fromEntries(rows.map((r) => [r.productId, fmt(r.opening)])),
   );
@@ -189,7 +188,6 @@ function EditForm({
 
   function validate(): boolean {
     const next: Record<string, string> = {};
-    if (!staffName.trim()) next.staffName = "Please enter your name";
     for (const { row, o, c } of parsed) {
       if (!o.ok) next[`o-${row.productId}`] = o.error;
       if (c) {
@@ -203,9 +201,7 @@ function EditForm({
     setClientErrors(next);
     const first = Object.keys(next)[0];
     if (first) {
-      const el = document.getElementById(
-        first === "staffName" ? "editStaffName" : `e${first}`,
-      );
+      const el = document.getElementById(`e${first}`);
       el?.focus();
       el?.scrollIntoView({ block: "center", behavior: "smooth" });
       return false;
@@ -224,7 +220,7 @@ function EditForm({
       );
     const ok = await action.run({
       businessDate,
-      staffName,
+      sectionId,
       version,
       opening: total(opening),
       ...(withClosing ? { closing: total(closing) } : {}),
@@ -253,28 +249,6 @@ function EditForm({
         )}
       </div>
 
-      <div className="rounded-2xl border bg-card p-4">
-        <Label htmlFor="editStaffName" className="text-sm">
-          Edited by
-        </Label>
-        <Input
-          id="editStaffName"
-          value={staffName}
-          maxLength={STAFF_NAME_MAX}
-          autoComplete="name"
-          autoCapitalize="words"
-          placeholder="Your full name"
-          className="mt-2 h-12 text-base"
-          aria-invalid={Boolean(errors.staffName)}
-          onChange={(e) => {
-            setStaffName(e.target.value);
-            clearError("staffName");
-          }}
-        />
-        {errors.staffName && (
-          <p className="mt-1.5 text-xs text-destructive">{errors.staffName}</p>
-        )}
-      </div>
 
       <ol className="space-y-2">
         {parsed.map(({ row, o, c, changed }, index) => {

@@ -21,7 +21,8 @@ import {
 /* Enums                                                               */
 /* ------------------------------------------------------------------ */
 
-export const userRole = pgEnum("user_role", ["ADMIN", "STAFF"]);
+/** One admin; TLs allocate duties and count; associates count. */
+export const userRole = pgEnum("user_role", ["ADMIN", "TL", "ASSOCIATE"]);
 
 export const countStage = pgEnum("count_stage", ["OPENING", "CLOSING"]);
 
@@ -60,21 +61,20 @@ export const users = pgTable(
   "users",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    /** Admin: a username. Staff: their 4-digit Staff ID. */
     username: varchar("username", { length: 50 }).notNull().unique(),
+    /** bcrypt hash of the admin password or the staff member's 4-digit PIN. */
     passwordHash: text("password_hash").notNull(),
     role: userRole("role").notNull(),
-    sectionId: uuid("section_id").references(() => sections.id, { onDelete: "restrict" }),
+    fullName: varchar("full_name", { length: 80 }).notNull(),
     isActive: boolean("is_active").notNull().default(true),
     passwordChangedAt: timestamp("password_changed_at", { withTimezone: true }).notNull().defaultNow(),
     ...timestamps,
   },
   (t) => [
-    // One shared account per section; admin has no section.
-    uniqueIndex("users_section_id_unique").on(t.sectionId),
-    check(
-      "users_role_section_check",
-      sql`(${t.role} = 'ADMIN' AND ${t.sectionId} IS NULL) OR (${t.role} = 'STAFF' AND ${t.sectionId} IS NOT NULL)`,
-    ),
+    // Exactly one admin account.
+    uniqueIndex("users_single_admin").on(t.role).where(sql`${t.role} = 'ADMIN'`),
+    check("users_staff_id_format", sql`${t.role} = 'ADMIN' OR ${t.username} ~ '^[0-9]{4}$'`),
   ],
 );
 
@@ -236,6 +236,43 @@ export const countDrafts = pgTable(
     primaryKey({ columns: [t.sectionId, t.businessDate, t.stage, t.productId] }),
     index("count_drafts_changes_idx").on(t.sectionId, t.businessDate, t.stage, t.updatedAt),
     check("count_drafts_quantity_nonneg", sql`${t.quantity} IS NULL OR ${t.quantity} >= 0`),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
+/* Duty allocation                                                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The day's duty allocation, edited by admin and TLs as one document (the
+ * board: section teams, the duty grid, extra duties). Its shape is
+ * `AllocationData` in src/lib/allocation.ts.
+ */
+export const dutyAllocations = pgTable("duty_allocations", {
+  businessDate: date("business_date", { mode: "string" }).primaryKey(),
+  data: jsonb("data").notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  ...timestamps,
+});
+
+/**
+ * Who may count which section on a day — derived from the allocation on every
+ * save, so access checks are a single indexed lookup.
+ */
+export const sectionAssignments = pgTable(
+  "section_assignments",
+  {
+    businessDate: date("business_date", { mode: "string" }).notNull(),
+    sectionId: uuid("section_id")
+      .notNull()
+      .references(() => sections.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessDate, t.sectionId, t.userId] }),
+    index("section_assignments_user_idx").on(t.userId, t.businessDate),
   ],
 );
 

@@ -22,9 +22,7 @@ import {
 } from "@/components/keypad";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { useAction } from "@/hooks/use-action";
-import { STAFF_NAME_MAX } from "@/lib/constants";
 import { applyCountOrder } from "@/lib/count-order";
 import {
   available,
@@ -49,6 +47,7 @@ export type CountRow = {
 
 type Props = {
   mode: CountMode;
+  sectionId: string;
   sectionSlug: string;
   businessDate: string;
   /** Rows in the admin's order (used by manual mode). */
@@ -59,10 +58,7 @@ type Props = {
 
 type EntryStyle = "auto" | "manual";
 /** Per-device state; the counts themselves are shared live (see LiveProvider). */
-type Draft = {
-  staffName: string;
-  cursor?: string | null;
-};
+type Draft = { cursor?: string | null };
 
 const STYLE_KEY = "kgc:count-style";
 const subscribeNoop = () => () => {};
@@ -113,6 +109,7 @@ export function CountForm(props: Props) {
 
 function CountFormInner({
   mode,
+  sectionId,
   sectionSlug,
   businessDate,
   rows,
@@ -122,20 +119,18 @@ function CountFormInner({
   const live = useLive();
   const values = live.values;
   const draftKey = `kgc:me:${sectionSlug}:${businessDate}:${mode}`;
-  const nameKey = `kgc:staff-name:${sectionSlug}`;
   const [draft, setDraft] = useState<Draft>(() => {
     if (restore) {
       try {
         const saved = JSON.parse(
           localStorage.getItem(draftKey) ?? "null",
         ) as Draft | null;
-        if (saved && typeof saved.staffName === "string") return saved;
-        return { staffName: localStorage.getItem(nameKey) ?? "", cursor: null };
+        if (saved && typeof saved === "object") return saved;
       } catch {
         /* ignore corrupt drafts */
       }
     }
-    return { staffName: "", cursor: null };
+    return { cursor: null };
   });
   const [style, setStyle] = useState<EntryStyle>(() => {
     if (!restore) return "auto";
@@ -156,17 +151,13 @@ function CountFormInner({
     [rows, countOrder],
   );
 
-  const { setStaffName } = live;
   useEffect(() => {
-    setStaffName(draft.staffName);
     try {
       localStorage.setItem(draftKey, JSON.stringify(draft));
-      if (draft.staffName.trim())
-        localStorage.setItem(nameKey, draft.staffName.trim());
     } catch {
       /* storage full or disabled: best-effort */
     }
-  }, [draftKey, nameKey, draft, setStaffName]);
+  }, [draftKey, draft]);
 
   function chooseStyle(next: EntryStyle) {
     setStyle(next);
@@ -188,18 +179,8 @@ function CountFormInner({
     }
   }
 
-  function ensureName(): boolean {
-    if (draft.staffName.trim()) return true;
-    setClientErrors((e) => ({ ...e, staffName: "Please enter your name" }));
-    const el = document.getElementById("staffName");
-    el?.focus();
-    el?.scrollIntoView({ block: "center", behavior: "smooth" });
-    return false;
-  }
-
   function validate(): boolean {
     const next: Record<string, string> = {};
-    if (!draft.staffName.trim()) next.staffName = "Please enter your name";
     for (const row of rows) {
       const error = rowError(mode, row, values[row.productId] ?? "");
       if (error) next[row.productId] = error;
@@ -207,10 +188,8 @@ function CountFormInner({
     setClientErrors(next);
     const first = Object.keys(next)[0];
     if (!first) return true;
-    if (first === "staffName" || style === "manual") {
-      const target = document.getElementById(
-        first === "staffName" ? "staffName" : `q-${first}`,
-      );
+    if (style === "manual") {
+      const target = document.getElementById(`q-${first}`);
       target?.focus();
       target?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
@@ -226,11 +205,7 @@ function CountFormInner({
         return [r.productId, p.ok ? String(p.value) : raw];
       }),
     );
-    const ok = await action.run({
-      businessDate,
-      staffName: draft.staffName,
-      quantities,
-    });
+    const ok = await action.run({ sectionId, businessDate, quantities });
     setConfirming(false);
     if (ok) {
       try {
@@ -284,39 +259,6 @@ function CountFormInner({
         </div>
       </div>
 
-      <div className="rounded-2xl border bg-card p-4">
-        <Label htmlFor="staffName" className="text-sm">
-          Your name
-        </Label>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          Saved with every product you count. Others on this section see your
-          counts live.
-        </p>
-        <Input
-          id="staffName"
-          value={draft.staffName}
-          maxLength={STAFF_NAME_MAX}
-          autoComplete="name"
-          autoCapitalize="words"
-          placeholder="Your full name"
-          enterKeyHint="done"
-          className="mt-2 h-12 text-base"
-          aria-invalid={Boolean(errors.staffName)}
-          onChange={(e) => {
-            setDraft((d) => ({ ...d, staffName: e.target.value }));
-            setClientErrors((e) => without(e, "staffName"));
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              e.currentTarget.blur();
-            }
-          }}
-        />
-        {errors.staffName && (
-          <p className="mt-1.5 text-xs text-destructive">{errors.staffName}</p>
-        )}
-      </div>
 
       {style === "auto" ? (
         <AutoCount
@@ -332,7 +274,6 @@ function CountFormInner({
           }
           isCustomOrder={countOrder.length > 0}
           onCustomize={() => setOrdering(true)}
-          ensureName={ensureName}
           onSubmit={() => validate() && setConfirming(true)}
         />
       ) : (
@@ -364,6 +305,7 @@ function CountFormInner({
       )}
 
       <OrderDialog
+        sectionId={sectionId}
         open={ordering}
         onOpenChange={setOrdering}
         items={autoRows}
@@ -380,8 +322,6 @@ function CountFormInner({
         onConfirm={submit}
       >
         <dl className="grid grid-cols-2 gap-2 rounded-lg border bg-muted/40 p-3 text-sm">
-          <dt className="text-muted-foreground">Counted by</dt>
-          <dd className="text-right font-medium">{draft.staffName.trim()}</dd>
           <dt className="text-muted-foreground">Products</dt>
           <dd className="text-right font-medium">{rows.length}</dd>
           <dt className="text-muted-foreground">Business date</dt>

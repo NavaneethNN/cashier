@@ -14,8 +14,8 @@ const SECTIONS = [
 ] as const;
 
 /**
- * Idempotent seed: creates the four sections and five accounts.
- * Existing accounts keep their passwords unless --reset-passwords is passed.
+ * Idempotent seed: creates the four sections and the admin account.
+ * The admin keeps their password unless --reset-passwords is passed.
  */
 async function main() {
   const resetPasswords = process.argv.includes("--reset-passwords");
@@ -34,47 +34,30 @@ async function main() {
     .values(SECTIONS.map((s) => ({ ...s })))
     .onConflictDoUpdate({ target: schema.sections.slug, set: { isActive: true } })
     .returning({ id: schema.sections.id, slug: schema.sections.slug });
-  const sectionId = new Map(sectionRows.map((s) => [s.slug, s.id]));
   console.log(`Sections ready: ${sectionRows.map((s) => s.slug).join(", ")}`);
 
-  const accounts = [
-    { username: "admin", role: "ADMIN" as const, sectionId: null, env: "SEED_ADMIN_PASSWORD" },
-    ...SECTIONS.map((s) => ({
-      username: s.slug,
-      role: "STAFF" as const,
-      sectionId: sectionId.get(s.slug)!,
-      env: `SEED_${s.slug.toUpperCase()}_PASSWORD`,
-    })),
-  ];
-
-  for (const account of accounts) {
-    const [existing] = await db
-      .select({ id: schema.users.id })
-      .from(schema.users)
-      .where(eq(schema.users.username, account.username));
-
-    if (existing && !resetPasswords) {
-      console.log(`Account exists, unchanged: ${account.username}`);
-      continue;
-    }
-
-    const passwordHash = await password(account.env);
-    if (existing) {
-      await db
-        .update(schema.users)
-        .set({ passwordHash, passwordChangedAt: new Date(), isActive: true })
-        .where(eq(schema.users.id, existing.id));
-      await db.delete(schema.sessions).where(eq(schema.sessions.userId, existing.id));
-      console.log(`Password reset: ${account.username}`);
-    } else {
-      await db.insert(schema.users).values({
-        username: account.username,
-        passwordHash,
-        role: account.role,
-        sectionId: account.sectionId,
-      });
-      console.log(`Account created: ${account.username}`);
-    }
+  // The single admin account. Staff (TLs and associates) are added by the admin in the app.
+  const [admin] = await db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(eq(schema.users.role, "ADMIN"));
+  if (admin && !resetPasswords) {
+    console.log("Admin exists, unchanged.");
+  } else if (admin) {
+    await db
+      .update(schema.users)
+      .set({ passwordHash: await password("SEED_ADMIN_PASSWORD"), passwordChangedAt: new Date(), isActive: true })
+      .where(eq(schema.users.id, admin.id));
+    await db.delete(schema.sessions).where(eq(schema.sessions.userId, admin.id));
+    console.log("Admin password reset.");
+  } else {
+    await db.insert(schema.users).values({
+      username: "admin",
+      fullName: "Administrator",
+      passwordHash: await password("SEED_ADMIN_PASSWORD"),
+      role: "ADMIN",
+    });
+    console.log("Admin account created: admin");
   }
 
   console.log("Seed complete.");

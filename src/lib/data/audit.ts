@@ -2,6 +2,7 @@ import "server-only";
 import { and, count, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLogs, users } from "@/db/schema";
+import { BUSINESS_DAY_START_HOUR, BUSINESS_TIMEZONE } from "@/lib/dates";
 
 export type AuditRow = {
   id: string;
@@ -16,7 +17,8 @@ export type AuditRow = {
 
 const columns = {
   id: auditLogs.id,
-  username: users.username,
+  /** "Name (1234)" for staff, the name alone for the admin. */
+  username: sql<string | null>`${users.fullName} || CASE WHEN ${users.role} = 'ADMIN' THEN '' ELSE ' (' || ${users.username} || ')' END`,
   action: auditLogs.action,
   entityType: auditLogs.entityType,
   entityId: auditLogs.entityId,
@@ -29,7 +31,7 @@ export const AUDIT_PAGE_SIZE = 50;
 
 /**
  * Paged audit log. Dates are business dates (IST); the range covers whole
- * IST calendar days.
+ * business days (from the day-start hour IST to the same hour the next day).
  */
 export async function getAuditLogs(opts: {
   from: string;
@@ -39,8 +41,10 @@ export async function getAuditLogs(opts: {
   page: number;
 }): Promise<{ rows: AuditRow[]; total: number }> {
   const where = and(
-    gte(auditLogs.createdAt, sql`((${opts.from}::date)::timestamp AT TIME ZONE 'Asia/Kolkata')`),
-    lt(auditLogs.createdAt, sql`((${opts.to}::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')`),
+    // Business days run from BUSINESS_DAY_START_HOUR (IST) to the same hour the next day,
+    // so late-night activity shows under the day it belongs to.
+    gte(auditLogs.createdAt, sql`(((${opts.from}::date)::timestamp + make_interval(hours => ${BUSINESS_DAY_START_HOUR}::int)) AT TIME ZONE ${BUSINESS_TIMEZONE}::text)`),
+    lt(auditLogs.createdAt, sql`(((${opts.to}::date + 1)::timestamp + make_interval(hours => ${BUSINESS_DAY_START_HOUR}::int)) AT TIME ZONE ${BUSINESS_TIMEZONE}::text)`),
     opts.action ? eq(auditLogs.action, opts.action) : undefined,
     opts.entityType ? eq(auditLogs.entityType, opts.entityType) : undefined,
   );

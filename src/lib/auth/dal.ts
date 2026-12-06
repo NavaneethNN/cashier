@@ -1,34 +1,25 @@
 import "server-only";
-import { and, eq, gt } from "drizzle-orm";
+import { and, asc, eq, gt } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { db } from "@/db";
-import { sections, sessions, users } from "@/db/schema";
-import { SESSION_COOKIE, homePath, verifyToken } from "./token";
+import { sectionAssignments, sections, sessions, users } from "@/db/schema";
+import { getBusinessDate } from "@/lib/dates";
+import { SESSION_COOKIE, canAllocate, homePath, verifyToken } from "./token";
 
-export type AdminSession = {
-  sessionId: string;
-  userId: string;
-  username: string;
-  role: "ADMIN";
-  section: null;
-};
-
-export type StaffSession = {
-  sessionId: string;
-  userId: string;
-  username: string;
-  role: "STAFF";
-  section: { id: string; slug: string; name: string; countOrder: string[] };
-};
-
+type Base = { sessionId: string; userId: string; username: string; fullName: string };
+export type AdminSession = Base & { role: "ADMIN" };
+export type StaffSession = Base & { role: "TL" | "ASSOCIATE" };
 export type Session = AdminSession | StaffSession;
+
+/** A section a staff member is allocated to count today. */
+export type CountingSection = { id: string; slug: string; name: string; countOrder: string[] };
 
 /**
  * Resolves the signed-in account from the session cookie. Verifies the token
- * signature, then confirms the session row is unexpired and the account (and
- * its section) is still active — a single indexed query, memoised per request.
+ * signature, then confirms the session row is unexpired and the account is
+ * still active — a single indexed query, memoised per request.
  */
 export const getSession = cache(async (): Promise<Session | null> => {
   const token = await verifyToken((await cookies()).get(SESSION_COOKIE)?.value);
@@ -38,40 +29,40 @@ export const getSession = cache(async (): Promise<Session | null> => {
     .select({
       userId: users.id,
       username: users.username,
+      fullName: users.fullName,
       role: users.role,
-      userActive: users.isActive,
-      sectionId: sections.id,
-      sectionSlug: sections.slug,
-      sectionName: sections.name,
-      sectionActive: sections.isActive,
-      sectionCountOrder: sections.countOrder,
+      isActive: users.isActive,
     })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
-    .leftJoin(sections, eq(sections.id, users.sectionId))
     .where(and(eq(sessions.id, token.sid), gt(sessions.expiresAt, new Date())))
     .limit(1);
 
-  if (!row || !row.userActive) return null;
+  if (!row || !row.isActive) return null;
+  return { sessionId: token.sid, userId: row.userId, username: row.username, fullName: row.fullName, role: row.role } as Session;
+});
 
-  if (row.role === "ADMIN") {
-    return { sessionId: token.sid, userId: row.userId, username: row.username, role: "ADMIN", section: null };
-  }
-  if (!row.sectionId || !row.sectionSlug || !row.sectionName || !row.sectionActive) return null;
-  return {
-    sessionId: token.sid,
-    userId: row.userId,
-    username: row.username,
-    role: "STAFF",
-    section: { id: row.sectionId, slug: row.sectionSlug, name: row.sectionName, countOrder: row.sectionCountOrder ?? [] },
-  };
+/** Sections the staff member is allocated to on a business date (active sections only). */
+export const getCountingSections = cache(async (userId: string, businessDate: string): Promise<CountingSection[]> => {
+  return db
+    .select({ id: sections.id, slug: sections.slug, name: sections.name, countOrder: sections.countOrder })
+    .from(sectionAssignments)
+    .innerJoin(sections, eq(sections.id, sectionAssignments.sectionId))
+    .where(
+      and(
+        eq(sectionAssignments.userId, userId),
+        eq(sectionAssignments.businessDate, businessDate),
+        eq(sections.isActive, true),
+      ),
+    )
+    .orderBy(asc(sections.name));
 });
 
 /** Clears a stale/revoked cookie and returns to the login page. */
 const SIGNED_OUT = "/api/auth/signed-out";
 
 export function sessionHome(session: Session): string {
-  return homePath({ role: session.role, section: session.section?.slug ?? null });
+  return homePath({ role: session.role });
 }
 
 /** For pages: the admin session, or a redirect. */
@@ -82,12 +73,29 @@ export async function requireAdmin(): Promise<AdminSession> {
   return session;
 }
 
-/** For pages: the staff session for `slug`, or a redirect to the account's own home. */
-export async function requireStaff(slug: string): Promise<StaffSession> {
+/** For pages: a TL or associate session, or a redirect. */
+export async function requireStaff(): Promise<StaffSession> {
   const session = await getSession();
   if (!session) redirect(SIGNED_OUT);
-  if (session.role !== "STAFF" || session.section.slug !== slug) redirect(sessionHome(session));
+  if (session.role === "ADMIN") redirect(sessionHome(session));
   return session;
+}
+
+/** For pages: admin or TL (duty allocation), or a redirect. */
+export async function requireAllocator(): Promise<Session> {
+  const session = await getSession();
+  if (!session) redirect(SIGNED_OUT);
+  if (!canAllocate(session.role)) redirect(sessionHome(session));
+  return session;
+}
+
+/** For pages: the staff session and the section (by slug) they are allocated to today, or a redirect. */
+export async function requireCounter(slug: string): Promise<{ session: StaffSession; section: CountingSection }> {
+  const session = await requireStaff();
+  const allowed = await getCountingSections(session.userId, getBusinessDate());
+  const section = allowed.find((s) => s.slug === slug);
+  if (!section) redirect("/staff");
+  return { session, section };
 }
 
 export class AuthorizationError extends Error {
@@ -106,6 +114,24 @@ export async function assertAdmin(): Promise<AdminSession> {
 
 export async function assertStaff(): Promise<StaffSession> {
   const session = await getSession();
-  if (session?.role !== "STAFF") throw new AuthorizationError();
+  if (!session || session.role === "ADMIN") throw new AuthorizationError();
   return session;
+}
+
+export async function assertAllocator(): Promise<Session> {
+  const session = await getSession();
+  if (!session || !canAllocate(session.role)) throw new AuthorizationError();
+  return session;
+}
+
+/** Staff member allocated to count `sectionId` today; throws otherwise. */
+export async function assertCounter(sectionId: unknown): Promise<{ session: StaffSession; section: CountingSection }> {
+  const session = await assertStaff();
+  if (typeof sectionId !== "string") throw new AuthorizationError("Invalid section.");
+  const allowed = await getCountingSections(session.userId, getBusinessDate());
+  const section = allowed.find((s) => s.id === sectionId);
+  if (!section) {
+    throw new AuthorizationError("You are not allocated to this section today. Ask your TL to update the duty allocation.");
+  }
+  return { session, section };
 }

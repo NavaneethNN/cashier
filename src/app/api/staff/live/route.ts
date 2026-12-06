@@ -1,54 +1,45 @@
 import type { NextRequest } from "next/server";
-import { getSession } from "@/lib/auth/dal";
+import { getCountingSections, getSession } from "@/lib/auth/dal";
 import { getLiveState, writeLive } from "@/lib/data/live";
 import { getBusinessDate } from "@/lib/dates";
 import type { LiveStage, LiveWriteBody } from "@/lib/live-types";
 import { parseQuantity, toDbQuantity } from "@/lib/quantity";
-import { staffNameSchema, uuidSchema } from "@/lib/validation";
+import { uuidSchema } from "@/lib/validation";
 
 /*
- * Live, shared counting for a section's devices.
- *   GET  ?date=YYYY-MM-DD[&stage=OPENING|CLOSING][&since=ISO]  → LiveSnapshot
- *   POST LiveWriteBody                                          → { ok, now }
- * Devices poll GET every few seconds while visible: one session lookup and
- * one indexed query per poll.
+ * Live, shared counting for everyone allocated to a section today.
+ *   GET  ?section=<id>&date=YYYY-MM-DD[&stage=OPENING|CLOSING][&since=ISO] → LiveSnapshot
+ *   POST LiveWriteBody                                                     → { ok, conflict }
+ * Devices poll GET every few seconds while visible: one session lookup, one
+ * allocation lookup and one indexed query per poll.
  */
 
 const NO_STORE = { "Cache-Control": "no-store" };
 const STAGES = new Set<LiveStage>(["OPENING", "CLOSING"]);
 const MAX_CHANGES = 500;
 
-async function staff() {
+/** The signed-in staff member and the section, if they are allocated to it today. */
+async function counter(sectionId: unknown, businessDate: string) {
+  if (!uuidSchema.safeParse(sectionId).success) return null;
   const session = await getSession();
-  return session?.role === "STAFF" ? session : null;
+  if (!session || session.role === "ADMIN") return null;
+  const section = (await getCountingSections(session.userId, businessDate)).find((s) => s.id === sectionId);
+  return section ? { session, section } : null;
 }
 
 export async function GET(request: NextRequest) {
-  const session = await staff();
-  if (!session)
-    return Response.json(
-      { error: "Not signed in" },
-      { status: 401, headers: NO_STORE },
-    );
-
   const params = request.nextUrl.searchParams;
   const today = getBusinessDate();
-  if (params.get("date") !== today)
-    return Response.json({ rollover: true }, { headers: NO_STORE });
+  if (params.get("date") !== today) return Response.json({ rollover: true }, { headers: NO_STORE });
+  const access = await counter(params.get("section"), today);
+  if (!access) return Response.json({ error: "Not allocated" }, { status: 403, headers: NO_STORE });
+
   const stageParam = params.get("stage");
-  const stage =
-    stageParam && STAGES.has(stageParam as LiveStage)
-      ? (stageParam as LiveStage)
-      : null;
+  const stage = stageParam && STAGES.has(stageParam as LiveStage) ? (stageParam as LiveStage) : null;
   const since = params.get("since");
   const sinceValid = since && !Number.isNaN(Date.parse(since)) ? since : null;
 
-  const snapshot = await getLiveState(
-    session.section.id,
-    today,
-    stage,
-    sinceValid,
-  );
+  const snapshot = await getLiveState(access.section.id, today, stage, sinceValid);
   return Response.json(snapshot, { headers: NO_STORE });
 }
 
@@ -56,8 +47,7 @@ export async function GET(request: NextRequest) {
 function sameOrigin(request: NextRequest): boolean {
   const origin = request.headers.get("origin");
   if (!origin) return false;
-  const host =
-    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
   try {
     return new URL(origin).host === host;
   } catch {
@@ -66,11 +56,7 @@ function sameOrigin(request: NextRequest): boolean {
 }
 
 export async function POST(request: NextRequest) {
-  if (!sameOrigin(request))
-    return Response.json({ error: "Forbidden" }, { status: 403 });
-  const session = await staff();
-  if (!session)
-    return Response.json({ error: "Not signed in" }, { status: 401 });
+  if (!sameOrigin(request)) return Response.json({ error: "Forbidden" }, { status: 403 });
 
   let body: LiveWriteBody;
   try {
@@ -78,48 +64,35 @@ export async function POST(request: NextRequest) {
   } catch {
     return Response.json({ error: "Invalid body" }, { status: 400 });
   }
-  if (body?.businessDate !== getBusinessDate())
-    return Response.json({ rollover: true }, { status: 409 });
-  if (
-    !STAGES.has(body.stage) ||
-    !uuidSchema.safeParse(body.device).success ||
-    !Array.isArray(body.changes)
-  ) {
+  if (body?.businessDate !== getBusinessDate()) return Response.json({ rollover: true }, { status: 409 });
+  const access = await counter(body.sectionId, body.businessDate);
+  if (!access) return Response.json({ error: "Not allocated" }, { status: 403 });
+
+  if (!STAGES.has(body.stage) || !uuidSchema.safeParse(body.device).success || !Array.isArray(body.changes)) {
     return Response.json({ error: "Invalid body" }, { status: 400 });
   }
-  if (body.changes.length > MAX_CHANGES)
-    return Response.json({ error: "Too many changes" }, { status: 400 });
-  if (
-    body.claim !== undefined &&
-    body.claim !== null &&
-    !uuidSchema.safeParse(body.claim).success
-  ) {
+  if (body.changes.length > MAX_CHANGES) return Response.json({ error: "Too many changes" }, { status: 400 });
+  if (body.claim !== undefined && body.claim !== null && !uuidSchema.safeParse(body.claim).success) {
     return Response.json({ error: "Invalid claim" }, { status: 400 });
   }
 
-  const name = staffNameSchema.safeParse(body.staffName ?? "");
   const changes: { productId: string; quantity: string | null }[] = [];
   for (const c of body.changes) {
-    if (!uuidSchema.safeParse(c?.productId).success)
-      return Response.json({ error: "Invalid product" }, { status: 400 });
+    if (!uuidSchema.safeParse(c?.productId).success) return Response.json({ error: "Invalid product" }, { status: 400 });
     if (c.quantity === null) {
       changes.push({ productId: c.productId, quantity: null });
       continue;
     }
     const parsed = parseQuantity(c.quantity);
-    if (!parsed.ok)
-      return Response.json({ error: parsed.error }, { status: 400 });
-    changes.push({
-      productId: c.productId,
-      quantity: toDbQuantity(parsed.value),
-    });
+    if (!parsed.ok) return Response.json({ error: parsed.error }, { status: 400 });
+    changes.push({ productId: c.productId, quantity: toDbQuantity(parsed.value) });
   }
 
   const { conflict } = await writeLive({
-    sectionId: session.section.id,
+    sectionId: access.section.id,
     businessDate: body.businessDate,
     stage: body.stage,
-    staffName: name.success ? name.data : null,
+    staffName: access.session.fullName,
     device: body.device,
     changes,
     claim: body.claim,

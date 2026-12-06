@@ -19,7 +19,7 @@ export default function ActivityPage({ searchParams }: PageProps<"/admin/activit
     <>
       <PageHeader
         title="Staff Activity"
-        description="Who submitted each count. Names are entered by staff on shared section accounts."
+        description="Who submitted each count, by the signed-in staff member."
       />
       <Suspense fallback={<Skeleton className="h-[420px] rounded-2xl" />}>
         <Activity searchParams={searchParams} />

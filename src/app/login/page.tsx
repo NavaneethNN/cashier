@@ -19,7 +19,7 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
           <div className="space-y-1">
             <p className="text-sm font-semibold tracking-[0.3em] text-primary">KG CINEMAS</p>
             <h1 className="text-2xl font-semibold tracking-tight">Stock Management System</h1>
-            <p className="text-sm text-muted-foreground">Sign in with your section or admin account.</p>
+            <p className="text-sm text-muted-foreground">Sign in with your Staff ID and PIN.</p>
           </div>
         </div>
         <div className="rounded-2xl border bg-card p-6 shadow-2xl shadow-black/40">

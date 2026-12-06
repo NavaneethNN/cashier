@@ -41,8 +41,6 @@ type Props = {
   setCursor: (productId: string) => void;
   isCustomOrder: boolean;
   onCustomize: () => void;
-  /** Validates the staff name before starting; returns false (and focuses it) if missing. */
-  ensureName: () => boolean;
   onSubmit: () => void;
 };
 
@@ -51,7 +49,7 @@ type Props = {
  * built-in keypad, so the phone keyboard never hides anything.
  */
 export function AutoCount(props: Props) {
-  const { rows, values, isCustomOrder, onCustomize, ensureName, onSubmit } =
+  const { rows, values, isCustomOrder, onCustomize, onSubmit } =
     props;
   const [open, setOpen] = useState<null | "count" | "review">(null);
   const entered = rows.filter(
@@ -72,7 +70,6 @@ export function AutoCount(props: Props) {
   const { meta } = useLive();
 
   function start(view: "count" | "review") {
-    if (!ensureName()) return;
     if (view === "count") {
       // Begin where nobody has counted yet (others may be counting too).
       const free = rows.find(

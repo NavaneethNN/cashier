@@ -1,0 +1,39 @@
+import type { NextRequest } from "next/server";
+import { countersBySection } from "@/lib/allocation";
+import { renderAllocationPdf } from "@/lib/allocation-pdf";
+import { getSession } from "@/lib/auth/dal";
+import { canAllocate } from "@/lib/auth/token";
+import { getAllocation, getNames } from "@/lib/data/allocation";
+import { getSections } from "@/lib/data/sections";
+import { formatDate, isIsoDate } from "@/lib/dates";
+
+/** GET ?date=YYYY-MM-DD → the day's duty sheet as a PDF (admin and TLs). */
+export async function GET(request: NextRequest) {
+  const session = await getSession();
+  if (!session || !canAllocate(session.role)) return new Response("Forbidden", { status: 403 });
+
+  const date = request.nextUrl.searchParams.get("date");
+  if (!isIsoDate(date)) return new Response("Invalid date", { status: 400 });
+
+  const [allocation, sections] = await Promise.all([getAllocation(date), getSections()]);
+  if (!allocation) return new Response("No allocation for this date", { status: 404 });
+
+  const ids = new Set<string>();
+  for (const people of countersBySection(allocation.data).values()) for (const id of people) ids.add(id);
+  for (const d of allocation.data.duties) for (const id of d.userIds) ids.add(id);
+  const names = await getNames([...ids]);
+
+  const bytes = await renderAllocationPdf({
+    businessDate: date,
+    data: allocation.data,
+    sections: sections.map(({ id, slug, name }) => ({ id, slug, name })),
+    names,
+  });
+  const fileName = `${formatDate(date)} - ${(sections.find((s) => s.id === allocation.data.grid.sectionId)?.name ?? "Duty")} Duty Allocation.pdf`;
+  return new Response(new Blob([bytes as BlobPart], { type: "application/pdf" }), {
+    headers: {
+      "Content-Disposition": `attachment; filename="${fileName.replace(/[^\w .&-]/g, "")}"`,
+      "Cache-Control": "private, no-store",
+    },
+  });
+}

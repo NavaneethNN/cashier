@@ -1,0 +1,144 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Suspense } from "react";
+import { CalendarClock, ChevronRight, ClipboardList, Info } from "lucide-react";
+import { Brand } from "@/components/brand";
+import { LogoutButton } from "@/components/logout-button";
+import { StatusBadge } from "@/components/status-badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { countersBySection, dutiesOf } from "@/lib/allocation";
+import { getCountingSections, requireStaff } from "@/lib/auth/dal";
+import { dayStatus } from "@/lib/constants";
+import { getAllocation, getNames } from "@/lib/data/allocation";
+import { getEntrySummaries } from "@/lib/data/stock";
+import { formatDateLong, getBusinessDate } from "@/lib/dates";
+import { ChangePinButton } from "./change-pin";
+
+export const metadata: Metadata = { title: "My duties" };
+
+export default function StaffHomePage() {
+  return (
+    <Suspense fallback={<HomeSkeleton />}>
+      <StaffHome />
+    </Suspense>
+  );
+}
+
+async function StaffHome() {
+  const session = await requireStaff();
+  const today = getBusinessDate();
+  const [counting, allocation, entries] = await Promise.all([
+    getCountingSections(session.userId, today),
+    getAllocation(today),
+    getEntrySummaries(today, today),
+  ]);
+  const duties = allocation ? dutiesOf(allocation.data, session.userId) : [];
+  const teams = allocation ? countersBySection(allocation.data) : new Map<string, Set<string>>();
+  const mateIds = counting.flatMap((s) => [...(teams.get(s.id) ?? [])]).filter((id) => id !== session.userId);
+  const names = await getNames([...new Set(mateIds)]);
+  const isTL = session.role === "TL";
+
+  return (
+    <div className="flex flex-1 flex-col">
+      <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur supports-backdrop-filter:bg-background/70">
+        <div className="mx-auto flex h-16 max-w-3xl items-center justify-between gap-3 px-4">
+          <Brand />
+          <div className="flex items-center gap-2">
+            <ChangePinButton />
+            <LogoutButton iconOnly />
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-3xl flex-1 space-y-5 px-4 py-5 pb-16">
+        <div>
+          <p className="text-xs font-medium tracking-widest text-primary uppercase">{formatDateLong(today)}</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">Hi, {session.fullName.split(" ")[0]}</h1>
+          <p className="text-sm text-muted-foreground">
+            {isTL ? "Team Leader" : "Associate"} · Staff ID <span className="font-mono">{session.username}</span>
+          </p>
+        </div>
+
+        {isTL && (
+          <Link
+            href="/allocation"
+            className="flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/10 p-4 transition-colors hover:bg-primary/15"
+          >
+            <ClipboardList className="size-7 shrink-0 text-primary" />
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">Duty allocation</p>
+              <p className="text-sm text-muted-foreground">
+                {allocation ? "Today's allocation is ready — edit or download the PDF." : "Today's allocation is not done yet."}
+              </p>
+            </div>
+            <ChevronRight className="size-5 text-muted-foreground" />
+          </Link>
+        )}
+
+        <section className="space-y-2">
+          <h2 className="text-sm font-medium text-muted-foreground">Count stock</h2>
+          {counting.length === 0 ? (
+            <div className="flex items-start gap-3 rounded-2xl border border-dashed p-5">
+              <Info className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+              <div>
+                <p className="font-medium">You are not allocated to a counting section today.</p>
+                <p className="text-sm text-muted-foreground">
+                  {isTL ? "Add yourself to a section in the duty allocation to count it." : "Ask your TL to add you to today's duty allocation."}
+                </p>
+              </div>
+            </div>
+          ) : (
+            <ul className="grid gap-2">
+              {counting.map((s) => {
+                const entry = entries.find((e) => e.sectionId === s.id);
+                const mates = [...(teams.get(s.id) ?? [])].filter((id) => id !== session.userId).map((id) => names.get(id)).filter(Boolean);
+                return (
+                  <li key={s.id}>
+                    <Link
+                      href={`/staff/${s.slug}`}
+                      className="flex items-center gap-3 rounded-2xl border bg-card p-4 transition-colors hover:bg-muted/50"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-lg font-semibold">{s.name}</p>
+                        <p className="truncate text-sm text-muted-foreground">
+                          {mates.length ? `With ${mates.join(", ")}` : "Only you"}
+                        </p>
+                      </div>
+                      <StatusBadge status={dayStatus(entry)} />
+                      <ChevronRight className="size-5 shrink-0 text-muted-foreground" />
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        {duties.length > 0 && (
+          <section className="space-y-2">
+            <h2 className="text-sm font-medium text-muted-foreground">Your duties today</h2>
+            <ul className="divide-y rounded-2xl border bg-card">
+              {duties.map((d) => (
+                <li key={d} className="flex items-center gap-3 px-4 py-3 text-sm">
+                  <CalendarClock className="size-4 shrink-0 text-primary" />
+                  {d}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function HomeSkeleton() {
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-4 px-4 py-5">
+      <Skeleton className="h-10 w-40" />
+      <Skeleton className="h-16 w-full rounded-2xl" />
+      <Skeleton className="h-20 w-full rounded-2xl" />
+      <Skeleton className="h-20 w-full rounded-2xl" />
+    </div>
+  );
+}

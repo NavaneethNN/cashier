@@ -23,7 +23,7 @@ import { parseQuantity } from "@/lib/quantity";
 
 /*
  * Live, shared counting. Several staff can count one section at the same time
- * on different phones (same shared account):
+ * on different phones (everyone allocated to the section):
  *  - every count is saved to the server shortly after it is typed (batched),
  *    and every device polls for changes every few seconds while visible;
  *  - the product someone is counting in Automatic mode is "claimed", so other
@@ -52,7 +52,6 @@ type LiveApi = {
   commit: () => void;
   setFocus: (productId: string | null) => void;
   claim: (productId: string | null) => void;
-  setStaffName: (name: string) => void;
   /** Other people counting right now. */
   activeNames: string[];
 };
@@ -86,14 +85,19 @@ const display = (row: LiveRow | undefined) =>
     : String(row.quantity);
 
 export function LiveProvider({
+  sectionId,
   sectionSlug,
+  me,
   businessDate,
   stage,
   initial,
   pageEntry,
   children,
 }: {
+  sectionId: string;
   sectionSlug: string;
+  /** The signed-in person's name (shown on their counts). */
+  me: string;
   businessDate: string;
   /** The stage being counted on this page, or null when only watching for changes. */
   stage: LiveStage | null;
@@ -118,7 +122,7 @@ export function LiveProvider({
   const focus = useRef<string | null>(null);
   const claimRef = useRef<string | null>(null);
   const pendingClaim = useRef<string | null | undefined>(undefined);
-  const nameRef = useRef("");
+  const nameRef = useRef(me);
   const device = useRef<string>("");
   const inFlight = useRef(false);
   const again = useRef(false);
@@ -187,7 +191,7 @@ export function LiveProvider({
         body: JSON.stringify({
           businessDate,
           stage,
-          staffName: nameRef.current,
+          sectionId,
           device: device.current,
           changes,
           claim,
@@ -199,7 +203,8 @@ export function LiveProvider({
         window.location.href = "/api/auth/signed-out";
         return;
       }
-      if (res.status === 409) {
+      if (res.status === 409 || res.status === 403) {
+        // Day rolled over, or no longer allocated here: let the page decide.
         router.refresh();
         return;
       }
@@ -251,7 +256,7 @@ export function LiveProvider({
         void flushRef.current();
       }
     }
-  }, [stage, businessDate, router, persist]);
+  }, [stage, businessDate, sectionId, router, persist]);
 
   useEffect(() => {
     flushRef.current = flush;
@@ -397,13 +402,12 @@ export function LiveProvider({
       const since = new Date(Date.parse(cursor) - OVERLAP_MS).toISOString();
       try {
         const res = await fetch(
-          `/api/staff/live?date=${businessDate}${stage ? `&stage=${stage}` : ""}&since=${encodeURIComponent(since)}`,
+          `/api/staff/live?section=${sectionId}&date=${businessDate}${stage ? `&stage=${stage}` : ""}&since=${encodeURIComponent(since)}`,
           { cache: "no-store", signal: controller.signal },
         );
-        if (res.status === 401) {
-          // A route handler that clears the cookie: needs a full navigation.
-          // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-          window.location.href = "/api/auth/signed-out";
+        if (res.status === 401 || res.status === 403) {
+          // Signed out or no longer allocated here: the page redirects as needed.
+          router.refresh();
           return;
         }
         const data = (await res.json()) as LiveSnapshot | { rollover: true };
@@ -438,7 +442,7 @@ export function LiveProvider({
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", onVisible);
     };
-  }, [businessDate, stage, initial.now, router, applySnapshot, flush]);
+  }, [businessDate, sectionId, stage, initial.now, router, applySnapshot, flush]);
 
   // Keep the current claim alive; release it when leaving.
   useEffect(() => {
@@ -459,7 +463,7 @@ export function LiveProvider({
         body: JSON.stringify({
           businessDate,
           stage,
-          staffName: nameRef.current,
+          sectionId,
           device: device.current,
           changes: [],
           claim: null,
@@ -472,7 +476,7 @@ export function LiveProvider({
       window.removeEventListener("pagehide", release);
       release();
     };
-  }, [stage, businessDate, flush]);
+  }, [stage, businessDate, sectionId, flush]);
 
   const values = useMemo(() => {
     const out: Record<string, string> = {};
@@ -503,9 +507,6 @@ export function LiveProvider({
     },
     [flush],
   );
-  const setStaffName = useCallback((name: string) => {
-    nameRef.current = name.trim();
-  }, []);
 
   const api = useMemo<LiveApi>(
     () => ({
@@ -532,7 +533,6 @@ export function LiveProvider({
       commit,
       setFocus,
       claim,
-      setStaffName,
     }),
     [
       stage,
@@ -545,7 +545,6 @@ export function LiveProvider({
       commit,
       setFocus,
       claim,
-      setStaffName,
     ],
   );
 

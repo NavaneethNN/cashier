@@ -24,6 +24,11 @@ const LABELS: Record<string, string> = {
   PASSWORD_RESET: "Password reset",
   ACCOUNT_ACTIVATED: "Account enabled",
   ACCOUNT_DEACTIVATED: "Account disabled",
+  STAFF_CREATED: "Staff added",
+  STAFF_UPDATED: "Staff edited",
+  PIN_RESET: "PIN reset",
+  PIN_CHANGED: "PIN changed",
+  ALLOCATION_UPDATED: "Duty allocation",
 }
 
 export function auditLabel(action: string): string {
@@ -67,7 +72,14 @@ function summarize(row: AuditRow): string {
     case "PASSWORD_RESET":
     case "ACCOUNT_ACTIVATED":
     case "ACCOUNT_DEACTIVATED":
-      return String(n.username ?? "")
+    case "PIN_RESET":
+      return [n.fullName, n.username && `(${n.username})`].filter(Boolean).join(" ")
+    case "STAFF_CREATED":
+      return `${n.fullName} (${n.username}) · ${n.role === "TL" ? "TL" : "Associate"}`
+    case "STAFF_UPDATED":
+      return `${o.fullName} (${o.role === "TL" ? "TL" : "Associate"}) → ${n.fullName} (${n.role === "TL" ? "TL" : "Associate"})`
+    case "ALLOCATION_UPDATED":
+      return `For ${String(n.businessDate ?? "").split("-").reverse().join("-")}`
     default:
       return ""
   }
