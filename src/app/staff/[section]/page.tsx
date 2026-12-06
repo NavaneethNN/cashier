@@ -1,0 +1,191 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { CheckCircle2, PackageX } from "lucide-react";
+import { Brand } from "@/components/brand";
+import { LogoutButton } from "@/components/logout-button";
+import { StatusBadge, StepPill } from "@/components/status-badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { requireStaff } from "@/lib/auth/dal";
+import type { DayStatus } from "@/lib/constants";
+import { getCountableProducts } from "@/lib/data/products";
+import { getEntry, type Entry } from "@/lib/data/stock";
+import { formatDateLong, formatTime, getBusinessDate } from "@/lib/dates";
+import { formatQuantity, stockReduction } from "@/lib/quantity";
+import { CountForm } from "./count-form";
+
+export const metadata: Metadata = { title: "Stock count" };
+
+export default function StaffPage({ params }: PageProps<"/staff/[section]">) {
+  return (
+    <Suspense fallback={<StaffSkeleton />}>
+      <StaffDashboard params={params} />
+    </Suspense>
+  );
+}
+
+async function StaffDashboard({ params }: Pick<PageProps<"/staff/[section]">, "params">) {
+  const { section: slug } = await params;
+  const session = await requireStaff(slug);
+  const section = session.section;
+  const businessDate = getBusinessDate();
+  const [entry, products] = await Promise.all([getEntry(section.id, businessDate), getCountableProducts(section.id)]);
+
+  const status: DayStatus = entry ? (entry.status === "COMPLETED" ? "COMPLETED" : "OPENING_COMPLETED") : "PENDING";
+  const total = entry ? entry.items.length : products.length;
+
+  return (
+    <div className="flex flex-1 flex-col">
+      <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur supports-backdrop-filter:bg-background/70">
+        <div className="mx-auto flex h-16 max-w-3xl items-center justify-between gap-3 px-4">
+          <Brand />
+          <LogoutButton iconOnly />
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-3xl flex-1 space-y-5 px-4 py-5 pb-36">
+        <section className="rounded-2xl border bg-card p-4 sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-medium tracking-widest text-primary uppercase">{section.name} section</p>
+              <h1 className="mt-1 text-2xl font-semibold tracking-tight">{formatDateLong(businessDate)}</h1>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Signed in as <span className="font-medium text-foreground">{session.username}</span> (shared account)
+              </p>
+            </div>
+            <StatusBadge status={status} />
+          </div>
+          <div className="mt-4 grid gap-2 sm:grid-cols-2">
+            <StepInfo
+              label="Opening stock"
+              done={Boolean(entry)}
+              detail={entry ? `${entry.openingStaffName} · ${formatTime(entry.openingSubmittedAt)}` : `0 of ${total} counted`}
+            />
+            <StepInfo
+              label="Closing stock"
+              done={status === "COMPLETED"}
+              detail={
+                status === "COMPLETED"
+                  ? `${entry!.closingStaffName} · ${formatTime(entry!.closingSubmittedAt)}`
+                  : entry
+                    ? `0 of ${total} counted`
+                    : "After opening is submitted"
+              }
+            />
+          </div>
+        </section>
+
+        {status === "PENDING" &&
+          (products.length === 0 ? (
+            <EmptyProducts />
+          ) : (
+            <CountForm
+              mode="opening"
+              sectionSlug={section.slug}
+              businessDate={businessDate}
+              rows={products.map((p) => ({ productId: p.productId, productName: p.productName, unit: p.unit }))}
+            />
+          ))}
+
+        {status === "OPENING_COMPLETED" && entry && (
+          <CountForm
+            mode="closing"
+            sectionSlug={section.slug}
+            businessDate={businessDate}
+            rows={entry.items.map((i) => ({
+              productId: i.productId,
+              productName: i.productName,
+              unit: i.unit,
+              opening: i.opening,
+              adjustment: i.adjustment,
+            }))}
+          />
+        )}
+
+        {status === "COMPLETED" && entry && <CompletedSummary entry={entry} />}
+      </main>
+    </div>
+  );
+}
+
+function StepInfo({ label, done, detail }: { label: string; done: boolean; detail: string }) {
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-xl border bg-background/40 px-3 py-2.5">
+      <div className="min-w-0">
+        <p className="text-sm font-medium">{label}</p>
+        <p className="truncate text-xs text-muted-foreground">{detail}</p>
+      </div>
+      <StepPill done={done} label={done ? "Done" : "Pending"} />
+    </div>
+  );
+}
+
+function EmptyProducts() {
+  return (
+    <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-10 text-center">
+      <PackageX className="size-8 text-muted-foreground" />
+      <p className="font-medium">No products assigned yet</p>
+      <p className="text-sm text-muted-foreground">Ask the administrator to add products to this section.</p>
+    </div>
+  );
+}
+
+function CompletedSummary({ entry }: { entry: Entry }) {
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center gap-3 rounded-2xl border border-success/30 bg-success/10 p-4 text-success">
+        <CheckCircle2 className="size-6 shrink-0" />
+        <div>
+          <p className="font-medium">Today&apos;s stock count is complete.</p>
+          <p className="text-sm opacity-80">Counts are locked. Contact the administrator if a correction is needed.</p>
+        </div>
+      </div>
+      <div className="overflow-hidden rounded-2xl border bg-card">
+        <table className="w-full text-sm">
+          <thead className="bg-muted/50 text-xs text-muted-foreground">
+            <tr>
+              <th className="px-3 py-2.5 text-left font-medium">Product</th>
+              <th className="px-3 py-2.5 text-right font-medium">Opening</th>
+              <th className="px-3 py-2.5 text-right font-medium">Closing</th>
+              <th className="px-3 py-2.5 text-right font-medium">Sale / Reduction</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {entry.items.map((item) => (
+              <tr key={item.id}>
+                <td className="px-3 py-2.5">
+                  <p className="font-medium">{item.productName}</p>
+                  <p className="text-xs text-muted-foreground">{item.unit}</p>
+                </td>
+                <td className="px-3 py-2.5 text-right tabular-nums">
+                  {formatQuantity(item.opening)}
+                  {item.adjustment !== 0 && (
+                    <span className="block text-xs text-muted-foreground">
+                      {item.adjustment > 0 ? "+" : ""}
+                      {formatQuantity(item.adjustment)} adj.
+                    </span>
+                  )}
+                </td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{formatQuantity(item.closing)}</td>
+                <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-primary">
+                  {item.closing === null ? "—" : formatQuantity(stockReduction(item.opening, item.closing, item.adjustment))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function StaffSkeleton() {
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-4 px-4 py-5">
+      <Skeleton className="h-10 w-40" />
+      <Skeleton className="h-40 w-full rounded-2xl" />
+      {Array.from({ length: 6 }, (_, i) => (
+        <Skeleton key={i} className="h-16 w-full rounded-xl" />
+      ))}
+    </div>
+  );
+}

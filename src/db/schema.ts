@@ -1,0 +1,234 @@
+import { relations, sql } from "drizzle-orm";
+import {
+  boolean,
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  varchar,
+} from "drizzle-orm/pg-core";
+
+/* ------------------------------------------------------------------ */
+/* Enums                                                               */
+/* ------------------------------------------------------------------ */
+
+export const userRole = pgEnum("user_role", ["ADMIN", "STAFF"]);
+
+export const stockEntryStatus = pgEnum("stock_entry_status", [
+  "PENDING",
+  "OPENING_COMPLETED",
+  "COMPLETED",
+]);
+
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+};
+
+/** Quantities support fractional units (kg, litres) with 3 decimal places. */
+const quantity = (name: string) => numeric(name, { precision: 12, scale: 3 });
+
+/* ------------------------------------------------------------------ */
+/* Sections & accounts                                                 */
+/* ------------------------------------------------------------------ */
+
+export const sections = pgTable("sections", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: varchar("name", { length: 50 }).notNull().unique(),
+  slug: varchar("slug", { length: 50 }).notNull().unique(),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    username: varchar("username", { length: 50 }).notNull().unique(),
+    passwordHash: text("password_hash").notNull(),
+    role: userRole("role").notNull(),
+    sectionId: uuid("section_id").references(() => sections.id, { onDelete: "restrict" }),
+    isActive: boolean("is_active").notNull().default(true),
+    passwordChangedAt: timestamp("password_changed_at", { withTimezone: true }).notNull().defaultNow(),
+    ...timestamps,
+  },
+  (t) => [
+    // One shared account per section; admin has no section.
+    uniqueIndex("users_section_id_unique").on(t.sectionId),
+    check(
+      "users_role_section_check",
+      sql`(${t.role} = 'ADMIN' AND ${t.sectionId} IS NULL) OR (${t.role} = 'STAFF' AND ${t.sectionId} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/** Server-side sessions. The cookie carries a signed reference to `id`. */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: varchar("id", { length: 64 }).primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("sessions_user_id_idx").on(t.userId), index("sessions_expires_at_idx").on(t.expiresAt)],
+);
+
+/** Fixed-window login throttling, keyed by IP + username. */
+export const loginAttempts = pgTable("login_attempts", {
+  key: varchar("key", { length: 200 }).primaryKey(),
+  attempts: integer("attempts").notNull().default(0),
+  windowStart: timestamp("window_start", { withTimezone: true }).notNull().defaultNow(),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }),
+});
+
+/* ------------------------------------------------------------------ */
+/* Products                                                            */
+/* ------------------------------------------------------------------ */
+
+export const products = pgTable(
+  "products",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    productName: varchar("product_name", { length: 120 }).notNull(),
+    unit: varchar("unit", { length: 30 }).notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("products_name_unique").on(sql`lower(${t.productName})`)],
+);
+
+/** Section ⇄ product assignment with an independent, admin-defined display order. */
+export const sectionProducts = pgTable(
+  "section_products",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sectionId: uuid("section_id")
+      .notNull()
+      .references(() => sections.id, { onDelete: "restrict" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    displayOrder: integer("display_order").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("section_products_section_product_unique").on(t.sectionId, t.productId),
+    index("section_products_order_idx").on(t.sectionId, t.displayOrder),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
+/* Stock counts                                                        */
+/* ------------------------------------------------------------------ */
+
+export const stockEntries = pgTable(
+  "stock_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sectionId: uuid("section_id")
+      .notNull()
+      .references(() => sections.id, { onDelete: "restrict" }),
+    /** Business date in Asia/Kolkata (see src/lib/dates.ts). */
+    businessDate: date("business_date", { mode: "string" }).notNull(),
+    status: stockEntryStatus("status").notNull().default("PENDING"),
+    openingStaffName: varchar("opening_staff_name", { length: 80 }),
+    closingStaffName: varchar("closing_staff_name", { length: 80 }),
+    openingSubmittedAt: timestamp("opening_submitted_at", { withTimezone: true }),
+    closingSubmittedAt: timestamp("closing_submitted_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("stock_entries_section_date_unique").on(t.sectionId, t.businessDate),
+    index("stock_entries_date_idx").on(t.businessDate),
+  ],
+);
+
+/**
+ * One row per product counted. Product name, unit and display order are
+ * snapshotted at opening time so later catalogue edits never rewrite history.
+ * `adjustment_quantity` is an admin-authorised change (e.g. stock received)
+ * between opening and closing; reduction = opening + adjustment − closing.
+ */
+export const stockEntryItems = pgTable(
+  "stock_entry_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    stockEntryId: uuid("stock_entry_id")
+      .notNull()
+      .references(() => stockEntries.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    productName: varchar("product_name", { length: 120 }).notNull(),
+    unit: varchar("unit", { length: 30 }).notNull(),
+    displayOrder: integer("display_order").notNull(),
+    openingQuantity: quantity("opening_quantity").notNull(),
+    adjustmentQuantity: quantity("adjustment_quantity").notNull().default("0"),
+    closingQuantity: quantity("closing_quantity"),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("stock_entry_items_entry_product_unique").on(t.stockEntryId, t.productId),
+    index("stock_entry_items_product_idx").on(t.productId),
+    check("stock_entry_items_opening_nonneg", sql`${t.openingQuantity} >= 0`),
+    check("stock_entry_items_closing_nonneg", sql`${t.closingQuantity} IS NULL OR ${t.closingQuantity} >= 0`),
+    check("stock_entry_items_available_nonneg", sql`${t.openingQuantity} + ${t.adjustmentQuantity} >= 0`),
+    check(
+      "stock_entry_items_closing_le_available",
+      sql`${t.closingQuantity} IS NULL OR ${t.closingQuantity} <= ${t.openingQuantity} + ${t.adjustmentQuantity}`,
+    ),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
+/* Audit                                                               */
+/* ------------------------------------------------------------------ */
+
+export const auditLogs = pgTable(
+  "audit_logs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    action: varchar("action", { length: 60 }).notNull(),
+    entityType: varchar("entity_type", { length: 40 }).notNull(),
+    entityId: text("entity_id"),
+    oldValue: jsonb("old_value"),
+    newValue: jsonb("new_value"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("audit_logs_created_at_idx").on(t.createdAt.desc()),
+    index("audit_logs_entity_idx").on(t.entityType, t.entityId),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
+/* Relations (for relational queries)                                  */
+/* ------------------------------------------------------------------ */
+
+export const stockEntriesRelations = relations(stockEntries, ({ many, one }) => ({
+  items: many(stockEntryItems),
+  section: one(sections, { fields: [stockEntries.sectionId], references: [sections.id] }),
+}));
+
+export const stockEntryItemsRelations = relations(stockEntryItems, ({ one }) => ({
+  entry: one(stockEntries, { fields: [stockEntryItems.stockEntryId], references: [stockEntries.id] }),
+}));
+
+export type Role = (typeof userRole.enumValues)[number];
+export type StockEntryStatus = (typeof stockEntryStatus.enumValues)[number];

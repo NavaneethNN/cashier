@@ -1,0 +1,38 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { available, formatQuantity, parseAdjustment, parseQuantity, sameQuantity, stockReduction } from "../src/lib/quantity.ts";
+
+test("parseQuantity accepts zero, integers and up to 3 decimals", () => {
+  assert.deepEqual(parseQuantity("0"), { ok: true, value: 0 });
+  assert.deepEqual(parseQuantity(" 100 "), { ok: true, value: 100 });
+  assert.deepEqual(parseQuantity("2.125"), { ok: true, value: 2.125 });
+});
+
+test("parseQuantity rejects negatives, blanks, junk and >3 decimals", () => {
+  assert.equal(parseQuantity("-1").ok, false);
+  assert.equal(parseQuantity("").ok, false);
+  assert.equal(parseQuantity("abc").ok, false);
+  assert.equal(parseQuantity("1e3").ok, false);
+  assert.equal(parseQuantity("1.2345").ok, false);
+  assert.equal(parseQuantity("9999999999").ok, false);
+  assert.equal(parseQuantity(undefined).ok, false);
+});
+
+test("parseAdjustment allows negatives", () => {
+  assert.deepEqual(parseAdjustment("-5"), { ok: true, value: -5 });
+});
+
+test("stock reduction = opening + adjustment - closing, without float drift", () => {
+  assert.equal(stockReduction(100, 75), 25);
+  assert.equal(stockReduction(50, 35), 15);
+  assert.equal(stockReduction(0.3, 0.1), 0.2);
+  assert.equal(stockReduction(10, 12, 5), 3);
+  assert.equal(available(1.1, 2.2), 3.3);
+  assert.ok(sameQuantity(0.1 + 0.2, 0.3));
+});
+
+test("formatQuantity trims trailing zeros", () => {
+  assert.equal(formatQuantity("75.000"), "75");
+  assert.equal(formatQuantity("2.500"), "2.5");
+  assert.equal(formatQuantity(null), "—");
+});

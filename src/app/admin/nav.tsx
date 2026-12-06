@@ -1,0 +1,93 @@
+"use client";
+
+import Link from "next/link";
+import { useSelectedLayoutSegment } from "next/navigation";
+import { Suspense } from "react";
+import { Activity, BarChart3, Boxes, LayoutDashboard, LayoutGrid, ScrollText, Settings } from "lucide-react";
+import { cn } from "cn";
+
+/** `segment` is the first path segment under /admin (null for the dashboard). */
+export const ADMIN_NAV = [
+  { href: "/admin", segment: null, label: "Dashboard", icon: LayoutDashboard },
+  { href: "/admin/products", segment: "products", label: "Products", icon: Boxes },
+  { href: "/admin/sections", segment: "sections", label: "Sections", icon: LayoutGrid },
+  { href: "/admin/reports", segment: "reports", label: "Stock Reports", icon: BarChart3 },
+  { href: "/admin/activity", segment: "activity", label: "Staff Activity", icon: Activity },
+  { href: "/admin/audit", segment: "audit", label: "Audit Logs", icon: ScrollText },
+  { href: "/admin/settings", segment: "settings", label: "Account Settings", icon: Settings },
+] as const;
+
+type Current = string | null | undefined;
+
+/**
+ * The active highlight depends on the URL, which is runtime data on dynamic
+ * routes, so the links render in the static shell and the highlight streams in.
+ */
+export function SidebarNav() {
+  return (
+    <Suspense fallback={<SidebarLinks current={undefined} />}>
+      <WithSegment render={(current) => <SidebarLinks current={current} />} />
+    </Suspense>
+  );
+}
+
+export function MobileNav() {
+  return (
+    <Suspense fallback={<MobileLinks current={undefined} />}>
+      <WithSegment render={(current) => <MobileLinks current={current} />} />
+    </Suspense>
+  );
+}
+
+function WithSegment({ render }: { render: (current: Current) => React.ReactNode }) {
+  return render(useSelectedLayoutSegment());
+}
+
+function SidebarLinks({ current }: { current: Current }) {
+  return (
+    <nav className="grid gap-1" aria-label="Admin">
+      {ADMIN_NAV.map(({ href, segment, label, icon: Icon }) => {
+        const active = current === segment;
+        return (
+          <Link
+            key={href}
+            href={href}
+            aria-current={active ? "page" : undefined}
+            className={cn(
+              "flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm transition-colors",
+              active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
+            )}
+          >
+            <Icon className={cn("size-4", active && "text-primary")} />
+            {label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** Horizontal, scrollable nav for small screens. */
+function MobileLinks({ current }: { current: Current }) {
+  return (
+    <nav className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-2 [scrollbar-width:none]" aria-label="Admin">
+      {ADMIN_NAV.map(({ href, segment, label, icon: Icon }) => {
+        const active = current === segment;
+        return (
+          <Link
+            key={href}
+            href={href}
+            aria-current={active ? "page" : undefined}
+            className={cn(
+              "flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs whitespace-nowrap",
+              active ? "border-primary/40 bg-primary/10 text-primary" : "text-muted-foreground",
+            )}
+          >
+            <Icon className="size-3.5" />
+            {label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}

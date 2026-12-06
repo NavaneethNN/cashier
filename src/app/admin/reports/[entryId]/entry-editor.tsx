@@ -1,0 +1,226 @@
+"use client";
+
+import { useState } from "react";
+import { Loader2, PencilLine, Save, X } from "lucide-react";
+import { cn } from "cn";
+import { correctStockEntry } from "@/actions/admin-stock";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Field } from "@/components/field";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { useAction } from "@/hooks/use-action";
+import type { StockEntryStatus } from "@/db/schema";
+import { REASON_MAX, STAFF_NAME_MAX } from "@/lib/constants";
+import { formatQuantity, parseAdjustment, parseQuantity, stockReduction } from "@/lib/quantity";
+
+type Item = { id: string; productName: string; unit: string; opening: number; adjustment: number; closing: number | null };
+type EntryView = {
+  id: string;
+  status: StockEntryStatus;
+  version: string;
+  openingStaffName: string;
+  closingStaffName: string;
+  items: Item[];
+};
+type Draft = { opening: string; adjustment: string; closing: string };
+
+const toText = (n: number | null) => (n === null ? "" : String(n));
+
+export function EntryEditor({ entry }: { entry: EntryView }) {
+  const [editing, setEditing] = useState(false);
+  return editing ? (
+    <Editor entry={entry} onDone={() => setEditing(false)} />
+  ) : (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">Products</h2>
+        <Button variant="outline" size="lg" onClick={() => setEditing(true)}>
+          <PencilLine /> {entry.status === "COMPLETED" ? "Correct count" : "Correct / complete count"}
+        </Button>
+      </div>
+      <div className="overflow-x-auto rounded-2xl border bg-card">
+        <table className="w-full min-w-[640px] text-sm">
+          <thead className="text-xs text-muted-foreground">
+            <tr className="border-b">
+              <th className="px-4 py-2.5 text-left font-medium">#</th>
+              <th className="px-4 py-2.5 text-left font-medium">Product</th>
+              <th className="px-4 py-2.5 text-right font-medium">Opening</th>
+              <th className="px-4 py-2.5 text-right font-medium">Adjustment</th>
+              <th className="px-4 py-2.5 text-right font-medium">Closing</th>
+              <th className="px-4 py-2.5 text-right font-medium">Sale / Reduction</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {entry.items.map((item, i) => (
+              <tr key={item.id}>
+                <td className="px-4 py-2.5 text-muted-foreground tabular-nums">{i + 1}</td>
+                <td className="px-4 py-2.5">
+                  <span className="font-medium">{item.productName}</span>{" "}
+                  <span className="text-xs text-muted-foreground">({item.unit})</span>
+                </td>
+                <td className="px-4 py-2.5 text-right tabular-nums">{formatQuantity(item.opening)}</td>
+                <td className="px-4 py-2.5 text-right tabular-nums text-muted-foreground">
+                  {item.adjustment === 0 ? "—" : `${item.adjustment > 0 ? "+" : ""}${formatQuantity(item.adjustment)}`}
+                </td>
+                <td className="px-4 py-2.5 text-right font-medium tabular-nums">
+                  {item.closing === null ? <span className="text-warning">Pending</span> : formatQuantity(item.closing)}
+                </td>
+                <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-primary">
+                  {item.closing === null ? "—" : formatQuantity(stockReduction(item.opening, item.closing, item.adjustment))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Sale / reduction = opening + adjustment − closing. Adjustments are admin-authorised changes such as stock received
+        during the day (+) or wastage (−).
+      </p>
+    </div>
+  );
+}
+
+function Editor({ entry, onDone }: { entry: EntryView; onDone: () => void }) {
+  const [drafts, setDrafts] = useState<Record<string, Draft>>(() =>
+    Object.fromEntries(
+      entry.items.map((i) => [i.id, { opening: toText(i.opening), adjustment: toText(i.adjustment), closing: toText(i.closing) }]),
+    ),
+  );
+  const [openingStaffName, setOpeningName] = useState(entry.openingStaffName);
+  const [closingStaffName, setClosingName] = useState(entry.closingStaffName);
+  const [reason, setReason] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const action = useAction(correctStockEntry);
+  const errors = action.fieldErrors;
+  const completing = entry.status === "OPENING_COMPLETED";
+
+  const set = (id: string, field: keyof Draft, value: string) =>
+    setDrafts((d) => ({ ...d, [id]: { ...d[id], [field]: value } }));
+
+  async function save() {
+    const ok = await action.run({
+      entryId: entry.id,
+      version: entry.version,
+      openingStaffName,
+      closingStaffName,
+      reason,
+      items: entry.items.map((i) => ({ itemId: i.id, ...drafts[i.id] })),
+    });
+    setConfirming(false);
+    if (ok) onDone();
+  }
+
+  const numberInput = (id: string, field: keyof Draft, label: string) => (
+    <Input
+      type="number"
+      inputMode="decimal"
+      step="any"
+      value={drafts[id][field]}
+      onChange={(e) => set(id, field, e.target.value)}
+      onWheel={(e) => e.currentTarget.blur()}
+      aria-label={label}
+      aria-invalid={Boolean(errors[`${id}.${field}`])}
+      title={errors[`${id}.${field}`]}
+      className="h-9 w-24 text-right tabular-nums"
+      placeholder={field === "closing" ? "—" : "0"}
+    />
+  );
+
+  return (
+    <section className="space-y-4 rounded-2xl border border-primary/30 bg-card p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-semibold">Correct stock count</h2>
+          <p className="text-sm text-muted-foreground">
+            {completing
+              ? "Fix opening values, record adjustments, or enter closing quantities for every product to complete this count."
+              : "Fix any value or name. Every change is recorded in the audit log with your reason."}
+          </p>
+        </div>
+        <Button variant="ghost" size="lg" onClick={onDone} disabled={action.pending}>
+          <X /> Cancel
+        </Button>
+      </div>
+
+      {errors.form && <p className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{errors.form}</p>}
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Opening counted by" error={errors.openingStaffName}>
+          <Input value={openingStaffName} onChange={(e) => setOpeningName(e.target.value)} maxLength={STAFF_NAME_MAX} className="h-10" />
+        </Field>
+        <Field label="Closing counted by" error={errors.closingStaffName} hint={completing ? "Required when completing the count" : undefined}>
+          <Input value={closingStaffName} onChange={(e) => setClosingName(e.target.value)} maxLength={STAFF_NAME_MAX} className="h-10" />
+        </Field>
+      </div>
+
+      <div className="overflow-x-auto rounded-xl border">
+        <table className="w-full min-w-[720px] text-sm">
+          <thead className="text-xs text-muted-foreground">
+            <tr className="border-b">
+              <th className="px-3 py-2 text-left font-medium">Product</th>
+              <th className="px-3 py-2 text-right font-medium">Opening</th>
+              <th className="px-3 py-2 text-right font-medium">Adjustment (±)</th>
+              <th className="px-3 py-2 text-right font-medium">Closing</th>
+              <th className="px-3 py-2 text-right font-medium">Reduction</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {entry.items.map((item) => {
+              const d = drafts[item.id];
+              const o = parseQuantity(d.opening);
+              const a = parseAdjustment(d.adjustment === "" ? "0" : d.adjustment);
+              const c = parseQuantity(d.closing);
+              const reduction = o.ok && a.ok && c.ok ? stockReduction(o.value, c.value, a.value) : null;
+              const rowError = errors[`${item.id}.opening`] ?? errors[`${item.id}.adjustment`] ?? errors[`${item.id}.closing`];
+              return (
+                <tr key={item.id} className={cn(rowError && "bg-destructive/5")}>
+                  <td className="px-3 py-2">
+                    <span className="font-medium">{item.productName}</span>{" "}
+                    <span className="text-xs text-muted-foreground">({item.unit})</span>
+                    {rowError && <span className="block text-xs text-destructive">{rowError}</span>}
+                  </td>
+                  <td className="px-3 py-2">
+                    <div className="flex justify-end">{numberInput(item.id, "opening", `Opening for ${item.productName}`)}</div>
+                  </td>
+                  <td className="px-3 py-2">
+                    <div className="flex justify-end">{numberInput(item.id, "adjustment", `Adjustment for ${item.productName}`)}</div>
+                  </td>
+                  <td className="px-3 py-2">
+                    <div className="flex justify-end">{numberInput(item.id, "closing", `Closing for ${item.productName}`)}</div>
+                  </td>
+                  <td className={cn("px-3 py-2 text-right font-semibold tabular-nums", reduction !== null && reduction < 0 ? "text-destructive" : "text-primary")}>
+                    {reduction === null ? "—" : formatQuantity(reduction)}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <Field label="Reason for correction" error={errors.reason} hint="Required. Saved in the audit log.">
+        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={REASON_MAX} placeholder="e.g. Recount after delivery of 24 bottles" />
+      </Field>
+
+      <div className="flex justify-end">
+        <Button size="lg" disabled={action.pending || !reason.trim()} onClick={() => setConfirming(true)}>
+          <Save /> Save correction
+        </Button>
+      </div>
+
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title="Save this correction?"
+        description="The previous values and your reason will be kept in the audit log."
+        confirmLabel="Save correction"
+        pending={action.pending}
+        onConfirm={save}
+      >
+        {action.pending && <Loader2 className="mx-auto animate-spin" />}
+      </ConfirmDialog>
+    </section>
+  );
+}

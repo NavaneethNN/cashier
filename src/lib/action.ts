@@ -1,0 +1,71 @@
+import "server-only";
+import { unstable_rethrow } from "next/navigation";
+import { AuthorizationError } from "./auth/dal";
+
+export type FieldErrors = Record<string, string>;
+
+export type ActionResult<T = void> =
+  | { ok: true; message?: string; data?: T }
+  | { ok: false; error: string; fieldErrors?: FieldErrors };
+
+/** An expected, user-facing failure (validation, business rule). */
+export class UserError extends Error {
+  constructor(
+    message: string,
+    readonly fieldErrors?: FieldErrors,
+  ) {
+    super(message);
+    this.name = "UserError";
+  }
+}
+
+const PG_MESSAGES: Record<string, string> = {
+  "23505": "That record already exists.",
+  "23503": "A related record is missing or still in use.",
+  "23514": "A value breaks a data rule (e.g. closing above available stock).",
+};
+
+/** Friendly messages for specific constraints, which are the source of truth for these rules. */
+const CONSTRAINT_MESSAGES: Record<string, UserError> = {
+  products_name_unique: new UserError("A product with this name already exists.", { productName: "Name already in use" }),
+  stock_entries_section_date_unique: new UserError("Opening stock has already been submitted for today."),
+  stock_entry_items_closing_le_available: new UserError(
+    "A closing quantity is higher than the available stock. Reload the page and check the values.",
+  ),
+};
+
+function pgError(error: unknown): { code?: string; constraint?: string } {
+  for (let e: unknown = error, depth = 0; e && depth < 4; e = (e as { cause?: unknown }).cause, depth++) {
+    const { code, constraint } = e as { code?: unknown; constraint?: unknown };
+    if (typeof code === "string" && /^\d{5}$/.test(code)) {
+      return { code, constraint: typeof constraint === "string" ? constraint : undefined };
+    }
+  }
+  return {};
+}
+
+/**
+ * Wraps a server action body: expected errors become `{ ok: false }`,
+ * framework control flow (redirect/notFound) is rethrown, and anything
+ * unexpected is logged server-side without leaking details to the browser.
+ */
+export async function runAction<T>(fn: () => Promise<ActionResult<T>>): Promise<ActionResult<T>> {
+  try {
+    return await fn();
+  } catch (error) {
+    unstable_rethrow(error);
+    if (error instanceof UserError) return { ok: false, error: error.message, fieldErrors: error.fieldErrors };
+    if (error instanceof AuthorizationError) return { ok: false, error: error.message };
+    const { code, constraint } = pgError(error);
+    const known = constraint ? CONSTRAINT_MESSAGES[constraint] : undefined;
+    if (known) return { ok: false, error: known.message, fieldErrors: known.fieldErrors };
+    if (code && PG_MESSAGES[code]) return { ok: false, error: PG_MESSAGES[code] };
+    console.error("[action] unexpected error", error);
+    return { ok: false, error: "Something went wrong. Please try again." };
+  }
+}
+
+/** FormData / unknown → trimmed string. */
+export function str(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}

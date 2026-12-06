@@ -1,0 +1,179 @@
+import "server-only";
+import { and, asc, between, count, desc, eq, ilike, inArray, or } from "drizzle-orm";
+import { db } from "@/db";
+import { sections, stockEntries, stockEntryItems, type StockEntryStatus } from "@/db/schema";
+import { toNumber } from "@/lib/quantity";
+
+export type EntryItem = {
+  id: string;
+  productId: string;
+  productName: string;
+  unit: string;
+  displayOrder: number;
+  opening: number;
+  adjustment: number;
+  closing: number | null;
+};
+
+export type Entry = {
+  id: string;
+  sectionId: string;
+  businessDate: string;
+  status: StockEntryStatus;
+  openingStaffName: string | null;
+  closingStaffName: string | null;
+  openingSubmittedAt: Date | null;
+  closingSubmittedAt: Date | null;
+  updatedAt: Date;
+  items: EntryItem[];
+};
+
+type ItemRow = typeof stockEntryItems.$inferSelect;
+type EntryRow = typeof stockEntries.$inferSelect & { items: ItemRow[] };
+
+const itemOrder = [asc(stockEntryItems.displayOrder), asc(stockEntryItems.productName)];
+
+function mapEntry(row: EntryRow): Entry {
+  return {
+    id: row.id,
+    sectionId: row.sectionId,
+    businessDate: row.businessDate,
+    status: row.status,
+    openingStaffName: row.openingStaffName,
+    closingStaffName: row.closingStaffName,
+    openingSubmittedAt: row.openingSubmittedAt,
+    closingSubmittedAt: row.closingSubmittedAt,
+    updatedAt: row.updatedAt,
+    items: row.items.map((i) => ({
+      id: i.id,
+      productId: i.productId,
+      productName: i.productName,
+      unit: i.unit,
+      displayOrder: i.displayOrder,
+      opening: toNumber(i.openingQuantity) ?? 0,
+      adjustment: toNumber(i.adjustmentQuantity) ?? 0,
+      closing: toNumber(i.closingQuantity),
+    })),
+  };
+}
+
+/** A section's count for one business date, with items in counted order. */
+export async function getEntry(sectionId: string, businessDate: string): Promise<Entry | null> {
+  const row = await db.query.stockEntries.findFirst({
+    where: and(eq(stockEntries.sectionId, sectionId), eq(stockEntries.businessDate, businessDate)),
+    with: { items: { orderBy: itemOrder } },
+  });
+  return row ? mapEntry(row) : null;
+}
+
+export async function getEntryById(id: string): Promise<Entry | null> {
+  const row = await db.query.stockEntries.findFirst({
+    where: eq(stockEntries.id, id),
+    with: { items: { orderBy: itemOrder } },
+  });
+  return row ? mapEntry(row) : null;
+}
+
+/** Full entries (with items) for a date range, optionally limited to some sections. */
+export async function getEntriesWithItems(from: string, to: string, sectionIds?: string[]): Promise<Entry[]> {
+  const rows = await db.query.stockEntries.findMany({
+    where: and(
+      between(stockEntries.businessDate, from, to),
+      sectionIds ? inArray(stockEntries.sectionId, sectionIds) : undefined,
+    ),
+    with: { items: { orderBy: itemOrder } },
+    orderBy: [asc(stockEntries.businessDate)],
+  });
+  return rows.map(mapEntry);
+}
+
+export type EntrySummary = {
+  id: string;
+  sectionId: string;
+  businessDate: string;
+  status: StockEntryStatus;
+  openingStaffName: string | null;
+  closingStaffName: string | null;
+  openingSubmittedAt: Date | null;
+  closingSubmittedAt: Date | null;
+  itemCount: number;
+  closedCount: number;
+};
+
+/** Lightweight per-entry summaries (no item rows) for dashboards and report lists. */
+export async function getEntrySummaries(from: string, to: string, sectionId?: string): Promise<EntrySummary[]> {
+  return db
+    .select({
+      id: stockEntries.id,
+      sectionId: stockEntries.sectionId,
+      businessDate: stockEntries.businessDate,
+      status: stockEntries.status,
+      openingStaffName: stockEntries.openingStaffName,
+      closingStaffName: stockEntries.closingStaffName,
+      openingSubmittedAt: stockEntries.openingSubmittedAt,
+      closingSubmittedAt: stockEntries.closingSubmittedAt,
+      itemCount: count(stockEntryItems.id),
+      closedCount: count(stockEntryItems.closingQuantity),
+    })
+    .from(stockEntries)
+    .leftJoin(stockEntryItems, eq(stockEntryItems.stockEntryId, stockEntries.id))
+    .where(
+      and(
+        between(stockEntries.businessDate, from, to),
+        sectionId ? eq(stockEntries.sectionId, sectionId) : undefined,
+      ),
+    )
+    .groupBy(stockEntries.id)
+    .orderBy(desc(stockEntries.businessDate));
+}
+
+export type ActivityRow = {
+  entryId: string;
+  businessDate: string;
+  sectionName: string;
+  kind: "Opening" | "Closing";
+  staffName: string;
+  submittedAt: Date;
+};
+
+/** Every opening/closing submission in a range, newest first, as a flat activity feed. */
+export async function getStaffActivity(
+  from: string,
+  to: string,
+  opts: { sectionId?: string; staffName?: string } = {},
+): Promise<ActivityRow[]> {
+  const name = opts.staffName ? `%${opts.staffName.replace(/[%_\\]/g, "\\$&")}%` : null;
+  const rows = await db
+    .select({
+      entryId: stockEntries.id,
+      businessDate: stockEntries.businessDate,
+      sectionName: sections.name,
+      openingStaffName: stockEntries.openingStaffName,
+      closingStaffName: stockEntries.closingStaffName,
+      openingSubmittedAt: stockEntries.openingSubmittedAt,
+      closingSubmittedAt: stockEntries.closingSubmittedAt,
+    })
+    .from(stockEntries)
+    .innerJoin(sections, eq(sections.id, stockEntries.sectionId))
+    .where(
+      and(
+        between(stockEntries.businessDate, from, to),
+        opts.sectionId ? eq(stockEntries.sectionId, opts.sectionId) : undefined,
+        name ? or(ilike(stockEntries.openingStaffName, name), ilike(stockEntries.closingStaffName, name)) : undefined,
+      ),
+    )
+    .orderBy(desc(stockEntries.businessDate));
+
+  const needle = opts.staffName?.toLowerCase();
+  const feed: ActivityRow[] = [];
+  for (const r of rows) {
+    const base = { entryId: r.entryId, businessDate: r.businessDate, sectionName: r.sectionName };
+    if (r.openingStaffName && r.openingSubmittedAt && (!needle || r.openingStaffName.toLowerCase().includes(needle))) {
+      feed.push({ ...base, kind: "Opening", staffName: r.openingStaffName, submittedAt: r.openingSubmittedAt });
+    }
+    if (r.closingStaffName && r.closingSubmittedAt && (!needle || r.closingStaffName.toLowerCase().includes(needle))) {
+      feed.push({ ...base, kind: "Closing", staffName: r.closingStaffName, submittedAt: r.closingSubmittedAt });
+    }
+  }
+  return feed.sort((a, b) => b.submittedAt.getTime() - a.submittedAt.getTime());
+}

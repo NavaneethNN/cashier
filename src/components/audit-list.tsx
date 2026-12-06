@@ -1,0 +1,109 @@
+import { Badge } from "@/components/ui/badge"
+import type { AuditRow } from "@/lib/data/audit"
+import { formatDateTime } from "@/lib/dates"
+
+const LABELS: Record<string, string> = {
+  LOGIN: "Signed in",
+  LOGOUT: "Signed out",
+  PRODUCT_CREATED: "Product created",
+  PRODUCT_UPDATED: "Product edited",
+  PRODUCT_ACTIVATED: "Product activated",
+  PRODUCT_DEACTIVATED: "Product deactivated",
+  PRODUCT_ASSIGNED: "Product assigned",
+  PRODUCT_UNASSIGNED: "Product removed from section",
+  PRODUCTS_REORDERED: "Products reordered",
+  OPENING_SUBMITTED: "Opening submitted",
+  CLOSING_SUBMITTED: "Closing submitted",
+  STOCK_CORRECTED: "Stock corrected",
+  SECTION_UPDATED: "Section updated",
+  PASSWORD_CHANGED: "Password changed",
+  PASSWORD_RESET: "Password reset",
+  ACCOUNT_ACTIVATED: "Account enabled",
+  ACCOUNT_DEACTIVATED: "Account disabled",
+}
+
+export function auditLabel(action: string): string {
+  return LABELS[action] ?? action
+}
+
+type Json = Record<string, unknown> | null
+
+/** A one-line human summary of an audit event. */
+function summarize(row: AuditRow): string {
+  const n = (row.newValue ?? {}) as Json & Record<string, unknown>
+  const o = (row.oldValue ?? {}) as Json & Record<string, unknown>
+  switch (row.action) {
+    case "PRODUCT_CREATED":
+      return `${n.productName} (${n.unit})`
+    case "PRODUCT_UPDATED":
+      return `${o.productName} (${o.unit}) → ${n.productName} (${n.unit})`
+    case "PRODUCT_ACTIVATED":
+    case "PRODUCT_DEACTIVATED":
+      return String(n.product ?? "")
+    case "PRODUCT_ASSIGNED":
+      return `${n.product} → ${n.section}${n.position && n.position !== "end" ? ` (position ${n.position})` : ""}`
+    case "PRODUCT_UNASSIGNED":
+      return `${o.product} removed from ${o.section}`
+    case "PRODUCTS_REORDERED":
+      return `${n.section}: ${(n.order as string[] | undefined)?.slice(0, 5).join(", ")}${((n.order as string[]) ?? []).length > 5 ? "…" : ""}`
+    case "OPENING_SUBMITTED":
+    case "CLOSING_SUBMITTED":
+      return `${n.section} · by ${n.staffName} · ${(n.items as unknown[] | undefined)?.length ?? 0} products`
+    case "STOCK_CORRECTED":
+      return `${n.section} · ${(n.items as unknown[] | undefined)?.length ?? 0} item(s) changed · “${n.reason}”`
+    case "SECTION_UPDATED":
+      return `${o.name} → ${n.name}${o.isActive !== n.isActive ? (n.isActive ? " (activated)" : " (deactivated)") : ""}`
+    case "PASSWORD_RESET":
+    case "ACCOUNT_ACTIVATED":
+    case "ACCOUNT_DEACTIVATED":
+      return String(n.username ?? "")
+    default:
+      return ""
+  }
+}
+
+export function AuditList({ rows, empty = "No entries." }: { rows: AuditRow[]; empty?: string }) {
+  if (rows.length === 0) {
+    return <p className="rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">{empty}</p>
+  }
+  return (
+    <ol className="divide-y rounded-2xl border bg-card">
+      {rows.map((row) => {
+        const hasDetail = row.oldValue !== null || row.newValue !== null
+        return (
+          <li key={row.id} className="px-4 py-3 text-sm">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="text-xs text-muted-foreground tabular-nums">{formatDateTime(row.createdAt)}</span>
+              <Badge variant={row.action === "STOCK_CORRECTED" ? "destructive" : "secondary"}>{auditLabel(row.action)}</Badge>
+              <span className="text-xs text-muted-foreground">
+                by <span className="text-foreground">{row.username ?? "system"}</span>
+              </span>
+            </div>
+            {summarize(row) && <p className="mt-1 break-words">{summarize(row)}</p>}
+            {hasDetail && (
+              <details className="mt-1.5 text-xs">
+                <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Details</summary>
+                <div className="mt-2 grid gap-2 md:grid-cols-2">
+                  {row.oldValue !== null && (
+                    <pre className="overflow-x-auto rounded-lg bg-muted/50 p-2">
+                      <span className="text-muted-foreground">Before</span>
+                      {"\n"}
+                      {JSON.stringify(row.oldValue, null, 2)}
+                    </pre>
+                  )}
+                  {row.newValue !== null && (
+                    <pre className="overflow-x-auto rounded-lg bg-muted/50 p-2">
+                      <span className="text-muted-foreground">After</span>
+                      {"\n"}
+                      {JSON.stringify(row.newValue, null, 2)}
+                    </pre>
+                  )}
+                </div>
+              </details>
+            )}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}

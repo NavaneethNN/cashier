@@ -1,0 +1,104 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { ArrowLeft, Download } from "lucide-react";
+import { AuditList } from "@/components/audit-list";
+import { StatusBadge } from "@/components/status-badge";
+import { buttonVariants } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { requireAdmin } from "@/lib/auth/dal";
+import { getEntityHistory } from "@/lib/data/audit";
+import { getSections } from "@/lib/data/sections";
+import { getEntryById } from "@/lib/data/stock";
+import { formatDateLong, formatDateTime } from "@/lib/dates";
+import { toQuery } from "@/lib/search-params";
+import { uuidSchema } from "@/lib/validation";
+import { EntryEditor } from "./entry-editor";
+
+export const metadata: Metadata = { title: "Stock count" };
+
+export default function EntryPage({ params }: PageProps<"/admin/reports/[entryId]">) {
+  return (
+    <Suspense fallback={<Skeleton className="h-[480px] rounded-2xl" />}>
+      <EntryDetail params={params} />
+    </Suspense>
+  );
+}
+
+async function EntryDetail({ params }: Pick<PageProps<"/admin/reports/[entryId]">, "params">) {
+  await requireAdmin();
+  const { entryId } = await params;
+  if (!uuidSchema.safeParse(entryId).success) notFound();
+  const [entry, sections, history] = await Promise.all([
+    getEntryById(entryId),
+    getSections(),
+    getEntityHistory("stock_entry", entryId),
+  ]);
+  if (!entry) notFound();
+  const section = sections.find((s) => s.id === entry.sectionId);
+
+  return (
+    <>
+      <div className="space-y-3">
+        <Link
+          href={`/admin/reports${toQuery({ from: entry.businessDate, to: entry.businessDate })}`}
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="size-4" /> Back to reports
+        </Link>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-xs font-medium tracking-widest text-primary uppercase">{section?.name} section</p>
+            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{formatDateLong(entry.businessDate)}</h1>
+          </div>
+          <div className="flex items-center gap-2">
+            <StatusBadge status={entry.status} />
+            <a
+              href={`/api/admin/export${toQuery({ from: entry.businessDate, to: entry.businessDate, section: section?.slug })}`}
+              className={buttonVariants({ variant: "outline", size: "lg" })}
+            >
+              <Download /> Excel
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <dl className="grid gap-3 rounded-2xl border bg-card p-4 text-sm sm:grid-cols-2">
+        <div>
+          <dt className="text-xs text-muted-foreground">Opening counted by</dt>
+          <dd className="font-medium">{entry.openingStaffName ?? "—"}</dd>
+          <dd className="text-xs text-muted-foreground">{formatDateTime(entry.openingSubmittedAt)}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted-foreground">Closing counted by</dt>
+          <dd className="font-medium">{entry.status === "COMPLETED" ? entry.closingStaffName : <span className="text-warning">Not submitted</span>}</dd>
+          <dd className="text-xs text-muted-foreground">{formatDateTime(entry.closingSubmittedAt)}</dd>
+        </div>
+      </dl>
+
+      <EntryEditor
+        entry={{
+          id: entry.id,
+          status: entry.status,
+          version: entry.updatedAt.toISOString(),
+          openingStaffName: entry.openingStaffName ?? "",
+          closingStaffName: entry.closingStaffName ?? "",
+          items: entry.items.map((i) => ({
+            id: i.id,
+            productName: i.productName,
+            unit: i.unit,
+            opening: i.opening,
+            adjustment: i.adjustment,
+            closing: i.closing,
+          })),
+        }}
+      />
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">History</h2>
+        <AuditList rows={history} empty="No history recorded." />
+      </section>
+    </>
+  );
+}

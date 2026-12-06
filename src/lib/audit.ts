@@ -1,0 +1,57 @@
+import "server-only";
+import { db, type Tx } from "@/db";
+import { auditLogs } from "@/db/schema";
+
+export const AUDIT_ACTIONS = [
+  "LOGIN",
+  "LOGOUT",
+  "PRODUCT_CREATED",
+  "PRODUCT_UPDATED",
+  "PRODUCT_ACTIVATED",
+  "PRODUCT_DEACTIVATED",
+  "PRODUCT_ASSIGNED",
+  "PRODUCT_UNASSIGNED",
+  "PRODUCTS_REORDERED",
+  "OPENING_SUBMITTED",
+  "CLOSING_SUBMITTED",
+  "STOCK_CORRECTED",
+  "SECTION_UPDATED",
+  "PASSWORD_CHANGED",
+  "PASSWORD_RESET",
+  "ACCOUNT_ACTIVATED",
+  "ACCOUNT_DEACTIVATED",
+] as const;
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+export const AUDIT_ENTITIES = ["user", "product", "section", "section_products", "stock_entry"] as const;
+export type AuditEntity = (typeof AUDIT_ENTITIES)[number];
+
+export type AuditEvent = {
+  userId: string | null;
+  action: AuditAction;
+  entityType: AuditEntity;
+  entityId?: string | null;
+  oldValue?: unknown;
+  newValue?: unknown;
+};
+
+const toRow = (e: AuditEvent) => ({
+  userId: e.userId,
+  action: e.action,
+  entityType: e.entityType,
+  entityId: e.entityId ?? null,
+  oldValue: e.oldValue ?? null,
+  newValue: e.newValue ?? null,
+});
+
+/** An (unexecuted) insert of audit rows, for use inside `atomic([...])`. */
+export function auditStatement(events: AuditEvent | AuditEvent[]) {
+  return db.insert(auditLogs).values((Array.isArray(events) ? events : [events]).map(toRow));
+}
+
+/** Writes audit rows, inside the caller's transaction when given one. */
+export async function audit(events: AuditEvent | AuditEvent[], tx?: Tx): Promise<void> {
+  const rows = (Array.isArray(events) ? events : [events]).map(toRow);
+  if (rows.length === 0) return;
+  await (tx ?? db).insert(auditLogs).values(rows);
+}

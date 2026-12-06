@@ -1,0 +1,29 @@
+import "server-only";
+import { cacheLife, cacheTag } from "next/cache";
+import { db } from "@/db";
+import { sections } from "@/db/schema";
+import { SECTION_SLUG_ORDER } from "@/lib/constants";
+
+export type SectionInfo = { id: string; name: string; slug: string; isActive: boolean };
+
+export const SECTIONS_TAG = "sections";
+
+function rank(slug: string): number {
+  const i = (SECTION_SLUG_ORDER as readonly string[]).indexOf(slug);
+  return i === -1 ? SECTION_SLUG_ORDER.length : i;
+}
+
+/** All sections in canonical order. Rarely changes, so cached until a section is edited. */
+export async function getSections(): Promise<SectionInfo[]> {
+  "use cache";
+  cacheTag(SECTIONS_TAG);
+  cacheLife("days");
+  const rows = await db
+    .select({ id: sections.id, name: sections.name, slug: sections.slug, isActive: sections.isActive })
+    .from(sections);
+  return rows.sort((a, b) => rank(a.slug) - rank(b.slug) || a.name.localeCompare(b.name));
+}
+
+export async function getSectionBySlug(slug: string): Promise<SectionInfo | undefined> {
+  return (await getSections()).find((s) => s.slug === slug);
+}

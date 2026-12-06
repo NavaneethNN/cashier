@@ -1,0 +1,171 @@
+"use server";
+
+import { eq } from "drizzle-orm";
+import { refresh } from "next/cache";
+import { withTransaction } from "@/db";
+import { sections, stockEntries, stockEntryItems } from "@/db/schema";
+import { type ActionResult, runAction, UserError, type FieldErrors } from "@/lib/action";
+import { audit } from "@/lib/audit";
+import { assertAdmin } from "@/lib/auth/dal";
+import { available, parseAdjustment, parseQuantity, sameQuantity, toDbQuantity, toNumber } from "@/lib/quantity";
+import { fieldErrorsOf, reasonSchema, staffNameSchema, uuidSchema } from "@/lib/validation";
+
+export type CorrectionInput = {
+  entryId: string;
+  /** `updatedAt` (ISO) of the entry the admin edited; rejects stale edits. */
+  version: string;
+  openingStaffName: string;
+  closingStaffName: string;
+  reason: string;
+  items: { itemId: string; opening: string; adjustment: string; closing: string }[];
+};
+
+type Snapshot = { product: string; opening: number; adjustment: number; closing: number | null };
+
+/**
+ * Admin correction of a submitted count. Can fix quantities and names, record
+ * an authorised adjustment (stock received / wastage), and complete a missing
+ * closing count. Every change is audited with before/after values and a reason.
+ */
+export async function correctStockEntry(input: CorrectionInput): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertAdmin();
+    if (!uuidSchema.safeParse(input?.entryId).success || !Array.isArray(input.items)) {
+      throw new UserError("Invalid request.");
+    }
+    const reason = reasonSchema.safeParse(input.reason ?? "");
+    if (!reason.success) throw new UserError("Please give a reason for this correction.", { reason: fieldErrorsOf(reason.error).form });
+
+    await withTransaction(async (tx) => {
+      const [entry] = await tx
+        .select({
+          id: stockEntries.id,
+          status: stockEntries.status,
+          updatedAt: stockEntries.updatedAt,
+          businessDate: stockEntries.businessDate,
+          openingStaffName: stockEntries.openingStaffName,
+          closingStaffName: stockEntries.closingStaffName,
+          sectionName: sections.name,
+        })
+        .from(stockEntries)
+        .innerJoin(sections, eq(sections.id, stockEntries.sectionId))
+        .where(eq(stockEntries.id, input.entryId))
+        .for("update", { of: stockEntries });
+      if (!entry) throw new UserError("This stock record no longer exists.");
+      if (entry.updatedAt.toISOString() !== input.version) {
+        throw new UserError("This record was changed by someone else since you opened it. Reload and try again.");
+      }
+
+      const items = await tx.select().from(stockEntryItems).where(eq(stockEntryItems.stockEntryId, entry.id));
+      const submitted = new Map(input.items.map((i) => [i.itemId, i]));
+      if (submitted.size !== items.length || items.some((i) => !submitted.has(i.id))) {
+        throw new UserError("The product list does not match this record. Reload and try again.");
+      }
+
+      const errors: FieldErrors = {};
+      const next = items.map((item) => {
+        const raw = submitted.get(item.id)!;
+        const opening = parseQuantity(raw.opening);
+        const adjustment = parseAdjustment(raw.adjustment === "" ? "0" : raw.adjustment);
+        const closingText = (raw.closing ?? "").trim();
+        const closing = closingText === "" ? null : parseQuantity(closingText);
+        if (!opening.ok) errors[`${item.id}.opening`] = opening.error;
+        if (!adjustment.ok) errors[`${item.id}.adjustment`] = adjustment.error;
+        if (closing && !closing.ok) errors[`${item.id}.closing`] = closing.error;
+        const o = opening.ok ? opening.value : 0;
+        const a = adjustment.ok ? adjustment.value : 0;
+        const c = closing && closing.ok ? closing.value : null;
+        if (opening.ok && adjustment.ok && available(o, a) < 0) errors[`${item.id}.adjustment`] = "Opening + adjustment cannot be negative";
+        if (c !== null && opening.ok && adjustment.ok && c > available(o, a)) {
+          errors[`${item.id}.closing`] = `Cannot exceed available stock (${available(o, a)})`;
+        }
+        return { item, opening: o, adjustment: a, closing: c };
+      });
+
+      const filled = next.filter((n) => n.closing !== null).length;
+      const completing = entry.status === "OPENING_COMPLETED" && filled === next.length;
+      if (entry.status === "COMPLETED" && filled !== next.length) {
+        errors.form = "Closing quantities are required for a completed count.";
+      } else if (entry.status === "OPENING_COMPLETED" && filled > 0 && filled !== next.length) {
+        errors.form = "Enter closing quantities for all products, or leave them all empty.";
+      }
+
+      const openingName = staffNameSchema.safeParse(input.openingStaffName ?? "");
+      if (!openingName.success) errors.openingStaffName = fieldErrorsOf(openingName.error).form;
+      let closingName: string | null = null;
+      if (entry.status === "COMPLETED" || completing) {
+        const parsed = staffNameSchema.safeParse(input.closingStaffName ?? "");
+        if (!parsed.success) errors.closingStaffName = fieldErrorsOf(parsed.error).form;
+        else closingName = parsed.data;
+      }
+      if (Object.keys(errors).length) throw new UserError(errors.form ?? "Please correct the highlighted fields.", errors);
+
+      const snapshot = (n: { item: typeof items[number] }, o: number, a: number, c: number | null): Snapshot => ({
+        product: n.item.productName,
+        opening: o,
+        adjustment: a,
+        closing: c,
+      });
+      const changed = next.filter(
+        (n) =>
+          !sameQuantity(n.opening, toNumber(n.item.openingQuantity)) ||
+          !sameQuantity(n.adjustment, toNumber(n.item.adjustmentQuantity)) ||
+          !sameQuantity(n.closing, toNumber(n.item.closingQuantity)),
+      );
+      const namesChanged =
+        openingName.data !== entry.openingStaffName || (closingName !== null && closingName !== entry.closingStaffName);
+
+      if (changed.length === 0 && !namesChanged) throw new UserError("Nothing changed.");
+
+      for (const n of changed) {
+        await tx
+          .update(stockEntryItems)
+          .set({
+            openingQuantity: toDbQuantity(n.opening),
+            adjustmentQuantity: toDbQuantity(n.adjustment),
+            closingQuantity: n.closing === null ? null : toDbQuantity(n.closing),
+          })
+          .where(eq(stockEntryItems.id, n.item.id));
+      }
+
+      await tx
+        .update(stockEntries)
+        .set({
+          openingStaffName: openingName.data,
+          ...(closingName !== null ? { closingStaffName: closingName } : {}),
+          ...(completing ? { status: "COMPLETED" as const, closingSubmittedAt: new Date() } : {}),
+        })
+        .where(eq(stockEntries.id, entry.id));
+
+      await audit(
+        {
+          userId: session.userId,
+          action: "STOCK_CORRECTED",
+          entityType: "stock_entry",
+          entityId: entry.id,
+          oldValue: {
+            openingStaffName: entry.openingStaffName,
+            closingStaffName: entry.closingStaffName,
+            status: entry.status,
+            items: changed.map((n) =>
+              snapshot(n, toNumber(n.item.openingQuantity) ?? 0, toNumber(n.item.adjustmentQuantity) ?? 0, toNumber(n.item.closingQuantity)),
+            ),
+          },
+          newValue: {
+            section: entry.sectionName,
+            businessDate: entry.businessDate,
+            reason: reason.data,
+            openingStaffName: openingName.data,
+            closingStaffName: closingName ?? entry.closingStaffName,
+            status: completing ? "COMPLETED" : entry.status,
+            items: changed.map((n) => snapshot(n, n.opening, n.adjustment, n.closing)),
+          },
+        },
+        tx,
+      );
+    });
+
+    refresh();
+    return { ok: true, message: "Correction saved and logged." };
+  });
+}
