@@ -6,9 +6,11 @@ Excel exports and audit history.
 
 - **Staff** sign in with their section's shared account, enter their name and
   count every product at opening and at closing. Sale / stock reduction is
-  calculated automatically. Submitted counts are locked.
+  calculated automatically. Staff can edit their submitted counts until the
+  admin closes that day's stock.
 - **Admin** manages products and their per-section display order, reviews
-  date-wise reports, corrects counts (fully audited), downloads Excel reports
+  date-wise reports, closes each day's stock (locking it for staff), corrects
+  counts (fully audited), downloads Excel reports
   and manages the shared section passwords.
 
 ## Tech stack
@@ -169,6 +171,14 @@ and `login_attempts`.
   (e.g. stock received) on that day's count.
 - The products counted on a day are those active in the section when opening
   is submitted. Products added later appear from the next opening.
+- **Editing and closing.** Statuses run Pending → Opening Completed →
+  Closing Completed → Fully Completed. Until the admin closes a count, staff
+  can edit today's opening (and closing, once submitted); each edit records
+  the editor's name and before/after values in the audit log. The admin can
+  close a section once its closing count is submitted, or close every finished
+  section for a date at once from the dashboard. Closed counts are locked for
+  staff; the admin can reopen them. Edits from two devices are guarded by a
+  version check, so a stale edit is rejected rather than overwriting.
 - **Admin corrections** can change opening, adjustment and closing values and
   staff names, and can complete a missing closing count. A reason is required
   and before/after values are written to the audit log. If two people edit the

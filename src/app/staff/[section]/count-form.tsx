@@ -267,7 +267,7 @@ function CountFormInner({ mode, sectionSlug, businessDate, rows, restore }: Prop
         open={confirming}
         onOpenChange={setConfirming}
         title={`Submit ${title.toLowerCase()}?`}
-        description="After submitting, the count is locked. Only the administrator can correct it."
+        description="You can still edit it until the administrator closes today's stock."
         confirmLabel={`Submit ${mode}`}
         pending={action.pending}
         onConfirm={submit}

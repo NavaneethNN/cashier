@@ -1,14 +1,14 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
-import { withTransaction } from "@/db";
-import { sections, stockEntries, stockEntryItems } from "@/db/schema";
+import { db, withTransaction } from "@/db";
+import { auditLogs, sections, stockEntries, stockEntryItems } from "@/db/schema";
 import { type ActionResult, runAction, UserError, type FieldErrors } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { assertAdmin } from "@/lib/auth/dal";
 import { available, parseAdjustment, parseQuantity, sameQuantity, toDbQuantity, toNumber } from "@/lib/quantity";
-import { fieldErrorsOf, reasonSchema, staffNameSchema, uuidSchema } from "@/lib/validation";
+import { fieldErrorsOf, isoDateSchema, reasonSchema, staffNameSchema, uuidSchema } from "@/lib/validation";
 
 export type CorrectionInput = {
   entryId: string;
@@ -167,5 +167,76 @@ export async function correctStockEntry(input: CorrectionInput): Promise<ActionR
 
     refresh();
     return { ok: true, message: "Correction saved and logged." };
+  });
+}
+
+/*
+ * Closing locks a completed count for staff (they can edit until then);
+ * reopening unlocks it again. Each is ONE statement: the conditional update
+ * and its audit rows are written together, and only rows that actually
+ * changed are audited, so double clicks and races are harmless.
+ */
+
+type Changed = { entity_id: string };
+
+function closeStatement(adminId: string, where: ReturnType<typeof sql>) {
+  return sql`
+    WITH changed AS (
+      UPDATE ${stockEntries} SET closed_at = now(), closed_by = ${adminId}::uuid, updated_at = now()
+      WHERE status = 'COMPLETED' AND closed_at IS NULL AND ${where}
+      RETURNING id, section_id, business_date
+    )
+    INSERT INTO ${auditLogs} (user_id, action, entity_type, entity_id, new_value)
+    SELECT ${adminId}::uuid, 'STOCK_CLOSED', 'stock_entry', c.id::text,
+           jsonb_build_object('section', s.name, 'businessDate', c.business_date)
+    FROM changed c JOIN ${sections} s ON s.id = c.section_id
+    RETURNING entity_id
+  `;
+}
+
+/** Close one section's completed count. */
+export async function closeStockEntry(entryId: string): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertAdmin();
+    if (!uuidSchema.safeParse(entryId).success) throw new UserError("Invalid request.");
+    const { rows } = await db.execute<Changed>(closeStatement(session.userId, sql`id = ${entryId}::uuid`));
+    if (rows.length === 0) throw new UserError("Only a count with its closing submitted can be closed, and it must not be closed already.");
+    refresh();
+    return { ok: true, message: "Stock closed. Staff can no longer edit it." };
+  });
+}
+
+/** Close every section whose count is complete for a business date. */
+export async function closeStockDay(businessDate: string): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertAdmin();
+    if (!isoDateSchema.safeParse(businessDate).success) throw new UserError("Invalid date.");
+    const { rows } = await db.execute<Changed>(closeStatement(session.userId, sql`business_date = ${businessDate}::date`));
+    if (rows.length === 0) throw new UserError("No completed counts are waiting to be closed for this date.");
+    refresh();
+    return { ok: true, message: `Closed ${rows.length} section${rows.length === 1 ? "" : "s"}.` };
+  });
+}
+
+/** Unlock a closed count so staff can edit it again. */
+export async function reopenStockEntry(entryId: string): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertAdmin();
+    if (!uuidSchema.safeParse(entryId).success) throw new UserError("Invalid request.");
+    const { rows } = await db.execute<Changed>(sql`
+      WITH changed AS (
+        UPDATE ${stockEntries} SET closed_at = NULL, closed_by = NULL, updated_at = now()
+        WHERE id = ${entryId}::uuid AND closed_at IS NOT NULL
+        RETURNING id, section_id, business_date
+      )
+      INSERT INTO ${auditLogs} (user_id, action, entity_type, entity_id, new_value)
+      SELECT ${session.userId}::uuid, 'STOCK_REOPENED', 'stock_entry', c.id::text,
+             jsonb_build_object('section', s.name, 'businessDate', c.business_date)
+      FROM changed c JOIN ${sections} s ON s.id = c.section_id
+      RETURNING entity_id
+    `);
+    if (rows.length === 0) throw new UserError("This count is not closed.");
+    refresh();
+    return { ok: true, message: "Stock reopened. Staff can edit it again." };
   });
 }

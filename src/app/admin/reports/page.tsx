@@ -8,7 +8,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireAdmin } from "@/lib/auth/dal";
-import type { DayStatus } from "@/lib/constants";
+import { dayStatus } from "@/lib/constants";
 import { getSections } from "@/lib/data/sections";
 import { getEntriesWithItems, getEntrySummaries, type Entry } from "@/lib/data/stock";
 import { eachDay, formatDate, formatDateTime, MAX_RANGE_DAYS } from "@/lib/dates";
@@ -46,6 +46,7 @@ async function Reports({ searchParams }: Pick<PageProps<"/admin/reports">, "sear
   const days = eachDay(from, to).reverse();
   const rows = days.flatMap((date) => shown.map((section) => ({ date, section, summary: byKey.get(key(date, section.id)) })));
   const missing = rows.filter((r) => r.summary?.status !== "COMPLETED").length;
+  const unclosed = rows.filter((r) => dayStatus(r.summary) === "COMPLETED").length;
   const exportQuery = toQuery({ from, to, section: selected?.slug });
 
   return (
@@ -73,8 +74,9 @@ async function Reports({ searchParams }: Pick<PageProps<"/admin/reports">, "sear
           {singleDay ? "" : ` → ${formatDate(to)}`} · {selected ? selected.name : "All sections"}
         </span>
         <span>
-          {rows.length - missing} of {rows.length} counts fully completed
+          {rows.length - missing} of {rows.length} counts submitted
           {missing > 0 && <span className="text-warning"> · {missing} pending or incomplete</span>}
+          {unclosed > 0 && <span className="text-primary"> · {unclosed} not closed yet</span>}
         </span>
       </div>
 
@@ -93,7 +95,7 @@ async function Reports({ searchParams }: Pick<PageProps<"/admin/reports">, "sear
           </thead>
           <tbody className="divide-y">
             {rows.map(({ date, section, summary }) => {
-              const status: DayStatus = summary ? (summary.status === "COMPLETED" ? "COMPLETED" : "OPENING_COMPLETED") : "PENDING";
+              const status = dayStatus(summary);
               return (
                 <tr key={`${date}-${section.id}`} className={status === "PENDING" ? "text-muted-foreground" : undefined}>
                   <td className="px-4 py-2.5 whitespace-nowrap tabular-nums">{formatDate(date)}</td>
@@ -105,7 +107,7 @@ async function Reports({ searchParams }: Pick<PageProps<"/admin/reports">, "sear
                     <Who name={summary?.openingStaffName} at={summary?.openingSubmittedAt} />
                   </td>
                   <td className="px-4 py-2.5">
-                    <Who name={status === "COMPLETED" ? summary?.closingStaffName : null} at={summary?.closingSubmittedAt} />
+                    <Who name={summary?.status === "COMPLETED" ? summary.closingStaffName : null} at={summary?.closingSubmittedAt} />
                   </td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{summary?.itemCount ?? "—"}</td>
                   <td className="px-4 py-2.5 text-right">

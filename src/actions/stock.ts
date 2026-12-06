@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { atomic, db } from "@/db";
 import { auditLogs, stockEntries, stockEntryItems } from "@/db/schema";
@@ -11,7 +11,7 @@ import { assertStaff } from "@/lib/auth/dal";
 import { getCountableProducts } from "@/lib/data/products";
 import { getEntry } from "@/lib/data/stock";
 import { getBusinessDate } from "@/lib/dates";
-import { available, parseQuantity, toDbQuantity } from "@/lib/quantity";
+import { available, parseQuantity, sameQuantity, toDbQuantity } from "@/lib/quantity";
 import { pgArray } from "@/lib/sql-arrays";
 import { fieldErrorsOf, staffNameSchema } from "@/lib/validation";
 
@@ -24,6 +24,9 @@ import { fieldErrorsOf, staffNameSchema } from "@/lib/validation";
  *  - closing: a conditional status flip (OPENING_COMPLETED → COMPLETED) gates
  *    the item and audit writes in the same transaction, so a second device
  *    changes nothing.
+ *  - edits: allowed until the admin closes the day. A conditional bump of
+ *    `updated_at` (still open, same status, same version the staff saw) gates
+ *    the item and audit writes, so a stale or concurrent edit changes nothing.
  * A check constraint also guarantees closing ≤ opening + adjustment.
  */
 
@@ -116,7 +119,7 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
 
     const entry = await getEntry(session.section.id, businessDate);
     if (!entry) throw new UserError("Submit the opening stock before the closing stock.");
-    if (entry.status === "COMPLETED") throw new UserError("Closing stock has already been submitted for today.");
+    if (entry.status === "COMPLETED") throw new UserError("Closing stock has already been submitted for today. Use “Edit counts” to change it.");
 
     const errors: FieldErrors = {};
     const values = entry.items.map((item) => {
@@ -157,9 +160,129 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
       `),
     ])) as [{ id: string }[], unknown, unknown];
 
-    if (flipped.length === 0) throw new UserError("Closing stock has already been submitted for today.");
+    if (flipped.length === 0) throw new UserError("Closing stock has already been submitted for today. Reload the page.");
 
     refresh();
     return { ok: true, message: "Closing stock submitted." };
+  });
+}
+
+export type EditInput = {
+  businessDate: string;
+  /** Who is making this edit (recorded in the audit log). */
+  staffName: string;
+  /** `updatedAt` (ISO) of the entry as the form was rendered; rejects stale edits. */
+  version: string;
+  /** productId → raw quantity text */
+  opening: Record<string, string>;
+  /** Required once the closing count has been submitted. */
+  closing?: Record<string, string>;
+};
+
+const STALE = "These counts were changed on another device since you opened them. Reload the page and try again.";
+const LOCKED = "The administrator has closed today's stock. Counts can no longer be edited.";
+
+/**
+ * Staff edit of today's submitted counts (opening, and closing once
+ * submitted). Allowed until the admin closes the day.
+ */
+export async function editCounts(input: EditInput): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertStaff();
+    if (!input || typeof input.opening !== "object" || input.opening === null || typeof input.version !== "string") {
+      throw new UserError("Invalid submission.");
+    }
+    const staffName = commonChecks({ businessDate: input.businessDate, staffName: input.staffName, quantities: input.opening });
+    const businessDate = input.businessDate;
+
+    const entry = await getEntry(session.section.id, businessDate);
+    if (!entry) throw new UserError("There is nothing to edit yet. Reload the page.");
+    if (entry.closedAt) throw new UserError(LOCKED);
+    if (entry.updatedAt.toISOString() !== input.version) throw new UserError(STALE);
+    const withClosing = entry.status === "COMPLETED";
+    if (withClosing !== (typeof input.closing === "object" && input.closing !== null)) throw new UserError(STALE);
+
+    const known = new Set(entry.items.map((i) => i.productId));
+    const keys = [...Object.keys(input.opening), ...Object.keys(input.closing ?? {})];
+    if (keys.some((id) => !known.has(id))) throw new UserError(STALE);
+
+    const errors: FieldErrors = {};
+    const values = entry.items.map((item) => {
+      const o = parseQuantity(input.opening[item.productId]);
+      if (!o.ok) errors[`o-${item.productId}`] = o.error;
+      const opening = o.ok ? o.value : item.opening;
+      let closing = item.closing;
+      if (withClosing) {
+        const c = parseQuantity(input.closing![item.productId]);
+        const max = available(opening, item.adjustment);
+        if (!c.ok) errors[`c-${item.productId}`] = c.error;
+        else if (c.value > max) errors[`c-${item.productId}`] = `Cannot exceed available stock (${max})`;
+        else closing = c.value;
+      }
+      return { item, opening, closing };
+    });
+    if (Object.keys(errors).length) throw new UserError("Please correct the highlighted quantities.", errors);
+
+    const changed = values.filter((v) => !sameQuantity(v.opening, v.item.opening) || !sameQuantity(v.closing, v.item.closing));
+    if (changed.length === 0) throw new UserError("Nothing changed.");
+
+    // Unique marker of THIS edit; later statements only apply if our version bump won.
+    const editedAt = new Date();
+    const won = sql`EXISTS (SELECT 1 FROM ${stockEntries} e WHERE e.id = ${entry.id} AND e.closed_at IS NULL AND e.updated_at = ${editedAt.toISOString()}::timestamptz)`;
+    const ids = pgArray(changed.map((v) => v.item.id), "uuid");
+    const openings = pgArray(changed.map((v) => toDbQuantity(v.opening)), "numeric");
+    const snapshot = (v: (typeof changed)[number], useNew: boolean) => ({
+      product: v.item.productName,
+      opening: useNew ? v.opening : v.item.opening,
+      ...(withClosing ? { closing: useNew ? v.closing : v.item.closing } : {}),
+    });
+    const oldValue = JSON.stringify({ items: changed.map((v) => snapshot(v, false)) });
+    const newValue = JSON.stringify({
+      section: session.section.name,
+      businessDate,
+      staffName,
+      items: changed.map((v) => snapshot(v, true)),
+    });
+
+    const [bumped] = (await atomic([
+      db
+        .update(stockEntries)
+        .set({ updatedAt: editedAt })
+        .where(
+          and(
+            eq(stockEntries.id, entry.id),
+            eq(stockEntries.status, entry.status),
+            isNull(stockEntries.closedAt),
+            sql`date_trunc('milliseconds', ${stockEntries.updatedAt}) = ${input.version}::timestamptz`,
+          ),
+        )
+        .returning({ id: stockEntries.id }),
+      withClosing
+        ? db.execute(sql`
+            UPDATE ${stockEntryItems} AS i
+            SET opening_quantity = v.o, closing_quantity = v.c, updated_at = now()
+            FROM unnest(${ids}, ${openings}, ${pgArray(changed.map((v) => toDbQuantity(v.closing!)), "numeric")}) AS v(id, o, c)
+            WHERE i.id = v.id AND i.stock_entry_id = ${entry.id} AND ${won}
+          `)
+        : db.execute(sql`
+            UPDATE ${stockEntryItems} AS i
+            SET opening_quantity = v.o, updated_at = now()
+            FROM unnest(${ids}, ${openings}) AS v(id, o)
+            WHERE i.id = v.id AND i.stock_entry_id = ${entry.id} AND ${won}
+          `),
+      db.execute(sql`
+        INSERT INTO ${auditLogs} (user_id, action, entity_type, entity_id, old_value, new_value)
+        SELECT ${session.userId}::uuid, 'STOCK_EDITED', 'stock_entry', ${entry.id}, ${oldValue}::jsonb, ${newValue}::jsonb
+        WHERE ${won}
+      `),
+    ])) as [{ id: string }[], unknown, unknown];
+
+    if (bumped.length === 0) {
+      const fresh = await getEntry(session.section.id, businessDate);
+      throw new UserError(fresh?.closedAt ? LOCKED : STALE);
+    }
+
+    refresh();
+    return { ok: true, message: `Saved changes to ${changed.length} product${changed.length === 1 ? "" : "s"}.` };
   });
 }

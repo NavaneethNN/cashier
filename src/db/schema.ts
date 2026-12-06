@@ -150,9 +150,13 @@ export const stockEntries = pgTable(
     closingStaffName: varchar("closing_staff_name", { length: 80 }),
     openingSubmittedAt: timestamp("opening_submitted_at", { withTimezone: true }),
     closingSubmittedAt: timestamp("closing_submitted_at", { withTimezone: true }),
+    /** Set when admin closes the day's count; until then staff may edit their submissions. */
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    closedBy: uuid("closed_by").references(() => users.id, { onDelete: "set null" }),
     ...timestamps,
   },
   (t) => [
+    check("stock_entries_closed_requires_completed", sql`${t.closedAt} IS NULL OR ${t.status} = 'COMPLETED'`),
     uniqueIndex("stock_entries_section_date_unique").on(t.sectionId, t.businessDate),
     index("stock_entries_date_idx").on(t.businessDate),
   ],

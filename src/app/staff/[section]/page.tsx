@@ -1,17 +1,18 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { CheckCircle2, PackageX } from "lucide-react";
+import { Lock, PackageX } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { LogoutButton } from "@/components/logout-button";
 import { StatusBadge, StepPill } from "@/components/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireStaff } from "@/lib/auth/dal";
-import type { DayStatus } from "@/lib/constants";
+import { dayStatus } from "@/lib/constants";
 import { getCountableProducts } from "@/lib/data/products";
 import { getEntry, type Entry } from "@/lib/data/stock";
 import { formatDateLong, formatTime, getBusinessDate } from "@/lib/dates";
 import { formatQuantity, stockReduction } from "@/lib/quantity";
 import { CountForm } from "./count-form";
+import { EditableCounts, type EditRow } from "./edit-counts";
 
 export const metadata: Metadata = { title: "Stock count" };
 
@@ -23,14 +24,32 @@ export default function StaffPage({ params }: PageProps<"/staff/[section]">) {
   );
 }
 
-async function StaffDashboard({ params }: Pick<PageProps<"/staff/[section]">, "params">) {
+async function StaffDashboard({
+  params,
+}: Pick<PageProps<"/staff/[section]">, "params">) {
   const { section: slug } = await params;
   const session = await requireStaff(slug);
   const section = session.section;
   const businessDate = getBusinessDate();
-  const [entry, products] = await Promise.all([getEntry(section.id, businessDate), getCountableProducts(section.id)]);
+  const [entry, products] = await Promise.all([
+    getEntry(section.id, businessDate),
+    getCountableProducts(section.id),
+  ]);
 
-  const status: DayStatus = entry ? (entry.status === "COMPLETED" ? "COMPLETED" : "OPENING_COMPLETED") : "PENDING";
+  const status = dayStatus(entry);
+  const closingDone = status === "COMPLETED" || status === "CLOSED";
+  const editProps = entry && {
+    businessDate,
+    version: entry.updatedAt.toISOString(),
+    rows: entry.items.map((i): EditRow => ({
+      productId: i.productId,
+      productName: i.productName,
+      unit: i.unit,
+      opening: i.opening,
+      adjustment: i.adjustment,
+      closing: i.closing,
+    })),
+  };
   const total = entry ? entry.items.length : products.length;
 
   return (
@@ -46,10 +65,18 @@ async function StaffDashboard({ params }: Pick<PageProps<"/staff/[section]">, "p
         <section className="rounded-2xl border bg-card p-4 sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-medium tracking-widest text-primary uppercase">{section.name} section</p>
-              <h1 className="mt-1 text-2xl font-semibold tracking-tight">{formatDateLong(businessDate)}</h1>
+              <p className="text-xs font-medium tracking-widest text-primary uppercase">
+                {section.name} section
+              </p>
+              <h1 className="mt-1 text-2xl font-semibold tracking-tight">
+                {formatDateLong(businessDate)}
+              </h1>
               <p className="mt-1 text-sm text-muted-foreground">
-                Signed in as <span className="font-medium text-foreground">{session.username}</span> (shared account)
+                Signed in as{" "}
+                <span className="font-medium text-foreground">
+                  {session.username}
+                </span>{" "}
+                (shared account)
               </p>
             </div>
             <StatusBadge status={status} />
@@ -58,13 +85,17 @@ async function StaffDashboard({ params }: Pick<PageProps<"/staff/[section]">, "p
             <StepInfo
               label="Opening stock"
               done={Boolean(entry)}
-              detail={entry ? `${entry.openingStaffName} · ${formatTime(entry.openingSubmittedAt)}` : `0 of ${total} counted`}
+              detail={
+                entry
+                  ? `${entry.openingStaffName} · ${formatTime(entry.openingSubmittedAt)}`
+                  : `0 of ${total} counted`
+              }
             />
             <StepInfo
               label="Closing stock"
-              done={status === "COMPLETED"}
+              done={closingDone}
               detail={
-                status === "COMPLETED"
+                closingDone
                   ? `${entry!.closingStaffName} · ${formatTime(entry!.closingSubmittedAt)}`
                   : entry
                     ? `0 of ${total} counted`
@@ -82,32 +113,80 @@ async function StaffDashboard({ params }: Pick<PageProps<"/staff/[section]">, "p
               mode="opening"
               sectionSlug={section.slug}
               businessDate={businessDate}
-              rows={products.map((p) => ({ productId: p.productId, productName: p.productName, unit: p.unit }))}
+              rows={products.map((p) => ({
+                productId: p.productId,
+                productName: p.productName,
+                unit: p.unit,
+              }))}
             />
           ))}
 
-        {status === "OPENING_COMPLETED" && entry && (
-          <CountForm
-            mode="closing"
-            sectionSlug={section.slug}
-            businessDate={businessDate}
-            rows={entry.items.map((i) => ({
-              productId: i.productId,
-              productName: i.productName,
-              unit: i.unit,
-              opening: i.opening,
-              adjustment: i.adjustment,
-            }))}
-          />
+        {status === "OPENING_COMPLETED" && editProps && (
+          <EditableCounts
+            {...editProps}
+            key={editProps.version}
+            withClosing={false}
+            prompt="Opening stock is submitted. Found a mistake? You can edit it until the administrator closes today's stock."
+            buttonLabel="Edit opening"
+          >
+            <CountForm
+              mode="closing"
+              sectionSlug={section.slug}
+              businessDate={businessDate}
+              rows={entry.items.map((i) => ({
+                productId: i.productId,
+                productName: i.productName,
+                unit: i.unit,
+                opening: i.opening,
+                adjustment: i.adjustment,
+              }))}
+            />
+          </EditableCounts>
         )}
 
-        {status === "COMPLETED" && entry && <CompletedSummary entry={entry} />}
+        {status === "COMPLETED" && editProps && (
+          <EditableCounts
+            {...editProps}
+            key={editProps.version}
+            withClosing
+            prompt="Today's counts are submitted. You can still edit them until the administrator closes today's stock."
+            buttonLabel="Edit counts"
+          >
+            <CompletedSummary entry={entry!} />
+          </EditableCounts>
+        )}
+
+        {status === "CLOSED" && entry && (
+          <section className="space-y-3">
+            <div className="flex items-center gap-3 rounded-2xl border border-success/30 bg-success/10 p-4 text-success">
+              <Lock className="size-6 shrink-0" />
+              <div>
+                <p className="font-medium">
+                  Today&apos;s stock is closed by the administrator.
+                </p>
+                <p className="text-sm opacity-80">
+                  Counts are locked. Contact the administrator if a correction
+                  is needed.
+                </p>
+              </div>
+            </div>
+            <CompletedSummary entry={entry} />
+          </section>
+        )}
       </main>
     </div>
   );
 }
 
-function StepInfo({ label, done, detail }: { label: string; done: boolean; detail: string }) {
+function StepInfo({
+  label,
+  done,
+  detail,
+}: {
+  label: string;
+  done: boolean;
+  detail: string;
+}) {
   return (
     <div className="flex items-center justify-between gap-2 rounded-xl border bg-background/40 px-3 py-2.5">
       <div className="min-w-0">
@@ -124,57 +203,62 @@ function EmptyProducts() {
     <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-10 text-center">
       <PackageX className="size-8 text-muted-foreground" />
       <p className="font-medium">No products assigned yet</p>
-      <p className="text-sm text-muted-foreground">Ask the administrator to add products to this section.</p>
+      <p className="text-sm text-muted-foreground">
+        Ask the administrator to add products to this section.
+      </p>
     </div>
   );
 }
 
 function CompletedSummary({ entry }: { entry: Entry }) {
   return (
-    <section className="space-y-3">
-      <div className="flex items-center gap-3 rounded-2xl border border-success/30 bg-success/10 p-4 text-success">
-        <CheckCircle2 className="size-6 shrink-0" />
-        <div>
-          <p className="font-medium">Today&apos;s stock count is complete.</p>
-          <p className="text-sm opacity-80">Counts are locked. Contact the administrator if a correction is needed.</p>
-        </div>
-      </div>
-      <div className="overflow-hidden rounded-2xl border bg-card">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/50 text-xs text-muted-foreground">
-            <tr>
-              <th className="px-3 py-2.5 text-left font-medium">Product</th>
-              <th className="px-3 py-2.5 text-right font-medium">Opening</th>
-              <th className="px-3 py-2.5 text-right font-medium">Closing</th>
-              <th className="px-3 py-2.5 text-right font-medium">Sale / Reduction</th>
+    <div className="overflow-hidden rounded-2xl border bg-card">
+      <table className="w-full text-sm">
+        <thead className="bg-muted/50 text-xs text-muted-foreground">
+          <tr>
+            <th className="px-3 py-2.5 text-left font-medium">Product</th>
+            <th className="px-3 py-2.5 text-right font-medium">Opening</th>
+            <th className="px-3 py-2.5 text-right font-medium">Closing</th>
+            <th className="px-3 py-2.5 text-right font-medium">
+              Sale / Reduction
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {entry.items.map((item) => (
+            <tr key={item.id}>
+              <td className="px-3 py-2.5">
+                <p className="font-medium">{item.productName}</p>
+                <p className="text-xs text-muted-foreground">{item.unit}</p>
+              </td>
+              <td className="px-3 py-2.5 text-right tabular-nums">
+                {formatQuantity(item.opening)}
+                {item.adjustment !== 0 && (
+                  <span className="block text-xs text-muted-foreground">
+                    {item.adjustment > 0 ? "+" : ""}
+                    {formatQuantity(item.adjustment)} adj.
+                  </span>
+                )}
+              </td>
+              <td className="px-3 py-2.5 text-right tabular-nums">
+                {formatQuantity(item.closing)}
+              </td>
+              <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-primary">
+                {item.closing === null
+                  ? "—"
+                  : formatQuantity(
+                      stockReduction(
+                        item.opening,
+                        item.closing,
+                        item.adjustment,
+                      ),
+                    )}
+              </td>
             </tr>
-          </thead>
-          <tbody className="divide-y">
-            {entry.items.map((item) => (
-              <tr key={item.id}>
-                <td className="px-3 py-2.5">
-                  <p className="font-medium">{item.productName}</p>
-                  <p className="text-xs text-muted-foreground">{item.unit}</p>
-                </td>
-                <td className="px-3 py-2.5 text-right tabular-nums">
-                  {formatQuantity(item.opening)}
-                  {item.adjustment !== 0 && (
-                    <span className="block text-xs text-muted-foreground">
-                      {item.adjustment > 0 ? "+" : ""}
-                      {formatQuantity(item.adjustment)} adj.
-                    </span>
-                  )}
-                </td>
-                <td className="px-3 py-2.5 text-right tabular-nums">{formatQuantity(item.closing)}</td>
-                <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-primary">
-                  {item.closing === null ? "—" : formatQuantity(stockReduction(item.opening, item.closing, item.adjustment))}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

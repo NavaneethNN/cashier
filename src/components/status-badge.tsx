@@ -1,14 +1,15 @@
-import { CheckCircle2, CircleDashed, Clock } from "lucide-react"
+import { CheckCircle2, CircleDashed, Clock, Lock } from "lucide-react"
 import { cn } from "cn"
 import { DAY_STATUS_LABEL, type DayStatus } from "@/lib/constants"
 
 const STYLES: Record<DayStatus, string> = {
   PENDING: "border-border bg-muted text-muted-foreground",
   OPENING_COMPLETED: "border-warning/30 bg-warning/10 text-warning",
-  COMPLETED: "border-success/30 bg-success/10 text-success",
+  COMPLETED: "border-primary/30 bg-primary/10 text-primary",
+  CLOSED: "border-success/30 bg-success/10 text-success",
 }
 
-const ICONS = { PENDING: CircleDashed, OPENING_COMPLETED: Clock, COMPLETED: CheckCircle2 }
+const ICONS = { PENDING: CircleDashed, OPENING_COMPLETED: Clock, COMPLETED: CheckCircle2, CLOSED: Lock }
 
 export function StatusBadge({ status, className, label }: { status: DayStatus; className?: string; label?: string }) {
   const Icon = ICONS[status]

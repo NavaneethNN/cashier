@@ -4,10 +4,12 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ArrowLeft, Download } from "lucide-react";
 import { AuditList } from "@/components/audit-list";
+import { CloseEntryButton, ReopenEntryButton } from "@/components/close-stock-buttons";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireAdmin } from "@/lib/auth/dal";
+import { dayStatus } from "@/lib/constants";
 import { getEntityHistory } from "@/lib/data/audit";
 import { getSections } from "@/lib/data/sections";
 import { getEntryById } from "@/lib/data/stock";
@@ -37,6 +39,8 @@ async function EntryDetail({ params }: Pick<PageProps<"/admin/reports/[entryId]"
   ]);
   if (!entry) notFound();
   const section = sections.find((s) => s.id === entry.sectionId);
+  const status = dayStatus(entry);
+  const sectionName = section?.name ?? "section";
 
   return (
     <>
@@ -53,7 +57,9 @@ async function EntryDetail({ params }: Pick<PageProps<"/admin/reports/[entryId]"
             <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{formatDateLong(entry.businessDate)}</h1>
           </div>
           <div className="flex items-center gap-2">
-            <StatusBadge status={entry.status} />
+            <StatusBadge status={status} />
+            {status === "COMPLETED" && <CloseEntryButton entryId={entry.id} sectionName={sectionName} />}
+            {status === "CLOSED" && <ReopenEntryButton entryId={entry.id} sectionName={sectionName} />}
             <a
               href={`/api/admin/export${toQuery({ from: entry.businessDate, to: entry.businessDate, section: section?.slug })}`}
               className={buttonVariants({ variant: "outline", size: "lg" })}
@@ -63,6 +69,14 @@ async function EntryDetail({ params }: Pick<PageProps<"/admin/reports/[entryId]"
           </div>
         </div>
       </div>
+
+      <p className="rounded-xl border bg-muted/30 px-4 py-2.5 text-sm text-muted-foreground">
+        {status === "CLOSED"
+          ? `Closed ${formatDateTime(entry.closedAt)} — locked for staff. Reopen to let staff edit again.`
+          : status === "COMPLETED"
+            ? "Closing submitted. Staff can still edit these counts until you close the stock."
+            : "Staff can edit these counts until you close the stock (after closing is submitted)."}
+      </p>
 
       <dl className="grid gap-3 rounded-2xl border bg-card p-4 text-sm sm:grid-cols-2">
         <div>

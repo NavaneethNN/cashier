@@ -107,7 +107,9 @@ export async function buildClosingWorkbook(opts: {
           `Section: ${section.name}`,
           `Business date: ${formatDate(from)}`,
           entry
-            ? `Closing counted by: ${entry.closingStaffName} · submitted ${formatDateTime(entry.closingSubmittedAt)}`
+            ? `Closing counted by: ${entry.closingStaffName} · submitted ${formatDateTime(entry.closingSubmittedAt)} · ${
+                entry.closedAt ? `closed by admin ${formatDateTime(entry.closedAt)}` : "NOT closed yet (staff may still edit)"
+              }`
             : "Status: closing count NOT submitted",
           generated,
         ],

@@ -4,11 +4,12 @@ import { Suspense } from "react";
 import { ArrowRight, Download } from "lucide-react";
 import { DateInput, FilterForm } from "@/components/filters";
 import { PageHeader } from "@/components/page-header";
+import { CloseDayButton, CloseEntryButton } from "@/components/close-stock-buttons";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireAdmin } from "@/lib/auth/dal";
-import type { DayStatus } from "@/lib/constants";
+import { dayStatus } from "@/lib/constants";
 import { getCountableCounts } from "@/lib/data/products";
 import { getSections } from "@/lib/data/sections";
 import { getEntrySummaries, type EntrySummary } from "@/lib/data/stock";
@@ -34,7 +35,8 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
   const date = parseDate((await searchParams).date, today);
   const [sections, summaries, counts] = await Promise.all([getSections(), getEntrySummaries(date, date), getCountableCounts()]);
   const bySection = new Map(summaries.map((s) => [s.sectionId, s]));
-  const done = summaries.filter((s) => s.status === "COMPLETED").length;
+  const closed = summaries.filter((s) => s.closedAt).length;
+  const awaitingClose = summaries.filter((s) => dayStatus(s) === "COMPLETED").length;
 
   return (
     <>
@@ -47,15 +49,22 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
             </Link>
           )}
         </FilterForm>
-        <a href={`/api/admin/export${toQuery({ from: date, to: date })}`} className={buttonVariants({ size: "lg" })}>
-          <Download /> Download Excel
-        </a>
+        <div className="flex flex-wrap gap-2">
+          {awaitingClose > 0 && <CloseDayButton date={date} count={awaitingClose} />}
+          <a
+            href={`/api/admin/export${toQuery({ from: date, to: date })}`}
+            className={buttonVariants({ size: "lg", variant: awaitingClose > 0 ? "outline" : "default" })}
+          >
+            <Download /> Download Excel
+          </a>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-lg font-semibold">{formatDateLong(date)}</h2>
         <p className="text-sm text-muted-foreground">
-          {done} of {sections.length} sections fully completed
+          {closed} of {sections.length} sections closed
+          {awaitingClose > 0 && <span className="text-primary"> · {awaitingClose} waiting for you to close</span>}
         </p>
       </div>
 
@@ -91,7 +100,8 @@ function SectionCard({
   summary?: EntrySummary;
   productCount: number;
 }) {
-  const status: DayStatus = summary?.status === "COMPLETED" ? "COMPLETED" : summary ? "OPENING_COMPLETED" : "PENDING";
+  const status = dayStatus(summary);
+  const closingDone = status === "COMPLETED" || status === "CLOSED";
   // Once opened, the count covers the products snapshotted at opening time.
   const total = summary ? summary.itemCount : productCount;
   return (
@@ -117,16 +127,18 @@ function SectionCard({
         />
         <Step
           label="Closing"
-          counted={status === "COMPLETED" ? summary!.closedCount : 0}
+          counted={closingDone ? summary!.closedCount : 0}
           total={total}
-          by={status === "COMPLETED" ? summary?.closingStaffName : null}
-          at={status === "COMPLETED" ? summary?.closingSubmittedAt : null}
+          by={closingDone ? summary?.closingStaffName : null}
+          at={closingDone ? summary?.closingSubmittedAt : null}
         />
       </div>
 
+      <div className="mt-auto" />
+      {status === "COMPLETED" && <CloseEntryButton entryId={summary!.id} sectionName={name} className="mt-4 w-full" />}
       <Link
         href={summary ? `/admin/reports/${summary.id}` : `/admin/reports${toQuery({ from: date, to: date, section: slug })}`}
-        className={buttonVariants({ variant: "outline", className: "mt-4 w-full" })}
+        className={buttonVariants({ variant: "outline", className: status === "COMPLETED" ? "mt-2 w-full" : "mt-4 w-full" })}
       >
         {summary ? "View count" : "View report"} <ArrowRight />
       </Link>

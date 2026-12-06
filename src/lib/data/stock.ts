@@ -24,6 +24,7 @@ export type Entry = {
   closingStaffName: string | null;
   openingSubmittedAt: Date | null;
   closingSubmittedAt: Date | null;
+  closedAt: Date | null;
   updatedAt: Date;
   items: EntryItem[];
 };
@@ -43,6 +44,7 @@ function mapEntry(row: EntryRow): Entry {
     closingStaffName: row.closingStaffName,
     openingSubmittedAt: row.openingSubmittedAt,
     closingSubmittedAt: row.closingSubmittedAt,
+    closedAt: row.closedAt,
     updatedAt: row.updatedAt,
     items: row.items.map((i) => ({
       id: i.id,
@@ -96,6 +98,7 @@ export type EntrySummary = {
   closingStaffName: string | null;
   openingSubmittedAt: Date | null;
   closingSubmittedAt: Date | null;
+  closedAt: Date | null;
   itemCount: number;
   closedCount: number;
 };
@@ -112,6 +115,7 @@ export async function getEntrySummaries(from: string, to: string, sectionId?: st
       closingStaffName: stockEntries.closingStaffName,
       openingSubmittedAt: stockEntries.openingSubmittedAt,
       closingSubmittedAt: stockEntries.closingSubmittedAt,
+      closedAt: stockEntries.closedAt,
       itemCount: count(stockEntryItems.id),
       closedCount: count(stockEntryItems.closingQuantity),
     })

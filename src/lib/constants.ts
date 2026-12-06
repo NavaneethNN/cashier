@@ -11,11 +11,24 @@ export const UNIT_MAX = 30;
 export const SECTION_NAME_MAX = 50;
 export const REASON_MAX = 300;
 
-/** Day-level status derived from a stock entry (or its absence). */
-export type DayStatus = "PENDING" | "OPENING_COMPLETED" | "COMPLETED";
+/**
+ * Day-level status derived from a stock entry (or its absence):
+ * PENDING → OPENING_COMPLETED → COMPLETED (closing submitted, staff may still
+ * edit) → CLOSED (admin closed the day; counts are locked for staff).
+ */
+export type DayStatus = "PENDING" | "OPENING_COMPLETED" | "COMPLETED" | "CLOSED";
 
 export const DAY_STATUS_LABEL: Record<DayStatus, string> = {
   PENDING: "Pending",
   OPENING_COMPLETED: "Opening Completed",
-  COMPLETED: "Fully Completed",
+  COMPLETED: "Closing Completed",
+  CLOSED: "Fully Completed",
 };
+
+export function dayStatus(
+  entry: { status: Exclude<DayStatus, "CLOSED">; closedAt: Date | null } | null | undefined,
+): DayStatus {
+  if (!entry) return "PENDING";
+  if (entry.closedAt) return "CLOSED";
+  return entry.status;
+}
