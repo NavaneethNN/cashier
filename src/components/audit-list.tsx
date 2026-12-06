@@ -18,6 +18,7 @@ const LABELS: Record<string, string> = {
   STOCK_EDITED: "Edited by staff",
   STOCK_CLOSED: "Stock closed",
   STOCK_REOPENED: "Stock reopened",
+  COUNT_ORDER_CHANGED: "Counting order changed",
   SECTION_UPDATED: "Section updated",
   PASSWORD_CHANGED: "Password changed",
   PASSWORD_RESET: "Password reset",
@@ -59,6 +60,8 @@ function summarize(row: AuditRow): string {
     case "STOCK_CLOSED":
     case "STOCK_REOPENED":
       return `${n.section} · ${String(n.businessDate ?? "").split("-").reverse().join("-")}`
+    case "COUNT_ORDER_CHANGED":
+      return `${n.section} · ${n.reset ? "reset to admin order" : "custom order set by staff"}`
     case "SECTION_UPDATED":
       return `${o.name} → ${n.name}${o.isActive !== n.isActive ? (n.isActive ? " (activated)" : " (deactivated)") : ""}`
     case "PASSWORD_RESET":

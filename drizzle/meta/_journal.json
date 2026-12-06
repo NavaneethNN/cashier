@@ -15,6 +15,13 @@
       "when": 1796576294852,
       "tag": "0001_admin_close",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796576786202,
+      "tag": "0002_staff_count_order",
+      "breakpoints": true
     }
   ]
 }

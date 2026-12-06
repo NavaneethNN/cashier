@@ -11,7 +11,7 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { restrictToVerticalAxis } from "./dnd-modifiers";
+import { restrictToVerticalAxis } from "@/lib/dnd-modifiers";
 import {
   arrayMove,
   SortableContext,

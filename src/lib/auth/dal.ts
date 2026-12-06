@@ -20,7 +20,7 @@ export type StaffSession = {
   userId: string;
   username: string;
   role: "STAFF";
-  section: { id: string; slug: string; name: string };
+  section: { id: string; slug: string; name: string; countOrder: string[] };
 };
 
 export type Session = AdminSession | StaffSession;
@@ -44,6 +44,7 @@ export const getSession = cache(async (): Promise<Session | null> => {
       sectionSlug: sections.slug,
       sectionName: sections.name,
       sectionActive: sections.isActive,
+      sectionCountOrder: sections.countOrder,
     })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
@@ -62,7 +63,7 @@ export const getSession = cache(async (): Promise<Session | null> => {
     userId: row.userId,
     username: row.username,
     role: "STAFF",
-    section: { id: row.sectionId, slug: row.sectionSlug, name: row.sectionName },
+    section: { id: row.sectionId, slug: row.sectionSlug, name: row.sectionName, countOrder: row.sectionCountOrder ?? [] },
   };
 });
 

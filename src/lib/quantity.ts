@@ -3,20 +3,57 @@
  * Arithmetic is done in integer thousandths to avoid floating-point drift.
  */
 export const MAX_QUANTITY = 999_999_999;
-const QUANTITY_PATTERN = /^\d+(\.\d{1,3})?$/;
-const SIGNED_PATTERN = /^-?\d+(\.\d{1,3})?$/;
+const MAX_TERMS = 50;
+const TERM = /^\d+(\.\d{1,3})?$/;
 
 export type QuantityParse = { ok: true; value: number } | { ok: false; error: string };
 
+/** Normalises typed text: unicode minus/plus signs, spaces. */
+export function normalizeExpression(text: string): string {
+  return text.replace(/[\u2212\u2013\u2014]/g, "-").replace(/\uFF0B/g, "+").replace(/\s+/g, "");
+}
+
+/** True when the text is a sum/difference (e.g. "10+2"), not a plain number. */
+export function isExpression(raw: string): boolean {
+  return /\d[+-]/.test(normalizeExpression(raw));
+}
+
+/**
+ * Parses a quantity, which may be written as a sum or difference of numbers
+ * ("10+2", "10-2", "5+5-1.5") to make counting easier. Evaluated exactly in
+ * integer thousandths.
+ */
 function parse(raw: unknown, allowNegative: boolean): QuantityParse {
-  const text = typeof raw === "number" ? String(raw) : typeof raw === "string" ? raw.trim() : "";
+  const text = typeof raw === "number" ? String(raw) : typeof raw === "string" ? normalizeExpression(raw) : "";
   if (text === "") return { ok: false, error: "Required" };
-  if (!(allowNegative ? SIGNED_PATTERN : QUANTITY_PATTERN).test(text)) {
-    if (!allowNegative && text.startsWith("-")) return { ok: false, error: "Cannot be negative" };
-    return { ok: false, error: "Enter a number (max 3 decimals)" };
+
+  const tokens = text.match(/[+-]|[^+-]+/g) ?? [];
+  let total = 0;
+  let terms = 0;
+  let sign: 1 | -1 | null = 1;
+  let leading = true;
+  for (const token of tokens) {
+    if (token === "+" || token === "-") {
+      if (sign !== null && !leading) return { ok: false, error: "Two signs in a row" };
+      if (leading && token === "-") sign = -1;
+      else if (leading) sign = 1;
+      else sign = token === "-" ? -1 : 1;
+      leading = false;
+      continue;
+    }
+    if (!TERM.test(token)) return { ok: false, error: "Enter a number (max 3 decimals)" };
+    if (sign === null) return { ok: false, error: "Enter a number (max 3 decimals)" };
+    const milli = Math.round(Number(token) * 1000);
+    if (milli > MAX_QUANTITY * 1000) return { ok: false, error: "Too large" };
+    total += sign * milli;
+    sign = null;
+    leading = false;
+    if (++terms > MAX_TERMS) return { ok: false, error: "Too many numbers" };
   }
-  const value = Number(text);
-  if (Math.abs(value) > MAX_QUANTITY) return { ok: false, error: "Too large" };
+  if (sign !== null) return { ok: false, error: terms === 0 ? "Enter a number" : "Finish the sum" };
+  if (!allowNegative && total < 0) return { ok: false, error: "Cannot be negative" };
+  if (Math.abs(total) > MAX_QUANTITY * 1000) return { ok: false, error: "Too large" };
+  const value = total / 1000;
   return { ok: true, value: value === 0 ? 0 : value };
 }
 

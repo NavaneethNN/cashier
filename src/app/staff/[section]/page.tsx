@@ -112,6 +112,7 @@ async function StaffDashboard({
             <CountForm
               mode="opening"
               sectionSlug={section.slug}
+              countOrder={section.countOrder}
               businessDate={businessDate}
               rows={products.map((p) => ({
                 productId: p.productId,
@@ -132,6 +133,7 @@ async function StaffDashboard({
             <CountForm
               mode="closing"
               sectionSlug={section.slug}
+              countOrder={section.countOrder}
               businessDate={businessDate}
               rows={entry.items.map((i) => ({
                 productId: i.productId,

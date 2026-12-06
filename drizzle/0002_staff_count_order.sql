@@ -1,0 +1,1 @@
+ALTER TABLE "sections" ADD COLUMN "count_order" uuid[] DEFAULT '{}'::uuid[] NOT NULL;

@@ -8,6 +8,14 @@ Excel exports and audit history.
   count every product at opening and at closing. Sale / stock reduction is
   calculated automatically. Staff can edit their submitted counts until the
   admin closes that day's stock.
+- **Two counting modes.** *Automatic* shows one product at a time full-screen
+  (Previous / Skip / Next, then a review list that highlights skipped items);
+  *Manual* is a spreadsheet-style list. Staff can set the order products pop
+  up in (saved per section, for every device; resettable to the admin order).
+  Quantities can be typed as sums, e.g. `10+2` → 12 or `10-2` → 8. On phones a
+  built-in keypad replaces the system keyboard so buttons are never covered.
+  Counts are saved as a draft on the device, so switching modes or reloading
+  loses nothing.
 - **Admin** manages products and their per-section display order, reviews
   date-wise reports, closes each day's stock (locking it for staff), corrects
   counts (fully audited), downloads Excel reports

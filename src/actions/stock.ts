@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { atomic, db } from "@/db";
-import { auditLogs, stockEntries, stockEntryItems } from "@/db/schema";
+import { auditLogs, sections, stockEntries, stockEntryItems } from "@/db/schema";
 import { type ActionResult, runAction, UserError, type FieldErrors } from "@/lib/action";
 import { auditStatement } from "@/lib/audit";
 import { assertStaff } from "@/lib/auth/dal";
@@ -13,7 +13,7 @@ import { getEntry } from "@/lib/data/stock";
 import { getBusinessDate } from "@/lib/dates";
 import { available, parseQuantity, sameQuantity, toDbQuantity } from "@/lib/quantity";
 import { pgArray } from "@/lib/sql-arrays";
-import { fieldErrorsOf, staffNameSchema } from "@/lib/validation";
+import { fieldErrorsOf, staffNameSchema, uuidSchema } from "@/lib/validation";
 
 /*
  * Each submission is validated against a fresh read, then written as ONE
@@ -284,5 +284,32 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
 
     refresh();
     return { ok: true, message: `Saved changes to ${changed.length} product${changed.length === 1 ? "" : "s"}.` };
+  });
+}
+
+/**
+ * Saves the order in which products appear in one-by-one counting for the
+ * signed-in section (shared by every device on that account). An empty list
+ * resets to the admin's order.
+ */
+export async function saveCountOrder(productIds: string[]): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertStaff();
+    if (!Array.isArray(productIds) || productIds.length > 2000 || productIds.some((id) => !uuidSchema.safeParse(id).success)) {
+      throw new UserError("Invalid order.");
+    }
+    const order = [...new Set(productIds)];
+    await atomic([
+      db.update(sections).set({ countOrder: order }).where(eq(sections.id, session.section.id)),
+      auditStatement({
+        userId: session.userId,
+        action: "COUNT_ORDER_CHANGED",
+        entityType: "section",
+        entityId: session.section.id,
+        newValue: { section: session.section.name, products: order.length, reset: order.length === 0 },
+      }),
+    ]);
+    refresh();
+    return { ok: true, message: order.length ? "Counting order saved." : "Counting order reset." };
   });
 }

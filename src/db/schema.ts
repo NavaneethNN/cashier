@@ -48,6 +48,8 @@ export const sections = pgTable("sections", {
   name: varchar("name", { length: 50 }).notNull().unique(),
   slug: varchar("slug", { length: 50 }).notNull().unique(),
   isActive: boolean("is_active").notNull().default(true),
+  /** Staff-chosen order (product ids) for one-by-one counting; unlisted products follow in admin order. */
+  countOrder: uuid("count_order").array().notNull().default(sql`'{}'::uuid[]`),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
