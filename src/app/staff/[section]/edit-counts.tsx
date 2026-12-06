@@ -90,6 +90,35 @@ function EditForm({
   );
   const action = useAction(editCounts);
   const coarse = useCoarsePointer();
+
+  // Someone else saved edits on another phone while this form was open:
+  // take their new values for every field not changed here, keep ours, and
+  // continue from the new version (so only our own changes are saved).
+  const [base, setBase] = useState({ version, rows });
+  const [merged, setMerged] = useState(false);
+  if (version !== base.version) {
+    const rebase = (
+      mine: Record<string, string>,
+      field: "opening" | "closing",
+    ) =>
+      Object.fromEntries(
+        rows.map((r) => {
+          const before = base.rows.find((b) => b.productId === r.productId);
+          const untouched =
+            before && (mine[r.productId] ?? "") === fmt(before[field]);
+          return [
+            r.productId,
+            untouched || mine[r.productId] === undefined
+              ? fmt(r[field])
+              : mine[r.productId],
+          ];
+        }),
+      );
+    setOpening((mine) => rebase(mine, "opening"));
+    setClosing((mine) => rebase(mine, "closing"));
+    setBase({ version, rows });
+    setMerged(true);
+  }
   const [active, setActive] = useState<string | null>(null);
   // Field ids in tab order: opening (and closing) of each product.
   const fields = rows.flatMap((r) =>
@@ -213,6 +242,15 @@ function EditForm({
           Change any quantity that was entered wrongly. Every edit is recorded
           with your name.
         </p>
+        {merged && (
+          <p
+            className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-primary"
+            role="status"
+          >
+            Someone saved changes on another phone. Their new values are shown;
+            your own changes are kept.
+          </p>
+        )}
       </div>
 
       <div className="rounded-2xl border bg-card p-4">

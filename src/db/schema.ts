@@ -13,6 +13,7 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  primaryKey,
   varchar,
 } from "drizzle-orm/pg-core";
 
@@ -21,6 +22,8 @@ import {
 /* ------------------------------------------------------------------ */
 
 export const userRole = pgEnum("user_role", ["ADMIN", "STAFF"]);
+
+export const countStage = pgEnum("count_stage", ["OPENING", "CLOSING"]);
 
 export const stockEntryStatus = pgEnum("stock_entry_status", [
   "PENDING",
@@ -186,6 +189,9 @@ export const stockEntryItems = pgTable(
     openingQuantity: quantity("opening_quantity").notNull(),
     adjustmentQuantity: quantity("adjustment_quantity").notNull().default("0"),
     closingQuantity: quantity("closing_quantity"),
+    /** Who counted each product (several staff may count one section together). */
+    openingCountedBy: varchar("opening_counted_by", { length: 80 }),
+    closingCountedBy: varchar("closing_counted_by", { length: 80 }),
     ...timestamps,
   },
   (t) => [
@@ -198,6 +204,38 @@ export const stockEntryItems = pgTable(
       "stock_entry_items_closing_le_available",
       sql`${t.closingQuantity} IS NULL OR ${t.closingQuantity} <= ${t.openingQuantity} + ${t.adjustmentQuantity}`,
     ),
+  ],
+);
+
+/**
+ * Live, shared counting in progress: one row per product being counted for a
+ * section's opening or closing. Every device signed in to the section reads
+ * and writes these rows, so counts appear on all devices within seconds. A
+ * row may also hold a short-lived "claim" (someone is counting this product
+ * right now). Rows are removed when the stage is submitted.
+ */
+export const countDrafts = pgTable(
+  "count_drafts",
+  {
+    sectionId: uuid("section_id")
+      .notNull()
+      .references(() => sections.id, { onDelete: "cascade" }),
+    businessDate: date("business_date", { mode: "string" }).notNull(),
+    stage: countStage("stage").notNull(),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    quantity: quantity("quantity"),
+    countedBy: varchar("counted_by", { length: 80 }),
+    claimedBy: varchar("claimed_by", { length: 80 }),
+    claimDevice: uuid("claim_device"),
+    claimedUntil: timestamp("claimed_until", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.sectionId, t.businessDate, t.stage, t.productId] }),
+    index("count_drafts_changes_idx").on(t.sectionId, t.businessDate, t.stage, t.updatedAt),
+    check("count_drafts_quantity_nonneg", sql`${t.quantity} IS NULL OR ${t.quantity} >= 0`),
   ],
 );
 

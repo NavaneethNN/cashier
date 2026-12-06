@@ -1,0 +1,128 @@
+import type { NextRequest } from "next/server";
+import { getSession } from "@/lib/auth/dal";
+import { getLiveState, writeLive } from "@/lib/data/live";
+import { getBusinessDate } from "@/lib/dates";
+import type { LiveStage, LiveWriteBody } from "@/lib/live-types";
+import { parseQuantity, toDbQuantity } from "@/lib/quantity";
+import { staffNameSchema, uuidSchema } from "@/lib/validation";
+
+/*
+ * Live, shared counting for a section's devices.
+ *   GET  ?date=YYYY-MM-DD[&stage=OPENING|CLOSING][&since=ISO]  → LiveSnapshot
+ *   POST LiveWriteBody                                          → { ok, now }
+ * Devices poll GET every few seconds while visible: one session lookup and
+ * one indexed query per poll.
+ */
+
+const NO_STORE = { "Cache-Control": "no-store" };
+const STAGES = new Set<LiveStage>(["OPENING", "CLOSING"]);
+const MAX_CHANGES = 500;
+
+async function staff() {
+  const session = await getSession();
+  return session?.role === "STAFF" ? session : null;
+}
+
+export async function GET(request: NextRequest) {
+  const session = await staff();
+  if (!session)
+    return Response.json(
+      { error: "Not signed in" },
+      { status: 401, headers: NO_STORE },
+    );
+
+  const params = request.nextUrl.searchParams;
+  const today = getBusinessDate();
+  if (params.get("date") !== today)
+    return Response.json({ rollover: true }, { headers: NO_STORE });
+  const stageParam = params.get("stage");
+  const stage =
+    stageParam && STAGES.has(stageParam as LiveStage)
+      ? (stageParam as LiveStage)
+      : null;
+  const since = params.get("since");
+  const sinceValid = since && !Number.isNaN(Date.parse(since)) ? since : null;
+
+  const snapshot = await getLiveState(
+    session.section.id,
+    today,
+    stage,
+    sinceValid,
+  );
+  return Response.json(snapshot, { headers: NO_STORE });
+}
+
+/** Same-origin check for this cookie-authenticated JSON endpoint (defence in depth on top of SameSite=Lax). */
+function sameOrigin(request: NextRequest): boolean {
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
+  const host =
+    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+export async function POST(request: NextRequest) {
+  if (!sameOrigin(request))
+    return Response.json({ error: "Forbidden" }, { status: 403 });
+  const session = await staff();
+  if (!session)
+    return Response.json({ error: "Not signed in" }, { status: 401 });
+
+  let body: LiveWriteBody;
+  try {
+    body = (await request.json()) as LiveWriteBody;
+  } catch {
+    return Response.json({ error: "Invalid body" }, { status: 400 });
+  }
+  if (body?.businessDate !== getBusinessDate())
+    return Response.json({ rollover: true }, { status: 409 });
+  if (
+    !STAGES.has(body.stage) ||
+    !uuidSchema.safeParse(body.device).success ||
+    !Array.isArray(body.changes)
+  ) {
+    return Response.json({ error: "Invalid body" }, { status: 400 });
+  }
+  if (body.changes.length > MAX_CHANGES)
+    return Response.json({ error: "Too many changes" }, { status: 400 });
+  if (
+    body.claim !== undefined &&
+    body.claim !== null &&
+    !uuidSchema.safeParse(body.claim).success
+  ) {
+    return Response.json({ error: "Invalid claim" }, { status: 400 });
+  }
+
+  const name = staffNameSchema.safeParse(body.staffName ?? "");
+  const changes: { productId: string; quantity: string | null }[] = [];
+  for (const c of body.changes) {
+    if (!uuidSchema.safeParse(c?.productId).success)
+      return Response.json({ error: "Invalid product" }, { status: 400 });
+    if (c.quantity === null) {
+      changes.push({ productId: c.productId, quantity: null });
+      continue;
+    }
+    const parsed = parseQuantity(c.quantity);
+    if (!parsed.ok)
+      return Response.json({ error: parsed.error }, { status: 400 });
+    changes.push({
+      productId: c.productId,
+      quantity: toDbQuantity(parsed.value),
+    });
+  }
+
+  const { conflict } = await writeLive({
+    sectionId: session.section.id,
+    businessDate: body.businessDate,
+    stage: body.stage,
+    staffName: name.success ? name.data : null,
+    device: body.device,
+    changes,
+    claim: body.claim,
+  });
+  return Response.json({ ok: true, conflict });
+}

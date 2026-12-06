@@ -16,6 +16,15 @@ Excel exports and audit history.
   built-in keypad replaces the system keyboard so buttons are never covered.
   Counts are saved as a draft on the device, so switching modes or reloading
   loses nothing.
+- **Counting together.** Several staff can sign in to the same section on
+  different phones and count at once. Every count is saved to the server as
+  it is entered and appears on the other devices within a few seconds (each
+  device polls a single lightweight endpoint while the page is visible). In
+  Automatic mode the product someone is counting is marked as taken, and
+  Next / Skip move past products others have counted or are counting. Each
+  product records who counted it; anyone can submit once everything is
+  counted, and the other devices move on automatically. Edits made on another
+  phone while you edit are merged in, keeping your own changes.
 - **Admin** manages products and their per-section display order, reviews
   date-wise reports, closes each day's stock (locking it for staff), corrects
   counts (fully audited), downloads Excel reports

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import {
   AlertTriangle,
   ArrowDownUp,
@@ -26,7 +27,8 @@ import {
   parseQuantity,
   stockReduction,
 } from "@/lib/quantity";
-import type { CountMode, CountRow } from "./count-form";
+import { WhoCounted, type CountMode, type CountRow } from "./count-form";
+import { useLive } from "./live-provider";
 
 type Props = {
   mode: CountMode;
@@ -49,24 +51,13 @@ type Props = {
  * built-in keypad, so the phone keyboard never hides anything.
  */
 export function AutoCount(props: Props) {
-  const {
-    rows,
-    values,
-    cursor,
-    isCustomOrder,
-    onCustomize,
-    ensureName,
-    onSubmit,
-  } = props;
+  const { rows, values, isCustomOrder, onCustomize, ensureName, onSubmit } =
+    props;
   const [open, setOpen] = useState<null | "count" | "review">(null);
   const entered = rows.filter(
     (r) => (values[r.productId] ?? "").trim() !== "",
   ).length;
   const allDone = entered === rows.length;
-  const cursorIndex = Math.max(
-    0,
-    rows.findIndex((r) => r.productId === cursor),
-  );
   const started = entered > 0;
 
   useEffect(() => {
@@ -78,8 +69,20 @@ export function AutoCount(props: Props) {
     };
   }, [open]);
 
+  const { meta } = useLive();
+
   function start(view: "count" | "review") {
-    if (ensureName()) setOpen(view);
+    if (!ensureName()) return;
+    if (view === "count") {
+      // Begin where nobody has counted yet (others may be counting too).
+      const free = rows.find(
+        (r) =>
+          (values[r.productId] ?? "").trim() === "" &&
+          !meta(r.productId).claimedBy,
+      );
+      if (free) props.setCursor(free.productId);
+    }
+    setOpen(view);
   }
 
   return (
@@ -94,7 +97,7 @@ export function AutoCount(props: Props) {
           {allDone
             ? "Everything is counted. Review the list and submit."
             : started
-              ? `Continue from product ${cursorIndex + 1}. You can go back, skip and edit any product.`
+              ? `Continue with the products not counted yet. You can go back, skip and edit any product.`
               : `${rows.length} products will pop up one by one. Type sums like 10+2 — they are added up for you.`}
         </p>
         <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
@@ -165,6 +168,7 @@ function Overlay({
   onClose: () => void;
 }) {
   const coarse = useCoarsePointer();
+  const live = useLive();
   const index = Math.max(
     0,
     rows.findIndex((r) => r.productId === cursor),
@@ -173,6 +177,9 @@ function Overlay({
   const value = values[row.productId] ?? "";
   const [hint, setHint] = useState<string | null>(null);
   const [direction, setDirection] = useState<1 | -1>(1);
+  // "auto": reached by Start / Next / Skip; "chosen": by Previous or from the list.
+  const [arrival, setArrival] = useState<"auto" | "chosen">("auto");
+  const [typedFor, setTypedFor] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const entered = rows.filter(
     (r) => (values[r.productId] ?? "").trim() !== "",
@@ -187,9 +194,64 @@ function Overlay({
       input.current?.focus({ preventScroll: true });
   }, [view, index, coarse]);
 
+  // Tell other devices which product this person is counting, so they skip it.
+  const { claim, setFocus, commit } = live;
+  const current = view === "count" ? row.productId : null;
+  useEffect(() => {
+    claim(current);
+    setFocus(current);
+  }, [current, claim, setFocus]);
+  useEffect(
+    () => () => {
+      claim(null);
+      setFocus(null);
+      commit();
+    },
+    [claim, setFocus, commit],
+  );
+  const { claimedBy, countedBy } = live.meta(row.productId);
+
+  // Landed (via Next/Skip) on a product someone else is counting, or that
+  // someone else has just counted, before typing anything here: move on
+  // instead of counting it twice.
+  const typedHere = typedFor === row.productId;
+  const takenBy =
+    view === "count" && arrival === "auto" && !typedHere
+      ? value.trim() === ""
+        ? claimedBy
+        : countedBy
+      : null;
+  const blocked = Boolean(takenBy);
+  useEffect(() => {
+    if (!blocked) return;
+    // A brief pause shows the "X is counting this" notice before moving on.
+    const timer = setTimeout(() => {
+      toast.info(
+        `${takenBy} ${value.trim() === "" ? "is counting" : "counted"} ${row.productName} — moved to the next product.`,
+      );
+      setDirection(1);
+      const to = nextFree(index);
+      if (to >= rows.length) setView("review");
+      else setCursor(rows[to].productId);
+    }, 700);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blocked]);
+
+  /** Next product after `from` that nobody has counted or is counting. */
+  function nextFree(from: number): number {
+    for (let i = from + 1; i < rows.length; i++) {
+      const id = rows[i].productId;
+      if ((values[id] ?? "").trim() === "" && !live.meta(id).claimedBy)
+        return i;
+    }
+    return rows.length;
+  }
+
   function go(to: number, dir: 1 | -1) {
     setHint(null);
     setDirection(dir);
+    setArrival(dir === 1 ? "auto" : "chosen");
     if (to >= rows.length) {
       setView("review");
       return;
@@ -208,14 +270,19 @@ function Overlay({
     const parsed = parseQuantity(value);
     if (parsed.ok && value !== String(parsed.value))
       setValue(row.productId, String(parsed.value));
-    go(index + 1, 1);
+    live.commit();
+    go(nextFree(index), 1);
   }
 
-  const skip = () => go(index + 1, 1);
+  const skip = () => {
+    live.commit();
+    go(nextFree(index), 1);
+  };
   const prev = () => go(index - 1, -1);
 
   function onKey(key: Parameters<typeof applyKey>[1]) {
     setHint(null);
+    setTypedFor(row.productId);
     setValue(row.productId, applyKey(value, key));
   }
 
@@ -324,6 +391,21 @@ function Overlay({
                     </>
                   )}
                 </p>
+                {claimedBy ? (
+                  <p className="mx-auto mt-3 w-fit rounded-full border border-warning/30 bg-warning/10 px-3 py-1 text-sm font-medium text-warning">
+                    {claimedBy} is counting this right now — tap Skip
+                  </p>
+                ) : (
+                  countedBy &&
+                  value.trim() !== "" && (
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      Counted by{" "}
+                      <span className="font-medium text-foreground">
+                        {countedBy}
+                      </span>
+                    </p>
+                  )
+                )}
               </div>
 
               <div>
@@ -343,6 +425,7 @@ function Overlay({
                   aria-invalid={Boolean(shownError)}
                   onChange={(e) => {
                     setHint(null);
+                    setTypedFor(row.productId);
                     setValue(
                       row.productId,
                       e.target.value.replace(/[^0-9.+\-− ]/g, ""),
@@ -429,6 +512,7 @@ function Overlay({
           mode={mode}
           onPick={(productId) => {
             setDirection(1);
+            setArrival("chosen");
             setCursor(productId);
             setView("count");
           }}
@@ -470,7 +554,7 @@ function Review({
           <p className="px-1 pb-2 text-sm text-muted-foreground">
             {skipped.length === 0 && invalid.length === 0
               ? "All products counted. Tap any product to change it."
-              : `${skipped.length ? `${skipped.length} skipped` : ""}${skipped.length && invalid.length ? " · " : ""}${invalid.length ? `${invalid.length} to fix` : ""}. Tap a product to count it.`}
+              : `${skipped.length ? `${skipped.length} not counted` : ""}${skipped.length && invalid.length ? " · " : ""}${invalid.length ? `${invalid.length} to fix` : ""}. Tap a product to count it.`}
           </p>
           <ol className="divide-y rounded-2xl border bg-card">
             {status.map(({ row, value, error, skipped: isSkipped }, i) => {
@@ -508,10 +592,11 @@ function Review({
                           !error &&
                           ` · Sale ${formatQuantity(reduction)}`}
                       </span>
+                      <WhoCounted productId={row.productId} />
                     </span>
                     {isSkipped ? (
                       <span className="rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning">
-                        Skipped
+                        Not counted
                       </span>
                     ) : (
                       <span
@@ -541,7 +626,7 @@ function Review({
               <Play />{" "}
               {invalid.length
                 ? "Fix next"
-                : `Count skipped (${skipped.length})`}
+                : `Count remaining (${skipped.length})`}
             </Button>
           ) : (
             <Button className="h-14 flex-1 text-base" onClick={onSubmit}>

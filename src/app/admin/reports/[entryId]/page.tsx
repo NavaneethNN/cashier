@@ -105,6 +105,8 @@ async function EntryDetail({ params }: Pick<PageProps<"/admin/reports/[entryId]"
             opening: i.opening,
             adjustment: i.adjustment,
             closing: i.closing,
+            openingCountedBy: i.openingCountedBy,
+            closingCountedBy: i.closingCountedBy,
           })),
         }}
       />

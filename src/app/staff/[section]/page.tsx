@@ -7,12 +7,14 @@ import { StatusBadge, StepPill } from "@/components/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireStaff } from "@/lib/auth/dal";
 import { dayStatus } from "@/lib/constants";
+import { getLiveState } from "@/lib/data/live";
 import { getCountableProducts } from "@/lib/data/products";
 import { getEntry, type Entry } from "@/lib/data/stock";
 import { formatDateLong, formatTime, getBusinessDate } from "@/lib/dates";
 import { formatQuantity, stockReduction } from "@/lib/quantity";
 import { CountForm } from "./count-form";
 import { EditableCounts, type EditRow } from "./edit-counts";
+import { LiveCounted, LiveProvider, LivePeople } from "./live-provider";
 
 export const metadata: Metadata = { title: "Stock count" };
 
@@ -37,6 +39,14 @@ async function StaffDashboard({
   ]);
 
   const status = dayStatus(entry);
+  // The stage being counted together right now (if any).
+  const stage =
+    status === "PENDING" && products.length > 0
+      ? "OPENING"
+      : status === "OPENING_COMPLETED"
+        ? "CLOSING"
+        : null;
+  const live = await getLiveState(section.id, businessDate, stage, null);
   const closingDone = status === "COMPLETED" || status === "CLOSED";
   const editProps = entry && {
     businessDate,
@@ -53,130 +63,149 @@ async function StaffDashboard({
   const total = entry ? entry.items.length : products.length;
 
   return (
-    <div className="flex flex-1 flex-col">
-      <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur supports-backdrop-filter:bg-background/70">
-        <div className="mx-auto flex h-16 max-w-3xl items-center justify-between gap-3 px-4">
-          <Brand />
-          <LogoutButton iconOnly />
-        </div>
-      </header>
-
-      <main className="mx-auto w-full max-w-3xl flex-1 space-y-5 px-4 py-5 pb-36">
-        <section className="rounded-2xl border bg-card p-4 sm:p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-medium tracking-widest text-primary uppercase">
-                {section.name} section
-              </p>
-              <h1 className="mt-1 text-2xl font-semibold tracking-tight">
-                {formatDateLong(businessDate)}
-              </h1>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Signed in as{" "}
-                <span className="font-medium text-foreground">
-                  {session.username}
-                </span>{" "}
-                (shared account)
-              </p>
-            </div>
-            <StatusBadge status={status} />
+    <LiveProvider
+      key={stage ?? "watch"}
+      sectionSlug={section.slug}
+      businessDate={businessDate}
+      stage={stage}
+      initial={live}
+      pageEntry={
+        entry
+          ? {
+              status: entry.status,
+              version: entry.updatedAt.toISOString(),
+            }
+          : null
+      }
+    >
+      <div className="flex flex-1 flex-col">
+        <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur supports-backdrop-filter:bg-background/70">
+          <div className="mx-auto flex h-16 max-w-3xl items-center justify-between gap-3 px-4">
+            <Brand />
+            <LogoutButton iconOnly />
           </div>
-          <div className="mt-4 grid gap-2 sm:grid-cols-2">
-            <StepInfo
-              label="Opening stock"
-              done={Boolean(entry)}
-              detail={
-                entry
-                  ? `${entry.openingStaffName} · ${formatTime(entry.openingSubmittedAt)}`
-                  : `0 of ${total} counted`
-              }
-            />
-            <StepInfo
-              label="Closing stock"
-              done={closingDone}
-              detail={
-                closingDone
-                  ? `${entry!.closingStaffName} · ${formatTime(entry!.closingSubmittedAt)}`
-                  : entry
-                    ? `0 of ${total} counted`
-                    : "After opening is submitted"
-              }
-            />
-          </div>
-        </section>
+        </header>
 
-        {status === "PENDING" &&
-          (products.length === 0 ? (
-            <EmptyProducts />
-          ) : (
-            <CountForm
-              mode="opening"
-              sectionSlug={section.slug}
-              countOrder={section.countOrder}
-              businessDate={businessDate}
-              rows={products.map((p) => ({
-                productId: p.productId,
-                productName: p.productName,
-                unit: p.unit,
-              }))}
-            />
-          ))}
-
-        {status === "OPENING_COMPLETED" && editProps && (
-          <EditableCounts
-            {...editProps}
-            key={editProps.version}
-            withClosing={false}
-            prompt="Opening stock is submitted. Found a mistake? You can edit it until the administrator closes today's stock."
-            buttonLabel="Edit opening"
-          >
-            <CountForm
-              mode="closing"
-              sectionSlug={section.slug}
-              countOrder={section.countOrder}
-              businessDate={businessDate}
-              rows={entry.items.map((i) => ({
-                productId: i.productId,
-                productName: i.productName,
-                unit: i.unit,
-                opening: i.opening,
-                adjustment: i.adjustment,
-              }))}
-            />
-          </EditableCounts>
-        )}
-
-        {status === "COMPLETED" && editProps && (
-          <EditableCounts
-            {...editProps}
-            key={editProps.version}
-            withClosing
-            prompt="Today's counts are submitted. You can still edit them until the administrator closes today's stock."
-            buttonLabel="Edit counts"
-          >
-            <CompletedSummary entry={entry!} />
-          </EditableCounts>
-        )}
-
-        {status === "CLOSED" && entry && (
-          <section className="space-y-3">
-            <div className="flex items-center gap-3 rounded-2xl border border-success/30 bg-success/10 p-4 text-success">
-              <Lock className="size-6 shrink-0" />
+        <main className="mx-auto w-full max-w-3xl flex-1 space-y-5 px-4 py-5 pb-36">
+          <section className="rounded-2xl border bg-card p-4 sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <p className="font-medium">
-                  Today&apos;s stock is closed by the administrator.
+                <p className="text-xs font-medium tracking-widest text-primary uppercase">
+                  {section.name} section
                 </p>
-                <p className="text-sm opacity-80">
-                  Counts are locked. Contact the administrator if a correction
-                  is needed.
+                <h1 className="mt-1 text-2xl font-semibold tracking-tight">
+                  {formatDateLong(businessDate)}
+                </h1>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Signed in as{" "}
+                  <span className="font-medium text-foreground">
+                    {session.username}
+                  </span>{" "}
+                  (shared account)
                 </p>
               </div>
+              <StatusBadge status={status} />
             </div>
-            <CompletedSummary entry={entry} />
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+              <StepInfo
+                label="Opening stock"
+                done={Boolean(entry)}
+                detail={
+                  entry ? (
+                    `${entry.openingStaffName} · ${formatTime(entry.openingSubmittedAt)}`
+                  ) : (
+                    <LiveCounted total={total} />
+                  )
+                }
+              />
+              <StepInfo
+                label="Closing stock"
+                done={closingDone}
+                detail={
+                  closingDone ? (
+                    `${entry!.closingStaffName} · ${formatTime(entry!.closingSubmittedAt)}`
+                  ) : entry ? (
+                    <LiveCounted total={total} />
+                  ) : (
+                    "After opening is submitted"
+                  )
+                }
+              />
+            </div>
+            <LivePeople />
           </section>
-        )}
-      </main>
-    </div>
+
+          {status === "PENDING" &&
+            (products.length === 0 ? (
+              <EmptyProducts />
+            ) : (
+              <CountForm
+                mode="opening"
+                sectionSlug={section.slug}
+                countOrder={section.countOrder}
+                businessDate={businessDate}
+                rows={products.map((p) => ({
+                  productId: p.productId,
+                  productName: p.productName,
+                  unit: p.unit,
+                }))}
+              />
+            ))}
+
+          {status === "OPENING_COMPLETED" && editProps && (
+            <EditableCounts
+              {...editProps}
+              withClosing={false}
+              prompt="Opening stock is submitted. Found a mistake? You can edit it until the administrator closes today's stock."
+              buttonLabel="Edit opening"
+            >
+              <CountForm
+                mode="closing"
+                sectionSlug={section.slug}
+                countOrder={section.countOrder}
+                businessDate={businessDate}
+                rows={entry.items.map((i) => ({
+                  productId: i.productId,
+                  productName: i.productName,
+                  unit: i.unit,
+                  opening: i.opening,
+                  adjustment: i.adjustment,
+                }))}
+              />
+            </EditableCounts>
+          )}
+
+          {status === "COMPLETED" && editProps && (
+            <EditableCounts
+              {...editProps}
+              withClosing
+              prompt="Today's counts are submitted. You can still edit them until the administrator closes today's stock."
+              buttonLabel="Edit counts"
+            >
+              <CompletedSummary entry={entry!} />
+            </EditableCounts>
+          )}
+
+          {status === "CLOSED" && entry && (
+            <section className="space-y-3">
+              <div className="flex items-center gap-3 rounded-2xl border border-success/30 bg-success/10 p-4 text-success">
+                <Lock className="size-6 shrink-0" />
+                <div>
+                  <p className="font-medium">
+                    Today&apos;s stock is closed by the administrator.
+                  </p>
+                  <p className="text-sm opacity-80">
+                    Counts are locked. Contact the administrator if a correction
+                    is needed.
+                  </p>
+                </div>
+              </div>
+              <CompletedSummary entry={entry} />
+            </section>
+          )}
+        </main>
+      </div>
+    </LiveProvider>
   );
 }
 
@@ -187,7 +216,7 @@ function StepInfo({
 }: {
   label: string;
   done: boolean;
-  detail: string;
+  detail: React.ReactNode;
 }) {
   return (
     <div className="flex items-center justify-between gap-2 rounded-xl border bg-background/40 px-3 py-2.5">

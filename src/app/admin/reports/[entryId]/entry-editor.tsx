@@ -14,7 +14,19 @@ import type { StockEntryStatus } from "@/db/schema";
 import { REASON_MAX, STAFF_NAME_MAX } from "@/lib/constants";
 import { formatQuantity, parseAdjustment, parseQuantity, stockReduction } from "@/lib/quantity";
 
-type Item = { id: string; productName: string; unit: string; opening: number; adjustment: number; closing: number | null };
+type Item = {
+  id: string;
+  productName: string;
+  unit: string;
+  opening: number;
+  adjustment: number;
+  closing: number | null;
+  openingCountedBy?: string | null;
+  closingCountedBy?: string | null;
+};
+
+const By = ({ name }: { name?: string | null }) =>
+  name ? <span className="block text-xs font-normal text-muted-foreground">by {name}</span> : null;
 type EntryView = {
   id: string;
   status: StockEntryStatus;
@@ -59,12 +71,16 @@ export function EntryEditor({ entry }: { entry: EntryView }) {
                   <span className="font-medium">{item.productName}</span>{" "}
                   <span className="text-xs text-muted-foreground">({item.unit})</span>
                 </td>
-                <td className="px-4 py-2.5 text-right tabular-nums">{formatQuantity(item.opening)}</td>
+                <td className="px-4 py-2.5 text-right tabular-nums">
+                  {formatQuantity(item.opening)}
+                  <By name={item.openingCountedBy} />
+                </td>
                 <td className="px-4 py-2.5 text-right tabular-nums text-muted-foreground">
                   {item.adjustment === 0 ? "—" : `${item.adjustment > 0 ? "+" : ""}${formatQuantity(item.adjustment)}`}
                 </td>
                 <td className="px-4 py-2.5 text-right font-medium tabular-nums">
                   {item.closing === null ? <span className="text-warning">Pending</span> : formatQuantity(item.closing)}
+                  {item.closing !== null && <By name={item.closingCountedBy} />}
                 </td>
                 <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-primary">
                   {item.closing === null ? "—" : formatQuantity(stockReduction(item.opening, item.closing, item.adjustment))}

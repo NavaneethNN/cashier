@@ -13,6 +13,8 @@ export type EntryItem = {
   opening: number;
   adjustment: number;
   closing: number | null;
+  openingCountedBy: string | null;
+  closingCountedBy: string | null;
 };
 
 export type Entry = {
@@ -55,6 +57,8 @@ function mapEntry(row: EntryRow): Entry {
       opening: toNumber(i.openingQuantity) ?? 0,
       adjustment: toNumber(i.adjustmentQuantity) ?? 0,
       closing: toNumber(i.closingQuantity),
+      openingCountedBy: i.openingCountedBy,
+      closingCountedBy: i.closingCountedBy,
     })),
   };
 }

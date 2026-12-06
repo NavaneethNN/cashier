@@ -4,14 +4,14 @@ import { randomUUID } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { atomic, db } from "@/db";
-import { auditLogs, sections, stockEntries, stockEntryItems } from "@/db/schema";
+import { auditLogs, countDrafts, sections, stockEntries, stockEntryItems } from "@/db/schema";
 import { type ActionResult, runAction, UserError, type FieldErrors } from "@/lib/action";
 import { auditStatement } from "@/lib/audit";
 import { assertStaff } from "@/lib/auth/dal";
 import { getCountableProducts } from "@/lib/data/products";
 import { getEntry } from "@/lib/data/stock";
 import { getBusinessDate } from "@/lib/dates";
-import { available, parseQuantity, sameQuantity, toDbQuantity } from "@/lib/quantity";
+import { available, parseQuantity, sameQuantity, toDbQuantity, toNumber } from "@/lib/quantity";
 import { pgArray } from "@/lib/sql-arrays";
 import { fieldErrorsOf, staffNameSchema, uuidSchema } from "@/lib/validation";
 
@@ -57,7 +57,19 @@ export async function submitOpening(input: CountInput): Promise<ActionResult> {
     const { id: sectionId, name: sectionName } = session.section;
     const businessDate = input.businessDate;
 
-    const productsList = await getCountableProducts(sectionId);
+    const [productsList, drafts] = await Promise.all([
+      getCountableProducts(sectionId),
+      db
+        .select({ productId: countDrafts.productId, quantity: countDrafts.quantity, countedBy: countDrafts.countedBy })
+        .from(countDrafts)
+        .where(and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.stage, "OPENING"))),
+    ]);
+    const draftBy = new Map(drafts.map((d) => [d.productId, d]));
+    // Who counted each product: the person whose shared count matches what is submitted.
+    const countedBy = (productId: string, value: number) => {
+      const d = draftBy.get(productId);
+      return d?.countedBy && sameQuantity(toNumber(d.quantity), value) ? d.countedBy : staffName;
+    };
     if (productsList.length === 0) throw new UserError("No products are assigned to this section yet.");
     const known = new Set(productsList.map((p) => p.productId));
     if (Object.keys(input.quantities).some((id) => !known.has(id))) {
@@ -90,8 +102,12 @@ export async function submitOpening(input: CountInput): Promise<ActionResult> {
           unit: v.unit,
           displayOrder: v.displayOrder,
           openingQuantity: toDbQuantity(v.opening),
+          openingCountedBy: countedBy(v.productId, v.opening),
         })),
       ),
+      db
+        .delete(countDrafts)
+        .where(and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.stage, "OPENING"))),
       auditStatement({
         userId: session.userId,
         action: "OPENING_SUBMITTED",
@@ -101,7 +117,7 @@ export async function submitOpening(input: CountInput): Promise<ActionResult> {
           section: sectionName,
           businessDate,
           staffName,
-          items: values.map((v) => ({ product: v.productName, opening: v.opening })),
+          items: values.map((v) => ({ product: v.productName, opening: v.opening, countedBy: countedBy(v.productId, v.opening) })),
         },
       }),
     ]);
@@ -149,16 +165,25 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
         .returning({ id: stockEntries.id }),
       db.execute(sql`
         UPDATE ${stockEntryItems} AS i
-        SET closing_quantity = v.q, updated_at = now()
+        SET closing_quantity = v.q, updated_at = now(),
+            closing_counted_by = coalesce((
+              SELECT d.counted_by FROM ${countDrafts} d
+              WHERE d.section_id = ${session.section.id} AND d.business_date = ${businessDate} AND d.stage = 'CLOSING'
+                AND d.product_id = i.product_id AND d.quantity = v.q
+            ), ${staffName})
         FROM unnest(${pgArray(values.map((v) => v.id), "uuid")}, ${pgArray(values.map((v) => toDbQuantity(v.closing)), "numeric")}) AS v(id, q)
         WHERE i.id = v.id AND i.stock_entry_id = ${entry.id} AND ${won}
+      `),
+      db.execute(sql`
+        DELETE FROM ${countDrafts}
+        WHERE section_id = ${session.section.id} AND business_date = ${businessDate} AND stage = 'CLOSING' AND ${won}
       `),
       db.execute(sql`
         INSERT INTO ${auditLogs} (user_id, action, entity_type, entity_id, new_value)
         SELECT ${session.userId}::uuid, 'CLOSING_SUBMITTED', 'stock_entry', ${entry.id}, ${auditValue}::jsonb
         WHERE ${won}
       `),
-    ])) as [{ id: string }[], unknown, unknown];
+    ])) as [{ id: string }[], unknown, unknown, unknown];
 
     if (flipped.length === 0) throw new UserError("Closing stock has already been submitted for today. Reload the page.");
 

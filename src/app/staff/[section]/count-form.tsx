@@ -33,6 +33,7 @@ import {
   stockReduction,
 } from "@/lib/quantity";
 import { AutoCount } from "./auto-count";
+import { useLive } from "./live-provider";
 import { OrderDialog } from "./order-dialog";
 
 export type CountMode = "opening" | "closing";
@@ -57,9 +58,9 @@ type Props = {
 };
 
 type EntryStyle = "auto" | "manual";
+/** Per-device state; the counts themselves are shared live (see LiveProvider). */
 type Draft = {
   staffName: string;
-  values: Record<string, string>;
   cursor?: string | null;
 };
 
@@ -118,20 +119,23 @@ function CountFormInner({
   countOrder,
   restore,
 }: Props & { restore: boolean }) {
-  const draftKey = `kgc:draft:${sectionSlug}:${businessDate}:${mode}`;
+  const live = useLive();
+  const values = live.values;
+  const draftKey = `kgc:me:${sectionSlug}:${businessDate}:${mode}`;
+  const nameKey = `kgc:staff-name:${sectionSlug}`;
   const [draft, setDraft] = useState<Draft>(() => {
     if (restore) {
       try {
         const saved = JSON.parse(
           localStorage.getItem(draftKey) ?? "null",
         ) as Draft | null;
-        if (saved && typeof saved.staffName === "string" && saved.values)
-          return saved;
+        if (saved && typeof saved.staffName === "string") return saved;
+        return { staffName: localStorage.getItem(nameKey) ?? "", cursor: null };
       } catch {
         /* ignore corrupt drafts */
       }
     }
-    return { staffName: "", values: {}, cursor: null };
+    return { staffName: "", cursor: null };
   });
   const [style, setStyle] = useState<EntryStyle>(() => {
     if (!restore) return "auto";
@@ -152,13 +156,17 @@ function CountFormInner({
     [rows, countOrder],
   );
 
+  const { setStaffName } = live;
   useEffect(() => {
+    setStaffName(draft.staffName);
     try {
       localStorage.setItem(draftKey, JSON.stringify(draft));
+      if (draft.staffName.trim())
+        localStorage.setItem(nameKey, draft.staffName.trim());
     } catch {
-      /* storage full or disabled: drafts are best-effort */
+      /* storage full or disabled: best-effort */
     }
-  }, [draftKey, draft]);
+  }, [draftKey, nameKey, draft, setStaffName]);
 
   function chooseStyle(next: EntryStyle) {
     setStyle(next);
@@ -168,12 +176,12 @@ function CountFormInner({
   }
 
   const entered = rows.filter(
-    (r) => (draft.values[r.productId] ?? "").trim() !== "",
+    (r) => (values[r.productId] ?? "").trim() !== "",
   ).length;
   const percent = rows.length ? Math.round((entered / rows.length) * 100) : 0;
 
   function setValue(productId: string, value: string) {
-    setDraft((d) => ({ ...d, values: { ...d.values, [productId]: value } }));
+    live.setValue(productId, value);
     if (errors[productId]) {
       setClientErrors((e) => without(e, productId));
       action.setFieldErrors((e) => without(e, productId));
@@ -193,7 +201,7 @@ function CountFormInner({
     const next: Record<string, string> = {};
     if (!draft.staffName.trim()) next.staffName = "Please enter your name";
     for (const row of rows) {
-      const error = rowError(mode, row, draft.values[row.productId] ?? "");
+      const error = rowError(mode, row, values[row.productId] ?? "");
       if (error) next[row.productId] = error;
     }
     setClientErrors(next);
@@ -213,7 +221,7 @@ function CountFormInner({
     // Send evaluated totals, so what is stored matches what was shown.
     const quantities = Object.fromEntries(
       rows.map((r) => {
-        const raw = draft.values[r.productId] ?? "";
+        const raw = values[r.productId] ?? "";
         const p = parseQuantity(raw);
         return [r.productId, p.ok ? String(p.value) : raw];
       }),
@@ -228,6 +236,8 @@ function CountFormInner({
       try {
         localStorage.removeItem(draftKey);
       } catch {}
+    } else {
+      live.commit();
     }
   }
 
@@ -276,8 +286,12 @@ function CountFormInner({
 
       <div className="rounded-2xl border bg-card p-4">
         <Label htmlFor="staffName" className="text-sm">
-          {mode === "opening" ? "Opening counted by" : "Closing counted by"}
+          Your name
         </Label>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          Saved with every product you count. Others on this section see your
+          counts live.
+        </p>
         <Input
           id="staffName"
           value={draft.staffName}
@@ -308,7 +322,7 @@ function CountFormInner({
         <AutoCount
           mode={mode}
           rows={autoRows}
-          values={draft.values}
+          values={values}
           setValue={setValue}
           errorOf={(row, value) => rowError(mode, row, value)}
           serverErrors={action.fieldErrors}
@@ -325,7 +339,7 @@ function CountFormInner({
         <ManualSheet
           mode={mode}
           rows={rows}
-          values={draft.values}
+          values={values}
           setValue={setValue}
           errors={errors}
           entered={entered}
@@ -407,11 +421,13 @@ function ManualSheet({
   onSubmit: () => void;
 }) {
   const coarse = useCoarsePointer();
+  const live = useLive();
   const [active, setActive] = useState<number | null>(null);
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const docked = coarse && active !== null;
 
   function focusRow(index: number) {
+    live.commit();
     const el = inputs.current[index];
     if (!el) return;
     el.focus({ preventScroll: true });
@@ -487,6 +503,7 @@ function ManualSheet({
                       <span className="block text-xs text-muted-foreground">
                         {row.unit}
                       </span>
+                      <WhoCounted productId={row.productId} />
                     </label>
                     {error && (
                       <span
@@ -522,7 +539,14 @@ function ManualSheet({
                         error ? `e-${row.productId}` : undefined
                       }
                       className="h-11 text-right text-base font-semibold tabular-nums"
-                      onFocus={() => setActive(index)}
+                      onFocus={() => {
+                        setActive(index);
+                        live.setFocus(row.productId);
+                      }}
+                      onBlur={() => {
+                        live.setFocus(null);
+                        live.commit();
+                      }}
                       onChange={(e) =>
                         setValue(
                           row.productId,
@@ -586,6 +610,8 @@ function ManualSheet({
           onDone={() => {
             inputs.current[active]?.blur();
             setActive(null);
+            live.setFocus(null);
+            live.commit();
           }}
         />
       ) : (
@@ -648,5 +674,36 @@ function SubmitBar({
         </Button>
       </div>
     </div>
+  );
+}
+
+/** "by Asha" / "Ravi is counting…" under a product, from the live shared state. */
+export function WhoCounted({
+  productId,
+  className,
+}: {
+  productId: string;
+  className?: string;
+}) {
+  const { meta } = useLive();
+  const { countedBy, claimedBy } = meta(productId);
+  if (claimedBy) {
+    return (
+      <span
+        className={cn(
+          "mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-warning",
+          className,
+        )}
+      >
+        <span className="size-1.5 animate-pulse rounded-full bg-warning" />{" "}
+        {claimedBy} is counting…
+      </span>
+    );
+  }
+  if (!countedBy) return null;
+  return (
+    <span className={cn("block text-xs text-muted-foreground", className)}>
+      by {countedBy}
+    </span>
   );
 }
