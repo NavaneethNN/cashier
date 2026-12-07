@@ -12,7 +12,7 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts",
     "db:studio": "drizzle-kit studio",
-    "test": "node --test --experimental-strip-types \"tests/**/*.test.ts\""
+    "test": "tsx --test \"tests/**/*.test.ts\""
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

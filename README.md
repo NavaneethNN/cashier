@@ -34,6 +34,30 @@ Excel exports and audit history.
   `LOUNGE: …` lines, the colour-coded Lobby show/slot table, extra duties).
   Being in a section's team, or anywhere in its show/slot table, is what
   lets a person count that section today. TLs can put themselves in.
+- **Auto allocation by the duty rules.** *Auto allocate* asks only who is on
+  leave, then builds the sheet in about a second:
+  - one TL in the Lounge and one in the Lobby, swapping every day; the Lounge
+    has the TL plus one person who was in the Lobby yesterday (whoever was in
+    the Lounge yesterday goes to the Lobby); everyone else is in the Lobby;
+  - the six Lobby slots with the standard group sizes (with fewer people,
+    Pass shrinks first, then Backup; B&F never), slot 5 = slot 3 and
+    slot 6 = slot 4; TLs never get Pass;
+  - nobody gets the same role in the same slot as yesterday;
+  - "BMS & Viben" and "Swiggy / Zomato" go to two different Lobby associates,
+    neither holding the same counter as yesterday;
+  - among valid sheets it spreads work evenly and favours whoever has gone
+    longest without the Lounge or a counter (last 14 days).
+
+  People already placed in another section (e.g. Kitchen) are kept there.
+  The TL can then drag names as usual; a **rule check** above the board lists
+  any rule a change breaks (or confirms all rules are met). Running *Auto
+  allocate* again offers another valid option.
+
+  One rule cannot always be met: with five people in the Lobby the Noon
+  Interval needs three Pass, TLs cannot Pass, and the four associates always
+  include at least two who did Pass there yesterday. In that case the sheet
+  keeps every other rule, repeats as few people as possible (one), and the
+  rule check names them.
 - **Admin** manages staff (add, edit, reset PIN, disable), products and their per-section display order, reviews
   date-wise reports, closes each day's stock (locking it for staff), corrects
   counts (fully audited) and downloads Excel reports. There is exactly one

@@ -31,6 +31,9 @@ import {
   Pencil,
   Plus,
   Search,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -55,6 +58,7 @@ import {
   type ZoneId,
   zonesOf,
 } from "@/lib/allocation";
+import { autoAllocate, checkRules, findLounge } from "@/lib/auto-allocation";
 import { addDays, formatDate, formatDateLong } from "@/lib/dates";
 
 type Props = {
@@ -63,7 +67,10 @@ type Props = {
   minDate: string;
   maxDate: string;
   initial: { data: AllocationData; version: string; updatedByName: string | null } | null;
+  /** The latest earlier sheet (normally yesterday's). */
   previous: { businessDate: string; data: AllocationData } | null;
+  /** Earlier sheets, newest first, for fair rotation. */
+  history: { businessDate: string; data: AllocationData }[];
   staff: StaffMember[];
   sections: SectionRef[];
 };
@@ -96,7 +103,19 @@ function withActiveOnly(data: AllocationData, active: Set<string>, keepPeople: b
       })),
     },
     duties: data.duties.map((d) => ({ ...d, userIds: keep(d.userIds) })),
+    leave: [],
   };
+}
+
+/** Starting point for auto allocation: yesterday's layout, with only other sections' teams (e.g. Kitchen) kept. */
+function autoBase(previous: Props["previous"], active: Set<string>, sections: SectionRef[]): AllocationData {
+  if (!previous) return defaultAllocation(sections);
+  const base = withActiveOnly(previous.data, active, false);
+  const lounge = findLounge(sections)?.id;
+  for (const [sid, ids] of Object.entries(previous.data.teams)) {
+    if (sid !== lounge && sid !== previous.data.grid.sectionId) base.teams[sid] = ids.filter((id) => active.has(id));
+  }
+  return base;
 }
 
 export function Board(props: Props) {
@@ -108,6 +127,7 @@ export function Board(props: Props) {
     return { ...initial.data, teams };
   });
 
+  const [autoOnStart, setAutoOnStart] = useState(false);
   const start = (next: AllocationData) => setData(next);
 
   return (
@@ -119,12 +139,15 @@ export function Board(props: Props) {
           previous={previous}
           onStart={(how) => {
             const active = new Set(staff.map((s) => s.id));
-            if (how === "default" || !previous) start(defaultAllocation(sections));
+            if (how === "auto") {
+              setAutoOnStart(true);
+              start(autoBase(previous, active, sections));
+            } else if (how === "default" || !previous) start(defaultAllocation(sections));
             else start(withActiveOnly(previous.data, active, how === "copy"));
           }}
         />
       ) : (
-        <Editor {...props} data={data} setData={setData} />
+        <Editor {...props} data={data} setData={setData} autoOnStart={autoOnStart} />
       )}
     </main>
   );
@@ -192,7 +215,7 @@ function StartCard({
 }: {
   date: string;
   previous: Props["previous"];
-  onStart: (how: "copy" | "layout" | "default") => void;
+  onStart: (how: "auto" | "copy" | "layout" | "default") => void;
 }) {
   return (
     <section className="mx-auto max-w-xl space-y-4 rounded-2xl border bg-card p-5 text-center">
@@ -202,9 +225,12 @@ function StartCard({
         <p className="text-sm text-muted-foreground">Start from an earlier day and change only what is different.</p>
       </div>
       <div className="grid gap-2">
+        <Button size="lg" className="h-12" onClick={() => onStart("auto")}>
+          <Sparkles /> Auto allocate by the duty rules
+        </Button>
         {previous && (
           <>
-            <Button size="lg" className="h-12" onClick={() => onStart("copy")}>
+            <Button size="lg" variant="outline" className="h-12" onClick={() => onStart("copy")}>
               <Copy /> Copy {formatDate(previous.businessDate)} (names and layout)
             </Button>
             <Button size="lg" variant="outline" className="h-12" onClick={() => onStart("layout")}>
@@ -212,7 +238,7 @@ function StartCard({
             </Button>
           </>
         )}
-        <Button size="lg" variant={previous ? "ghost" : "default"} className="h-12" onClick={() => onStart("default")}>
+        <Button size="lg" variant="ghost" className="h-12" onClick={() => onStart("default")}>
           <Plus /> Start from the standard layout
         </Button>
       </div>
@@ -235,11 +261,14 @@ const collision: CollisionDetection = (args) => {
 function Editor({
   date,
   initial,
+  previous,
+  history,
   staff,
   sections,
   data,
   setData,
-}: Props & { data: AllocationData; setData: (d: AllocationData) => void }) {
+  autoOnStart,
+}: Props & { data: AllocationData; setData: (d: AllocationData) => void; autoOnStart: boolean }) {
   const router = useRouter();
   const people = useMemo(() => new Map(staff.map((s) => [s.id, s])), [staff]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -247,6 +276,9 @@ function Editor({
   const [picker, setPicker] = useState<ZoneId | null>(null);
   const [dragging, setDragging] = useState<DragData | null>(null);
   const dndId = useId(); // stable ids for dnd-kit's aria attributes (no hydration mismatch)
+  const [autoOpen, setAutoOpen] = useState(autoOnStart);
+  /** Each auto run uses a new seed, so running it again offers another valid sheet. */
+  const [attempt, setAttempt] = useState(0);
 
   /* ---- autosave ---- */
   const [save, setSave] = useState<SaveState>(initial ? "saved" : "idle");
@@ -322,7 +354,10 @@ function Editor({
   }, []);
 
   /* ---- placing people ---- */
-  const toggleIn = (zone: ZoneId, userId: string) => update(addToZone(data, zone, userId, true));
+  /** Placing someone marked on leave means they are here after all. */
+  const present = (next: AllocationData, userId: string): AllocationData =>
+    next.leave?.includes(userId) ? { ...next, leave: next.leave.filter((id) => id !== userId) } : next;
+  const toggleIn = (zone: ZoneId, userId: string) => update(present(addToZone(data, zone, userId, true), userId));
   const onZoneTap = (zone: ZoneId) => {
     if (editLayout) return;
     if (selected) toggleIn(zone, selected);
@@ -350,7 +385,7 @@ function Editor({
     if (getZone(data, zone) === null) return; // unused ("—") cell
     let next = drag.from ? removeFromZone(data, drag.from, drag.userId) : data;
     next = addToZone(next, zone, drag.userId);
-    update(next);
+    update(present(next, drag.userId));
   };
 
   const placed = useMemo(() => {
@@ -367,17 +402,21 @@ function Editor({
     <DndContext id={dndId} sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
       <div className="flex flex-wrap items-center gap-2">
         <SaveStatus state={save} updatedBy={initial?.updatedByName ?? null} />
+        <Button onClick={() => setAutoOpen(true)} className="ml-auto" disabled={editLayout}>
+          <Sparkles /> Auto allocate
+        </Button>
         <Button
           variant={editLayout ? "default" : "outline"}
           onClick={() => {
             setEditLayout((v) => !v);
             setSelected(null);
           }}
-          className="ml-auto"
         >
           {editLayout ? <Check /> : <Pencil />} {editLayout ? "Done editing layout" : "Edit layout"}
         </Button>
       </div>
+
+      <RuleCheck data={data} previous={previous} staff={staff} sections={sections} />
 
       {selected && !editLayout && (
         <div className="sticky top-16 z-20 flex items-center gap-2 rounded-xl border border-primary/50 bg-primary/15 px-3 py-2 text-sm backdrop-blur">
@@ -392,7 +431,13 @@ function Editor({
       )}
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
-        <Pool staff={staff} placed={placed} selected={selected} onSelect={(id) => setSelected(selected === id ? null : id)} />
+        <Pool
+          staff={staff}
+          placed={placed}
+          leave={new Set(data.leave ?? [])}
+          selected={selected}
+          onSelect={(id) => setSelected(selected === id ? null : id)}
+        />
 
         <div className="min-w-0 space-y-4">
           {/* Section teams, e.g. "LOUNGE: Sarvesh, Lavanya" */}
@@ -421,6 +466,26 @@ function Editor({
       <DragOverlay dropAnimation={null}>
         {dragging && <Chip person={people.get(dragging.userId)} lifted />}
       </DragOverlay>
+
+      <AutoDialog
+        open={autoOpen}
+        onOpenChange={setAutoOpen}
+        date={date}
+        data={data}
+        previous={previous}
+        history={history}
+        staff={staff}
+        sections={sections}
+        attempt={attempt}
+        onApply={(next, conflicts) => {
+          update(next);
+          setAttempt((a) => a + 1);
+          setAutoOpen(false);
+          setSelected(null);
+          if (conflicts) toast.warning(`Allocated. ${conflicts} rule conflict${conflicts === 1 ? "" : "s"} could not be avoided — see the rule check.`);
+          else toast.success("Allocated by the duty rules. Drag names to adjust.");
+        }}
+      />
 
       <PickerDialog
         zone={picker}
@@ -516,20 +581,22 @@ function DraggableChip({ id, data, children }: { id: string; data: DragData; chi
 function Pool({
   staff,
   placed,
+  leave,
   selected,
   onSelect,
 }: {
   staff: StaffMember[];
   placed: Map<string, number>;
+  leave: Set<string>;
   selected: string | null;
   onSelect: (id: string) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: "pool" });
   const [query, setQuery] = useState("");
   const [onlyFree, setOnlyFree] = useState(false);
-  const free = staff.filter((s) => !placed.get(s.id)).length;
+  const free = staff.filter((s) => !placed.get(s.id) && !leave.has(s.id)).length;
   const q = query.trim().toLowerCase();
-  const shown = staff.filter((s) => (!q || s.fullName.toLowerCase().includes(q) || s.code.includes(q)) && (!onlyFree || !placed.get(s.id)));
+  const shown = staff.filter((s) => (!q || s.fullName.toLowerCase().includes(q) || s.code.includes(q)) && (!onlyFree || (!placed.get(s.id) && !leave.has(s.id))));
 
   return (
     <aside
@@ -582,6 +649,11 @@ function Pool({
                     <span className="truncate">{s.fullName}</span>
                     {s.role === "TL" && (
                       <span className={cn("rounded px-1 text-[10px] font-bold", selected === s.id ? "bg-black/20" : "bg-primary/20 text-primary")}>TL</span>
+                    )}
+                    {leave.has(s.id) && (
+                      <span className={cn("rounded px-1 text-[10px] font-bold", selected === s.id ? "bg-black/20" : "bg-warning/20 text-warning")}>
+                        Leave
+                      </span>
                     )}
                     {n > 0 && (
                       <span className={cn("rounded-full px-1.5 text-[10px] tabular-nums", selected === s.id ? "bg-black/20" : "bg-muted")}>{n}</span>
@@ -971,5 +1043,189 @@ function PickerDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/* ---------------------------------------------------------------- */
+/* Rule check                                                        */
+/* ---------------------------------------------------------------- */
+
+function RuleCheck({
+  data,
+  previous,
+  staff,
+  sections,
+}: {
+  data: AllocationData;
+  previous: Props["previous"];
+  staff: StaffMember[];
+  sections: SectionRef[];
+}) {
+  const issues = useMemo(() => checkRules(data, previous?.data ?? null, staff, sections), [data, previous, staff, sections]);
+  if (issues.length === 0) {
+    return (
+      <p className="flex items-center gap-2 rounded-xl border border-success/30 bg-success/10 px-3 py-2 text-sm text-success" data-testid="rule-check">
+        <ShieldCheck className="size-4 shrink-0" /> All duty rules are met
+        {previous ? <span className="text-muted-foreground"> · compared with {formatDate(previous.businessDate)}</span> : null}
+      </p>
+    );
+  }
+  return (
+    <details className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm" data-testid="rule-check">
+      <summary className="flex cursor-pointer items-center gap-2 font-medium text-warning">
+        <ShieldAlert className="size-4 shrink-0" />
+        {issues.length} rule {issues.length === 1 ? "issue" : "issues"}
+        {previous ? <span className="font-normal text-muted-foreground"> · compared with {formatDate(previous.businessDate)}</span> : null}
+      </summary>
+      <ul className="mt-2 list-disc space-y-1 pl-6 text-foreground/90">
+        {issues.map((issue) => (
+          <li key={issue}>{issue}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+/* ---------------------------------------------------------------- */
+/* Auto allocation                                                   */
+/* ---------------------------------------------------------------- */
+
+type AutoProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  date: string;
+  data: AllocationData;
+  previous: Props["previous"];
+  history: Props["history"];
+  staff: StaffMember[];
+  sections: SectionRef[];
+  attempt: number;
+  onApply: (data: AllocationData, conflicts: number) => void;
+};
+
+function AutoDialog(props: AutoProps) {
+  return (
+    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+      <DialogContent className="sm:max-w-lg">{props.open && <AutoForm {...props} />}</DialogContent>
+    </Dialog>
+  );
+}
+
+function AutoForm({ date, data, previous, history, staff, sections, attempt, onApply, onOpenChange }: AutoProps) {
+  const [leave, setLeave] = useState<Set<string>>(() => new Set(data.leave ?? []));
+  const lounge = findLounge(sections);
+  const lobbyId = data.grid.sectionId;
+  // People already in other sections (e.g. Kitchen) keep their place and are not part of the Lobby/Lounge rota.
+  const elsewhere = new Map<string, string>();
+  for (const s of sections) {
+    if (s.id === lounge?.id || s.id === lobbyId) continue;
+    for (const id of data.teams[s.id] ?? []) elsewhere.set(id, s.name);
+  }
+  const rota = staff.filter((s) => !elsewhere.has(s.id));
+  const result = useMemo(
+    () =>
+      autoAllocate({
+        current: data,
+        staff,
+        leave: [...leave],
+        previous: previous?.data ?? null,
+        history: history.map((h) => h.data),
+        sections,
+        seed: `${date}:${attempt}`,
+      }),
+    [data, staff, leave, previous, history, sections, date, attempt],
+  );
+  const name = (id: string) => staff.find((s) => s.id === id)?.fullName ?? "";
+  const yesterday = addDays(date, -1);
+  const toggle = (id: string) =>
+    setLeave((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  return (
+    <div className="grid gap-4">
+      <DialogHeader>
+        <DialogTitle>Auto allocate · {formatDate(date)}</DialogTitle>
+        <DialogDescription>
+          {previous
+            ? previous.businessDate === yesterday
+              ? `Rotates from ${formatDate(previous.businessDate)}: TLs swap, the Lounge changes, nobody repeats yesterday's role and counters move on.`
+              : `No sheet for ${formatDate(yesterday)}; rotating from ${formatDate(previous.businessDate)}.`
+            : "No earlier sheet, so rotation starts from today."}
+        </DialogDescription>
+      </DialogHeader>
+
+      <div className="grid gap-2">
+        <p className="text-sm font-medium">Who is here today? Tap anyone on leave.</p>
+        <ul className="flex flex-wrap gap-1.5">
+          {rota.map((s) => {
+            const off = leave.has(s.id);
+            return (
+              <li key={s.id}>
+                <button
+                  type="button"
+                  aria-pressed={!off}
+                  onClick={() => toggle(s.id)}
+                  className={cn(
+                    "inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors",
+                    off ? "border-dashed text-muted-foreground line-through" : "border-primary/50 bg-primary/10",
+                  )}
+                >
+                  {s.fullName}
+                  {s.role === "TL" && <span className="rounded bg-primary/20 px-1 text-[10px] font-bold text-primary no-underline">TL</span>}
+                  {off && <span className="text-[10px] font-bold no-underline">LEAVE</span>}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {elsewhere.size > 0 && (
+          <p className="text-xs text-muted-foreground">
+            Kept in their section:{" "}
+            {[...elsewhere].map(([id, section]) => `${name(id)} (${section})`).join(", ")}. Remove them from that section to include them.
+          </p>
+        )}
+      </div>
+
+      {result.ok ? (
+        <div className="rounded-xl border bg-muted/30 p-3 text-sm">
+          <p>
+            <b>Lounge:</b>{" "}
+            {(result.data.teams[lounge!.id] ?? []).map((id) => `${name(id)}${staff.find((s) => s.id === id)?.role === "TL" ? " (TL)" : ""}`).join(", ")}
+          </p>
+          <p>
+            <b>Lobby:</b> {staff.filter((s) => !leave.has(s.id) && !elsewhere.has(s.id) && !(result.data.teams[lounge!.id] ?? []).includes(s.id)).length} people
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Replaces the Lounge, the Lobby slots and the two counters. Other sections and duties stay. You can drag names afterwards.
+          </p>
+        </div>
+      ) : (
+        <ul className="space-y-1 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" role="alert">
+          {result.errors.map((e) => (
+            <li key={e}>{e}</li>
+          ))}
+        </ul>
+      )}
+
+      <DialogFooter>
+        <Button variant="outline" size="lg" onClick={() => onOpenChange(false)}>
+          Cancel
+        </Button>
+        <Button
+          size="lg"
+          disabled={!result.ok}
+          onClick={() => {
+            if (!result.ok) return;
+            onApply(result.data, checkRules(result.data, previous?.data ?? null, staff, sections).length);
+          }}
+        >
+          <Sparkles /> {attempt > 0 ? "Allocate (another option)" : "Allocate"}
+        </Button>
+      </DialogFooter>
+    </div>
   );
 }

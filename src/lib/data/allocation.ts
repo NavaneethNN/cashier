@@ -29,15 +29,18 @@ export async function getAllocation(businessDate: string): Promise<StoredAllocat
     : null;
 }
 
-/** The most recent allocation before a date (to copy from). */
-export async function getPreviousAllocation(businessDate: string): Promise<{ businessDate: string; data: AllocationData } | null> {
-  const [row] = await db
+/** Earlier allocations, newest first (yesterday's for the rotation rules, older ones for fairness). */
+export async function getRecentAllocations(
+  businessDate: string,
+  limit = 14,
+): Promise<{ businessDate: string; data: AllocationData }[]> {
+  const rows = await db
     .select({ businessDate: dutyAllocations.businessDate, data: dutyAllocations.data })
     .from(dutyAllocations)
     .where(lt(dutyAllocations.businessDate, businessDate))
     .orderBy(desc(dutyAllocations.businessDate))
-    .limit(1);
-  return row ? { businessDate: row.businessDate, data: row.data as AllocationData } : null;
+    .limit(limit);
+  return rows.map((r) => ({ businessDate: r.businessDate, data: r.data as AllocationData }));
 }
 
 /** Active TLs and associates, for the allocation board. */
@@ -52,7 +55,12 @@ export async function getActiveStaff(): Promise<StaffMember[]> {
 
 /** Names for a set of user ids (also inactive ones, for older allocations and PDFs). */
 export async function getNames(ids: string[]): Promise<Map<string, string>> {
+  return new Map([...(await getPeople(ids))].map(([id, p]) => [id, p.fullName]));
+}
+
+/** Names and roles for a set of user ids. */
+export async function getPeople(ids: string[]): Promise<Map<string, { fullName: string; role: string }>> {
   if (ids.length === 0) return new Map();
-  const rows = await db.select({ id: users.id, fullName: users.fullName }).from(users).where(inArray(users.id, ids));
-  return new Map(rows.map((r) => [r.id, r.fullName]));
+  const rows = await db.select({ id: users.id, fullName: users.fullName, role: users.role }).from(users).where(inArray(users.id, ids));
+  return new Map(rows.map((r) => [r.id, { fullName: r.fullName, role: r.role }]));
 }

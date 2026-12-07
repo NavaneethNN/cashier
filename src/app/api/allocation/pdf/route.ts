@@ -3,7 +3,7 @@ import { countersBySection } from "@/lib/allocation";
 import { renderAllocationPdf } from "@/lib/allocation-pdf";
 import { getSession } from "@/lib/auth/dal";
 import { canAllocate } from "@/lib/auth/token";
-import { getAllocation, getNames } from "@/lib/data/allocation";
+import { getAllocation, getPeople } from "@/lib/data/allocation";
 import { getSections } from "@/lib/data/sections";
 import { formatDate, isIsoDate } from "@/lib/dates";
 
@@ -21,13 +21,16 @@ export async function GET(request: NextRequest) {
   const ids = new Set<string>();
   for (const people of countersBySection(allocation.data).values()) for (const id of people) ids.add(id);
   for (const d of allocation.data.duties) for (const id of d.userIds) ids.add(id);
-  const names = await getNames([...ids]);
+  const people = await getPeople([...ids]);
+  const names = new Map([...people].map(([id, p]) => [id, p.fullName]));
+  const tls = new Set([...people].filter(([, p]) => p.role === "TL").map(([id]) => id));
 
   const bytes = await renderAllocationPdf({
     businessDate: date,
     data: allocation.data,
     sections: sections.map(({ id, slug, name }) => ({ id, slug, name })),
     names,
+    tls,
   });
   const fileName = `${formatDate(date)} - ${(sections.find((s) => s.id === allocation.data.grid.sectionId)?.name ?? "Duty")} Duty Allocation.pdf`;
   return new Response(new Blob([bytes as BlobPart], { type: "application/pdf" }), {

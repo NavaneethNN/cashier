@@ -89,8 +89,10 @@ export async function renderAllocationPdf(opts: {
   data: AllocationData;
   sections: SectionRef[];
   names: Map<string, string>;
+  /** TLs are marked "(TL)" on the Lounge line. */
+  tls?: Set<string>;
 }): Promise<Uint8Array> {
-  const { businessDate, data, sections, names } = opts;
+  const { businessDate, data, sections, names, tls = new Set<string>() } = opts;
   const doc = await PDFDocument.create();
   const fonts: Fonts = { regular: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold) };
   const page = doc.addPage([W, H]);
@@ -111,7 +113,7 @@ export async function renderAllocationPdf(opts: {
   // Section teams other than the table's section: "LOUNGE: Sarvesh, Lavanya".
   const teamLines = sections
     .filter((s) => s.id !== data.grid.sectionId && (data.teams[s.id]?.length ?? 0) > 0)
-    .map((s) => `${s.name.toUpperCase()}: ${list(data.teams[s.id])}`);
+    .map((s) => `${s.name.toUpperCase()}: ${data.teams[s.id].map((id) => names.get(id) && `${names.get(id)}${tls.has(id) ? " (TL)" : ""}`).filter(Boolean).join(", ")}`);
   const teamSize = teamLines.length > 2 ? 17 : 24;
   y -= 16;
   for (const line of teamLines) y = centered(page, fonts.bold, line, teamSize, y - (teamSize - 10)) - 4;
