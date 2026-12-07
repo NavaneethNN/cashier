@@ -34,11 +34,19 @@ Excel exports and audit history.
   `LOUNGE: …` lines, the colour-coded Lobby show/slot table, extra duties).
   Being in a section's team, or anywhere in its show/slot table, is what
   lets a person count that section today. TLs can put themselves in.
-- **Auto allocation by the duty rules.** *Auto allocate* asks only who is on
-  leave, then builds the sheet in about a second:
-  - one TL in the Lounge and one in the Lobby, swapping every day; the Lounge
-    has the TL plus one person who was in the Lobby yesterday (whoever was in
-    the Lounge yesterday goes to the Lobby); everyone else is in the Lobby;
+- **Availability, areas, then auto allocation.** Each day the TL opens
+  *Availability & auto allocate* for the next day and:
+  1. marks every member **Available** or **Not available** (nothing is
+     assumed; allocation stays locked until everyone is marked; *Save
+     availability* keeps the marks without allocating);
+  2. chooses each available member's area: **Lobby**, **Gold** or
+     **Lounge** (other sections such as Kitchen are offered too).
+     *Suggest by the rules* pre-fills this: Gold keeps yesterday's Gold
+     members, the Lounge gets the other TL plus someone who was in the
+     Lobby yesterday, everyone else goes to the Lobby. Warnings show if the
+     choice breaks a Lounge/Lobby rule;
+  3. presses **Allocate**. Gold and Lounge get exactly the chosen members;
+     the Lobby members are placed in the slots by the rules:
   - the six Lobby slots with the standard group sizes (with fewer people,
     Pass shrinks first, then Backup; B&F never), slot 5 = slot 3 and
     slot 6 = slot 4; TLs never get Pass;
@@ -46,12 +54,13 @@ Excel exports and audit history.
   - "BMS & Viben" and "Swiggy / Zomato" go to two different Lobby associates,
     neither holding the same counter as yesterday;
   - among valid sheets it spreads work evenly and favours whoever has gone
-    longest without the Lounge or a counter (last 14 days).
+    longest without a counter (last 14 days). The result is the same every
+    time for the same choices: nothing is random.
 
   People already placed in another section (e.g. Kitchen) are kept there.
   The TL can then drag names as usual; a **rule check** above the board lists
-  any rule a change breaks (or confirms all rules are met). Running *Auto
-  allocate* again offers another valid option.
+  any rule a change breaks (or confirms all rules are met), including anyone
+  whose availability is not marked or who is available but not placed.
 
   One rule cannot always be met: with five people in the Lobby the Noon
   Interval needs three Pass, TLs cannot Pass, and the four associates always

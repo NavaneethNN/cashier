@@ -1,27 +1,24 @@
 /**
  * Rule-based daily duty allocation (client-safe, pure).
  *
- * Rules (from the theatre's duty scheduler brief):
- *  1. Split: people on leave are left out. Exactly one TL in the Lounge and one
- *     in the Lobby; the Lounge has 2 people (TL + one other), everyone else is
- *     in the Lobby. Whoever was in the Lounge yesterday is in the Lobby today;
- *     the Lounge place goes to someone who was in the Lobby yesterday; the TLs
- *     swap between Lounge and Lobby.
- *  2. Six Lobby slots with fixed group sizes (B&F | Pass | Backup):
+ * The TL first marks who is available for the day, then chooses the members
+ * of each area — Lobby, Gold and Lounge (`suggestAreas` can pre-fill this from
+ * yesterday by the Lounge rotation rules). `autoAllocate` then fills the Lobby
+ * strictly by the rules:
+ *  - six slots with fixed group sizes (B&F | Pass | Backup):
  *       1. Morning Show – Beginning              1 | 1 | 1
  *       2. Morning Interval                      — | 2 | 1
  *       3. Noon Show – Beginning & Finishing     2 | 2 | 1
  *       4. Noon Show – Interval                  — | 3 | 2
  *       5. Special Show – Beginning & Finishing  = slot 3 (same people)
  *       6. Special Show – Interval               = slot 4 (same people)
- *     With fewer people, Pass shrinks first, then Backup; B&F never shrinks.
- *  3. TLs never do Pass. Nobody has the same role in the same slot as on the
- *     previous day. "BMS & Viben" and "Swiggy / Zomato" go to two different
- *     Lobby people who are not TLs, each different from yesterday's holder.
- *
- * `autoAllocate` builds a sheet that satisfies every rule (or explains why it
- * cannot), spreading work evenly; `checkRules` lists rule breaks on any sheet,
- * so a TL's manual changes are checked too.
+ *    with fewer people Pass shrinks first, then Backup; B&F never shrinks;
+ *  - TLs never do Pass; nobody has the same role in the same slot as on the
+ *    previous day (when that is impossible, as few repeats as possible);
+ *  - "BMS & Viben" and "Swiggy / Zomato" go to two different Lobby associates,
+ *    each different from yesterday's holder.
+ * Results are deterministic: the same choices on the same date give the same
+ * sheet. `checkRules` lists rule breaks on any sheet, including hand edits.
  */
 import { type AllocationData, defaultAllocation, type SectionRef, type StaffMember } from "./allocation";
 
@@ -112,22 +109,39 @@ function counterHolders(data: AllocationData | null, counter: string): string[] 
 /* Auto allocation                                                   */
 /* ---------------------------------------------------------------- */
 
+/** Who works where on a day: chosen by the TL (or suggested, then confirmed). */
+export type Areas = {
+  lobby: string[];
+  gold: string[];
+  lounge: string[];
+  /** Other sections (e.g. Kitchen) by section id. */
+  other?: Record<string, string[]>;
+};
+
 export type AutoInput = {
-  /** The board as it is now: other sections, other duties and slot names are kept. */
+  /** The board as it is now: other sections (e.g. Kitchen), other duties and slot names are kept. */
   current: AllocationData;
   /** Active staff. */
   staff: StaffMember[];
+  /** Availability marked by the TL for this date. */
+  available: string[];
   leave: string[];
+  /** Members chosen for each area. */
+  areas: Areas;
   /** The previous day's sheet (or the latest earlier one). */
   previous: AllocationData | null;
-  /** Earlier sheets, newest first (including `previous`), to spread Lounge time and counters fairly. */
+  /** Earlier sheets, newest first (including `previous`), to share the counters fairly. */
   history: AllocationData[];
   sections: SectionRef[];
-  /** Seed for picking between equally good sheets ("try another"). */
+  /** Fixed per date, so the same choices always give the same sheet. */
   seed: string;
 };
 
 export type AutoResult = { ok: true; data: AllocationData } | { ok: false; errors: string[] };
+
+export function findGold(sections: SectionRef[]): SectionRef | undefined {
+  return sections.find((s) => s.slug === "gold") ?? sections.find((s) => /gold/i.test(s.name));
+}
 
 /** Deterministic random numbers from a string seed (mulberry32). */
 function rng(seed: string): () => number {
@@ -167,7 +181,6 @@ type Assign = Record<RoleKey, number[]>;
 /** Search limits: small teams are searched exhaustively; big ones are narrowed to stay fast on phones. */
 const limits = (people: number) =>
   people <= 6 ? { candidates: 1500, beam: 150 } : people <= 9 ? { candidates: 500, beam: 50 } : { candidates: 250, beam: 25 };
-const MAX_PARTNER_OPTIONS = 4;
 
 /** Days since a person was last in a set on earlier sheets (Infinity = never). */
 function daysSince(history: AllocationData[], pick: (d: AllocationData) => string[], id: string): number {
@@ -269,81 +282,87 @@ function solveSlots(lobby: StaffMember[], previous: AllocationData | null, rando
   };
 }
 
+/**
+ * Suggests areas from the rules (the TL confirms or changes them):
+ * Gold keeps yesterday's available Gold members; the Lounge gets one TL —
+ * the TL who was in the Lobby yesterday (TLs swap) — and one person who was
+ * in the Lobby yesterday (nobody stays in the Lounge two days running),
+ * picked to leave the fewest unavoidable repeats in the Lobby, then by who
+ * has waited longest; everyone else goes to the Lobby.
+ */
+export function suggestAreas(input: Omit<AutoInput, "areas" | "current"> & { current?: AllocationData }): Areas {
+  const { staff, previous, history, sections } = input;
+  const random = rng(input.seed);
+  const available = new Set(input.available);
+  const people = staff.filter((s) => available.has(s.id)).sort((a, b) => a.fullName.localeCompare(b.fullName));
+  const lounge = findLounge(sections);
+  const gold = findGold(sections);
+  const prevLounge = new Set(lounge ? (previous?.teams[lounge.id] ?? []) : []);
+  const prevGold = new Set(gold ? (previous?.teams[gold.id] ?? []) : []);
+  const prevLobby = previous ? lobbyPeople(previous, lobbyIdOf(previous, sections)) : new Set<string>();
+  const loungeDays = (id: string) => (lounge ? daysSince(history, (d) => d.teams[lounge.id] ?? [], id) : Infinity);
+
+  const goldIds = people.filter((s) => prevGold.has(s.id)).map((s) => s.id);
+  const rest = people.filter((s) => !prevGold.has(s.id));
+  const tls = rest.filter((s) => s.role === "TL");
+  const others = rest.filter((s) => s.role !== "TL");
+  if (!lounge || tls.length === 0) return { lobby: rest.map((s) => s.id), gold: goldIds, lounge: [] };
+
+  const tlRank = (t: StaffMember) => (prevLounge.has(t.id) ? 0 : 4) + (prevLobby.has(t.id) ? 2 : 0) + Math.min(loungeDays(t.id), 30) / 100;
+  const loungeTL = [...tls].sort((a, b) => tlRank(b) - tlRank(a))[0];
+  const lobbyBase = rest.filter((s) => s !== loungeTL);
+  const pool = others.filter((s) => !prevLounge.has(s.id));
+  if (pool.length === 0) return { lobby: lobbyBase.map((s) => s.id), gold: goldIds, lounge: [loungeTL.id] };
+
+  const preference = (s: StaffMember) => (prevLobby.has(s.id) ? 100 : 0) + Math.min(loungeDays(s.id), 60);
+  const options = pool
+    .sort((a, b) => preference(b) - preference(a))
+    .slice(0, 4)
+    .map((partner) => ({ partner, plan: solveSlots(lobbyBase.filter((s) => s !== partner), previous, random) }));
+  const partner = [...options].sort((a, b) => a.plan.repeats - b.plan.repeats)[0].partner;
+  return {
+    lobby: lobbyBase.filter((s) => s !== partner).map((s) => s.id),
+    gold: goldIds,
+    lounge: [loungeTL.id, partner.id],
+  };
+}
+
 export function autoAllocate(input: AutoInput): AutoResult {
-  const { current, staff, previous, history, sections } = input;
+  const { current, staff, previous, history, sections, areas } = input;
   const random = rng(input.seed);
   const errors: string[] = [];
   const lounge = findLounge(sections);
+  const gold = findGold(sections);
   const lobbyId = lobbyIdOf(current, sections);
-  if (!lounge) errors.push("There is no Lounge section.");
-  if (!lobbyId) errors.push("There is no Lobby section.");
-  if (!lounge || !lobbyId) return { ok: false, errors };
+  if (!lobbyId) return { ok: false, errors: ["There is no Lobby section."] };
 
-  // People already placed in other sections (e.g. Kitchen, Gold) keep their place.
-  const elsewhere = new Set<string>();
-  for (const [sid, ids] of Object.entries(current.teams)) if (sid !== lounge.id && sid !== lobbyId) ids.forEach((id) => elsewhere.add(id));
+  const available = new Set(input.available);
   const leave = new Set(input.leave);
-  const byName = (a: StaffMember, b: StaffMember) => a.fullName.localeCompare(b.fullName);
-  const present = staff.filter((s) => !leave.has(s.id) && !elsewhere.has(s.id)).sort(byName);
-  const tls = present.filter((s) => s.role === "TL");
-  const others = present.filter((s) => s.role !== "TL");
+  const unmarked = staff.filter((s) => !available.has(s.id) && !leave.has(s.id));
+  if (unmarked.length) errors.push(`Mark availability first for: ${unmarked.map((s) => s.fullName).join(", ")}.`);
+  const chosen = [...areas.lobby, ...areas.gold, ...areas.lounge, ...Object.values(areas.other ?? {}).flat()];
+  const unassigned = staff.filter((s) => available.has(s.id) && !chosen.includes(s.id));
+  if (unassigned.length) errors.push(`Choose an area for: ${unassigned.map((s) => s.fullName).join(", ")}.`);
+  if (chosen.some((id) => leave.has(id))) errors.push("Someone marked not available is in an area.");
+  if (new Set(chosen).size !== chosen.length) errors.push("Each member can be in one area only.");
+  if (areas.gold.length && !gold) errors.push("There is no Gold section.");
+  if (areas.lounge.length && !lounge) errors.push("There is no Lounge section.");
 
-  /* ---- Step 1: Lounge / Lobby split ---- */
-  if (tls.length !== 2) {
-    errors.push(
-      tls.length < 2
-        ? `Two TLs must be present — one for the Lounge and one for the Lobby (${tls.length} present).`
-        : `Only two TLs can be allocated — one Lounge, one Lobby (${tls.length} present). Mark the others as on leave, or place them in another section first.`,
-    );
-  }
-  const prevLounge = new Set(previous?.teams[lounge.id] ?? []);
-  const prevLobby = previous ? lobbyPeople(previous, lobbyIdOf(previous, sections)) : new Set<string>();
-  const loungeDays = (id: string) => daysSince(history, (d) => d.teams[lounge.id] ?? [], id);
-
-  // Lounge TL: swap with yesterday — whoever was in the Lounge goes to the Lobby.
-  let loungeTL: StaffMember | undefined;
-  if (tls.length === 2) {
-    const [a, b] = tls;
-    const rank = (t: StaffMember) =>
-      (prevLounge.has(t.id) ? 0 : 4) + (prevLobby.has(t.id) ? 2 : 0) + Math.min(loungeDays(t.id), 30) / 100;
-    loungeTL = rank(a) === rank(b) ? (random() < 0.5 ? a : b) : rank(a) > rank(b) ? a : b;
-    if (prevLounge.has(loungeTL.id)) errors.push("Both TLs were in the Lounge yesterday, so they cannot swap.");
-  }
-  const lobbyTL = tls.find((t) => t !== loungeTL);
-
-  // Lounge partner: not in the Lounge yesterday. Prefer yesterday's Lobby people, then whoever was in
-  // the Lounge longest ago — but first, whoever leaves the fewest unavoidable role repeats in the Lobby.
-  const partnerPool = others.filter((s) => !prevLounge.has(s.id));
-  if (partnerPool.length === 0) {
-    errors.push(
-      others.length === 0
-        ? "At least one associate is needed for the Lounge."
-        : "Everyone available was in the Lounge yesterday; nobody can take the Lounge today.",
-    );
-  }
-  if (others.length - 1 < 2) errors.push("Two associates are needed in the Lobby for the BMS & Viben and Swiggy / Zomato counters.");
+  const lobby = staff.filter((s) => areas.lobby.includes(s.id)).sort((a, b) => a.fullName.localeCompare(b.fullName));
+  const lobbyAssociates = lobby.filter((s) => s.role !== "TL");
+  if (lobby.length < 2) errors.push("The Lobby needs at least 2 members (Beginning & Finishing needs 2).");
+  else if (lobbyAssociates.length < 2) errors.push("The Lobby needs at least 2 associates for the BMS & Viben and Swiggy / Zomato counters.");
   if (errors.length) return { ok: false, errors };
 
-  const preference = (s: StaffMember) => (prevLobby.has(s.id) ? 100 : 0) + Math.min(loungeDays(s.id), 60) + random() * 0.5;
-  const options = partnerPool
-    .map((s) => ({ s, v: preference(s) }))
-    .sort((x, y) => y.v - x.v)
-    .slice(0, MAX_PARTNER_OPTIONS)
-    .map(({ s: partner }) => {
-      const lobby = [lobbyTL!, ...others.filter((s) => s !== partner)];
-      return { partner, lobby, plan: solveSlots(lobby, previous, random) };
-    });
-  // Fewest repeats wins; ties keep the preferred partner (sort is stable).
-  const chosen = [...options].sort((a, b) => a.plan.repeats - b.plan.repeats)[0];
-  const { partner, lobby, plan } = chosen;
-  if (!Number.isFinite(plan.repeats)) return { ok: false, errors: ["The Lobby slots cannot be filled with the people present."] };
+  /* ---- Lobby slots ---- */
+  const plan = solveSlots(lobby, previous, random);
+  if (!Number.isFinite(plan.repeats)) {
+    return { ok: false, errors: ["Too many TLs in the Lobby: TLs cannot do Pass, so the Pass places cannot be filled. Move a TL to another area."] };
+  }
+  const { sizes, slotIds, load } = plan;
   const ids = lobby.map((s) => s.id);
-  const sizes = plan.sizes;
-  const slotIds = plan.slotIds;
-  const lobbyAssociates = lobby.filter((s) => s.role !== "TL");
 
   /* ---- Counters ---- */
-  const load = plan.load;
   const counterDays = (c: string, id: string) => daysSince(history, (d) => counterHolders(d, c), id);
   let pair: [string, string] | null = null;
   let bestValue = -Infinity;
@@ -355,7 +374,7 @@ export function autoAllocate(input: AutoInput): AutoResult {
         Math.min(counterDays(COUNTERS[0], x.id), 30) +
         Math.min(counterDays(COUNTERS[1], y.id), 30) -
         ((load.get(x.id) ?? 0) + (load.get(y.id) ?? 0)) * 0.1 +
-        random() * 0.5;
+        random() * 0.01;
       if (value > bestValue) {
         bestValue = value;
         pair = [x.id, y.id];
@@ -363,7 +382,7 @@ export function autoAllocate(input: AutoInput): AutoResult {
     }
   }
   if (!pair) {
-    return { ok: false, errors: ["The counters cannot go to two Lobby associates different from yesterday's holders."] };
+    return { ok: false, errors: ["The counters cannot go to two Lobby associates different from yesterday's holders. Add another associate to the Lobby."] };
   }
 
   /* ---- Build the sheet ---- */
@@ -371,30 +390,34 @@ export function autoAllocate(input: AutoInput): AutoResult {
   const keepRows = current.grid.rows.length === standard.rows.length;
   const keepRoles = ROLE_KEYS.every((k) => current.grid.roles.some((r) => r.id === k)) && current.grid.roles.length === 3;
   const placedInGrid = new Set(slotIds.flatMap((s) => [...s.bf, ...s.pass, ...s.backup]));
-  const notOnLeave = (list: string[]) => list.filter((id) => !leave.has(id));
+  const inArea = new Set(chosen);
+  // Other zones (e.g. Kitchen) keep their people, minus anyone not available or now in an area.
+  const keep = (list: string[]) => list.filter((id) => !leave.has(id) && !inArea.has(id));
+
+  const teams: Record<string, string[]> = Object.fromEntries(Object.entries(current.teams).map(([sid, list]) => [sid, keep(list)]));
+  teams[lobbyId] = ids.filter((id) => !placedInGrid.has(id));
+  if (gold) teams[gold.id] = [...areas.gold];
+  if (lounge) teams[lounge.id] = [...areas.lounge];
+  for (const [sid, list] of Object.entries(areas.other ?? {})) if (sid in teams || sections.some((x) => x.id === sid)) teams[sid] = [...list];
 
   const data: AllocationData = {
     ...current,
-    teams: {
-      ...Object.fromEntries(Object.entries(current.teams).map(([sid, list]) => [sid, notOnLeave(list)])),
-      [lounge.id]: [loungeTL!.id, partner!.id],
-      [lobbyId]: ids.filter((id) => !placedInGrid.has(id)),
-    },
+    teams,
     grid: {
       sectionId: lobbyId,
       roles: keepRoles ? current.grid.roles : standard.roles,
       rows: standard.rows.map((row, r) => {
-        const s = slotIds[BASE_OF_ROW[r]];
+        const slot = slotIds[BASE_OF_ROW[r]];
         const size = sizes[BASE_OF_ROW[r]];
         return {
           id: keepRows ? current.grid.rows[r].id : row.id,
           label: keepRows ? current.grid.rows[r].label : row.label,
-          cells: { bf: size.bf === null ? null : s.bf, pass: s.pass, backup: s.backup },
+          cells: { bf: size.bf === null ? null : slot.bf, pass: slot.pass, backup: slot.backup },
         };
       }),
     },
     duties: (() => {
-      const duties = current.duties.map((d) => ({ ...d, userIds: notOnLeave(d.userIds) }));
+      const duties = current.duties.map((d) => ({ ...d, userIds: d.userIds.filter((id) => !leave.has(id)) }));
       COUNTERS.forEach((label, i) => {
         const at = duties.findIndex((d) => norm(d.label) === norm(label));
         if (at === -1) duties.push({ id: crypto.randomUUID(), label, userIds: [pair![i]] });
@@ -402,6 +425,7 @@ export function autoAllocate(input: AutoInput): AutoResult {
       });
       return duties;
     })(),
+    available: [...available],
     leave: [...leave],
   };
   return { ok: true, data };
@@ -433,8 +457,11 @@ export function checkRules(
   for (const ids of Object.values(data.teams)) ids.forEach((id) => placed.add(id));
   gridPeople(data).forEach((id) => placed.add(id));
   for (const d of data.duties) d.userIds.forEach((id) => placed.add(id));
-  for (const id of leave) if (placed.has(id)) issues.push(`${name(id)} is on leave but has a duty.`);
-  for (const s of staff) if (!leave.has(s.id) && !placed.has(s.id)) issues.push(`${s.fullName} is not placed (mark them on leave if absent).`);
+  const available = new Set(data.available ?? []);
+  for (const id of leave) if (placed.has(id)) issues.push(`${name(id)} is marked not available but has a duty.`);
+  const unmarked = staff.filter((s) => !available.has(s.id) && !leave.has(s.id));
+  if (unmarked.length) issues.push(`Availability not marked: ${unmarked.map((s) => s.fullName).join(", ")}.`);
+  for (const s of staff) if (available.has(s.id) && !placed.has(s.id)) issues.push(`${s.fullName} is available but not placed.`);
 
   // Split.
   if (lounge) {

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { type AllocationData, defaultAllocation, type StaffMember } from "../src/lib/allocation";
-import { autoAllocate, checkRules, COUNTERS, slotSizes } from "../src/lib/auto-allocation";
+import { type Areas, autoAllocate, checkRules, COUNTERS, slotSizes, suggestAreas } from "../src/lib/auto-allocation";
 
 const sections = [
   { id: "gold", slug: "gold", name: "Gold" },
@@ -19,6 +19,29 @@ const team = [
   person("Navaneeth"),
   person("Arisudhan"),
 ];
+const TLS = new Set(["Sarvesh", "Aron"]);
+const ids = (staff: StaffMember[]) => staff.map((s) => s.id);
+const shared = defaultAllocation(sections);
+
+type Day = { staff?: StaffMember[]; available?: string[]; leave?: string[]; areas?: Areas; previous?: AllocationData | null; history?: AllocationData[]; current?: AllocationData; date?: string };
+function base(day: Day) {
+  const staff = day.staff ?? team;
+  const leave = day.leave ?? [];
+  return {
+    staff,
+    available: day.available ?? ids(staff).filter((id) => !leave.includes(id)),
+    leave,
+    previous: day.previous ?? null,
+    history: day.history ?? (day.previous ? [day.previous] : []),
+    sections,
+    seed: day.date ?? "2026-12-08",
+  };
+}
+function run(day: Day) {
+  const input = base(day);
+  const areas = day.areas ?? suggestAreas(input);
+  return autoAllocate({ ...input, current: day.current ?? shared, areas });
+}
 
 const repeat = /had .* here yesterday too/;
 /** Every rule holds except unavoidable repeats: at most one person repeating Pass in the Noon interval (slots 4 and 6). */
@@ -27,11 +50,6 @@ function assertRules(issues: string[], label: string) {
   const repeats = issues.filter((i) => repeat.test(i));
   assert.ok(repeats.length <= 2, `${label}: ${repeats.join("; ")}`);
   for (const r of repeats) assert.match(r, /^[46]\. .*Interval: .* had Pass/, label);
-}
-
-const shared = defaultAllocation(sections);
-function run(previous: AllocationData | null, staff: StaffMember[], leave: string[] = [], seed = "s", history = previous ? [previous] : []) {
-  return autoAllocate({ current: shared, staff, leave, previous, history, sections, seed });
 }
 const roles = (d: AllocationData, row: number) => d.grid.rows[row].cells;
 
@@ -43,41 +61,70 @@ test("slot sizes shrink Pass first, then Backup, never B&F", () => {
   assert.deepEqual(slotSizes(2)[3], { bf: null, pass: 0, backup: 2 });
 });
 
-test("first day: split, sizes, TLs never Pass, counters to Lobby associates", () => {
-  const r = run(null, team);
+test("nothing is allocated until the TL has marked everyone's availability", () => {
+  const input = base({});
+  const r = autoAllocate({ ...input, available: ids(team).slice(1), leave: [], current: shared, areas: suggestAreas(input) });
+  assert.equal(r.ok, false);
+  assert.match((r as { errors: string[] }).errors[0], /Mark availability first for: Sarvesh/);
+});
+
+test("every available member needs an area; areas chosen by the TL are used as given", () => {
+  const input = base({ leave: ["Navaneeth"] });
+  const missing = autoAllocate({ ...input, current: shared, areas: { lobby: ["Sarvesh", "Gunamathi", "Jithendira"], gold: [], lounge: ["Aron", "Lavanya"] } });
+  assert.equal(missing.ok, false);
+  assert.match((missing as { errors: string[] }).errors[0], /Choose an area for: Arisudhan/);
+
+  const areas: Areas = { lobby: ["Sarvesh", "Gunamathi", "Jithendira", "Lavanya"], gold: ["Arisudhan"], lounge: ["Aron"] };
+  const r = autoAllocate({ ...input, current: shared, areas });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(r.data.teams.gold, ["Arisudhan"]);
+  assert.deepEqual(r.data.teams.lounge, ["Aron"]);
+  const inGrid = new Set(r.data.grid.rows.flatMap((row) => Object.values(row.cells).flatMap((c) => c ?? [])));
+  for (const id of inGrid) assert.ok(areas.lobby.includes(id), `${id} is not a Lobby member`);
+  assert.ok(!JSON.stringify({ ...r.data, leave: [], available: [] }).includes("Navaneeth"), "not-available member placed");
+  assert.deepEqual(r.data.leave, ["Navaneeth"]);
+});
+
+test("Lobby slots: sizes, slot 5 = 3 and 6 = 4, TLs never Pass, counters to two Lobby associates", () => {
+  const r = run({});
   assert.ok(r.ok, JSON.stringify(r));
   const d = r.data;
-  assert.equal(d.teams.lounge.length, 2);
-  assert.equal(d.teams.lounge.filter((id) => id === "Sarvesh" || id === "Aron").length, 1);
   assert.deepEqual(roles(d, 2), roles(d, 4));
   assert.deepEqual(roles(d, 3), roles(d, 5));
   assert.equal(roles(d, 1).bf, null);
-  for (const row of d.grid.rows) assert.ok(!row.cells.pass?.some((id) => id === "Sarvesh" || id === "Aron"));
+  for (const row of d.grid.rows) assert.ok(!row.cells.pass?.some((id) => TLS.has(id)));
   const holders = COUNTERS.map((c) => d.duties.find((x) => x.label === c)!.userIds);
   assert.equal(holders[0].length, 1);
   assert.notEqual(holders[0][0], holders[1][0]);
+  assert.ok(!TLS.has(holders[0][0]) && !TLS.has(holders[1][0]));
   assert.deepEqual(checkRules(d, null, team, sections), []);
 });
 
-test("60 days in a row with leave and a new joiner: every rule holds every day (bar unavoidable repeats)", () => {
+test("suggested areas follow the rotation: TLs swap, Lounge changes, Gold stays", () => {
+  const prev = run({}) as { ok: true; data: AllocationData };
+  const withGold = structuredClone(prev.data);
+  // Yesterday someone from the Lobby was in Gold instead.
+  const goldie = withGold.teams.lobby[0] ?? "Arisudhan";
+  withGold.teams.gold = [goldie];
+  const s = suggestAreas(base({ previous: withGold }));
+  assert.deepEqual(s.gold, [goldie]);
+  const tlLounge = s.lounge.find((id) => TLS.has(id))!;
+  assert.ok(!withGold.teams.lounge.includes(tlLounge), "TLs swap");
+  for (const id of s.lounge) assert.ok(!withGold.teams.lounge.includes(id), `${id} in the Lounge two days running`);
+});
+
+test("60 days in a row (TL accepts suggestions, availability varies): every rule holds (bar unavoidable repeats)", () => {
   let staff = [...team];
   let previous: AllocationData | null = null;
   const history: AllocationData[] = [];
-  let seed = 1;
-  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   for (let day = 0; day < 60; day++) {
     if (day === 20) staff = [...staff, person("Newbie")];
-    // Sometimes one associate is on leave (never a TL: two are required).
-    const associates = staff.filter((s) => s.role !== "TL");
-    const leave = rand() < 0.3 ? [associates[Math.floor(rand() * associates.length)].id] : [];
-    const r = run(previous, staff, leave, `day${day}`, history);
+    // A fixed rota of days off for associates (TLs present).
+    const associates = staff.filter((s) => !TLS.has(s.id));
+    const leave = day % 3 === 0 ? [associates[day % associates.length].id] : [];
+    const r = run({ staff, leave, previous, history, date: `d${day}` });
     assert.ok(r.ok, `day ${day}: ${JSON.stringify(r)}`);
     assertRules(checkRules(r.data, previous, staff, sections), `day ${day}`);
-    // TLs swap every day.
-    if (previous) {
-      const tlLounge = r.data.teams.lounge.find((id) => id === "Sarvesh" || id === "Aron");
-      assert.ok(!previous.teams.lounge.includes(tlLounge!), `day ${day}: TL did not swap`);
-    }
     previous = r.data;
     history.unshift(r.data);
   }
@@ -93,52 +140,56 @@ test("follows on from the sample sheet (7 Dec)", () => {
     [null, ["Gunamathi", "Jithendira", "Arisudhan"], ["Aron", "Navaneeth"]],
     [["Aron", "Navaneeth"], ["Gunamathi", "Jithendira"], ["Arisudhan"]],
     [null, ["Gunamathi", "Jithendira", "Arisudhan"], ["Aron", "Navaneeth"]],
-  ].map((x) => x as (string[] | null)[]);
+  ];
   prev.grid.rows.forEach((row, i) => (row.cells = { bf: g[i][0], pass: g[i][1], backup: g[i][2] }));
   prev.duties[0].userIds = ["Jithendira"];
   prev.duties[1].userIds = ["Gunamathi"];
-  const r = run(prev, team);
+  const r = run({ previous: prev });
   assert.ok(r.ok, JSON.stringify(r));
-  const d = r.data;
-  assert.ok(d.teams.lounge.includes("Aron"), "TLs swap: Aron to the Lounge");
-  assert.ok(!d.teams.lounge.includes("Lavanya"), "Lavanya was in the Lounge yesterday");
-  assert.notDeepEqual(d.duties[0].userIds, ["Jithendira"]);
-  assert.notDeepEqual(d.duties[1].userIds, ["Gunamathi"]);
-  assertRules(checkRules(d, prev, team, sections), "sample");
+  assert.ok(r.data.teams.lounge.includes("Aron"), "TLs swap: Aron to the Lounge");
+  assert.ok(!r.data.teams.lounge.includes("Lavanya"));
+  assert.notDeepEqual(r.data.duties[0].userIds, ["Jithendira"]);
+  assert.notDeepEqual(r.data.duties[1].userIds, ["Gunamathi"]);
+  assertRules(checkRules(r.data, prev, team, sections), "sample");
 });
 
-test("people on leave are left out; people in Kitchen are kept there", () => {
+test("explains what is wrong instead of guessing", () => {
+  const input = base({});
+  const tooManyTLs = autoAllocate({
+    ...input,
+    staff: [...team, person("T3", "TL"), person("T4", "TL")],
+    available: [...ids(team), "T3", "T4"],
+    current: shared,
+    areas: { lobby: ["Sarvesh", "Aron", "T3", "T4", "Gunamathi", "Jithendira"], gold: ["Arisudhan", "Navaneeth"], lounge: ["Lavanya"] },
+  });
+  assert.equal(tooManyTLs.ok, false);
+  assert.match((tooManyTLs as { errors: string[] }).errors[0], /Too many TLs in the Lobby/);
+  const tiny = autoAllocate({ ...input, current: shared, areas: { lobby: ["Sarvesh"], gold: ["Gunamathi", "Jithendira", "Navaneeth"], lounge: ["Aron", "Lavanya", "Arisudhan"] } });
+  assert.equal(tiny.ok, false);
+});
+
+test("people in Kitchen stay; someone not available is removed from Kitchen", () => {
   const current = defaultAllocation(sections);
-  current.teams.kitchen = ["Arisudhan"];
-  const r = autoAllocate({ current, staff: team, leave: ["Navaneeth"], previous: null, history: [], sections, seed: "x" });
-  assert.ok(r.ok);
+  current.teams.kitchen = ["Arisudhan", "Navaneeth"];
+  const input = base({ leave: ["Navaneeth"] });
+  const areas: Areas = { lobby: ["Sarvesh", "Gunamathi", "Jithendira", "Lavanya"], gold: [], lounge: ["Aron"], other: { kitchen: ["Arisudhan"] } };
+  const r = autoAllocate({ ...input, current, areas });
+  assert.ok(r.ok, JSON.stringify(r));
   assert.deepEqual(r.data.teams.kitchen, ["Arisudhan"]);
-  const all = JSON.stringify({ ...r.data, leave: [] });
-  assert.ok(!all.includes("Navaneeth"));
-  assert.ok(!JSON.stringify(r.data.grid).includes("Arisudhan"));
-  assert.deepEqual(r.data.leave, ["Navaneeth"]);
 });
 
-test("explains when the rules cannot be met", () => {
-  const oneTL = run(null, team, ["Aron"]);
-  assert.equal(oneTL.ok, false);
-  assert.match((oneTL as { errors: string[] }).errors[0], /Two TLs/);
-  const three = run(null, [...team, person("Third", "TL")]);
-  assert.equal(three.ok, false);
-});
-
-test("rule check flags manual changes that break rules", () => {
-  const r = run(null, team);
+test("rule check flags manual changes and unmarked availability", () => {
+  const r = run({});
   assert.ok(r.ok);
   const d = structuredClone(r.data);
-  const lobbyTL = ["Sarvesh", "Aron"].find((id) => !d.teams.lounge.includes(id))!;
+  const lobbyTL = [...TLS].find((id) => !d.teams.lounge.includes(id))!;
   d.grid.rows[0].cells.pass = [lobbyTL];
+  d.available = d.available!.filter((id) => id !== "Lavanya");
   const issues = checkRules(d, null, team, sections);
   assert.ok(issues.some((i) => /TL and cannot do Pass/.test(i)), issues.join("\n"));
+  assert.ok(issues.some((i) => /Availability not marked: Lavanya/.test(i)), issues.join("\n"));
 });
 
-test("same seed gives the same sheet", () => {
-  const a = run(null, team, [], "one");
-  const b = run(null, team, [], "one");
-  assert.deepEqual(a, b);
+test("deterministic: the same choices give the same sheet", () => {
+  assert.deepEqual(run({}), run({}));
 });

@@ -6,7 +6,7 @@
  *  grid    — the show/slot table of one section (the lobby): rows × roles,
  *            each cell a list of people, or null when not used ("—")
  *  duties  — extra duties ("BMS & Viben - Jithendira")
- *  leave   — people on leave that day (used by auto allocation and the rule check)
+ *  available / leave — availability marked by the TL for that day (auto allocation needs it)
  *
  * Whoever appears in a section's team or in its grid may count that section.
  */
@@ -20,6 +20,7 @@ export type AllocationData = {
   teams: Record<string, string[]>;
   grid: { sectionId: string | null; roles: GridRole[]; rows: GridRow[] };
   duties: Duty[];
+  available?: string[];
   leave?: string[];
 };
 
@@ -192,6 +193,7 @@ export function sanitizeAllocation(raw: unknown, staffIds: Set<string>, sectionI
     teams,
     grid: { sectionId: g.sectionId && sectionIds.has(g.sectionId) ? g.sectionId : null, roles, rows },
     duties,
-    leave: people(input.leave),
+    available: people(input.available),
+    leave: people(input.leave).filter((id) => !people(input.available).includes(id)),
   };
 }

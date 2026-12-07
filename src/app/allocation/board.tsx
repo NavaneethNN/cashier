@@ -58,7 +58,7 @@ import {
   type ZoneId,
   zonesOf,
 } from "@/lib/allocation";
-import { autoAllocate, checkRules, findLounge } from "@/lib/auto-allocation";
+import { type Areas, autoAllocate, checkRules, findGold, findLounge, suggestAreas } from "@/lib/auto-allocation";
 import { addDays, formatDate, formatDateLong } from "@/lib/dates";
 
 type Props = {
@@ -277,8 +277,6 @@ function Editor({
   const [dragging, setDragging] = useState<DragData | null>(null);
   const dndId = useId(); // stable ids for dnd-kit's aria attributes (no hydration mismatch)
   const [autoOpen, setAutoOpen] = useState(autoOnStart);
-  /** Each auto run uses a new seed, so running it again offers another valid sheet. */
-  const [attempt, setAttempt] = useState(0);
 
   /* ---- autosave ---- */
   const [save, setSave] = useState<SaveState>(initial ? "saved" : "idle");
@@ -403,7 +401,7 @@ function Editor({
       <div className="flex flex-wrap items-center gap-2">
         <SaveStatus state={save} updatedBy={initial?.updatedByName ?? null} />
         <Button onClick={() => setAutoOpen(true)} className="ml-auto" disabled={editLayout}>
-          <Sparkles /> Auto allocate
+          <Sparkles /> Availability &amp; auto allocate
         </Button>
         <Button
           variant={editLayout ? "default" : "outline"}
@@ -476,10 +474,13 @@ function Editor({
         history={history}
         staff={staff}
         sections={sections}
-        attempt={attempt}
+        onSaveAvailability={(next) => {
+          update(next);
+          setAutoOpen(false);
+          toast.success("Availability saved.");
+        }}
         onApply={(next, conflicts) => {
           update(next);
-          setAttempt((a) => a + 1);
           setAutoOpen(false);
           setSelected(null);
           if (conflicts) toast.warning(`Allocated. ${conflicts} rule conflict${conflicts === 1 ? "" : "s"} could not be avoided — see the rule check.`);
@@ -652,7 +653,7 @@ function Pool({
                     )}
                     {leave.has(s.id) && (
                       <span className={cn("rounded px-1 text-[10px] font-bold", selected === s.id ? "bg-black/20" : "bg-warning/20 text-warning")}>
-                        Leave
+                        Off
                       </span>
                     )}
                     {n > 0 && (
@@ -1099,133 +1100,271 @@ type AutoProps = {
   history: Props["history"];
   staff: StaffMember[];
   sections: SectionRef[];
-  attempt: number;
+  onSaveAvailability: (data: AllocationData) => void;
   onApply: (data: AllocationData, conflicts: number) => void;
 };
 
 function AutoDialog(props: AutoProps) {
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent className="sm:max-w-lg">{props.open && <AutoForm {...props} />}</DialogContent>
+      <DialogContent className="max-h-[92dvh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl">
+        {props.open && <AutoForm {...props} />}
+      </DialogContent>
     </Dialog>
   );
 }
 
-function AutoForm({ date, data, previous, history, staff, sections, attempt, onApply, onOpenChange }: AutoProps) {
-  const [leave, setLeave] = useState<Set<string>>(() => new Set(data.leave ?? []));
-  const lounge = findLounge(sections);
-  const lobbyId = data.grid.sectionId;
-  // People already in other sections (e.g. Kitchen) keep their place and are not part of the Lobby/Lounge rota.
-  const elsewhere = new Map<string, string>();
-  for (const s of sections) {
-    if (s.id === lounge?.id || s.id === lobbyId) continue;
-    for (const id of data.teams[s.id] ?? []) elsewhere.set(id, s.name);
-  }
-  const rota = staff.filter((s) => !elsewhere.has(s.id));
-  const result = useMemo(
-    () =>
-      autoAllocate({
-        current: data,
-        staff,
-        leave: [...leave],
-        previous: previous?.data ?? null,
-        history: history.map((h) => h.data),
-        sections,
-        seed: `${date}:${attempt}`,
-      }),
-    [data, staff, leave, previous, history, sections, date, attempt],
-  );
-  const name = (id: string) => staff.find((s) => s.id === id)?.fullName ?? "";
-  const yesterday = addDays(date, -1);
-  const toggle = (id: string) =>
-    setLeave((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+type Mark = "yes" | "no";
 
+/** Step 1: the TL marks everyone available / not available. Step 2: chooses each member's area. Then the Lobby is filled by the rules. */
+function AutoForm({ date, data, previous, history, staff, sections, onApply, onSaveAvailability }: AutoProps) {
+  const lounge = findLounge(sections);
+  const gold = findGold(sections);
+  const lobbyId = data.grid.sectionId;
+  const lobbySection = sections.find((s) => s.id === lobbyId);
+  // Areas offered: Lobby, Gold, Lounge first, then any other section (e.g. Kitchen).
+  const areaSections = [lobbySection, gold, lounge, ...sections.filter((s) => s.id !== lobbyId && s.id !== gold?.id && s.id !== lounge?.id)].filter(
+    (s): s is SectionRef => Boolean(s),
+  );
+
+  const [marks, setMarks] = useState<Map<string, Mark>>(() => {
+    const m = new Map<string, Mark>();
+    for (const id of data.available ?? []) m.set(id, "yes");
+    for (const id of data.leave ?? []) m.set(id, "no");
+    return m;
+  });
+  const allMarked = staff.every((s) => marks.has(s.id));
+  const [step, setStep] = useState<"availability" | "areas">(allMarked ? "areas" : "availability");
+
+  // Area per member, starting from where they are on the board now.
+  const [area, setArea] = useState<Map<string, string>>(() => {
+    const m = new Map<string, string>();
+    for (const s of areaSections) for (const id of data.teams[s.id] ?? []) m.set(id, s.id);
+    if (lobbyId) for (const row of data.grid.rows) for (const ids of Object.values(row.cells)) for (const id of ids ?? []) m.set(id, lobbyId);
+    return m;
+  });
+
+  const available = staff.filter((s) => marks.get(s.id) === "yes");
+  const leave = staff.filter((s) => marks.get(s.id) === "no").map((s) => s.id);
+  const areaOf = (id: string) => (marks.get(id) === "yes" ? area.get(id) : undefined);
+  const areas: Areas = {
+    lobby: available.filter((s) => areaOf(s.id) === lobbyId).map((s) => s.id),
+    gold: gold ? available.filter((s) => areaOf(s.id) === gold.id).map((s) => s.id) : [],
+    lounge: lounge ? available.filter((s) => areaOf(s.id) === lounge.id).map((s) => s.id) : [],
+    other: Object.fromEntries(
+      areaSections
+        .filter((s) => s.id !== lobbyId && s.id !== gold?.id && s.id !== lounge?.id)
+        .map((s) => [s.id, available.filter((p) => areaOf(p.id) === s.id).map((p) => p.id)]),
+    ),
+  };
+  const common = {
+    staff,
+    available: available.map((s) => s.id),
+    leave,
+    previous: previous?.data ?? null,
+    history: history.map((h) => h.data),
+    sections,
+    seed: date,
+  };
+  const result = useMemo(
+    () => (step === "areas" ? autoAllocate({ ...common, current: data, areas }) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `common`/`areas` derive from these
+    [step, marks, area, data, previous, history, staff, sections, date],
+  );
+
+  const yesterday = (id: string): string | null => {
+    if (!previous) return null;
+    const d = previous.data;
+    for (const s of areaSections) if ((d.teams[s.id] ?? []).includes(id) && s.id !== d.grid.sectionId) return s.name;
+    for (const row of d.grid.rows) for (const ids of Object.values(row.cells)) if (ids?.includes(id)) return lobbySection?.name ?? "Lobby";
+    return d.grid.sectionId && (d.teams[d.grid.sectionId] ?? []).includes(id) ? (lobbySection?.name ?? "Lobby") : null;
+  };
+  const tl = (id: string) => staff.find((s) => s.id === id)?.role === "TL";
+  const warnings: string[] = [];
+  if (lounge) {
+    const l = areas.lounge;
+    if (l.filter(tl).length !== 1) warnings.push(`Rule: the Lounge has exactly one TL (now ${l.filter(tl).length}).`);
+    if (l.length !== 2) warnings.push(`Rule: the Lounge has 2 people, a TL and one other (now ${l.length}).`);
+    for (const id of l) if (previous && (previous.data.teams[lounge.id] ?? []).includes(id)) warnings.push(`Rule: ${staff.find((s) => s.id === id)?.fullName} was in the Lounge yesterday.`);
+  }
+  if (areas.lobby.filter(tl).length !== 1) warnings.push(`Rule: the Lobby has exactly one TL (now ${areas.lobby.filter(tl).length}).`);
+
+  const setMark = (id: string, mark: Mark) => setMarks((prev) => new Map(prev).set(id, mark));
+  const saveAvailability = () => {
+    const off = new Set(leave);
+    const strip = (ids: string[]) => ids.filter((id) => !off.has(id));
+    onSaveAvailability({
+      ...data,
+      available: available.map((s) => s.id),
+      leave,
+      teams: Object.fromEntries(Object.entries(data.teams).map(([k, v]) => [k, strip(v)])),
+      grid: { ...data.grid, rows: data.grid.rows.map((r) => ({ ...r, cells: Object.fromEntries(Object.entries(r.cells).map(([k, v]) => [k, v === null ? null : strip(v)])) })) },
+      duties: data.duties.map((d) => ({ ...d, userIds: strip(d.userIds) })),
+    });
+  };
+
+  if (step === "availability") {
+    const marked = staff.filter((s) => marks.has(s.id)).length;
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle>Availability · {formatDateLong(date)}</DialogTitle>
+          <DialogDescription>Mark every member. Auto allocation starts once everyone is marked.</DialogDescription>
+        </DialogHeader>
+        <div className="-mx-1 min-h-0 overflow-y-auto px-1">
+          <div className="mb-2 flex items-center justify-between gap-2 text-sm">
+            <span className="text-muted-foreground" data-testid="marked-count">
+              {marked} of {staff.length} marked
+            </span>
+            <Button variant="outline" size="sm" onClick={() => setMarks(new Map(staff.map((s) => [s.id, marks.get(s.id) ?? "yes"])))}>
+              <Check /> Mark the rest available
+            </Button>
+          </div>
+          <ul className="divide-y rounded-xl border">
+            {staff.map((s) => {
+              const m = marks.get(s.id);
+              return (
+                <li key={s.id} className="flex items-center gap-2 px-3 py-2">
+                  <span className="min-w-0 flex-1 truncate font-medium">
+                    {s.fullName} {s.role === "TL" && <span className="ml-1 rounded bg-primary/20 px-1 text-[10px] font-bold text-primary">TL</span>}
+                  </span>
+                  <div role="radiogroup" aria-label={`${s.fullName} availability`} className="flex shrink-0 gap-1">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={m === "yes"}
+                      onClick={() => setMark(s.id, "yes")}
+                      className={cn("h-9 rounded-lg border px-3 text-sm", m === "yes" ? "border-success bg-success/20 text-success" : "text-muted-foreground")}
+                    >
+                      Available
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={m === "no"}
+                      onClick={() => setMark(s.id, "no")}
+                      className={cn("h-9 rounded-lg border px-3 text-sm", m === "no" ? "border-destructive bg-destructive/15 text-destructive" : "text-muted-foreground")}
+                    >
+                      Not available
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" size="lg" onClick={saveAvailability}>
+            Save availability
+          </Button>
+          <Button size="lg" disabled={!allMarked} onClick={() => setStep("areas")}>
+            Next: choose areas
+          </Button>
+        </DialogFooter>
+      </>
+    );
+  }
+
+  const unassigned = available.filter((s) => !area.get(s.id)).length;
   return (
-    <div className="grid gap-4">
+    <>
       <DialogHeader>
-        <DialogTitle>Auto allocate · {formatDate(date)}</DialogTitle>
+        <DialogTitle>Areas · {formatDateLong(date)}</DialogTitle>
         <DialogDescription>
-          {previous
-            ? previous.businessDate === yesterday
-              ? `Rotates from ${formatDate(previous.businessDate)}: TLs swap, the Lounge changes, nobody repeats yesterday's role and counters move on.`
-              : `No sheet for ${formatDate(yesterday)}; rotating from ${formatDate(previous.businessDate)}.`
-            : "No earlier sheet, so rotation starts from today."}
+          Choose where each available member works. The Lobby slots and counters are then filled by the duty rules
+          {previous ? `, rotating from ${formatDate(previous.businessDate)}` : ""}.
         </DialogDescription>
       </DialogHeader>
-
-      <div className="grid gap-2">
-        <p className="text-sm font-medium">Who is here today? Tap anyone on leave.</p>
-        <ul className="flex flex-wrap gap-1.5">
-          {rota.map((s) => {
-            const off = leave.has(s.id);
+      <div className="-mx-1 min-h-0 overflow-y-auto px-1">
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+          {areaSections.map((s) => (
+            <span key={s.id} className="rounded-full border px-2.5 py-1 text-xs">
+              {s.name} · {available.filter((p) => area.get(p.id) === s.id).length}
+            </span>
+          ))}
+          {unassigned > 0 && <span className="text-xs text-warning">{unassigned} not chosen</span>}
+          <Button
+            variant="outline"
+            size="sm"
+            className="ml-auto"
+            onClick={() => {
+              const suggestion = suggestAreas({ ...common, current: data });
+              const next = new Map(area);
+              for (const id of suggestion.lobby) if (lobbyId) next.set(id, lobbyId);
+              for (const id of suggestion.gold) if (gold) next.set(id, gold.id);
+              for (const id of suggestion.lounge) if (lounge) next.set(id, lounge.id);
+              setArea(next);
+            }}
+          >
+            <Sparkles /> Suggest by the rules
+          </Button>
+        </div>
+        <ul className="divide-y rounded-xl border">
+          {available.map((s) => {
+            const was = yesterday(s.id);
             return (
-              <li key={s.id}>
-                <button
-                  type="button"
-                  aria-pressed={!off}
-                  onClick={() => toggle(s.id)}
-                  className={cn(
-                    "inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors",
-                    off ? "border-dashed text-muted-foreground line-through" : "border-primary/50 bg-primary/10",
-                  )}
-                >
+              <li key={s.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                <span className="min-w-0 flex-1 truncate font-medium">
                   {s.fullName}
-                  {s.role === "TL" && <span className="rounded bg-primary/20 px-1 text-[10px] font-bold text-primary no-underline">TL</span>}
-                  {off && <span className="text-[10px] font-bold no-underline">LEAVE</span>}
-                </button>
+                  {s.role === "TL" && <span className="ml-1 rounded bg-primary/20 px-1 text-[10px] font-bold text-primary">TL</span>}
+                  {was && <span className="ml-2 text-xs font-normal text-muted-foreground">yesterday: {was}</span>}
+                </span>
+                <div role="radiogroup" aria-label={`${s.fullName} area`} className="flex shrink-0 gap-1">
+                  {areaSections.map((sec) => (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={area.get(s.id) === sec.id}
+                      onClick={() => setArea((prev) => new Map(prev).set(s.id, sec.id))}
+                      className={cn(
+                        "h-9 rounded-lg border px-2.5 text-sm",
+                        area.get(s.id) === sec.id ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground",
+                      )}
+                    >
+                      {sec.name}
+                    </button>
+                  ))}
+                </div>
               </li>
             );
           })}
         </ul>
-        {elsewhere.size > 0 && (
-          <p className="text-xs text-muted-foreground">
-            Kept in their section:{" "}
-            {[...elsewhere].map(([id, section]) => `${name(id)} (${section})`).join(", ")}. Remove them from that section to include them.
+        {staff.some((s) => marks.get(s.id) === "no") && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            Not available: {staff.filter((s) => marks.get(s.id) === "no").map((s) => s.fullName).join(", ")}
           </p>
         )}
+        {warnings.length > 0 && (
+          <ul className="mt-3 space-y-1 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
+            {warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        )}
+        {result && !result.ok && (
+          <ul className="mt-3 space-y-1 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" role="alert">
+            {result.errors.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
+        )}
       </div>
-
-      {result.ok ? (
-        <div className="rounded-xl border bg-muted/30 p-3 text-sm">
-          <p>
-            <b>Lounge:</b>{" "}
-            {(result.data.teams[lounge!.id] ?? []).map((id) => `${name(id)}${staff.find((s) => s.id === id)?.role === "TL" ? " (TL)" : ""}`).join(", ")}
-          </p>
-          <p>
-            <b>Lobby:</b> {staff.filter((s) => !leave.has(s.id) && !elsewhere.has(s.id) && !(result.data.teams[lounge!.id] ?? []).includes(s.id)).length} people
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Replaces the Lounge, the Lobby slots and the two counters. Other sections and duties stay. You can drag names afterwards.
-          </p>
-        </div>
-      ) : (
-        <ul className="space-y-1 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" role="alert">
-          {result.errors.map((e) => (
-            <li key={e}>{e}</li>
-          ))}
-        </ul>
-      )}
-
       <DialogFooter>
-        <Button variant="outline" size="lg" onClick={() => onOpenChange(false)}>
-          Cancel
+        <Button variant="outline" size="lg" onClick={() => setStep("availability")}>
+          Back
         </Button>
         <Button
           size="lg"
-          disabled={!result.ok}
+          disabled={!result?.ok}
           onClick={() => {
-            if (!result.ok) return;
+            if (!result?.ok) return;
             onApply(result.data, checkRules(result.data, previous?.data ?? null, staff, sections).length);
           }}
         >
-          <Sparkles /> {attempt > 0 ? "Allocate (another option)" : "Allocate"}
+          <Sparkles /> Allocate
         </Button>
       </DialogFooter>
-    </div>
+    </>
   );
 }
