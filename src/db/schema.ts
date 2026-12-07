@@ -24,6 +24,9 @@ import {
 /** One admin; TLs allocate duties and count; associates count. */
 export const userRole = pgEnum("user_role", ["ADMIN", "TL", "ASSOCIATE"]);
 
+/** Work shifts, set per day by the admin (duty officer): Morning 9 AM–6 PM, Mid 12 PM–9 PM, Evening 5 PM–3 AM. */
+export const shift = pgEnum("shift", ["MORNING", "MID", "EVENING"]);
+
 export const countStage = pgEnum("count_stage", ["OPENING", "CLOSING"]);
 
 export const stockEntryStatus = pgEnum("stock_entry_status", [
@@ -244,25 +247,70 @@ export const countDrafts = pgTable(
 /* ------------------------------------------------------------------ */
 
 /**
- * The day's duty allocation, edited by admin and TLs as one document (the
- * board: section teams, the duty grid, extra duties). Its shape is
- * `AllocationData` in src/lib/allocation.ts.
+ * Which duty team(s) — Lobby and/or Gold — a TL or associate belongs to, set
+ * by the admin. A TL may lead both teams (a common TL) when there is no
+ * second TL. A TL allocates only the sheets of their own team(s).
  */
-export const dutyAllocations = pgTable("duty_allocations", {
-  businessDate: date("business_date", { mode: "string" }).primaryKey(),
-  data: jsonb("data").notNull(),
-  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
-  ...timestamps,
-});
+export const staffTeams = pgTable(
+  "staff_teams",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    sectionId: uuid("section_id")
+      .notNull()
+      .references(() => sections.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.sectionId] }), index("staff_teams_section_idx").on(t.sectionId)],
+);
+
+/** Each person's shift on a day, set by the admin (duty officer). */
+export const staffShifts = pgTable(
+  "staff_shifts",
+  {
+    businessDate: date("business_date", { mode: "string" }).notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    shift: shift("shift").notNull(),
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [primaryKey({ columns: [t.businessDate, t.userId] })],
+);
 
 /**
- * Who may count which section on a day — derived from the allocation on every
- * save, so access checks are a single indexed lookup.
+ * A day's duty sheet for one team (Lobby or Gold), edited on a board by the
+ * admin and that team's TLs. Its shape is `AllocationData` in
+ * src/lib/allocation.ts.
+ */
+export const dutyAllocations = pgTable(
+  "duty_allocations",
+  {
+    businessDate: date("business_date", { mode: "string" }).notNull(),
+    /** The team's section (Lobby or Gold): the sheet this is. */
+    sectionId: uuid("section_id")
+      .notNull()
+      .references(() => sections.id, { onDelete: "cascade" }),
+    data: jsonb("data").notNull(),
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [primaryKey({ columns: [t.businessDate, t.sectionId] })],
+);
+
+/**
+ * Who may count which section on a day — derived from the sheets on every
+ * save (each sheet owns its rows), so access checks are a single indexed lookup.
  */
 export const sectionAssignments = pgTable(
   "section_assignments",
   {
     businessDate: date("business_date", { mode: "string" }).notNull(),
+    /** The sheet (team section) these rows came from. */
+    sheetId: uuid("sheet_id")
+      .notNull()
+      .references(() => sections.id, { onDelete: "cascade" }),
     sectionId: uuid("section_id")
       .notNull()
       .references(() => sections.id, { onDelete: "cascade" }),
@@ -271,7 +319,7 @@ export const sectionAssignments = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
   },
   (t) => [
-    primaryKey({ columns: [t.businessDate, t.sectionId, t.userId] }),
+    primaryKey({ columns: [t.businessDate, t.sheetId, t.sectionId, t.userId] }),
     index("section_assignments_user_idx").on(t.userId, t.businessDate),
   ],
 );

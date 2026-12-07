@@ -4,8 +4,9 @@ import { randomInt } from "node:crypto";
 import { and, eq, ne } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
-import { db } from "@/db";
-import { users } from "@/db/schema";
+import { atomic, db } from "@/db";
+import { sections, staffTeams, users } from "@/db/schema";
+import { teamSections } from "@/lib/allocation";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { assertAdmin, assertStaff } from "@/lib/auth/dal";
@@ -37,17 +38,37 @@ function newPin(): string {
 
 const roleName = (role: "TL" | "ASSOCIATE") => (role === "TL" ? "TL" : "Associate");
 
+const teamsSchema = z.array(uuidSchema).max(4).default([]);
+
+/** Checks the chosen teams (Lobby / Gold) and returns their names. Associates belong to one team; a TL may lead both. */
+async function checkTeams(teams: string[], role: "TL" | "ASSOCIATE"): Promise<string[]> {
+  const unique = [...new Set(teams)];
+  if (role === "ASSOCIATE" && unique.length > 1) throw new UserError("An associate belongs to one team.", { teams: "Choose one team" });
+  const all = await db.select({ id: sections.id, slug: sections.slug, name: sections.name }).from(sections);
+  const valid = teamSections(all);
+  const names = unique.map((id) => valid.find((t) => t.section.id === id)?.section.name);
+  if (names.some((n) => !n)) throw new UserError("Unknown team.", { teams: "Unknown team" });
+  return names as string[];
+}
+
+/** Replaces a person's teams (statements for `atomic`). */
+const writeTeams = (userId: string, teams: string[]) => [
+  db.delete(staffTeams).where(eq(staffTeams.userId, userId)),
+  ...(teams.length ? [db.insert(staffTeams).values([...new Set(teams)].map((sectionId) => ({ userId, sectionId })))] : []),
+];
+
 /* ---------------------------------------------------------------- */
 /* Admin: staff accounts                                             */
 /* ---------------------------------------------------------------- */
 
-const createSchema = z.object({ fullName: staffNameSchema, username: staffIdSchema, role: staffRoleSchema });
+const createSchema = z.object({ fullName: staffNameSchema, username: staffIdSchema, role: staffRoleSchema, teams: teamsSchema });
 
 /** Adds a TL or associate. Returns the generated PIN once — it is never shown again. */
 export async function createStaff(input: z.input<typeof createSchema>): Promise<ActionResult<{ pin: string }>> {
   return runAction(async () => {
     const session = await assertAdmin();
     const data = parse(createSchema, input);
+    const teamNames = await checkTeams(data.teams, data.role);
     const pin = newPin();
     const [created] = await db
       .insert(users)
@@ -55,19 +76,20 @@ export async function createStaff(input: z.input<typeof createSchema>): Promise<
       .onConflictDoNothing({ target: users.username })
       .returning({ id: users.id });
     if (!created) throw new UserError("That Staff ID is already taken.", { username: "Already in use" });
+    if (data.teams.length) await atomic(writeTeams(created.id, data.teams));
     await audit({
       userId: session.userId,
       action: "STAFF_CREATED",
       entityType: "user",
       entityId: created.id,
-      newValue: { fullName: data.fullName, username: data.username, role: data.role },
+      newValue: { fullName: data.fullName, username: data.username, role: data.role, teams: teamNames },
     });
     refresh();
     return { ok: true, data: { pin } };
   });
 }
 
-const updateSchema = z.object({ userId: uuidSchema, fullName: staffNameSchema, role: staffRoleSchema });
+const updateSchema = z.object({ userId: uuidSchema, fullName: staffNameSchema, role: staffRoleSchema, teams: teamsSchema });
 
 export async function updateStaff(input: z.input<typeof updateSchema>): Promise<ActionResult> {
   return runAction(async () => {
@@ -78,9 +100,15 @@ export async function updateStaff(input: z.input<typeof updateSchema>): Promise<
       .from(users)
       .where(and(eq(users.id, data.userId), ne(users.role, "ADMIN")));
     if (!current) throw new UserError("Staff member not found.");
-    if (current.fullName === data.fullName && current.role === data.role) throw new UserError("Nothing changed.");
+    const teamNames = await checkTeams(data.teams, data.role);
+    const before = await db.select({ sectionId: staffTeams.sectionId }).from(staffTeams).where(eq(staffTeams.userId, data.userId));
+    const sameTeams = before.map((t) => t.sectionId).sort().join() === [...new Set(data.teams)].sort().join();
+    if (current.fullName === data.fullName && current.role === data.role && sameTeams) throw new UserError("Nothing changed.");
 
-    await db.update(users).set({ fullName: data.fullName, role: data.role }).where(eq(users.id, data.userId));
+    await atomic([
+      db.update(users).set({ fullName: data.fullName, role: data.role }).where(eq(users.id, data.userId)),
+      ...writeTeams(data.userId, data.teams),
+    ]);
     // The role is part of the signed session; sign them in again so TL access matches.
     if (current.role !== data.role) await revokeUserSessions(data.userId);
     await audit({
@@ -89,7 +117,7 @@ export async function updateStaff(input: z.input<typeof updateSchema>): Promise<
       entityType: "user",
       entityId: data.userId,
       oldValue: current,
-      newValue: { fullName: data.fullName, role: data.role },
+      newValue: { fullName: data.fullName, role: data.role, teams: teamNames },
     });
     refresh();
     return { ok: true, message: `${data.fullName} saved (${roleName(data.role)}).` };

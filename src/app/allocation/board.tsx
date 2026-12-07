@@ -46,32 +46,52 @@ import { Input } from "@/components/ui/input";
 import {
   addToZone,
   type AllocationData,
+  BOX_OFFICE,
   defaultAllocation,
   getZone,
+  type GridRow,
   LABEL_MAX,
   MAX_DUTIES,
   MAX_ROWS,
+  MAX_SIZE,
   removeFromZone,
+  rowShifts,
+  rowSize,
   type SectionRef,
   setZone,
+  type SheetKind,
+  sheetSectionIds,
+  sheetSideSections,
   type StaffMember,
   type ZoneId,
   zonesOf,
 } from "@/lib/allocation";
-import { type Areas, autoAllocate, checkRules, findGold, findLounge, suggestAreas } from "@/lib/auto-allocation";
+import { type Areas, AWAY, autoAllocate, checkRules, suggestAreas } from "@/lib/auto-allocation";
 import { addDays, formatDate, formatDateLong } from "@/lib/dates";
+import { type Shift, SHIFTS, shiftInfo } from "@/lib/shifts";
 
 type Props = {
   today: string;
   date: string;
   minDate: string;
   maxDate: string;
+  /** The team whose sheet this is (Lobby or Gold). */
+  sheet: { id: string; slug: string; name: string; kind: SheetKind };
+  /** Team sheets this person may open. */
+  tabs: { slug: string; name: string }[];
   initial: { data: AllocationData; version: string; updatedByName: string | null } | null;
-  /** The latest earlier sheet (normally yesterday's). */
+  /** The team's latest earlier sheet (normally yesterday's). */
   previous: { businessDate: string; data: AllocationData } | null;
-  /** Earlier sheets, newest first, for fair rotation. */
+  /** The team's earlier sheets, newest first, for fair rotation. */
   history: { businessDate: string; data: AllocationData }[];
-  staff: StaffMember[];
+  /** The other team's sheet for the same day (a common TL works on both). */
+  other: AllocationData | null;
+  /** The team's active members. */
+  members: StaffMember[];
+  /** Members also in the other team (common TLs). */
+  shared: string[];
+  /** Everyone's shift for the day, set by the admin. */
+  shifts: Record<string, Shift>;
   sections: SectionRef[];
 };
 
@@ -103,29 +123,23 @@ function withActiveOnly(data: AllocationData, active: Set<string>, keepPeople: b
       })),
     },
     duties: data.duties.map((d) => ({ ...d, userIds: keep(d.userIds) })),
+    posts: (data.posts ?? []).map((p) => ({ ...p, userIds: keep(p.userIds) })),
+    available: [],
     leave: [],
   };
 }
 
-/** Starting point for auto allocation: yesterday's layout, with only other sections' teams (e.g. Kitchen) kept. */
-function autoBase(previous: Props["previous"], active: Set<string>, sections: SectionRef[]): AllocationData {
-  if (!previous) return defaultAllocation(sections);
-  const base = withActiveOnly(previous.data, active, false);
-  const lounge = findLounge(sections)?.id;
-  for (const [sid, ids] of Object.entries(previous.data.teams)) {
-    if (sid !== lounge && sid !== previous.data.grid.sectionId) base.teams[sid] = ids.filter((id) => active.has(id));
-  }
-  return base;
+/** A sheet with every section and post the team's sheet should have (sections added later get an empty list). */
+function complete(data: AllocationData, sheet: Props["sheet"], sections: SectionRef[]): AllocationData {
+  const teams = { ...Object.fromEntries(sheetSectionIds(sheet.id, sheet.kind, sections).map((id) => [id, [] as string[]])), ...data.teams };
+  const posts = data.posts ?? [];
+  const needed = sheet.kind === "gold" && !posts.some((p) => p.id === BOX_OFFICE.id) ? [...posts, { ...BOX_OFFICE, userIds: [] }] : posts;
+  return { ...data, teams, posts: needed, grid: { ...data.grid, sectionId: sheet.id } };
 }
 
 export function Board(props: Props) {
-  const { date, initial, previous, staff, sections } = props;
-  const [data, setData] = useState<AllocationData | null>(() => {
-    if (!initial) return null;
-    // Sections added since the day was saved get an empty team.
-    const teams = { ...Object.fromEntries(sections.map((s) => [s.id, [] as string[]])), ...initial.data.teams };
-    return { ...initial.data, teams };
-  });
+  const { date, initial, previous, members, sections, sheet } = props;
+  const [data, setData] = useState<AllocationData | null>(() => (initial ? complete(initial.data, sheet, sections) : null));
 
   const [autoOnStart, setAutoOnStart] = useState(false);
   const start = (next: AllocationData) => setData(next);
@@ -138,12 +152,13 @@ export function Board(props: Props) {
           date={date}
           previous={previous}
           onStart={(how) => {
-            const active = new Set(staff.map((s) => s.id));
+            const active = new Set(members.map((s) => s.id));
             if (how === "auto") {
               setAutoOnStart(true);
-              start(autoBase(previous, active, sections));
-            } else if (how === "default" || !previous) start(defaultAllocation(sections));
-            else start(withActiveOnly(previous.data, active, how === "copy"));
+              // Yesterday's layout (slots, shifts, sizes, duties), without names; the rules then fill it.
+              start(complete(previous ? withActiveOnly(previous.data, active, false) : defaultAllocation(sections, sheet.kind), sheet, sections));
+            } else if (how === "default" || !previous) start(complete(defaultAllocation(sections, sheet.kind), sheet, sections));
+            else start(complete(withActiveOnly(previous.data, active, how === "copy"), sheet, sections));
           }}
         />
       ) : (
@@ -157,9 +172,15 @@ export function Board(props: Props) {
 /* Date bar                                                          */
 /* ---------------------------------------------------------------- */
 
-function DateBar({ today, date, minDate, maxDate, hasData }: Props & { hasData: boolean }) {
+function DateBar({ today, date, minDate, maxDate, hasData, sheet, tabs }: Props & { hasData: boolean }) {
   const router = useRouter();
-  const go = (d: string) => router.push(d === today ? "/allocation" : `/allocation?date=${d}`);
+  const href = (d: string, team: string) => {
+    const q = new URLSearchParams();
+    if (d !== today) q.set("date", d);
+    if (team !== tabs[0]?.slug) q.set("team", team);
+    return `/allocation${q.size ? `?${q}` : ""}`;
+  };
+  const go = (d: string) => router.push(href(d, sheet.slug));
   const chips = [
     { d: today, label: "Today" },
     { d: addDays(today, 1), label: "Tomorrow" },
@@ -167,9 +188,27 @@ function DateBar({ today, date, minDate, maxDate, hasData }: Props & { hasData: 
   return (
     <div className="flex flex-wrap items-center gap-2">
       <div className="mr-auto min-w-0">
-        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Duty Allocation</h1>
+        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{sheet.name} Duty Allocation</h1>
         <p className="text-sm text-muted-foreground">{formatDateLong(date)}</p>
       </div>
+      {tabs.length > 1 && (
+        <nav className="flex items-center gap-1 rounded-xl border p-1" aria-label="Team">
+          {tabs.map((t) => (
+            <button
+              key={t.slug}
+              type="button"
+              aria-current={t.slug === sheet.slug ? "page" : undefined}
+              onClick={() => router.push(href(date, t.slug))}
+              className={cn(
+                "h-8 rounded-lg px-3 text-sm font-medium",
+                t.slug === sheet.slug ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
+              )}
+            >
+              {t.name}
+            </button>
+          ))}
+        </nav>
+      )}
       <div className="flex items-center gap-1 rounded-xl border p-1">
         {chips.map((c) => (
           <button
@@ -198,7 +237,7 @@ function DateBar({ today, date, minDate, maxDate, hasData }: Props & { hasData: 
         <Button
           size="lg"
           variant="outline"
-          render={<a href={`/api/allocation/pdf?date=${date}`} download />}
+          render={<a href={`/api/allocation/pdf?date=${date}&team=${sheet.slug}`} download />}
           nativeButton={false}
         >
           <Download /> PDF
@@ -263,13 +302,18 @@ function Editor({
   initial,
   previous,
   history,
-  staff,
+  other,
+  members,
+  shared,
+  shifts,
+  sheet,
   sections,
   data,
   setData,
   autoOnStart,
 }: Props & { data: AllocationData; setData: (d: AllocationData) => void; autoOnStart: boolean }) {
   const router = useRouter();
+  const staff = members;
   const people = useMemo(() => new Map(staff.map((s) => [s.id, s])), [staff]);
   const [selected, setSelected] = useState<string | null>(null);
   const [editLayout, setEditLayout] = useState(false);
@@ -293,7 +337,7 @@ function Editor({
     inFlight.current = true;
     setSave("saving");
     try {
-      const result = await saveAllocation({ businessDate: date, data: payload, version: versionRef.current });
+      const result = await saveAllocation({ businessDate: date, sheetId: sheet.id, data: payload, version: versionRef.current });
       if (result.ok) {
         versionRef.current = result.data!.version;
         setSave(pendingRef.current ? "saving" : "saved");
@@ -315,7 +359,7 @@ function Editor({
       inFlight.current = false;
     }
     if (pendingRef.current) void flushRef.current();
-  }, [date, router]);
+  }, [date, router, sheet.id]);
   useEffect(() => {
     flushRef.current = flush;
   }, [flush]);
@@ -392,9 +436,9 @@ function Editor({
     return m;
   }, [data, staff]);
 
-  const gridSection = sections.find((s) => s.id === data.grid.sectionId) ?? null;
-  const teamSections = sections.filter((s) => s.id !== data.grid.sectionId);
-  const ctx: ZoneCtx = { data, people, selected, editLayout, onTap: onZoneTap, onRemove: (z, u) => update(removeFromZone(data, z, u)) };
+  const gridSection = sections.find((s) => s.id === sheet.id) ?? null;
+  const sideSections = sheetSideSections(sheet.kind, sections);
+  const ctx: ZoneCtx = { data, people, shifts, selected, editLayout, onTap: onZoneTap, onRemove: (z, u) => update(removeFromZone(data, z, u)) };
 
   return (
     <DndContext id={dndId} sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
@@ -414,7 +458,7 @@ function Editor({
         </Button>
       </div>
 
-      <RuleCheck data={data} previous={previous} staff={staff} sections={sections} />
+      <RuleCheck kind={sheet.kind} data={data} previous={previous} members={staff} shifts={shifts} sections={sections} other={other} />
 
       {selected && !editLayout && (
         <div className="sticky top-16 z-20 flex items-center gap-2 rounded-xl border border-primary/50 bg-primary/15 px-3 py-2 text-sm backdrop-blur">
@@ -431,6 +475,8 @@ function Editor({
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
         <Pool
           staff={staff}
+          shifts={shifts}
+          teamName={sheet.name}
           placed={placed}
           leave={new Set(data.leave ?? [])}
           selected={selected}
@@ -438,15 +484,18 @@ function Editor({
         />
 
         <div className="min-w-0 space-y-4">
-          {/* Section teams, e.g. "LOUNGE: Sarvesh, Lavanya" */}
+          {/* Side areas, e.g. "LOUNGE: Sarvesh, Lavanya", "BOX OFFICE: Banu" */}
           <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {teamSections.map((s) => (
+            {(data.posts ?? []).map((p) => (
+              <ZoneBox key={p.id} zone={`post:${p.id}`} ctx={ctx} title={p.label} subtitle="No stock counting" />
+            ))}
+            {sideSections.map((s) => (
               <ZoneBox key={s.id} zone={`team:${s.id}`} ctx={ctx} title={s.name} subtitle="Counts this section" />
             ))}
           </section>
 
           {/* The show/slot table */}
-          <GridEditor data={data} update={update} ctx={ctx} sections={sections} gridSection={gridSection} />
+          <GridEditor data={data} update={update} ctx={ctx} gridSection={gridSection} />
 
           {gridSection && (
             <ZoneBox
@@ -457,7 +506,7 @@ function Editor({
             />
           )}
 
-          <DutiesEditor data={data} update={update} ctx={ctx} />
+          {(sheet.kind === "lobby" || data.duties.length > 0 || editLayout) && <DutiesEditor data={data} update={update} ctx={ctx} />}
         </div>
       </div>
 
@@ -472,7 +521,11 @@ function Editor({
         data={data}
         previous={previous}
         history={history}
-        staff={staff}
+        other={other}
+        members={staff}
+        shared={shared}
+        shifts={shifts}
+        sheet={sheet}
         sections={sections}
         onSaveAvailability={(next) => {
           update(next);
@@ -493,6 +546,7 @@ function Editor({
         onClose={() => setPicker(null)}
         data={data}
         staff={staff}
+        shifts={shifts}
         placed={placed}
         title={picker ? zoneTitle(data, picker, sections) : ""}
         onToggle={(zone, id) => toggleIn(zone, id)}
@@ -508,6 +562,7 @@ function zoneTitle(data: AllocationData, zone: ZoneId, sections: SectionRef[]): 
     return a === data.grid.sectionId ? `Also in ${name}` : name;
   }
   if (kind === "duty") return data.duties.find((d) => d.id === a)?.label ?? "Duty";
+  if (kind === "post") return data.posts?.find((p) => p.id === a)?.label ?? "Post";
   const row = data.grid.rows.find((r) => r.id === a);
   const role = data.grid.roles.find((r) => r.id === b);
   return `${row?.label ?? ""} · ${role?.label ?? ""}`;
@@ -539,7 +594,18 @@ function SaveStatus({ state, updatedBy }: { state: SaveState; updatedBy: string 
 /* People                                                            */
 /* ---------------------------------------------------------------- */
 
-function Chip({ person, lifted = false, onRemove }: { person?: StaffMember; lifted?: boolean; onRemove?: () => void }) {
+/** M / Mid / E tag, or a warning when the admin has not set a shift. */
+function ShiftTag({ shift, inverted = false }: { shift: Shift | undefined; inverted?: boolean }) {
+  if (!shift) return <span className={cn("rounded px-1 text-[10px] font-bold", inverted ? "bg-black/20" : "bg-destructive/20 text-destructive")}>No shift</span>;
+  const info = shiftInfo(shift);
+  return (
+    <span title={`${info.label} shift, ${info.hours}`} className={cn("rounded px-1 text-[10px] font-bold", inverted ? "bg-black/20" : "bg-muted text-muted-foreground")}>
+      {info.short}
+    </span>
+  );
+}
+
+function Chip({ person, shift, lifted = false, onRemove }: { person?: StaffMember; shift?: Shift; lifted?: boolean; onRemove?: () => void }) {
   if (!person) return null;
   return (
     <span
@@ -551,6 +617,7 @@ function Chip({ person, lifted = false, onRemove }: { person?: StaffMember; lift
     >
       <span className="truncate">{person.fullName}</span>
       {person.role === "TL" && <span className="rounded bg-primary/20 px-1 text-[10px] font-bold text-primary">TL</span>}
+      {shift && <ShiftTag shift={shift} />}
       {onRemove && (
         <button
           type="button"
@@ -581,12 +648,16 @@ function DraggableChip({ id, data, children }: { id: string; data: DragData; chi
 
 function Pool({
   staff,
+  shifts,
+  teamName,
   placed,
   leave,
   selected,
   onSelect,
 }: {
   staff: StaffMember[];
+  shifts: Record<string, Shift>;
+  teamName: string;
   placed: Map<string, number>;
   leave: Set<string>;
   selected: string | null;
@@ -630,7 +701,7 @@ function Pool({
         Drag a name onto a place, or tap a name and then tap places. Drag a placed name back here to remove it.
       </p>
       {staff.length === 0 ? (
-        <p className="mt-3 text-sm text-muted-foreground">No staff yet. The admin adds staff in Admin → Staff.</p>
+        <p className="mt-3 text-sm text-muted-foreground">No one in the {teamName} team yet. The admin adds people to teams in Admin → Staff.</p>
       ) : (
         <ul className="mt-2 flex max-h-32 flex-wrap gap-1.5 overflow-y-auto lg:max-h-[calc(100dvh-14rem)]">
           {shown.map((s) => {
@@ -651,6 +722,7 @@ function Pool({
                     {s.role === "TL" && (
                       <span className={cn("rounded px-1 text-[10px] font-bold", selected === s.id ? "bg-black/20" : "bg-primary/20 text-primary")}>TL</span>
                     )}
+                    <ShiftTag shift={shifts[s.id]} inverted={selected === s.id} />
                     {leave.has(s.id) && (
                       <span className={cn("rounded px-1 text-[10px] font-bold", selected === s.id ? "bg-black/20" : "bg-warning/20 text-warning")}>
                         Off
@@ -678,6 +750,7 @@ function Pool({
 type ZoneCtx = {
   data: AllocationData;
   people: Map<string, StaffMember>;
+  shifts: Record<string, Shift>;
   selected: string | null;
   editLayout: boolean;
   onTap: (zone: ZoneId) => void;
@@ -712,7 +785,7 @@ function ZoneArea({ zone, ctx, className, compact = false }: { zone: ZoneId; ctx
     >
       {ids.map((id) => (
         <DraggableChip key={id} id={`${zone}|${id}`} data={{ userId: id, from: zone }}>
-          <Chip person={ctx.people.get(id)} onRemove={ctx.editLayout ? undefined : () => ctx.onRemove(zone, id)} />
+          <Chip person={ctx.people.get(id)} shift={zone.startsWith("cell:") ? ctx.shifts[id] : undefined} onRemove={ctx.editLayout ? undefined : () => ctx.onRemove(zone, id)} />
         </DraggableChip>
       ))}
       {ids.length === 0 && (
@@ -762,44 +835,66 @@ function InlineLabel({ value, onChange, className, ariaLabel }: { value: string;
   );
 }
 
+/** Which shifts work a slot: tags when viewing, toggles when editing the layout. */
+function RowShifts({ row, edit, onChange }: { row: GridRow; edit: boolean; onChange: (shifts: Shift[]) => void }) {
+  const on = rowShifts(row);
+  if (!edit) {
+    return (
+      <span className="mt-1 flex flex-wrap gap-1">
+        {SHIFTS.filter((s) => on.includes(s.id)).map((s) => (
+          <span key={s.id} title={s.hours} className="rounded bg-background/60 px-1.5 text-[10px] font-medium text-muted-foreground">
+            {s.label}
+          </span>
+        ))}
+      </span>
+    );
+  }
+  return (
+    <span role="group" aria-label={`Shifts for ${row.label}`} className="mt-1 flex flex-wrap gap-1">
+      {SHIFTS.map((s) => {
+        const checked = on.includes(s.id);
+        return (
+          <button
+            key={s.id}
+            type="button"
+            role="checkbox"
+            aria-checked={checked}
+            title={s.hours}
+            onClick={() => {
+              const next = checked ? on.filter((x) => x !== s.id) : [...on, s.id];
+              if (next.length) onChange(SHIFTS.map((x) => x.id).filter((x) => next.includes(x)));
+            }}
+            className={cn("h-7 rounded-md border px-2 text-[11px]", checked ? "border-primary bg-primary/20 text-primary" : "text-muted-foreground")}
+          >
+            {s.label}
+          </button>
+        );
+      })}
+    </span>
+  );
+}
+
 function GridEditor({
   data,
   update,
   ctx,
-  sections,
   gridSection,
 }: {
   data: AllocationData;
   update: (d: AllocationData) => void;
   ctx: ZoneCtx;
-  sections: SectionRef[];
   gridSection: SectionRef | null;
 }) {
   const { roles, rows } = data.grid;
   const edit = ctx.editLayout;
   const setGrid = (grid: Partial<AllocationData["grid"]>) => update({ ...data, grid: { ...data.grid, ...grid } });
+  const setRow = (id: string, patch: Partial<GridRow>) => setGrid({ rows: rows.map((r) => (r.id === id ? { ...r, ...patch } : r)) });
 
   return (
     <section className="overflow-hidden rounded-2xl border bg-card">
       <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2.5">
         <h2 className="text-lg font-bold tracking-wide uppercase">{gridSection?.name ?? "Show slots"}</h2>
-        {edit && (
-          <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
-            Table is for
-            <select
-              className="h-8 rounded-lg border bg-background px-2 text-sm"
-              value={data.grid.sectionId ?? ""}
-              onChange={(e) => setGrid({ sectionId: e.target.value || null })}
-            >
-              <option value="">No section</option>
-              {sections.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+        {edit && <p className="ml-auto text-xs text-muted-foreground">Set which shifts work each slot and how many people each role needs.</p>}
       </div>
 
       <div className="relative overflow-x-auto">
@@ -829,20 +924,18 @@ function GridEditor({
               <tr key={row.id} className="border-t border-background">
                 <td className="bg-[#37474F]/25 px-3 py-2 align-top font-medium">
                   {edit ? (
-                    <InlineLabel
-                      value={row.label}
-                      ariaLabel="Slot name"
-                      onChange={(label) => setGrid({ rows: rows.map((r) => (r.id === row.id ? { ...r, label } : r)) })}
-                    />
+                    <InlineLabel value={row.label} ariaLabel="Slot name" onChange={(label) => setRow(row.id, { label })} />
                   ) : (
                     <span>
                       {ri + 1}. {row.label}
                     </span>
                   )}
+                  <RowShifts row={row} edit={edit} onChange={(shifts) => setRow(row.id, { shifts })} />
                 </td>
                 {roles.map((role, i) => {
                   const cell = row.cells[role.id];
                   const zone: ZoneId = `cell:${row.id}:${role.id}`;
+                  const want = rowSize(row, roles.map((r) => r.id))[role.id];
                   return (
                     <td key={role.id} className={cn("border-l border-background p-1 align-top", ROLE_TONES[i % ROLE_TONES.length].cell)}>
                       {cell === null || cell === undefined ? (
@@ -860,6 +953,23 @@ function GridEditor({
                       ) : (
                         <>
                           <ZoneArea zone={zone} ctx={ctx} compact />
+                          {edit && (
+                            <label className="mt-1 flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground">
+                              Needs
+                              <select
+                                aria-label={`People needed: ${row.label}, ${role.label}`}
+                                className="h-7 rounded-md border bg-background px-1 text-xs"
+                                value={want ?? 0}
+                                onChange={(e) => setRow(row.id, { size: { ...rowSize(row, roles.map((r) => r.id)), ...row.size, [role.id]: Number(e.target.value) } as Record<string, number> })}
+                              >
+                                {Array.from({ length: MAX_SIZE + 1 }, (_, n) => (
+                                  <option key={n} value={n}>
+                                    {n}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
                           {edit && (
                             <button
                               type="button"
@@ -905,7 +1015,16 @@ function GridEditor({
             variant="outline"
             onClick={() =>
               setGrid({
-                rows: [...rows, { id: newId(), label: "New slot", cells: Object.fromEntries(roles.map((r) => [r.id, [] as string[]])) }],
+                rows: [
+                  ...rows,
+                  {
+                    id: newId(),
+                    label: "New slot",
+                    cells: Object.fromEntries(roles.map((r) => [r.id, [] as string[]])),
+                    shifts: SHIFTS.map((x) => x.id),
+                    size: Object.fromEntries(roles.map((r) => [r.id, 1])),
+                  },
+                ],
               })
             }
           >
@@ -973,6 +1092,7 @@ function PickerDialog({
   onClose,
   data,
   staff,
+  shifts,
   placed,
   title,
   onToggle,
@@ -981,6 +1101,7 @@ function PickerDialog({
   onClose: () => void;
   data: AllocationData;
   staff: StaffMember[];
+  shifts: Record<string, Shift>;
   placed: Map<string, number>;
   title: string;
   onToggle: (zone: ZoneId, userId: string) => void;
@@ -1030,6 +1151,7 @@ function PickerDialog({
                   </span>
                   <span className="min-w-0 flex-1 truncate font-medium">{s.fullName}</span>
                   {s.role === "TL" && <span className="rounded bg-primary/20 px-1 text-[10px] font-bold text-primary">TL</span>}
+                  <ShiftTag shift={shifts[s.id]} />
                   {elsewhere > 0 && <span className="text-xs text-muted-foreground">{elsewhere} other</span>}
                 </button>
               </li>
@@ -1052,17 +1174,26 @@ function PickerDialog({
 /* ---------------------------------------------------------------- */
 
 function RuleCheck({
+  kind,
   data,
   previous,
-  staff,
+  members,
+  shifts,
   sections,
+  other,
 }: {
+  kind: SheetKind;
   data: AllocationData;
   previous: Props["previous"];
-  staff: StaffMember[];
+  members: StaffMember[];
+  shifts: Record<string, Shift>;
   sections: SectionRef[];
+  other: AllocationData | null;
 }) {
-  const issues = useMemo(() => checkRules(data, previous?.data ?? null, staff, sections), [data, previous, staff, sections]);
+  const issues = useMemo(
+    () => checkRules({ kind, data, previous: previous?.data ?? null, members, shifts, sections, other }),
+    [kind, data, previous, members, shifts, sections, other],
+  );
   if (issues.length === 0) {
     return (
       <p className="flex items-center gap-2 rounded-xl border border-success/30 bg-success/10 px-3 py-2 text-sm text-success" data-testid="rule-check">
@@ -1098,7 +1229,11 @@ type AutoProps = {
   data: AllocationData;
   previous: Props["previous"];
   history: Props["history"];
-  staff: StaffMember[];
+  other: AllocationData | null;
+  members: StaffMember[];
+  shared: string[];
+  shifts: Record<string, Shift>;
+  sheet: Props["sheet"];
   sections: SectionRef[];
   onSaveAvailability: (data: AllocationData) => void;
   onApply: (data: AllocationData, conflicts: number) => void;
@@ -1115,17 +1250,34 @@ function AutoDialog(props: AutoProps) {
 }
 
 type Mark = "yes" | "no";
+type AreaOption = { key: string; name: string };
 
-/** Step 1: the TL marks everyone available / not available. Step 2: chooses each member's area. Then the Lobby is filled by the rules. */
-function AutoForm({ date, data, previous, history, staff, sections, onApply, onSaveAvailability }: AutoProps) {
-  const lounge = findLounge(sections);
-  const gold = findGold(sections);
-  const lobbyId = data.grid.sectionId;
-  const lobbySection = sections.find((s) => s.id === lobbyId);
-  // Areas offered: Lobby, Gold, Lounge first, then any other section (e.g. Kitchen).
-  const areaSections = [lobbySection, gold, lounge, ...sections.filter((s) => s.id !== lobbyId && s.id !== gold?.id && s.id !== lounge?.id)].filter(
-    (s): s is SectionRef => Boolean(s),
-  );
+/** Where a person is on a sheet, as an area key (team table, side section, post). */
+function areaOnSheet(d: AllocationData, id: string): string | null {
+  if (d.grid.sectionId) {
+    if ((d.teams[d.grid.sectionId] ?? []).includes(id)) return d.grid.sectionId;
+    for (const row of d.grid.rows) for (const ids of Object.values(row.cells)) if (ids?.includes(id)) return d.grid.sectionId;
+  }
+  for (const [sid, ids] of Object.entries(d.teams)) if (ids.includes(id)) return sid;
+  for (const p of d.posts ?? []) if (p.userIds.includes(id)) return `post:${p.id}`;
+  return null;
+}
+
+/**
+ * Step 1: the TL marks every team member available / not available.
+ * Step 2: chooses each available member's area. Then the table is filled by the rules.
+ */
+function AutoForm({ date, data, previous, history, other, members, shared, shifts, sheet, sections, onApply, onSaveAvailability }: AutoProps) {
+  const staff = members;
+  const home = sheet.id;
+  const options: AreaOption[] = [
+    { key: home, name: sheet.name },
+    ...(data.posts ?? []).map((p) => ({ key: `post:${p.id}`, name: p.label })),
+    ...sheetSideSections(sheet.kind, sections).map((s) => ({ key: s.id, name: s.name })),
+  ];
+  const awayOption: AreaOption = { key: AWAY, name: "Other team" };
+  const optionsFor = (id: string) => (shared.includes(id) ? [...options, awayOption] : options);
+  const nameOf = (key: string) => [...options, awayOption].find((o) => o.key === key)?.name ?? null;
 
   const [marks, setMarks] = useState<Map<string, Mark>>(() => {
     const m = new Map<string, Mark>();
@@ -1139,55 +1291,54 @@ function AutoForm({ date, data, previous, history, staff, sections, onApply, onS
   // Area per member, starting from where they are on the board now.
   const [area, setArea] = useState<Map<string, string>>(() => {
     const m = new Map<string, string>();
-    for (const s of areaSections) for (const id of data.teams[s.id] ?? []) m.set(id, s.id);
-    if (lobbyId) for (const row of data.grid.rows) for (const ids of Object.values(row.cells)) for (const id of ids ?? []) m.set(id, lobbyId);
+    for (const s of staff) {
+      const key = areaOnSheet(data, s.id);
+      if (key && options.some((o) => o.key === key)) m.set(s.id, key);
+      else if (shared.includes(s.id) && other && areaOnSheet(other, s.id)) m.set(s.id, AWAY);
+    }
     return m;
   });
 
   const available = staff.filter((s) => marks.get(s.id) === "yes");
   const leave = staff.filter((s) => marks.get(s.id) === "no").map((s) => s.id);
-  const areaOf = (id: string) => (marks.get(id) === "yes" ? area.get(id) : undefined);
-  const areas: Areas = {
-    lobby: available.filter((s) => areaOf(s.id) === lobbyId).map((s) => s.id),
-    gold: gold ? available.filter((s) => areaOf(s.id) === gold.id).map((s) => s.id) : [],
-    lounge: lounge ? available.filter((s) => areaOf(s.id) === lounge.id).map((s) => s.id) : [],
-    other: Object.fromEntries(
-      areaSections
-        .filter((s) => s.id !== lobbyId && s.id !== gold?.id && s.id !== lounge?.id)
-        .map((s) => [s.id, available.filter((p) => areaOf(p.id) === s.id).map((p) => p.id)]),
-    ),
-  };
+  const areas: Areas = Object.fromEntries(
+    [...options, awayOption].map((o) => [o.key, available.filter((s) => area.get(s.id) === o.key).map((s) => s.id)]),
+  );
   const common = {
-    staff,
+    kind: sheet.kind,
+    current: data,
+    members: staff,
+    shared,
+    shifts,
     available: available.map((s) => s.id),
     leave,
     previous: previous?.data ?? null,
     history: history.map((h) => h.data),
+    other,
     sections,
-    seed: date,
+    seed: `${date}:${sheet.slug}`,
   };
   const result = useMemo(
-    () => (step === "areas" ? autoAllocate({ ...common, current: data, areas }) : null),
+    () => (step === "areas" ? autoAllocate({ ...common, areas }) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `common`/`areas` derive from these
-    [step, marks, area, data, previous, history, staff, sections, date],
+    [step, marks, area, data, previous, history, other, staff, shifts, sections, date],
   );
 
   const yesterday = (id: string): string | null => {
-    if (!previous) return null;
-    const d = previous.data;
-    for (const s of areaSections) if ((d.teams[s.id] ?? []).includes(id) && s.id !== d.grid.sectionId) return s.name;
-    for (const row of d.grid.rows) for (const ids of Object.values(row.cells)) if (ids?.includes(id)) return lobbySection?.name ?? "Lobby";
-    return d.grid.sectionId && (d.teams[d.grid.sectionId] ?? []).includes(id) ? (lobbySection?.name ?? "Lobby") : null;
+    const key = previous ? areaOnSheet(previous.data, id) : null;
+    return key ? (nameOf(key) ?? sections.find((s) => s.id === key)?.name ?? null) : null;
   };
   const tl = (id: string) => staff.find((s) => s.id === id)?.role === "TL";
+  const fullName = (id: string) => staff.find((s) => s.id === id)?.fullName;
   const warnings: string[] = [];
+  const lounge = sheet.kind === "lobby" ? options.find((o) => o.key !== home && sections.find((s) => s.id === o.key)?.slug === "lounge") : undefined;
   if (lounge) {
-    const l = areas.lounge;
-    if (l.filter(tl).length !== 1) warnings.push(`Rule: the Lounge has exactly one TL (now ${l.filter(tl).length}).`);
-    if (l.length !== 2) warnings.push(`Rule: the Lounge has 2 people, a TL and one other (now ${l.length}).`);
-    for (const id of l) if (previous && (previous.data.teams[lounge.id] ?? []).includes(id)) warnings.push(`Rule: ${staff.find((s) => s.id === id)?.fullName} was in the Lounge yesterday.`);
+    const l = areas[lounge.key] ?? [];
+    const tlsHere = available.filter((s) => s.role === "TL" && area.get(s.id) !== AWAY).length;
+    if (l.length !== 2) warnings.push(`Rule: the Lounge has 2 people (now ${l.length}).`);
+    if (tlsHere >= 2 && l.filter(tl).length !== 1) warnings.push(`Rule: with two TLs, one TL is in the Lounge (now ${l.filter(tl).length}).`);
+    for (const id of l) if (previous && (previous.data.teams[lounge.key] ?? []).includes(id)) warnings.push(`Rule: ${fullName(id)} was in the Lounge yesterday.`);
   }
-  if (areas.lobby.filter(tl).length !== 1) warnings.push(`Rule: the Lobby has exactly one TL (now ${areas.lobby.filter(tl).length}).`);
 
   const setMark = (id: string, mark: Mark) => setMarks((prev) => new Map(prev).set(id, mark));
   const saveAvailability = () => {
@@ -1200,6 +1351,7 @@ function AutoForm({ date, data, previous, history, staff, sections, onApply, onS
       teams: Object.fromEntries(Object.entries(data.teams).map(([k, v]) => [k, strip(v)])),
       grid: { ...data.grid, rows: data.grid.rows.map((r) => ({ ...r, cells: Object.fromEntries(Object.entries(r.cells).map(([k, v]) => [k, v === null ? null : strip(v)])) })) },
       duties: data.duties.map((d) => ({ ...d, userIds: strip(d.userIds) })),
+      posts: (data.posts ?? []).map((p) => ({ ...p, userIds: strip(p.userIds) })),
     });
   };
 
@@ -1208,8 +1360,10 @@ function AutoForm({ date, data, previous, history, staff, sections, onApply, onS
     return (
       <>
         <DialogHeader>
-          <DialogTitle>Availability · {formatDateLong(date)}</DialogTitle>
-          <DialogDescription>Mark every member. Auto allocation starts once everyone is marked.</DialogDescription>
+          <DialogTitle>
+            {sheet.name} availability · {formatDateLong(date)}
+          </DialogTitle>
+          <DialogDescription>Mark every member of the {sheet.name} team. Auto allocation starts once everyone is marked.</DialogDescription>
         </DialogHeader>
         <div className="-mx-1 min-h-0 overflow-y-auto px-1">
           <div className="mb-2 flex items-center justify-between gap-2 text-sm">
@@ -1220,13 +1374,16 @@ function AutoForm({ date, data, previous, history, staff, sections, onApply, onS
               <Check /> Mark the rest available
             </Button>
           </div>
+          {staff.length === 0 && <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">No one is in the {sheet.name} team yet. The admin adds people to teams in Admin → Staff.</p>}
           <ul className="divide-y rounded-xl border">
             {staff.map((s) => {
               const m = marks.get(s.id);
               return (
                 <li key={s.id} className="flex items-center gap-2 px-3 py-2">
-                  <span className="min-w-0 flex-1 truncate font-medium">
-                    {s.fullName} {s.role === "TL" && <span className="ml-1 rounded bg-primary/20 px-1 text-[10px] font-bold text-primary">TL</span>}
+                  <span className="flex min-w-0 flex-1 items-center gap-1.5 truncate font-medium">
+                    <span className="truncate">{s.fullName}</span>
+                    {s.role === "TL" && <span className="rounded bg-primary/20 px-1 text-[10px] font-bold text-primary">TL</span>}
+                    <ShiftTag shift={shifts[s.id]} />
                   </span>
                   <div role="radiogroup" aria-label={`${s.fullName} availability`} className="flex shrink-0 gap-1">
                     <button
@@ -1257,7 +1414,7 @@ function AutoForm({ date, data, previous, history, staff, sections, onApply, onS
           <Button variant="outline" size="lg" onClick={saveAvailability}>
             Save availability
           </Button>
-          <Button size="lg" disabled={!allMarked} onClick={() => setStep("areas")}>
+          <Button size="lg" disabled={!allMarked || staff.length === 0} onClick={() => setStep("areas")}>
             Next: choose areas
           </Button>
         </DialogFooter>
@@ -1269,17 +1426,19 @@ function AutoForm({ date, data, previous, history, staff, sections, onApply, onS
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Areas · {formatDateLong(date)}</DialogTitle>
+        <DialogTitle>
+          {sheet.name} areas · {formatDateLong(date)}
+        </DialogTitle>
         <DialogDescription>
-          Choose where each available member works. The Lobby slots and counters are then filled by the duty rules
-          {previous ? `, rotating from ${formatDate(previous.businessDate)}` : ""}.
+          Choose where each available member works. The {sheet.name} slots{sheet.kind === "lobby" ? " and counters" : ""} are then filled by the duty rules,
+          by each person&apos;s shift{previous ? `, rotating from ${formatDate(previous.businessDate)}` : ""}.
         </DialogDescription>
       </DialogHeader>
       <div className="-mx-1 min-h-0 overflow-y-auto px-1">
         <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
-          {areaSections.map((s) => (
-            <span key={s.id} className="rounded-full border px-2.5 py-1 text-xs">
-              {s.name} · {available.filter((p) => area.get(p.id) === s.id).length}
+          {options.map((o) => (
+            <span key={o.key} className="rounded-full border px-2.5 py-1 text-xs">
+              {o.name} · {available.filter((p) => area.get(p.id) === o.key).length}
             </span>
           ))}
           {unassigned > 0 && <span className="text-xs text-warning">{unassigned} not chosen</span>}
@@ -1288,11 +1447,9 @@ function AutoForm({ date, data, previous, history, staff, sections, onApply, onS
             size="sm"
             className="ml-auto"
             onClick={() => {
-              const suggestion = suggestAreas({ ...common, current: data });
+              const suggestion = suggestAreas(common);
               const next = new Map(area);
-              for (const id of suggestion.lobby) if (lobbyId) next.set(id, lobbyId);
-              for (const id of suggestion.gold) if (gold) next.set(id, gold.id);
-              for (const id of suggestion.lounge) if (lounge) next.set(id, lounge.id);
+              for (const [key, ids] of Object.entries(suggestion)) for (const id of ids) if (area.get(id) !== AWAY) next.set(id, key);
               setArea(next);
             }}
           >
@@ -1304,25 +1461,26 @@ function AutoForm({ date, data, previous, history, staff, sections, onApply, onS
             const was = yesterday(s.id);
             return (
               <li key={s.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                <span className="min-w-0 flex-1 truncate font-medium">
-                  {s.fullName}
-                  {s.role === "TL" && <span className="ml-1 rounded bg-primary/20 px-1 text-[10px] font-bold text-primary">TL</span>}
-                  {was && <span className="ml-2 text-xs font-normal text-muted-foreground">yesterday: {was}</span>}
+                <span className="flex min-w-0 flex-1 items-center gap-1.5 truncate font-medium">
+                  <span className="truncate">{s.fullName}</span>
+                  {s.role === "TL" && <span className="rounded bg-primary/20 px-1 text-[10px] font-bold text-primary">TL</span>}
+                  <ShiftTag shift={shifts[s.id]} />
+                  {was && <span className="text-xs font-normal text-muted-foreground">yesterday: {was}</span>}
                 </span>
-                <div role="radiogroup" aria-label={`${s.fullName} area`} className="flex shrink-0 gap-1">
-                  {areaSections.map((sec) => (
+                <div role="radiogroup" aria-label={`${s.fullName} area`} className="flex shrink-0 flex-wrap gap-1">
+                  {optionsFor(s.id).map((o) => (
                     <button
-                      key={sec.id}
+                      key={o.key}
                       type="button"
                       role="radio"
-                      aria-checked={area.get(s.id) === sec.id}
-                      onClick={() => setArea((prev) => new Map(prev).set(s.id, sec.id))}
+                      aria-checked={area.get(s.id) === o.key}
+                      onClick={() => setArea((prev) => new Map(prev).set(s.id, o.key))}
                       className={cn(
                         "h-9 rounded-lg border px-2.5 text-sm",
-                        area.get(s.id) === sec.id ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground",
+                        area.get(s.id) === o.key ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground",
                       )}
                     >
-                      {sec.name}
+                      {o.name}
                     </button>
                   ))}
                 </div>
@@ -1359,7 +1517,7 @@ function AutoForm({ date, data, previous, history, staff, sections, onApply, onS
           disabled={!result?.ok}
           onClick={() => {
             if (!result?.ok) return;
-            onApply(result.data, checkRules(result.data, previous?.data ?? null, staff, sections).length);
+            onApply(result.data, checkRules({ ...common, data: result.data }).length);
           }}
         >
           <Sparkles /> Allocate

@@ -29,10 +29,11 @@ export const AUDIT_ACTIONS = [
   "PIN_RESET",
   "PIN_CHANGED",
   "ALLOCATION_UPDATED",
+  "SHIFTS_UPDATED",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
-export const AUDIT_ENTITIES = ["user", "product", "section", "section_products", "stock_entry", "allocation"] as const;
+export const AUDIT_ENTITIES = ["user", "product", "section", "section_products", "stock_entry", "allocation", "shift"] as const;
 export type AuditEntity = (typeof AUDIT_ENTITIES)[number];
 
 export type AuditEvent = {

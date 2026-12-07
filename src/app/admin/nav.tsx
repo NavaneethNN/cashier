@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useSelectedLayoutSegment } from "next/navigation";
 import { Suspense } from "react";
-import { Activity, BarChart3, Boxes, ClipboardList, LayoutDashboard, LayoutGrid, ScrollText, Settings, Users } from "lucide-react";
+import { Activity, BarChart3, Boxes, CalendarClock, ClipboardList, LayoutDashboard, LayoutGrid, ScrollText, Settings, Users } from "lucide-react";
 import { cn } from "cn";
 
 /** `segment` is the first path segment under /admin (null for the dashboard). */
 export const ADMIN_NAV = [
   { href: "/admin", segment: null, label: "Dashboard", icon: LayoutDashboard },
+  { href: "/admin/shifts", segment: "shifts", label: "Shifts", icon: CalendarClock },
   { href: "/allocation", segment: "-allocation", label: "Duty Allocation", icon: ClipboardList },
   { href: "/admin/staff", segment: "staff", label: "Staff", icon: Users },
   { href: "/admin/products", segment: "products", label: "Products", icon: Boxes },

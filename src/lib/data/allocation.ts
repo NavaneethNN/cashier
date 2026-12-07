@@ -1,49 +1,72 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, lt, ne } from "drizzle-orm";
 import { db } from "@/db";
-import { dutyAllocations, users } from "@/db/schema";
+import { dutyAllocations, staffShifts, staffTeams, users } from "@/db/schema";
 import type { AllocationData, StaffMember } from "@/lib/allocation";
+import type { Shift } from "@/lib/shifts";
 
 export type StoredAllocation = {
   businessDate: string;
+  sheetId: string;
   data: AllocationData;
   /** `updatedAt` (ISO): sent back on save to detect concurrent edits. */
   version: string;
   updatedByName: string | null;
 };
 
-export async function getAllocation(businessDate: string): Promise<StoredAllocation | null> {
+const selectStored = {
+  businessDate: dutyAllocations.businessDate,
+  sheetId: dutyAllocations.sectionId,
+  data: dutyAllocations.data,
+  updatedAt: dutyAllocations.updatedAt,
+  updatedByName: users.fullName,
+};
+type Row = { businessDate: string; sheetId: string; data: unknown; updatedAt: Date; updatedByName: string | null };
+const toStored = (row: Row): StoredAllocation => ({
+  businessDate: row.businessDate,
+  sheetId: row.sheetId,
+  data: row.data as AllocationData,
+  version: row.updatedAt.toISOString(),
+  updatedByName: row.updatedByName,
+});
+
+/** One team's sheet for a day. */
+export async function getAllocation(businessDate: string, sheetId: string): Promise<StoredAllocation | null> {
   const [row] = await db
-    .select({
-      businessDate: dutyAllocations.businessDate,
-      data: dutyAllocations.data,
-      updatedAt: dutyAllocations.updatedAt,
-      updatedByName: users.fullName,
-    })
+    .select(selectStored)
     .from(dutyAllocations)
     .leftJoin(users, eq(users.id, dutyAllocations.updatedBy))
-    .where(eq(dutyAllocations.businessDate, businessDate))
+    .where(and(eq(dutyAllocations.businessDate, businessDate), eq(dutyAllocations.sectionId, sheetId)))
     .limit(1);
-  return row
-    ? { businessDate: row.businessDate, data: row.data as AllocationData, version: row.updatedAt.toISOString(), updatedByName: row.updatedByName }
-    : null;
+  return row ? toStored(row) : null;
 }
 
-/** Earlier allocations, newest first (yesterday's for the rotation rules, older ones for fairness). */
+/** Every team's sheet for a day. */
+export async function getDayAllocations(businessDate: string): Promise<StoredAllocation[]> {
+  const rows = await db
+    .select(selectStored)
+    .from(dutyAllocations)
+    .leftJoin(users, eq(users.id, dutyAllocations.updatedBy))
+    .where(eq(dutyAllocations.businessDate, businessDate));
+  return rows.map(toStored);
+}
+
+/** A team's earlier sheets, newest first (yesterday's for the rotation rules, older ones for fairness). */
 export async function getRecentAllocations(
   businessDate: string,
+  sheetId: string,
   limit = 14,
 ): Promise<{ businessDate: string; data: AllocationData }[]> {
   const rows = await db
     .select({ businessDate: dutyAllocations.businessDate, data: dutyAllocations.data })
     .from(dutyAllocations)
-    .where(lt(dutyAllocations.businessDate, businessDate))
+    .where(and(lt(dutyAllocations.businessDate, businessDate), eq(dutyAllocations.sectionId, sheetId)))
     .orderBy(desc(dutyAllocations.businessDate))
     .limit(limit);
   return rows.map((r) => ({ businessDate: r.businessDate, data: r.data as AllocationData }));
 }
 
-/** Active TLs and associates, for the allocation board. */
+/** Active TLs and associates. */
 export async function getActiveStaff(): Promise<StaffMember[]> {
   const rows = await db
     .select({ id: users.id, code: users.username, fullName: users.fullName, role: users.role })
@@ -51,6 +74,26 @@ export async function getActiveStaff(): Promise<StaffMember[]> {
     .where(and(eq(users.isActive, true), ne(users.role, "ADMIN")))
     .orderBy(asc(users.fullName));
   return rows as StaffMember[];
+}
+
+/** Team section ids of every TL and associate (Lobby and/or Gold). */
+export async function getStaffTeams(): Promise<Map<string, string[]>> {
+  const rows = await db.select({ userId: staffTeams.userId, sectionId: staffTeams.sectionId }).from(staffTeams);
+  const map = new Map<string, string[]>();
+  for (const r of rows) map.set(r.userId, [...(map.get(r.userId) ?? []), r.sectionId]);
+  return map;
+}
+
+/** Team section ids of one person. */
+export async function getTeamsOf(userId: string): Promise<string[]> {
+  const rows = await db.select({ sectionId: staffTeams.sectionId }).from(staffTeams).where(eq(staffTeams.userId, userId));
+  return rows.map((r) => r.sectionId);
+}
+
+/** Everyone's shift on a day (set by the admin). */
+export async function getShifts(businessDate: string): Promise<Record<string, Shift>> {
+  const rows = await db.select({ userId: staffShifts.userId, shift: staffShifts.shift }).from(staffShifts).where(eq(staffShifts.businessDate, businessDate));
+  return Object.fromEntries(rows.map((r) => [r.userId, r.shift]));
 }
 
 /** Names for a set of user ids (also inactive ones, for older allocations and PDFs). */

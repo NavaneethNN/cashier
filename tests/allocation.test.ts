@@ -16,14 +16,15 @@ const sections = [
   { id: "lounge", slug: "lounge", name: "Lounge" },
 ];
 
-test("default layout matches the daily sheet", () => {
+test("default Lobby layout: five shows, counters", () => {
   const d = defaultAllocation(sections);
   assert.equal(d.grid.sectionId, "lobby");
   assert.deepEqual(d.grid.roles.map((r) => r.label), ["Beginning & Finishing", "Pass", "Backup"]);
-  assert.equal(d.grid.rows.length, 6);
+  assert.equal(d.grid.rows.length, 11);
   // Interval rows have no "Beginning & Finishing" slot ("—").
   assert.equal(d.grid.rows[1].cells.bf, null);
   assert.deepEqual(d.duties.map((x) => x.label), ["BMS & Viben", "Swiggy / Zomato"]);
+  assert.deepEqual(d.posts, []); // the Gold layout (Box Office, no counters) is tested in auto-allocation.test.ts
 });
 
 test("zones: add, toggle, remove; unused cells stay unused", () => {

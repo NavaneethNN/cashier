@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Users } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { LogoutButton } from "@/components/logout-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireAllocator, sessionHome } from "@/lib/auth/dal";
-import { getActiveStaff, getAllocation, getRecentAllocations } from "@/lib/data/allocation";
+import { teamSections } from "@/lib/allocation";
+import { getActiveStaff, getDayAllocations, getRecentAllocations, getShifts, getStaffTeams } from "@/lib/data/allocation";
 import { getSections } from "@/lib/data/sections";
 import { addDays, getBusinessDate, isIsoDate } from "@/lib/dates";
 import { Board } from "./board";
@@ -32,41 +33,71 @@ async function Allocation({ searchParams }: Pick<PageProps<"/allocation">, "sear
   const asked = typeof raw === "string" && isIsoDate(raw) ? raw : today;
   const date = asked < addDays(today, -PAST_DAYS) || asked > addDays(today, FUTURE_DAYS) ? today : asked;
 
-  const [stored, history, staff, allSections] = await Promise.all([
-    getAllocation(date),
-    getRecentAllocations(date),
-    getActiveStaff(),
-    getSections(),
-  ]);
+  const [allSections, teams, day, staff, shifts] = await Promise.all([getSections(), getStaffTeams(), getDayAllocations(date), getActiveStaff(), getShifts(date)]);
   const sections = allSections.filter((s) => s.isActive).map(({ id, slug, name }) => ({ id, slug, name }));
+  // The admin sees every team's sheet; a TL only their own team(s).
+  const mine = session.role === "ADMIN" ? null : new Set(teams.get(session.userId) ?? []);
+  const sheets = teamSections(sections).filter((t) => !mine || mine.has(t.section.id));
+  const askedTeam = (await searchParams).team;
+  const sheet = sheets.find((t) => t.section.slug === askedTeam) ?? sheets[0];
+
+  const header = (
+    <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur supports-backdrop-filter:bg-background/70">
+      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4">
+        <div className="flex min-w-0 items-center gap-1">
+          <Link
+            href={sessionHome(session)}
+            className="-ml-2 flex size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+            aria-label="Back"
+          >
+            <ChevronLeft className="size-5" />
+          </Link>
+          <Brand />
+        </div>
+        <LogoutButton iconOnly />
+      </div>
+    </header>
+  );
+
+  if (!sheet) {
+    return (
+      <div className="flex flex-1 flex-col">
+        {header}
+        <main className="mx-auto w-full max-w-xl flex-1 px-4 py-10">
+          <div className="space-y-2 rounded-2xl border border-dashed p-6 text-center">
+            <Users className="mx-auto size-8 text-muted-foreground" />
+            <p className="font-medium">You are not in a team yet</p>
+            <p className="text-sm text-muted-foreground">The admin adds you to the Lobby or Gold team in Admin → Staff. You can then allocate duties for your team.</p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  const history = await getRecentAllocations(date, sheet.section.id);
+  const stored = day.find((a) => a.sheetId === sheet.section.id) ?? null;
+  const other = day.find((a) => a.sheetId !== sheet.section.id) ?? null;
+  const members = staff.filter((s) => (teams.get(s.id) ?? []).includes(sheet.section.id));
+  const shared = members.filter((s) => (teams.get(s.id) ?? []).length > 1).map((s) => s.id);
 
   return (
     <div className="flex flex-1 flex-col">
-      <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur supports-backdrop-filter:bg-background/70">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4">
-          <div className="flex min-w-0 items-center gap-1">
-            <Link
-              href={sessionHome(session)}
-              className="-ml-2 flex size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
-              aria-label="Back"
-            >
-              <ChevronLeft className="size-5" />
-            </Link>
-            <Brand />
-          </div>
-          <LogoutButton iconOnly />
-        </div>
-      </header>
+      {header}
       <Board
-        key={`${date}:${stored?.version ?? "new"}`}
+        key={`${date}:${sheet.section.id}:${stored?.version ?? "new"}`}
         today={today}
         date={date}
         minDate={addDays(today, -PAST_DAYS)}
         maxDate={addDays(today, FUTURE_DAYS)}
+        sheet={{ id: sheet.section.id, slug: sheet.section.slug, name: sheet.section.name, kind: sheet.kind }}
+        tabs={sheets.map((t) => ({ slug: t.section.slug, name: t.section.name }))}
         initial={stored ? { data: stored.data, version: stored.version, updatedByName: stored.updatedByName } : null}
         previous={history[0] ?? null}
         history={history}
-        staff={staff}
+        other={other?.data ?? null}
+        members={members}
+        shared={shared}
+        shifts={shifts}
         sections={sections}
       />
     </div>

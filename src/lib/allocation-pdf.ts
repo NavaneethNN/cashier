@@ -1,11 +1,13 @@
 import "server-only";
 import { PDFDocument, type PDFFont, type PDFPage, rgb, StandardFonts } from "pdf-lib";
 import type { AllocationData, SectionRef } from "@/lib/allocation";
+import { type Shift, SHIFTS } from "@/lib/shifts";
 
 /*
  * The daily duty sheet, laid out like the hand-made original:
  *   LOBBY DUTY ALLOCATION / Monday, 7th December 2026 / Beginning & Finishing • Pass • Backup
- *   LOUNGE: Sarvesh, Lavanya
+ *   Shifts: Morning 9 AM – 6 PM: … · Mid …
+ *   LOUNGE: Sarvesh, Lavanya   (Gold: BOX OFFICE: …)
  *   LOBBY + the show/slot table (slate, blue, green and orange columns)
  *   BMS & Viben - Jithendira
  * A4 landscape, built-in Helvetica (no font files to ship).
@@ -91,8 +93,10 @@ export async function renderAllocationPdf(opts: {
   names: Map<string, string>;
   /** TLs are marked "(TL)" on the Lounge line. */
   tls?: Set<string>;
+  /** Shifts of the people on the sheet, listed under the title. */
+  shifts?: Record<string, Shift>;
 }): Promise<Uint8Array> {
-  const { businessDate, data, sections, names, tls = new Set<string>() } = opts;
+  const { businessDate, data, sections, names, tls = new Set<string>(), shifts = {} } = opts;
   const doc = await PDFDocument.create();
   const fonts: Fonts = { regular: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold) };
   const page = doc.addPage([W, H]);
@@ -109,11 +113,23 @@ export async function renderAllocationPdf(opts: {
   y = centered(page, fonts.bold, title, 18, y);
   y = centered(page, fonts.bold, longDate(businessDate), 13, y);
   if (data.grid.roles.length) y = centered(page, fonts.regular, data.grid.roles.map((r) => r.label).join(" • "), 10, y - 1, GREY);
+  const onSheet = new Set<string>();
+  for (const row of data.grid.rows) for (const ids of Object.values(row.cells)) for (const id of ids ?? []) onSheet.add(id);
+  if (data.grid.sectionId) for (const id of data.teams[data.grid.sectionId] ?? []) onSheet.add(id);
+  const shiftLine = SHIFTS.map((sh) => {
+    const who = [...onSheet].filter((id) => shifts[id] === sh.id).map((id) => names.get(id)).filter(Boolean);
+    return who.length ? `${sh.label} (${sh.hours}): ${who.join(", ")}` : null;
+  })
+    .filter(Boolean)
+    .join("   ·   ");
+  if (shiftLine) y = centered(page, fonts.regular, shiftLine, 9, y - 2, GREY);
 
   // Section teams other than the table's section: "LOUNGE: Sarvesh, Lavanya".
   const teamLines = sections
     .filter((s) => s.id !== data.grid.sectionId && (data.teams[s.id]?.length ?? 0) > 0)
     .map((s) => `${s.name.toUpperCase()}: ${data.teams[s.id].map((id) => names.get(id) && `${names.get(id)}${tls.has(id) ? " (TL)" : ""}`).filter(Boolean).join(", ")}`);
+  // Places without counting: "BOX OFFICE: Banu".
+  for (const p of data.posts ?? []) if (p.userIds.length) teamLines.unshift(`${p.label.toUpperCase()}: ${list(p.userIds)}`);
   const teamSize = teamLines.length > 2 ? 17 : 24;
   y -= 16;
   for (const line of teamLines) y = centered(page, fonts.bold, line, teamSize, y - (teamSize - 10)) - 4;

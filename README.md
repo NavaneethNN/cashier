@@ -26,47 +26,66 @@ Excel exports and audit history.
   product records who counted it; anyone can submit once everything is
   counted, and the other devices move on automatically. Edits made on another
   phone while you edit are merged in, keeping your own changes.
-- **Daily duty allocation.** Admin and TLs build each day's sheet on a board:
-  drag a name onto a section, a show/slot cell or an extra duty (or tap a
-  name, then tap places; or tap a place and tick names). Start by copying an
-  earlier day, then change only what differs. It saves automatically, and
-  **Download PDF** produces the sheet in the familiar layout (title, date,
-  `LOUNGE: …` lines, the colour-coded Lobby show/slot table, extra duties).
-  Being in a section's team, or anywhere in its show/slot table, is what
-  lets a person count that section today. TLs can put themselves in.
+- **Teams and shifts.** The admin puts every TL and associate in a team —
+  **Lobby** or **Gold** (Admin → Staff). Associates belong to one team; when
+  there is no second TL, one TL can lead both (a *common TL*). The admin, as
+  duty officer, also sets each person's shift per day in **Admin → Shifts**:
+  Morning 9 AM – 6 PM, Mid 12 PM – 9 PM, Evening 5 PM – 3 AM (*Copy previous
+  day* fills a new day).
+- **Daily duty sheets, one per team.** A TL only opens their own team's sheet
+  (a common TL gets Lobby / Gold tabs; the admin sees both):
+  - **Lobby sheet** — the Lobby show/slot table, the **Lounge**, and the
+    *BMS & Viben* and *Swiggy / Zomato* counters;
+  - **Gold sheet** — the Gold show/slot table and the **Box Office** (a duty
+    place only: no stock counting). No Lounge, no counters.
+
+  Other counting sections (e.g. Kitchen) can be staffed from either sheet.
+  On the board, drag a name onto a place (or tap a name, then tap places; or
+  tap a place and tick names). Every name shows its shift. It saves
+  automatically, and **PDF** produces the team's sheet in the familiar layout
+  (title, date, who is on which shift, `LOUNGE: …` / `BOX OFFICE: …`, the
+  colour-coded show/slot table, extra duties). Being in a section's list, or
+  anywhere in its show/slot table, is what lets a person count that section
+  today.
+- **The show table** has five shows, and each slot lists the shifts that work
+  it: Morning sees the Morning and Noon shows and the Special show beginning
+  and interval (three intervals); Mid sees the Noon and Special shows and the
+  Evening show interval; Evening sees the Special show finishing, and the
+  Evening and Night shows (two intervals). *Edit layout* can rename slots,
+  change their shifts and how many people each role needs.
 - **Availability, areas, then auto allocation.** Each day the TL opens
-  *Availability & auto allocate* for the next day and:
-  1. marks every member **Available** or **Not available** (nothing is
+  *Availability & auto allocate* on their team's sheet and:
+  1. marks every team member **Available** or **Not available** (nothing is
      assumed; allocation stays locked until everyone is marked; *Save
      availability* keeps the marks without allocating);
-  2. chooses each available member's area: **Lobby**, **Gold** or
-     **Lounge** (other sections such as Kitchen are offered too).
-     *Suggest by the rules* pre-fills this: Gold keeps yesterday's Gold
-     members, the Lounge gets the other TL plus someone who was in the
-     Lobby yesterday, everyone else goes to the Lobby. Warnings show if the
-     choice breaks a Lounge/Lobby rule;
-  3. presses **Allocate**. Gold and Lounge get exactly the chosen members;
-     the Lobby members are placed in the slots by the rules:
-  - the six Lobby slots with the standard group sizes (with fewer people,
-    Pass shrinks first, then Backup; B&F never), slot 5 = slot 3 and
-    slot 6 = slot 4; TLs never get Pass;
-  - nobody gets the same role in the same slot as yesterday;
-  - "BMS & Viben" and "Swiggy / Zomato" go to two different Lobby associates,
-    neither holding the same counter as yesterday;
+  2. chooses each available member's area: the team's table, the Lounge /
+     Box Office (or Kitchen), or — for a common TL — *Other team*.
+     *Suggest by the rules* pre-fills this: the Lounge gets two people who
+     were not there yesterday (with two TLs: one TL, swapping daily, plus
+     someone who was in the Lobby yesterday), chosen so no show is left short
+     of people on its shifts; the Box Office and Kitchen keep yesterday's
+     people; everyone else works the table;
+  3. presses **Allocate**. The chosen areas are used as given; the table is
+     filled by the rules:
+  - only people on a shift that works a slot are put in it (a person without
+    a shift blocks allocation until the admin sets one);
+  - each slot's group sizes (B&F | Pass | Backup); with fewer people on those
+    shifts Pass shrinks first (and TLs never do Pass), then Backup; B&F never
+    shrinks — if too few are on shift for it, the rule check says so;
+  - nobody gets the same role in the same slot as yesterday (when the shifts
+    leave no other way, as few repeats as possible);
+  - a common TL is never put in a slot they already hold on the other sheet;
+  - Lobby only: "BMS & Viben" and "Swiggy / Zomato" go to two different Lobby
+    associates, neither holding the same counter as yesterday;
   - among valid sheets it spreads work evenly and favours whoever has gone
     longest without a counter (last 14 days). The result is the same every
     time for the same choices: nothing is random.
 
-  People already placed in another section (e.g. Kitchen) are kept there.
   The TL can then drag names as usual; a **rule check** above the board lists
-  any rule a change breaks (or confirms all rules are met), including anyone
-  whose availability is not marked or who is available but not placed.
-
-  One rule cannot always be met: with five people in the Lobby the Noon
-  Interval needs three Pass, TLs cannot Pass, and the four associates always
-  include at least two who did Pass there yesterday. In that case the sheet
-  keeps every other rule, repeats as few people as possible (one), and the
-  rule check names them.
+  any rule a change breaks (wrong shift, sizes, TL on Pass, Lounge, counters,
+  repeats, double booking with the other sheet) or confirms all rules are
+  met, including anyone whose availability is not marked or who is available
+  but not placed.
 - **Admin** manages staff (add, edit, reset PIN, disable), products and their per-section display order, reviews
   date-wise reports, closes each day's stock (locking it for staff), corrects
   counts (fully audited) and downloads Excel reports. There is exactly one
@@ -85,12 +104,12 @@ digit signs in); the admin taps **Admin sign-in** for username and password.
 
 | Role      | Can                                           | Lands on  |
 | --------- | --------------------------------------------- | --------- |
-| Admin     | Admin area, staff accounts, duty allocation   | `/admin`  |
-| TL        | Duty allocation, counting allocated sections  | `/staff`  |
+| Admin     | Admin area, staff and teams, shifts, every team's duty sheet | `/admin`  |
+| TL        | Their own team's duty sheet, counting allocated sections     | `/staff`  |
 | Associate | Counting allocated sections                   | `/staff`  |
 
-`/staff` lists today's sections (with status and team-mates) and the person's
-slots and duties. `/staff/<section>` only opens for people allocated to that
+`/staff` shows the person's team and shift for today, today's sections (with
+status and team-mates) and their slots and duties. `/staff/<section>` only opens for people allocated to that
 section today; the check is repeated on every page, action and live update.
 The admin creates staff in **Admin → Staff** (a free Staff ID is suggested and
 a random PIN is shown once); staff can change their PIN from `/staff`.
@@ -170,17 +189,19 @@ src/
   lib/dates.ts             IST business date, DD-MM-YYYY formatting
   lib/quantity.ts          parsing and exact (thousandths) arithmetic
   lib/excel.ts             ExcelJS workbook builder
-  lib/allocation.ts        duty allocation document: zones, counters, validation
+  lib/allocation.ts        duty sheet document: teams, standard show table, zones, validation
+  lib/auto-allocation.ts   rule-based auto allocation and the rule check (pure, client-safe)
+  lib/shifts.ts            Morning / Mid / Evening shifts
   lib/allocation-pdf.ts    pdf-lib duty sheet
   actions/                 server actions (auth, stock, admin-stock, products, settings,
-                           staff, allocation)
+                           staff, shifts, allocation)
   app/login                Staff ID + PIN keypad, admin sign-in
-  app/staff                staff home: today's sections and duties
+  app/staff                staff home: shift, today's sections and duties
   app/staff/[section]      one reusable counting page for all four sections
-  app/allocation           drag-and-drop allocation board (admin and TLs)
-  app/admin/*              dashboard, staff, products, sections, reports, activity, audit, settings
+  app/allocation           drag-and-drop board, one sheet per team (admin and the team's TLs)
+  app/admin/*              dashboard, shifts, staff, products, sections, reports, activity, audit, settings
   app/api/admin/export     Excel download (admin only)
-  app/api/allocation/pdf   allocation PDF (admin and TLs)
+  app/api/allocation/pdf   a team's duty sheet PDF (admin and the team's TLs)
 drizzle/                   SQL migrations
 scripts/                   migrate + seed
 tests/                     unit tests
@@ -191,9 +212,11 @@ tests/                     unit tests
 `users`, `sections`, `products`, `section_products` (per-section
 `display_order`, unique per section/product), `stock_entries` (unique per
 section + business date), `stock_entry_items`, `audit_logs`, `count_drafts`
-(live counting), `duty_allocations` (one JSON document per business date) and
-`section_assignments` (who may count which section on which date, rebuilt
-from the allocation on every save so access checks are one indexed lookup),
+(live counting), `staff_teams` (Lobby / Gold membership), `staff_shifts`
+(each person's shift per business date), `duty_allocations` (one JSON
+document per business date and team) and `section_assignments` (who may count
+which section on which date, rebuilt from each team's sheet on every save so
+access checks are one indexed lookup),
 plus `sessions` and `login_attempts`. A partial unique index allows only one
 admin; staff usernames must be 4 digits.
 
@@ -260,9 +283,11 @@ admin; staff usernames must be 4 digits.
   same count, the later save is rejected instead of silently overwriting.
 - Counts record the signed-in person's name. Older counts from the shared
   section accounts keep the names that were typed then.
-- **Allocation** can be edited from yesterday up to two weeks ahead. Saves are
-  version-checked: if two people edit the same day, the later one is told and
-  shown the latest version instead of overwriting. Audit logs record one
+- **Allocation and shifts** can be edited from yesterday up to two weeks
+  ahead. Sheet saves are version-checked: if two people edit the same team's
+  day, the later one is told and shown the latest version instead of
+  overwriting. Only the admin and the team's own TLs can save or download a
+  team's sheet. Audit logs record one
   "Duty allocation" entry per person per day every 10 minutes (the board
   autosaves on each change).
 - Excel exports contain **closing balances only**. A single date gives one

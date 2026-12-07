@@ -22,10 +22,12 @@ export type StaffRow = {
   fullName: string;
   role: Role;
   isActive: boolean;
+  teams: string[];
   pinChangedAt: string;
 };
+export type Team = { id: string; name: string };
 
-export function StaffManager({ staff, suggestedId }: { staff: StaffRow[]; suggestedId: string }) {
+export function StaffManager({ staff, suggestedId, teams }: { staff: StaffRow[]; suggestedId: string; teams: Team[] }) {
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState("");
   const shown = useMemo(() => {
@@ -59,14 +61,14 @@ export function StaffManager({ staff, suggestedId }: { staff: StaffRow[]; sugges
       ) : (
         <ul className="divide-y rounded-2xl border bg-card">
           {shown.map((s) => (
-            <StaffItem key={s.id} staff={s} />
+            <StaffItem key={s.id} staff={s} teams={teams} />
           ))}
           {shown.length === 0 && <li className="p-6 text-center text-sm text-muted-foreground">No match.</li>}
         </ul>
       )}
 
       <Dialog open={adding} onOpenChange={setAdding}>
-        <DialogContent>{adding && <AddStaff suggestedId={suggestedId} onClose={() => setAdding(false)} />}</DialogContent>
+        <DialogContent>{adding && <AddStaff suggestedId={suggestedId} teams={teams} onClose={() => setAdding(false)} />}</DialogContent>
       </Dialog>
     </div>
   );
@@ -76,7 +78,7 @@ function RoleBadge({ role }: { role: Role }) {
   return role === "TL" ? <Badge>TL</Badge> : <Badge variant="secondary">Associate</Badge>;
 }
 
-function StaffItem({ staff }: { staff: StaffRow }) {
+function StaffItem({ staff, teams }: { staff: StaffRow; teams: Team[] }) {
   const [editing, setEditing] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [toggling, setToggling] = useState(false);
@@ -92,6 +94,12 @@ function StaffItem({ staff }: { staff: StaffRow }) {
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-center gap-2 font-medium">
           {staff.fullName} <RoleBadge role={staff.role} />
+          {staff.teams.map((id) => (
+            <Badge key={id} variant="outline">
+              {teams.find((t) => t.id === id)?.name ?? "Team"}
+            </Badge>
+          ))}
+          {staff.teams.length === 0 && staff.isActive && <span className="text-xs text-warning">No team</span>}
         </p>
         <p className="text-xs text-muted-foreground">
           Staff ID <span className="font-mono">{staff.username}</span> · PIN set {staff.pinChangedAt}
@@ -111,7 +119,7 @@ function StaffItem({ staff }: { staff: StaffRow }) {
       </div>
 
       <Dialog open={editing} onOpenChange={setEditing}>
-        <DialogContent>{editing && <EditStaff staff={staff} onClose={() => setEditing(false)} />}</DialogContent>
+        <DialogContent>{editing && <EditStaff staff={staff} teams={teams} onClose={() => setEditing(false)} />}</DialogContent>
       </Dialog>
 
       <ConfirmDialog
@@ -193,11 +201,45 @@ function RolePicker({ value, onChange }: { value: Role; onChange: (role: Role) =
   );
 }
 
-function AddStaff({ suggestedId, onClose }: { suggestedId: string; onClose: () => void }) {
-  const [form, setForm] = useState<{ fullName: string; username: string; role: Role }>({
+/** Lobby / Gold. Associates pick one; a TL may lead both (a common TL). */
+function TeamPicker({ teams, role, value, onChange, error }: { teams: Team[]; role: Role; value: string[]; onChange: (v: string[]) => void; error?: string }) {
+  if (teams.length === 0) return null;
+  return (
+    <div className="grid gap-1.5">
+      <p className="text-sm font-medium">Team</p>
+      <div role="group" aria-label="Team" className="grid grid-cols-2 gap-2">
+        {teams.map((t) => {
+          const on = value.includes(t.id);
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="checkbox"
+              aria-checked={on}
+              onClick={() => onChange(role === "TL" ? (on ? value.filter((v) => v !== t.id) : [...value, t.id]) : on ? [] : [t.id])}
+              className={cn("flex h-11 items-center gap-2 rounded-xl border px-3 text-left", on ? "border-primary bg-primary/10 ring-2 ring-primary/30" : "hover:bg-muted")}
+            >
+              <span className={cn("flex size-5 items-center justify-center rounded border", on && "border-primary bg-primary text-primary-foreground")}>
+                {on && <Check className="size-3.5" />}
+              </span>
+              {t.name}
+            </button>
+          );
+        })}
+      </div>
+      <p className={cn("text-xs", error ? "text-destructive" : "text-muted-foreground")}>
+        {error ?? (role === "TL" ? "Tick both to make a common TL for both teams." : "An associate belongs to one team.")}
+      </p>
+    </div>
+  );
+}
+
+function AddStaff({ suggestedId, teams, onClose }: { suggestedId: string; teams: Team[]; onClose: () => void }) {
+  const [form, setForm] = useState<{ fullName: string; username: string; role: Role; teams: string[] }>({
     fullName: "",
     username: suggestedId,
     role: "ASSOCIATE",
+    teams: [],
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, start] = useTransition();
@@ -261,8 +303,9 @@ function AddStaff({ suggestedId, onClose }: { suggestedId: string; onClose: () =
       </Field>
       <div className="grid gap-1.5">
         <p className="text-sm font-medium">Role</p>
-        <RolePicker value={form.role} onChange={(role) => setForm({ ...form, role })} />
+        <RolePicker value={form.role} onChange={(role) => setForm({ ...form, role, teams: role === "TL" ? form.teams : form.teams.slice(0, 1) })} />
       </div>
+      <TeamPicker teams={teams} role={form.role} value={form.teams} onChange={(t) => setForm({ ...form, teams: t })} error={errors.teams} />
       <DialogFooter>
         <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={pending}>
           Cancel
@@ -275,8 +318,8 @@ function AddStaff({ suggestedId, onClose }: { suggestedId: string; onClose: () =
   );
 }
 
-function EditStaff({ staff, onClose }: { staff: StaffRow; onClose: () => void }) {
-  const [form, setForm] = useState({ fullName: staff.fullName, role: staff.role });
+function EditStaff({ staff, teams, onClose }: { staff: StaffRow; teams: Team[]; onClose: () => void }) {
+  const [form, setForm] = useState({ fullName: staff.fullName, role: staff.role, teams: staff.teams });
   const action = useAction(updateStaff);
   return (
     <form
@@ -304,8 +347,9 @@ function EditStaff({ staff, onClose }: { staff: StaffRow; onClose: () => void })
       </Field>
       <div className="grid gap-1.5">
         <p className="text-sm font-medium">Role</p>
-        <RolePicker value={form.role} onChange={(role) => setForm({ ...form, role })} />
+        <RolePicker value={form.role} onChange={(role) => setForm({ ...form, role, teams: role === "TL" ? form.teams : form.teams.slice(0, 1) })} />
       </div>
+      <TeamPicker teams={teams} role={form.role} value={form.teams} onChange={(t) => setForm({ ...form, teams: t })} error={action.fieldErrors.teams} />
       <DialogFooter>
         <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={action.pending}>
           Cancel

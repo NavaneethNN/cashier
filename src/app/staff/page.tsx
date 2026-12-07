@@ -9,7 +9,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { countersBySection, dutiesOf } from "@/lib/allocation";
 import { getCountingSections, requireStaff } from "@/lib/auth/dal";
 import { dayStatus } from "@/lib/constants";
-import { getAllocation, getNames } from "@/lib/data/allocation";
+import { getDayAllocations, getNames, getShifts, getTeamsOf } from "@/lib/data/allocation";
+import { getSections } from "@/lib/data/sections";
+import { shiftInfo } from "@/lib/shifts";
 import { getEntrySummaries } from "@/lib/data/stock";
 import { formatDateLong, getBusinessDate } from "@/lib/dates";
 import { ChangePinButton } from "./change-pin";
@@ -27,13 +29,21 @@ export default function StaffHomePage() {
 async function StaffHome() {
   const session = await requireStaff();
   const today = getBusinessDate();
-  const [counting, allocation, entries] = await Promise.all([
+  const [counting, sheets, entries, shifts, myTeams, sections] = await Promise.all([
     getCountingSections(session.userId, today),
-    getAllocation(today),
+    getDayAllocations(today),
     getEntrySummaries(today, today),
+    getShifts(today),
+    getTeamsOf(session.userId),
+    getSections(),
   ]);
-  const duties = allocation ? dutiesOf(allocation.data, session.userId) : [];
-  const teams = allocation ? countersBySection(allocation.data) : new Map<string, Set<string>>();
+  const sheetName = (id: string) => sections.find((s) => s.id === id)?.name ?? "";
+  const many = sheets.length > 1;
+  const duties = sheets.flatMap((a) => dutiesOf(a.data, session.userId, many ? sheetName(a.sheetId) : undefined));
+  const teams = new Map<string, Set<string>>();
+  for (const a of sheets) for (const [sid, ids] of countersBySection(a.data)) teams.set(sid, new Set([...(teams.get(sid) ?? []), ...ids]));
+  const shift = shifts[session.userId] ? shiftInfo(shifts[session.userId]) : null;
+  const mySheets = sheets.filter((a) => myTeams.includes(a.sheetId));
   const mateIds = counting.flatMap((s) => [...(teams.get(s.id) ?? [])]).filter((id) => id !== session.userId);
   const names = await getNames([...new Set(mateIds)]);
   const isTL = session.role === "TL";
@@ -55,11 +65,23 @@ async function StaffHome() {
           <p className="text-xs font-medium tracking-widest text-primary uppercase">{formatDateLong(today)}</p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">Hi, {session.fullName.split(" ")[0]}</h1>
           <p className="text-sm text-muted-foreground">
-            {isTL ? "Team Leader" : "Associate"} · Staff ID <span className="font-mono">{session.username}</span>
+            {isTL ? "Team Leader" : "Associate"}
+            {myTeams.length > 0 && ` · ${myTeams.map(sheetName).filter(Boolean).join(" & ")} team`} · Staff ID{" "}
+            <span className="font-mono">{session.username}</span>
+          </p>
+          <p className="mt-2 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm" data-testid="my-shift">
+            <CalendarClock className="size-4 text-primary" />
+            {shift ? (
+              <>
+                {shift.label} shift <span className="text-muted-foreground">· {shift.hours}</span>
+              </>
+            ) : (
+              <span className="text-muted-foreground">No shift set for today</span>
+            )}
           </p>
         </div>
 
-        {isTL && (
+        {isTL && myTeams.length > 0 && (
           <Link
             href="/allocation"
             className="flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/10 p-4 transition-colors hover:bg-primary/15"
@@ -68,7 +90,7 @@ async function StaffHome() {
             <div className="min-w-0 flex-1">
               <p className="font-semibold">Duty allocation</p>
               <p className="text-sm text-muted-foreground">
-                {allocation ? "Today's allocation is ready — edit or download the PDF." : "Today's allocation is not done yet."}
+                {mySheets.length === myTeams.length ? "Today's allocation is ready — edit or download the PDF." : "Today's allocation is not done yet."}
               </p>
             </div>
             <ChevronRight className="size-5 text-muted-foreground" />
