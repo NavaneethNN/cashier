@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ArrowRight, Download } from "lucide-react";
+import { ArrowRight, CircleAlert, Download, FileSpreadsheet } from "lucide-react";
 import { DateInput, FilterForm } from "@/components/filters";
 import { PageHeader } from "@/components/page-header";
 import { CloseDayButton, CloseEntryButton } from "@/components/close-stock-buttons";
@@ -13,6 +13,8 @@ import { dayStatus } from "@/lib/constants";
 import { getCountableCounts } from "@/lib/data/products";
 import { getSections } from "@/lib/data/sections";
 import { getEntrySummaries, type EntrySummary } from "@/lib/data/stock";
+import { getVistaSheets } from "@/lib/data/vista";
+import type { FilledVistaSheet } from "@/lib/vista-sheet";
 import { formatDateLong, formatDateTime, getBusinessDate } from "@/lib/dates";
 import { parseDate, toQuery } from "@/lib/search-params";
 
@@ -33,7 +35,12 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
   await requireAdmin();
   const today = getBusinessDate();
   const date = parseDate((await searchParams).date, today);
-  const [sections, summaries, counts] = await Promise.all([getSections(), getEntrySummaries(date, date), getCountableCounts()]);
+  const [sections, summaries, counts, vistaSheets] = await Promise.all([
+    getSections(),
+    getEntrySummaries(date, date),
+    getCountableCounts(),
+    getVistaSheets(date),
+  ]);
   const bySection = new Map(summaries.map((s) => [s.sectionId, s]));
   const closed = summaries.filter((s) => s.closedAt).length;
   const awaitingClose = summaries.filter((s) => dayStatus(s) === "COMPLETED").length;
@@ -81,7 +88,82 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
           />
         ))}
       </div>
+
+      <VistaSheets date={date} sheets={vistaSheets} />
     </>
+  );
+}
+
+/** Download of the Vista "Stock Closing Sheet" with Physical Closing filled from the staff counts. */
+function VistaSheets({ date, sheets }: { date: string; sheets: FilledVistaSheet[] }) {
+  const allReady = sheets.every((s) => s.ready);
+  return (
+    <section className="rounded-2xl border bg-card p-4" data-testid="vista-sheets">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="flex items-center gap-2 text-base font-semibold">
+            <FileSpreadsheet className="size-4 text-primary" /> Vista Stock Closing Sheet
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Physical Closing is filled from the staff closing counts; Lobby and Lounge are added together. The other columns are
+            left empty for the Vista figures.
+          </p>
+        </div>
+        {allReady ? (
+          <a href={`/api/admin/vista${toQuery({ date })}`} className={buttonVariants({ size: "lg" })}>
+            <Download /> Download all sheets
+          </a>
+        ) : (
+          <span className={buttonVariants({ size: "lg", variant: "outline", className: "pointer-events-none opacity-50" })} aria-disabled>
+            <Download /> Download all sheets
+          </span>
+        )}
+      </div>
+
+      <ul className="mt-4 divide-y rounded-xl border">
+        {sheets.map((sheet) => (
+          <li key={sheet.key} className="flex items-center justify-between gap-3 p-3" data-testid={`vista-${sheet.key}`}>
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <p className="font-medium">{sheet.title}</p>
+              {sheet.ready ? (
+                <p className="text-xs text-muted-foreground">
+                  Closing by {sheet.staffNames.join(", ") || "—"}
+                  {" · "}
+                  {sheet.rows.length - sheet.notCounted.length} of {sheet.rows.length} products filled
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">Waiting for the closing count: {sheet.waitingFor.join(", ")}</p>
+              )}
+              {sheet.ready && sheet.notClosed.length > 0 && (
+                <p className="text-xs text-primary">Not closed yet ({sheet.notClosed.join(", ")}): staff may still edit the count.</p>
+              )}
+              {sheet.notCounted.length > 0 && (
+                <p className="flex items-start gap-1 text-xs text-muted-foreground">
+                  <CircleAlert className="mt-0.5 size-3 shrink-0" /> Left empty (not counted): {sheet.notCounted.join(", ")}
+                </p>
+              )}
+              {sheet.notOnSheet.length > 0 && (
+                <p className="flex items-start gap-1 text-xs text-muted-foreground">
+                  <CircleAlert className="mt-0.5 size-3 shrink-0" /> Counted but not on the Vista sheet: {sheet.notOnSheet.join(", ")}
+                </p>
+              )}
+            </div>
+            {sheet.ready ? (
+              <a
+                href={`/api/admin/vista${toQuery({ date, sheet: sheet.key })}`}
+                className={buttonVariants({ variant: "outline" })}
+              >
+                <Download /> Download
+              </a>
+            ) : (
+              <span className={buttonVariants({ variant: "outline", className: "pointer-events-none opacity-50" })} aria-disabled>
+                <Download /> Download
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
