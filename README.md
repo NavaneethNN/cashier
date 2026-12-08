@@ -37,7 +37,10 @@ Excel exports and audit history.
   Totals per team and shift (and *Week off*, *Not set*) filter the list. Associates work in one team a day; when there is no second
   TL, one TL can lead both (a *common TL*).
 - **Daily duty sheets, one per team.** A TL only opens their own team's sheet
-  (a common TL gets Lobby / Gold tabs; the admin sees both):
+  (a common TL gets Lobby / Gold tabs; the admin sees both). As soon as the
+  admin puts a TL in a team for tomorrow, their home page shows a
+  *Duty allocation · Tomorrow* card next to today's, so tomorrow's sheet can be
+  done a day ahead:
   - **Lobby sheet** — the Lobby show/slot table, the **Lounge**, and the
     *BMS & Viben* and *Swiggy / Zomato* counters;
   - **Gold sheet** — the Gold show/slot table and the **Box Office** (a duty

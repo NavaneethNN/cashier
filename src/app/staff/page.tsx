@@ -13,7 +13,7 @@ import { getDayAllocations, getNames, getRoster, getTeamsOf } from "@/lib/data/a
 import { getSections } from "@/lib/data/sections";
 import { shiftInfo, WEEK_OFF } from "@/lib/shifts";
 import { getEntrySummaries } from "@/lib/data/stock";
-import { formatDateLong, getBusinessDate } from "@/lib/dates";
+import { addDays, formatDateLong, getBusinessDate } from "@/lib/dates";
 import { ChangePinButton } from "./change-pin";
 
 export const metadata: Metadata = { title: "My duties" };
@@ -29,13 +29,18 @@ export default function StaffHomePage() {
 async function StaffHome() {
   const session = await requireStaff();
   const today = getBusinessDate();
-  const [counting, sheets, entries, shifts, myTeams, sections] = await Promise.all([
+  const tomorrow = addDays(today, 1);
+  const isTL = session.role === "TL";
+  const [counting, sheets, entries, shifts, myTeams, sections, teamsTomorrow, sheetsTomorrow] = await Promise.all([
     getCountingSections(session.userId, today),
     getDayAllocations(today),
     getEntrySummaries(today, today),
     getRoster(today),
     getTeamsOf(session.userId, today),
     getSections(),
+    // A TL can allocate tomorrow as soon as the admin puts them in a team for it.
+    isTL ? getTeamsOf(session.userId, tomorrow) : Promise.resolve([] as string[]),
+    isTL ? getDayAllocations(tomorrow) : Promise.resolve([]),
   ]);
   const sheetName = (id: string) => sections.find((s) => s.id === id)?.name ?? "";
   const many = sheets.length > 1;
@@ -45,10 +50,12 @@ async function StaffHome() {
   const mine = shifts[session.userId];
   const weekOff = mine === WEEK_OFF;
   const shift = mine && mine !== WEEK_OFF ? shiftInfo(mine) : null;
-  const mySheets = sheets.filter((a) => myTeams.includes(a.sheetId));
+  const allocationDays = [
+    { date: today, label: "Today", teams: myTeams, done: sheets.filter((a) => myTeams.includes(a.sheetId)).length },
+    { date: tomorrow, label: "Tomorrow", teams: teamsTomorrow, done: sheetsTomorrow.filter((a) => teamsTomorrow.includes(a.sheetId)).length },
+  ].filter((d) => isTL && d.teams.length > 0);
   const mateIds = counting.flatMap((s) => [...(teams.get(s.id) ?? [])]).filter((id) => id !== session.userId);
   const names = await getNames([...new Set(mateIds)]);
-  const isTL = session.role === "TL";
 
   return (
     <div className="flex flex-1 flex-col">
@@ -85,21 +92,28 @@ async function StaffHome() {
           </p>
         </div>
 
-        {isTL && myTeams.length > 0 && (
+        {allocationDays.map((d) => (
           <Link
-            href="/allocation"
+            key={d.date}
+            href={d.date === today ? "/allocation" : `/allocation?date=${d.date}`}
+            data-testid={`allocate-${d.label.toLowerCase()}`}
             className="flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/10 p-4 transition-colors hover:bg-primary/15"
           >
             <ClipboardList className="size-7 shrink-0 text-primary" />
             <div className="min-w-0 flex-1">
-              <p className="font-semibold">Duty allocation</p>
+              <p className="font-semibold">
+                Duty allocation · {d.label}
+                <span className="font-normal text-muted-foreground"> · {d.teams.map(sheetName).filter(Boolean).join(" & ")}</span>
+              </p>
               <p className="text-sm text-muted-foreground">
-                {mySheets.length === myTeams.length ? "Today's allocation is ready — edit or download the PDF." : "Today's allocation is not done yet."}
+                {d.done === d.teams.length
+                  ? `${d.label}'s allocation is ready — edit or download the PDF.`
+                  : `${d.label}'s allocation is not done yet.`}
               </p>
             </div>
             <ChevronRight className="size-5 text-muted-foreground" />
           </Link>
-        )}
+        ))}
 
         <section className="space-y-2">
           <h2 className="text-sm font-medium text-muted-foreground">Count stock</h2>
