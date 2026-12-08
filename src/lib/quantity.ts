@@ -80,6 +80,16 @@ export function stockReduction(opening: number, closing: number, adjustment = 0)
   return fromMilli(toMilli(opening) + toMilli(adjustment) - toMilli(closing));
 }
 
+/** Sale / stock reduction when both counts exist; null when the opening or closing was not counted. */
+export function reductionOf(opening: number | null, closing: number | null, adjustment = 0): number | null {
+  return opening === null || closing === null ? null : stockReduction(opening, closing, adjustment);
+}
+
+/** Most that can be on hand at closing (opening + adjustment); null without an opening count. */
+export function maxClosing(opening: number | null, adjustment = 0): number | null {
+  return opening === null ? null : available(opening, adjustment);
+}
+
 export function sameQuantity(a: number | null, b: number | null): boolean {
   if (a === null || b === null) return a === b;
   return toMilli(a) === toMilli(b);

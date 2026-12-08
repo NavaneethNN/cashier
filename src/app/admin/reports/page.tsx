@@ -12,7 +12,7 @@ import { dayStatus } from "@/lib/constants";
 import { getSections } from "@/lib/data/sections";
 import { getEntriesWithItems, getEntrySummaries, type Entry } from "@/lib/data/stock";
 import { eachDay, formatDate, formatDateTime, MAX_RANGE_DAYS } from "@/lib/dates";
-import { formatQuantity, stockReduction } from "@/lib/quantity";
+import { formatQuantity, reductionOf } from "@/lib/quantity";
 import { one, parseRange, toQuery } from "@/lib/search-params";
 
 export const metadata: Metadata = { title: "Stock reports" };
@@ -104,7 +104,11 @@ async function Reports({ searchParams }: Pick<PageProps<"/admin/reports">, "sear
                     <StatusBadge status={status} label={status === "PENDING" ? "Missing" : undefined} />
                   </td>
                   <td className="px-4 py-2.5">
-                    <Who name={summary?.openingStaffName} at={summary?.openingSubmittedAt} />
+                    <Who
+                      name={summary?.openingStaffName}
+                      at={summary?.openingSubmittedAt}
+                      missing={summary ? "Not counted (optional)" : undefined}
+                    />
                   </td>
                   <td className="px-4 py-2.5">
                     <Who name={summary?.status === "COMPLETED" ? summary.closingStaffName : null} at={summary?.closingSubmittedAt} />
@@ -138,8 +142,8 @@ async function Reports({ searchParams }: Pick<PageProps<"/admin/reports">, "sear
   );
 }
 
-function Who({ name, at }: { name?: string | null; at?: Date | null }) {
-  if (!name) return <span className="text-xs text-warning">Not submitted</span>;
+function Who({ name, at, missing }: { name?: string | null; at?: Date | null; missing?: string }) {
+  if (!name) return <span className={missing ? "text-xs text-muted-foreground" : "text-xs text-warning"}>{missing ?? "Not submitted"}</span>;
   return (
     <span className="block leading-tight">
       <span className="text-foreground">{name}</span>
@@ -185,7 +189,7 @@ function ProductTable({ name, entry }: { name: string; entry?: Entry }) {
                   {i.closing === null ? <span className="text-warning">Pending</span> : formatQuantity(i.closing)}
                 </td>
                 <td className="px-4 py-2 text-right tabular-nums text-primary">
-                  {i.closing === null ? "—" : formatQuantity(stockReduction(i.opening, i.closing, i.adjustment))}
+                  {formatQuantity(reductionOf(i.opening, i.closing, i.adjustment))}
                 </td>
               </tr>
             ))}

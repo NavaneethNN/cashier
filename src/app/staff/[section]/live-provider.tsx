@@ -276,9 +276,11 @@ export function LiveProvider({
       if (refreshedFor.current === server) return;
       refreshedFor.current = server;
       if (page !== server) {
-        if (!pageEntry && entry && entry.openingBy !== nameRef.current) {
+        const by = entry?.status === "COMPLETED" ? entry.closingBy : entry?.openingBy;
+        if (!pageEntry && entry && by !== nameRef.current) {
+          // Opening is optional: the first submission of the day may be the closing.
           toast.info(
-            `Opening stock was submitted${entry.openingBy ? ` by ${entry.openingBy}` : ""}.`,
+            `${entry.status === "COMPLETED" ? "Closing" : "Opening"} stock was submitted${by ? ` by ${by}` : ""}.`,
           );
         } else if (
           pageEntry?.status === "OPENING_COMPLETED" &&

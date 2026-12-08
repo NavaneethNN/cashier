@@ -286,8 +286,8 @@ function Overlay({
   const max = available(row.opening ?? 0, row.adjustment ?? 0);
   const parsed = parseQuantity(value);
   const reduction =
-    mode === "closing" && parsed.ok
-      ? stockReduction(row.opening ?? 0, parsed.value, row.adjustment ?? 0)
+    mode === "closing" && row.opening != null && parsed.ok
+      ? stockReduction(row.opening, parsed.value, row.adjustment ?? 0)
       : null;
   const isLast = index === rows.length - 1;
 
@@ -377,7 +377,7 @@ function Overlay({
                 </h2>
                 <p className="mt-1 text-sm text-muted-foreground">
                   {row.unit}
-                  {mode === "closing" && (
+                  {mode === "closing" && row.opening != null && (
                     <>
                       {" · "}Opening{" "}
                       <span className="font-medium text-foreground">
@@ -557,12 +557,8 @@ function Review({
             {status.map(({ row, value, error, skipped: isSkipped }, i) => {
               const parsed = parseQuantity(value);
               const reduction =
-                mode === "closing" && parsed.ok
-                  ? stockReduction(
-                      row.opening ?? 0,
-                      parsed.value,
-                      row.adjustment ?? 0,
-                    )
+                mode === "closing" && row.opening != null && parsed.ok
+                  ? stockReduction(row.opening, parsed.value, row.adjustment ?? 0)
                   : null;
               return (
                 <li key={row.productId}>

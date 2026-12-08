@@ -11,7 +11,7 @@ import { assertCounter } from "@/lib/auth/dal";
 import { getCountableProducts } from "@/lib/data/products";
 import { getEntry } from "@/lib/data/stock";
 import { getBusinessDate } from "@/lib/dates";
-import { available, parseQuantity, sameQuantity, toDbQuantity, toNumber } from "@/lib/quantity";
+import { maxClosing, parseQuantity, sameQuantity, toDbQuantity, toNumber } from "@/lib/quantity";
 import { pgArray } from "@/lib/sql-arrays";
 import { uuidSchema } from "@/lib/validation";
 
@@ -19,15 +19,18 @@ import { uuidSchema } from "@/lib/validation";
  * Each submission is validated against a fresh read, then written as ONE
  * atomic batch (single round trip, single transaction). Concurrency rules are
  * enforced by the database itself:
- *  - opening: the unique (section_id, business_date) index rejects a second
- *    opening for the same day, rolling back the whole batch;
- *  - closing: a conditional status flip (OPENING_COMPLETED → COMPLETED) gates
- *    the item and audit writes in the same transaction, so a second device
- *    changes nothing.
+ *  - opening (optional): the unique (section_id, business_date) index rejects
+ *    a second opening for the same day, rolling back the whole batch;
+ *  - closing after an opening: a conditional status flip (OPENING_COMPLETED →
+ *    COMPLETED) gates the item and audit writes in the same transaction, so a
+ *    second device changes nothing;
+ *  - closing without an opening: the entry is created already COMPLETED (opening
+ *    left empty); the same unique index rejects a concurrent opening or closing.
  *  - edits: allowed until the admin closes the day. A conditional bump of
  *    `updated_at` (still open, same status, same version the staff saw) gates
  *    the item and audit writes, so a stale or concurrent edit changes nothing.
- * A check constraint also guarantees closing ≤ opening + adjustment.
+ * A check constraint also guarantees closing ≤ opening + adjustment (when an
+ * opening was counted).
  */
 
 export type CountInput = {
@@ -130,19 +133,18 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
   return runAction(async () => {
     const { session, section } = await assertCounter(input?.sectionId);
     commonChecks(input);
+    const entry = await getEntry(section.id, input.businessDate);
+    if (entry?.status === "COMPLETED") throw new UserError("Closing stock has already been submitted for today. Use “Edit counts” to change it.");
+    if (!entry) return closingOnly(input, session, section);
     const staffName = session.fullName;
     const businessDate = input.businessDate;
-
-    const entry = await getEntry(section.id, businessDate);
-    if (!entry) throw new UserError("Submit the opening stock before the closing stock.");
-    if (entry.status === "COMPLETED") throw new UserError("Closing stock has already been submitted for today. Use “Edit counts” to change it.");
 
     const errors: FieldErrors = {};
     const values = entry.items.map((item) => {
       const parsed = parseQuantity(input.quantities[item.productId]);
-      const max = available(item.opening, item.adjustment);
+      const max = maxClosing(item.opening, item.adjustment);
       if (!parsed.ok) errors[item.productId] = parsed.error;
-      else if (parsed.value > max) errors[item.productId] = `Cannot exceed available stock (${max})`;
+      else if (max !== null && parsed.value > max) errors[item.productId] = `Cannot exceed available stock (${max})`;
       return { ...item, closing: parsed.ok ? parsed.value : 0 };
     });
     if (Object.keys(errors).length) throw new UserError("Please correct the highlighted quantities.", errors);
@@ -192,6 +194,89 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
   });
 }
 
+/**
+ * Closing without an opening count (opening is optional): the day's entry is
+ * created already completed, with the section's products and no opening.
+ */
+async function closingOnly(
+  input: CountInput,
+  session: Awaited<ReturnType<typeof assertCounter>>["session"],
+  section: Awaited<ReturnType<typeof assertCounter>>["section"],
+): Promise<ActionResult> {
+  const staffName = session.fullName;
+  const { id: sectionId, name: sectionName } = section;
+  const businessDate = input.businessDate;
+
+  const [productsList, drafts] = await Promise.all([
+    getCountableProducts(sectionId),
+    db
+      .select({ productId: countDrafts.productId, quantity: countDrafts.quantity, countedBy: countDrafts.countedBy })
+      .from(countDrafts)
+      .where(and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.stage, "CLOSING"))),
+  ]);
+  if (productsList.length === 0) throw new UserError("No products are assigned to this section yet.");
+  const known = new Set(productsList.map((p) => p.productId));
+  if (Object.keys(input.quantities).some((id) => !known.has(id))) {
+    throw new UserError("The product list was changed by Admin. Please reload the page and recount.");
+  }
+  const draftBy = new Map(drafts.map((d) => [d.productId, d]));
+  const countedBy = (productId: string, value: number) => {
+    const d = draftBy.get(productId);
+    return d?.countedBy && sameQuantity(toNumber(d.quantity), value) ? d.countedBy : staffName;
+  };
+
+  const errors: FieldErrors = {};
+  const values = productsList.map((p) => {
+    const parsed = parseQuantity(input.quantities[p.productId]);
+    if (!parsed.ok) errors[p.productId] = parsed.error;
+    return { ...p, closing: parsed.ok ? parsed.value : 0 };
+  });
+  if (Object.keys(errors).length) throw new UserError("Please enter a valid quantity for every product.", errors);
+
+  const entryId = randomUUID();
+  const now = new Date();
+  await atomic([
+    db.insert(stockEntries).values({
+      id: entryId,
+      sectionId,
+      businessDate,
+      status: "COMPLETED",
+      closingStaffName: staffName,
+      closingSubmittedAt: now,
+    }),
+    db.insert(stockEntryItems).values(
+      values.map((v) => ({
+        stockEntryId: entryId,
+        productId: v.productId,
+        productName: v.productName,
+        unit: v.unit,
+        displayOrder: v.displayOrder,
+        openingQuantity: null,
+        closingQuantity: toDbQuantity(v.closing),
+        closingCountedBy: countedBy(v.productId, v.closing),
+      })),
+    ),
+    // The opening can no longer be counted today: drop both stages' shared drafts.
+    db.delete(countDrafts).where(and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate))),
+    auditStatement({
+      userId: session.userId,
+      action: "CLOSING_SUBMITTED",
+      entityType: "stock_entry",
+      entityId: entryId,
+      newValue: {
+        section: sectionName,
+        businessDate,
+        staffName,
+        withoutOpening: true,
+        items: values.map((v) => ({ product: v.productName, closing: v.closing, countedBy: countedBy(v.productId, v.closing) })),
+      },
+    }),
+  ]);
+
+  refresh();
+  return { ok: true, message: "Closing stock submitted." };
+}
+
 export type EditInput = {
   sectionId: string;
   businessDate: string;
@@ -226,6 +311,9 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
     if (entry.updatedAt.toISOString() !== input.version) throw new UserError(STALE);
     const withClosing = entry.status === "COMPLETED";
     if (withClosing !== (typeof input.closing === "object" && input.closing !== null)) throw new UserError(STALE);
+    // A day closed without an opening count has no opening to edit.
+    const withOpening = entry.items.some((i) => i.opening !== null);
+    if (!withOpening && Object.keys(input.opening).length) throw new UserError(STALE);
 
     const known = new Set(entry.items.map((i) => i.productId));
     const keys = [...Object.keys(input.opening), ...Object.keys(input.closing ?? {})];
@@ -233,15 +321,18 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
 
     const errors: FieldErrors = {};
     const values = entry.items.map((item) => {
-      const o = parseQuantity(input.opening[item.productId]);
-      if (!o.ok) errors[`o-${item.productId}`] = o.error;
-      const opening = o.ok ? o.value : item.opening;
+      let opening = item.opening;
+      if (withOpening) {
+        const o = parseQuantity(input.opening[item.productId]);
+        if (!o.ok) errors[`o-${item.productId}`] = o.error;
+        else opening = o.value;
+      }
       let closing = item.closing;
       if (withClosing) {
         const c = parseQuantity(input.closing![item.productId]);
-        const max = available(opening, item.adjustment);
+        const max = maxClosing(opening, item.adjustment);
         if (!c.ok) errors[`c-${item.productId}`] = c.error;
-        else if (c.value > max) errors[`c-${item.productId}`] = `Cannot exceed available stock (${max})`;
+        else if (max !== null && c.value > max) errors[`c-${item.productId}`] = `Cannot exceed available stock (${max})`;
         else closing = c.value;
       }
       return { item, opening, closing };
@@ -255,7 +346,7 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
     const editedAt = new Date();
     const won = sql`EXISTS (SELECT 1 FROM ${stockEntries} e WHERE e.id = ${entry.id} AND e.closed_at IS NULL AND e.updated_at = ${editedAt.toISOString()}::timestamptz)`;
     const ids = pgArray(changed.map((v) => v.item.id), "uuid");
-    const openings = pgArray(changed.map((v) => toDbQuantity(v.opening)), "numeric");
+    const openings = pgArray(changed.map((v) => (v.opening === null ? "NULL" : toDbQuantity(v.opening))), "numeric");
     const snapshot = (v: (typeof changed)[number], useNew: boolean) => ({
       product: v.item.productName,
       opening: useNew ? v.opening : v.item.opening,

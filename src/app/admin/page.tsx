@@ -119,11 +119,12 @@ function SectionCard({
 
       <div className="mt-4 space-y-3">
         <Step
-          label="Opening"
-          counted={summary ? summary.itemCount : 0}
+          label="Opening (optional)"
+          counted={summary?.openingSubmittedAt ? summary.itemCount : 0}
           total={total}
           by={summary?.openingStaffName}
           at={summary?.openingSubmittedAt}
+          missing={summary ? "Not counted — closing alone is enough" : "Optional"}
         />
         <Step
           label="Closing"
@@ -152,12 +153,15 @@ function Step({
   total,
   by,
   at,
+  missing = "Not submitted",
 }: {
   label: string;
   counted: number;
   total: number;
   by?: string | null;
   at?: Date | null;
+  /** What to say when nothing is submitted. */
+  missing?: string;
 }) {
   const pct = total ? Math.round((counted / total) * 100) : 0;
   return (
@@ -177,7 +181,7 @@ function Step({
             <span className="text-foreground">{by}</span> · {formatDateTime(at)}
           </>
         ) : (
-          "Not submitted"
+          missing
         )}
       </p>
     </div>

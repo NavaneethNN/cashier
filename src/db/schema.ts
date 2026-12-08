@@ -189,7 +189,8 @@ export const stockEntryItems = pgTable(
     productName: varchar("product_name", { length: 120 }).notNull(),
     unit: varchar("unit", { length: 30 }).notNull(),
     displayOrder: integer("display_order").notNull(),
-    openingQuantity: quantity("opening_quantity").notNull(),
+    /** Null when the day's opening was not counted (opening is optional; closing alone is enough). */
+    openingQuantity: quantity("opening_quantity"),
     adjustmentQuantity: quantity("adjustment_quantity").notNull().default("0"),
     closingQuantity: quantity("closing_quantity"),
     /** Who counted each product (several staff may count one section together). */

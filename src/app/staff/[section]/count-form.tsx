@@ -40,8 +40,8 @@ export type CountRow = {
   productId: string;
   productName: string;
   unit: string;
-  /** Closing mode only. */
-  opening?: number;
+  /** Closing mode only: the day's opening count, if one was made (opening is optional). */
+  opening?: number | null;
   adjustment?: number;
 };
 
@@ -81,8 +81,8 @@ function rowError(
 ): string | null {
   const p = parseQuantity(value);
   if (!p.ok) return p.error;
-  if (mode === "closing") {
-    const max = available(row.opening ?? 0, row.adjustment ?? 0);
+  if (mode === "closing" && row.opening != null) {
+    const max = available(row.opening, row.adjustment ?? 0);
     if (p.value > max) return `Cannot exceed ${formatQuantity(max)}`;
   }
   return null;
@@ -365,6 +365,8 @@ function ManualSheet({
   const [active, setActive] = useState<number | null>(null);
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const docked = coarse && active !== null;
+  // Opening and sale columns only when the day's opening was counted (it is optional).
+  const withOpening = mode === "closing" && rows.some((r) => r.opening != null);
 
   function focusRow(index: number) {
     live.commit();
@@ -396,13 +398,13 @@ function ManualSheet({
             <tr>
               <th className="w-8 py-2 pl-2 text-right font-medium">#</th>
               <th className="px-2 py-2 text-left font-medium">Product</th>
-              {mode === "closing" && (
+              {withOpening && (
                 <th className="px-2 py-2 text-right font-medium">Open</th>
               )}
               <th className="w-32 px-2 py-2 text-right font-medium">
                 {mode === "opening" ? "Opening" : "Closing"}
               </th>
-              {mode === "closing" && (
+              {withOpening && (
                 <th className="w-14 py-2 pr-3 text-right font-medium">Sale</th>
               )}
             </tr>
@@ -417,12 +419,8 @@ function ManualSheet({
               const p = parseQuantity(value);
               const max = available(row.opening ?? 0, row.adjustment ?? 0);
               const reduction =
-                mode === "closing" && p.ok
-                  ? stockReduction(
-                      row.opening ?? 0,
-                      p.value,
-                      row.adjustment ?? 0,
-                    )
+                withOpening && row.opening != null && p.ok
+                  ? stockReduction(row.opening, p.value, row.adjustment ?? 0)
                   : null;
               return (
                 <tr
@@ -454,10 +452,10 @@ function ManualSheet({
                       </span>
                     )}
                   </td>
-                  {mode === "closing" && (
+                  {withOpening && (
                     <td className="px-2 py-1.5 text-right align-top tabular-nums">
                       <span className="inline-block pt-2.5">
-                        {formatQuantity(max)}
+                        {row.opening == null ? "—" : formatQuantity(max)}
                       </span>
                     </td>
                   )}
@@ -510,7 +508,7 @@ function ManualSheet({
                       <ExpressionHint value={value} />
                     </span>
                   </td>
-                  {mode === "closing" && (
+                  {withOpening && (
                     <td
                       className={cn(
                         "py-1.5 pr-3 text-right align-top font-semibold tabular-nums",

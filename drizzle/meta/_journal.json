@@ -64,6 +64,13 @@
       "when": 1796696587739,
       "tag": "0008_week_off",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796709186917,
+      "tag": "0009_optional_opening",
+      "breakpoints": true
     }
   ]
 }

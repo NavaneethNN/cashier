@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "next/link";
-import { ChevronLeft, Lock, PackageX } from "lucide-react";
+import { ArrowRight, ChevronLeft, Lock, PackageX } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { LogoutButton } from "@/components/logout-button";
 import { StatusBadge, StepPill } from "@/components/status-badge";
@@ -12,25 +12,28 @@ import { getLiveState } from "@/lib/data/live";
 import { getCountableProducts } from "@/lib/data/products";
 import { getEntry, type Entry } from "@/lib/data/stock";
 import { formatDateLong, formatTime, getBusinessDate } from "@/lib/dates";
-import { formatQuantity, stockReduction } from "@/lib/quantity";
+import { formatQuantity, reductionOf } from "@/lib/quantity";
 import { CountForm } from "./count-form";
 import { EditableCounts, type EditRow } from "./edit-counts";
 import { LiveCounted, LiveProvider, LivePeople } from "./live-provider";
 
 export const metadata: Metadata = { title: "Stock count" };
 
-export default function StaffPage({ params }: PageProps<"/staff/[section]">) {
+export default function StaffPage({ params, searchParams }: PageProps<"/staff/[section]">) {
   return (
     <Suspense fallback={<StaffSkeleton />}>
-      <StaffDashboard params={params} />
+      <StaffDashboard params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
 async function StaffDashboard({
   params,
-}: Pick<PageProps<"/staff/[section]">, "params">) {
+  searchParams,
+}: Pick<PageProps<"/staff/[section]">, "params" | "searchParams">) {
   const { section: slug } = await params;
+  // Opening is optional: closing is counted by default; `?count=opening` counts the opening first.
+  const wantsOpening = (await searchParams).count === "opening";
   const { session, section } = await requireCounter(slug);
   const businessDate = getBusinessDate();
   const [entry, products] = await Promise.all([
@@ -42,10 +45,13 @@ async function StaffDashboard({
   // The stage being counted together right now (if any).
   const stage =
     status === "PENDING" && products.length > 0
-      ? "OPENING"
+      ? wantsOpening
+        ? "OPENING"
+        : "CLOSING"
       : status === "OPENING_COMPLETED"
         ? "CLOSING"
         : null;
+  const hasOpening = Boolean(entry?.openingSubmittedAt);
   const live = await getLiveState(section.id, businessDate, stage, null);
   const closingDone = status === "COMPLETED" || status === "CLOSED";
   const editProps = entry && {
@@ -119,25 +125,31 @@ async function StaffDashboard({
             <div className="mt-4 grid gap-2 sm:grid-cols-2">
               <StepInfo
                 label="Opening stock"
-                done={Boolean(entry)}
+                done={hasOpening}
+                pill={hasOpening ? "Done" : entry ? "Skipped" : "Optional"}
                 detail={
-                  entry ? (
-                    `${entry.openingStaffName} · ${formatTime(entry.openingSubmittedAt)}`
-                  ) : (
+                  hasOpening ? (
+                    `${entry!.openingStaffName} · ${formatTime(entry!.openingSubmittedAt)}`
+                  ) : entry ? (
+                    "Not counted today (optional)"
+                  ) : stage === "OPENING" ? (
                     <LiveCounted total={total} />
+                  ) : (
+                    "Optional — count it only if needed"
                   )
                 }
               />
               <StepInfo
                 label="Closing stock"
                 done={closingDone}
+                pill={closingDone ? "Done" : "Pending"}
                 detail={
                   closingDone ? (
                     `${entry!.closingStaffName} · ${formatTime(entry!.closingSubmittedAt)}`
-                  ) : entry ? (
+                  ) : stage === "CLOSING" ? (
                     <LiveCounted total={total} />
                   ) : (
-                    "After opening is submitted"
+                    "Can be submitted without an opening count"
                   )
                 }
               />
@@ -149,18 +161,22 @@ async function StaffDashboard({
             (products.length === 0 ? (
               <EmptyProducts />
             ) : (
-              <CountForm
-                mode="opening"
-                sectionId={section.id}
-                sectionSlug={section.slug}
-                countOrder={section.countOrder}
-                businessDate={businessDate}
-                rows={products.map((p) => ({
-                  productId: p.productId,
-                  productName: p.productName,
-                  unit: p.unit,
-                }))}
-              />
+              <>
+                <StageSwitch slug={section.slug} opening={wantsOpening} />
+                <CountForm
+                  key={wantsOpening ? "opening" : "closing"}
+                  mode={wantsOpening ? "opening" : "closing"}
+                  sectionId={section.id}
+                  sectionSlug={section.slug}
+                  countOrder={section.countOrder}
+                  businessDate={businessDate}
+                  rows={products.map((p) => ({
+                    productId: p.productId,
+                    productName: p.productName,
+                    unit: p.unit,
+                  }))}
+                />
+              </>
             ))}
 
           {status === "OPENING_COMPLETED" && editProps && (
@@ -168,6 +184,7 @@ async function StaffDashboard({
               {...editProps}
               sectionId={section.id}
               withClosing={false}
+              withOpening
               prompt="Opening stock is submitted. Found a mistake? You can edit it until the administrator closes today's stock."
               buttonLabel="Edit opening"
             >
@@ -193,6 +210,7 @@ async function StaffDashboard({
               {...editProps}
               sectionId={section.id}
               withClosing
+              withOpening={hasOpening}
               prompt="Today's counts are submitted. You can still edit them until the administrator closes today's stock."
               buttonLabel="Edit counts"
             >
@@ -223,13 +241,36 @@ async function StaffDashboard({
   );
 }
 
+/** Opening is optional: closing is counted by default, with a link to count the opening first. */
+function StageSwitch({ slug, opening }: { slug: string; opening: boolean }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/40 px-3 py-2.5 text-sm">
+      <span className="text-muted-foreground">
+        {opening
+          ? "Counting the opening stock (optional). The closing stock is counted after it."
+          : "Opening stock is optional — the closing count alone is enough."}
+      </span>
+      <Link
+        href={opening ? `/staff/${slug}` : `/staff/${slug}?count=opening`}
+        className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+        data-testid="stage-switch"
+      >
+        {opening ? "Skip opening, count closing" : "Count opening stock first"}
+        <ArrowRight className="size-4" />
+      </Link>
+    </div>
+  );
+}
+
 function StepInfo({
   label,
   done,
+  pill,
   detail,
 }: {
   label: string;
   done: boolean;
+  pill: string;
   detail: React.ReactNode;
 }) {
   return (
@@ -238,7 +279,7 @@ function StepInfo({
         <p className="text-sm font-medium">{label}</p>
         <p className="truncate text-xs text-muted-foreground">{detail}</p>
       </div>
-      <StepPill done={done} label={done ? "Done" : "Pending"} />
+      <StepPill done={done} label={pill} />
     </div>
   );
 }
@@ -277,7 +318,7 @@ function CompletedSummary({ entry }: { entry: Entry }) {
                 <p className="text-xs text-muted-foreground">{item.unit}</p>
               </td>
               <td className="px-3 py-2.5 text-right tabular-nums">
-                {formatQuantity(item.opening)}
+                {item.opening === null ? "—" : formatQuantity(item.opening)}
                 {item.adjustment !== 0 && (
                   <span className="block text-xs text-muted-foreground">
                     {item.adjustment > 0 ? "+" : ""}
@@ -289,15 +330,7 @@ function CompletedSummary({ entry }: { entry: Entry }) {
                 {formatQuantity(item.closing)}
               </td>
               <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-primary">
-                {item.closing === null
-                  ? "—"
-                  : formatQuantity(
-                      stockReduction(
-                        item.opening,
-                        item.closing,
-                        item.adjustment,
-                      ),
-                    )}
+                {formatQuantity(reductionOf(item.opening, item.closing, item.adjustment))}
               </td>
             </tr>
           ))}

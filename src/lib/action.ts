@@ -28,7 +28,7 @@ const PG_MESSAGES: Record<string, string> = {
 /** Friendly messages for specific constraints, which are the source of truth for these rules. */
 const CONSTRAINT_MESSAGES: Record<string, UserError> = {
   products_name_unique: new UserError("A product with this name already exists.", { productName: "Name already in use" }),
-  stock_entries_section_date_unique: new UserError("Opening stock has already been submitted for today."),
+  stock_entries_section_date_unique: new UserError("Today's stock was just submitted from another device. Reload the page."),
   stock_entry_items_closing_le_available: new UserError(
     "A closing quantity is higher than the available stock. Reload the page and check the values.",
   ),

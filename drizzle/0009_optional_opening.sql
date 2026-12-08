@@ -1,0 +1,1 @@
+ALTER TABLE "stock_entry_items" ALTER COLUMN "opening_quantity" DROP NOT NULL;

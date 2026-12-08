@@ -81,7 +81,7 @@ async function EntryDetail({ params }: Pick<PageProps<"/admin/reports/[entryId]"
       <dl className="grid gap-3 rounded-2xl border bg-card p-4 text-sm sm:grid-cols-2">
         <div>
           <dt className="text-xs text-muted-foreground">Opening counted by</dt>
-          <dd className="font-medium">{entry.openingStaffName ?? "—"}</dd>
+          <dd className="font-medium">{entry.openingStaffName ?? <span className="text-muted-foreground">Not counted (optional)</span>}</dd>
           <dd className="text-xs text-muted-foreground">{formatDateTime(entry.openingSubmittedAt)}</dd>
         </div>
         <div>

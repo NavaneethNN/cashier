@@ -83,9 +83,11 @@ export async function getLiveState(
 
 /**
  * Draft rows may only be written while that stage is open, and only for
- * products that belong to it: opening — before the opening is submitted, for
- * products active in the section; closing — while the closing is pending, for
- * the day's counted products, never above the available stock.
+ * products that belong to it: opening (optional) — before anything is
+ * submitted, for products active in the section; closing — before anything is
+ * submitted (closing without an opening), for products active in the section,
+ * or after the opening, for the day's counted products, never above the
+ * available stock.
  */
 function allowed(
   sectionId: string,
@@ -94,15 +96,14 @@ function allowed(
   productId: SQL,
   quantity: SQL | null,
 ): SQL {
-  if (stage === "OPENING") {
-    return sql`NOT EXISTS (SELECT 1 FROM ${stockEntries} e WHERE e.section_id = ${sectionId} AND e.business_date = ${businessDate})
+  const beforeAnything = sql`NOT EXISTS (SELECT 1 FROM ${stockEntries} e WHERE e.section_id = ${sectionId} AND e.business_date = ${businessDate})
       AND EXISTS (SELECT 1 FROM ${sectionProducts} sp JOIN ${products} p ON p.id = sp.product_id
                   WHERE sp.section_id = ${sectionId} AND sp.product_id = ${productId} AND sp.is_active AND p.is_active)`;
-  }
-  return sql`EXISTS (SELECT 1 FROM ${stockEntries} e JOIN ${stockEntryItems} i ON i.stock_entry_id = e.id
+  if (stage === "OPENING") return beforeAnything;
+  return sql`((${beforeAnything}) OR EXISTS (SELECT 1 FROM ${stockEntries} e JOIN ${stockEntryItems} i ON i.stock_entry_id = e.id
                 WHERE e.section_id = ${sectionId} AND e.business_date = ${businessDate} AND e.status = 'OPENING_COMPLETED'
                   AND i.product_id = ${productId}
-                  ${quantity ? sql`AND (${quantity} IS NULL OR ${quantity} <= i.opening_quantity + i.adjustment_quantity)` : sql``})`;
+                  ${quantity ? sql`AND (${quantity} IS NULL OR i.opening_quantity IS NULL OR ${quantity} <= i.opening_quantity + i.adjustment_quantity)` : sql``}))`;
 }
 
 export type LiveWrite = {

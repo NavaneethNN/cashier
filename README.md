@@ -6,8 +6,9 @@ Excel exports and audit history.
 
 - **Staff** (TLs and associates) each sign in with their own 4-digit Staff ID
   and 4-digit PIN on a large keypad, and count the sections they are
-  allocated to that day, at opening and at closing. Sale / stock reduction is
-  calculated automatically. Staff can edit their submitted counts until the
+  allocated to that day. The **closing** count alone completes the day; an
+  **opening** count is optional and can be made first when needed. When both
+  are counted, sale / stock reduction is calculated automatically. Staff can edit their submitted counts until the
   admin closes that day's stock.
 - **Two counting modes.** *Automatic* shows one product at a time full-screen
   (Previous / Skip / Next, then a review list that highlights skipped items);
@@ -246,6 +247,7 @@ admin; staff usernames must be 4 digits.
   changes historical counts or exports.
 - Quantities are `numeric(12,3)` (fractional kg / litres). Check constraints
   enforce `opening ≥ 0`, `closing ≥ 0` and `closing ≤ opening + adjustment`.
+  `opening_quantity` is empty when the day's opening was not counted.
 - `stock_entry_items.adjustment_quantity` is the hook for authorised stock
   movements (deliveries, wastage); the schema leaves room for transfers, POS
   reconciliation and low-stock alerts without changing stock counting.
@@ -284,22 +286,30 @@ admin; staff usernames must be 4 digits.
 - **Business date** is Asia/Kolkata with a 04:00 cut-over (configurable), so a
   closing count after the last show (e.g. 01:30) belongs to the same day.
   Staff can only count the current business date.
-- **Sale / stock reduction** = opening + adjustment − closing. It is a stock
-  reduction, not verified POS sales.
-- Closing cannot exceed opening unless an admin records a positive adjustment
-  (e.g. stock received) on that day's count.
-- The products counted on a day are those active in the section when opening
-  is submitted. Products added later appear from the next opening.
-- **Editing and closing.** Statuses run Pending → Opening Completed →
-  Closing Completed → Fully Completed. Until the admin closes a count, staff
-  can edit today's opening (and closing, once submitted); each edit records
+- **Opening is optional.** The count page opens on the closing count; *Count
+  opening stock first* switches to the opening count (and *Skip opening* back).
+  A closing submitted without an opening completes the day; the opening can
+  then no longer be counted by staff (an admin correction can add it).
+- **Sale / stock reduction** = opening + adjustment − closing, shown only when
+  the opening was counted ("—" otherwise). It is a stock reduction, not
+  verified POS sales.
+- When an opening was counted, closing cannot exceed it unless an admin
+  records a positive adjustment (e.g. stock received) on that day's count.
+- The products counted on a day are those active in the section when the
+  first count (opening, or closing without one) is submitted. Products added
+  later appear from the next day.
+- **Editing and closing.** Statuses run Pending → (Opening Completed, if
+  counted) → Closing Completed → Fully Completed. Until the admin closes a
+  count, staff can edit today's opening (if counted) and closing, once
+  submitted; each edit records
   the editor's name and before/after values in the audit log. The admin can
   close a section once its closing count is submitted, or close every finished
   section for a date at once from the dashboard. Closed counts are locked for
   staff; the admin can reopen them. Edits from two devices are guarded by a
   version check, so a stale edit is rejected rather than overwriting.
 - **Admin corrections** can change opening, adjustment and closing values and
-  staff names, and can complete a missing closing count. A reason is required
+  staff names, add or clear the optional opening (for every product at once),
+  and can complete a missing closing count. A reason is required
   and before/after values are written to the audit log. If two people edit the
   same count, the later save is rejected instead of silently overwriting.
 - Counts record the signed-in person's name. Older counts from the shared

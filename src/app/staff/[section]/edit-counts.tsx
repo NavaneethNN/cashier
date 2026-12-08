@@ -28,7 +28,8 @@ export type EditRow = {
   productId: string;
   productName: string;
   unit: string;
-  opening: number;
+  /** null when the day's opening was not counted (it is optional). */
+  opening: number | null;
   adjustment: number;
   /** null until the closing count is submitted. */
   closing: number | null;
@@ -39,6 +40,8 @@ type Props = {
   businessDate: string;
   version: string;
   withClosing: boolean;
+  /** False when the day was closed without an opening count: only closing is edited. */
+  withOpening: boolean;
   rows: EditRow[];
   /** What to show when not editing (closing form or summary). */
   children: ReactNode;
@@ -76,6 +79,7 @@ function EditForm({
   businessDate,
   version,
   withClosing,
+  withOpening,
   rows,
   onDone,
 }: Omit<Props, "children" | "prompt" | "buttonLabel"> & {
@@ -120,11 +124,10 @@ function EditForm({
   }
   const [active, setActive] = useState<string | null>(null);
   // Field ids in tab order: opening (and closing) of each product.
-  const fields = rows.flatMap((r) =>
-    withClosing
-      ? [`o-${r.productId}`, `c-${r.productId}`]
-      : [`o-${r.productId}`],
-  );
+  const fields = rows.flatMap((r) => [
+    ...(withOpening ? [`o-${r.productId}`] : []),
+    ...(withClosing ? [`c-${r.productId}`] : []),
+  ]);
   const activeIndex = active ? fields.indexOf(active) : -1;
   const docked = coarse && activeIndex >= 0;
 
@@ -160,18 +163,20 @@ function EditForm({
   const parsed = useMemo(
     () =>
       rows.map((r) => {
-        const o = parseQuantity(opening[r.productId] ?? "");
+        const o = withOpening
+          ? parseQuantity(opening[r.productId] ?? "")
+          : null;
         const c = withClosing
           ? parseQuantity(closing[r.productId] ?? "")
           : null;
         const changed =
-          (o.ok && !sameQuantity(o.value, r.opening)) ||
+          (o !== null && o.ok && !sameQuantity(o.value, r.opening)) ||
           (c !== null && c.ok && !sameQuantity(c.value, r.closing)) ||
-          !o.ok ||
+          (o !== null && !o.ok) ||
           (c !== null && !c.ok);
         return { row: r, o, c, changed };
       }),
-    [rows, opening, closing, withClosing],
+    [rows, opening, closing, withClosing, withOpening],
   );
   const changedCount = parsed.filter((p) => p.changed).length;
 
@@ -189,10 +194,10 @@ function EditForm({
   function validate(): boolean {
     const next: Record<string, string> = {};
     for (const { row, o, c } of parsed) {
-      if (!o.ok) next[`o-${row.productId}`] = o.error;
+      if (o && !o.ok) next[`o-${row.productId}`] = o.error;
       if (c) {
         if (!c.ok) next[`c-${row.productId}`] = c.error;
-        else if (o.ok && c.value > available(o.value, row.adjustment)) {
+        else if (o?.ok && c.value > available(o.value, row.adjustment)) {
           next[`c-${row.productId}`] =
             `Cannot exceed ${formatQuantity(available(o.value, row.adjustment))}`;
         }
@@ -222,7 +227,7 @@ function EditForm({
       businessDate,
       sectionId,
       version,
-      opening: total(opening),
+      opening: withOpening ? total(opening) : {},
       ...(withClosing ? { closing: total(closing) } : {}),
     });
     if (ok) onDone();
@@ -232,7 +237,11 @@ function EditForm({
     <section className={cn("space-y-4", docked && DOCKED_KEYPAD_SPACE)}>
       <div className="space-y-1">
         <h2 className="text-lg font-semibold">
-          {withClosing ? "Edit counts" : "Edit opening stock"}
+          {withClosing
+            ? withOpening
+              ? "Edit counts"
+              : "Edit closing stock"
+            : "Edit opening stock"}
         </h2>
         <p className="text-sm text-muted-foreground">
           Change any quantity that was entered wrongly. Every edit is recorded
@@ -249,14 +258,13 @@ function EditForm({
         )}
       </div>
 
-
       <ol className="space-y-2">
         {parsed.map(({ row, o, c, changed }, index) => {
           const oKey = `o-${row.productId}`;
           const cKey = `c-${row.productId}`;
           const error = errors[oKey] ?? errors[cKey];
           const reduction =
-            c && c.ok && o.ok
+            c?.ok && o?.ok
               ? stockReduction(o.value, c.value, row.adjustment)
               : null;
           return (
@@ -285,18 +293,22 @@ function EditForm({
               <div
                 className={cn(
                   "mt-2 grid gap-2 pl-9",
-                  withClosing ? "grid-cols-3" : "grid-cols-1 sm:grid-cols-2",
+                  withClosing && withOpening
+                    ? "grid-cols-3"
+                    : "grid-cols-1 sm:grid-cols-2",
                 )}
               >
-                <QuantityInput
-                  id={`e${oKey}`}
-                  label="Opening"
-                  value={opening[row.productId] ?? ""}
-                  invalid={Boolean(errors[oKey])}
-                  coarse={coarse}
-                  onFocus={() => setActive(oKey)}
-                  onChange={(v) => setField(oKey, v)}
-                />
+                {withOpening && (
+                  <QuantityInput
+                    id={`e${oKey}`}
+                    label="Opening"
+                    value={opening[row.productId] ?? ""}
+                    invalid={Boolean(errors[oKey])}
+                    coarse={coarse}
+                    onFocus={() => setActive(oKey)}
+                    onChange={(v) => setField(oKey, v)}
+                  />
+                )}
                 {withClosing && (
                   <>
                     <QuantityInput
@@ -308,21 +320,23 @@ function EditForm({
                       onFocus={() => setActive(cKey)}
                       onChange={(v) => setField(cKey, v)}
                     />
-                    <div className="flex flex-col">
-                      <span className="text-xs text-muted-foreground">
-                        Sale
-                      </span>
-                      <span
-                        className={cn(
-                          "mt-1 flex h-11 items-center justify-end rounded-md px-2 font-semibold tabular-nums",
-                          reduction === null
-                            ? "text-muted-foreground"
-                            : "bg-primary/10 text-primary",
-                        )}
-                      >
-                        {reduction === null ? "—" : formatQuantity(reduction)}
-                      </span>
-                    </div>
+                    {withOpening && (
+                      <div className="flex flex-col">
+                        <span className="text-xs text-muted-foreground">
+                          Sale
+                        </span>
+                        <span
+                          className={cn(
+                            "mt-1 flex h-11 items-center justify-end rounded-md px-2 font-semibold tabular-nums",
+                            reduction === null
+                              ? "text-muted-foreground"
+                              : "bg-primary/10 text-primary",
+                          )}
+                        >
+                          {reduction === null ? "—" : formatQuantity(reduction)}
+                        </span>
+                      </div>
+                    )}
                   </>
                 )}
               </div>

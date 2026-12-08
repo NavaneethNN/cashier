@@ -20,7 +20,7 @@ export type CorrectionInput = {
   items: { itemId: string; opening: string; adjustment: string; closing: string }[];
 };
 
-type Snapshot = { product: string; opening: number; adjustment: number; closing: number | null };
+type Snapshot = { product: string; opening: number | null; adjustment: number; closing: number | null };
 
 /**
  * Admin correction of a submitted count. Can fix quantities and names, record
@@ -45,6 +45,7 @@ export async function correctStockEntry(input: CorrectionInput): Promise<ActionR
           businessDate: stockEntries.businessDate,
           openingStaffName: stockEntries.openingStaffName,
           closingStaffName: stockEntries.closingStaffName,
+          openingSubmittedAt: stockEntries.openingSubmittedAt,
           sectionName: sections.name,
         })
         .from(stockEntries)
@@ -65,32 +66,44 @@ export async function correctStockEntry(input: CorrectionInput): Promise<ActionR
       const errors: FieldErrors = {};
       const next = items.map((item) => {
         const raw = submitted.get(item.id)!;
-        const opening = parseQuantity(raw.opening);
+        // Opening is optional: empty means it was not counted.
+        const openingText = (raw.opening ?? "").trim();
+        const opening = openingText === "" ? null : parseQuantity(openingText);
         const adjustment = parseAdjustment(raw.adjustment === "" ? "0" : raw.adjustment);
         const closingText = (raw.closing ?? "").trim();
         const closing = closingText === "" ? null : parseQuantity(closingText);
-        if (!opening.ok) errors[`${item.id}.opening`] = opening.error;
+        if (opening && !opening.ok) errors[`${item.id}.opening`] = opening.error;
         if (!adjustment.ok) errors[`${item.id}.adjustment`] = adjustment.error;
         if (closing && !closing.ok) errors[`${item.id}.closing`] = closing.error;
-        const o = opening.ok ? opening.value : 0;
+        const o = opening && opening.ok ? opening.value : null;
         const a = adjustment.ok ? adjustment.value : 0;
         const c = closing && closing.ok ? closing.value : null;
-        if (opening.ok && adjustment.ok && available(o, a) < 0) errors[`${item.id}.adjustment`] = "Opening + adjustment cannot be negative";
-        if (c !== null && opening.ok && adjustment.ok && c > available(o, a)) {
+        if (o !== null && adjustment.ok && available(o, a) < 0) errors[`${item.id}.adjustment`] = "Opening + adjustment cannot be negative";
+        if (c !== null && o !== null && adjustment.ok && c > available(o, a)) {
           errors[`${item.id}.closing`] = `Cannot exceed available stock (${available(o, a)})`;
         }
-        return { item, opening: o, adjustment: a, closing: c };
+        return { item, opening: o, adjustment: a, closing: c, openingBlank: opening === null };
       });
 
+      const opened = next.filter((n) => !n.openingBlank).length;
+      const withOpening = opened > 0;
+      if (opened > 0 && opened !== next.length) {
+        errors.form = "Enter opening quantities for all products, or leave them all empty (opening is optional).";
+      }
       const filled = next.filter((n) => n.closing !== null).length;
       const completing = entry.status === "OPENING_COMPLETED" && filled === next.length;
-      if (entry.status === "COMPLETED" && filled !== next.length) {
+      if (!errors.form && entry.status === "OPENING_COMPLETED" && !withOpening && !completing) {
+        errors.form = "Opening quantities are needed until the closing is entered.";
+      } else if (!errors.form && entry.status === "COMPLETED" && filled !== next.length) {
         errors.form = "Closing quantities are required for a completed count.";
-      } else if (entry.status === "OPENING_COMPLETED" && filled > 0 && filled !== next.length) {
+      } else if (!errors.form && entry.status === "OPENING_COMPLETED" && filled > 0 && filled !== next.length) {
         errors.form = "Enter closing quantities for all products, or leave them all empty.";
       }
 
-      const openingName = staffNameSchema.safeParse(input.openingStaffName ?? "");
+      // A name is needed for an opening count; without one it may be left empty.
+      const openingName = withOpening || (input.openingStaffName ?? "").trim()
+        ? staffNameSchema.safeParse(input.openingStaffName ?? "")
+        : ({ success: true, data: null } as const);
       if (!openingName.success) errors.openingStaffName = fieldErrorsOf(openingName.error).form;
       let closingName: string | null = null;
       if (entry.status === "COMPLETED" || completing) {
@@ -100,7 +113,7 @@ export async function correctStockEntry(input: CorrectionInput): Promise<ActionR
       }
       if (Object.keys(errors).length) throw new UserError(errors.form ?? "Please correct the highlighted fields.", errors);
 
-      const snapshot = (n: { item: typeof items[number] }, o: number, a: number, c: number | null): Snapshot => ({
+      const snapshot = (n: { item: typeof items[number] }, o: number | null, a: number, c: number | null): Snapshot => ({
         product: n.item.productName,
         opening: o,
         adjustment: a,
@@ -112,8 +125,9 @@ export async function correctStockEntry(input: CorrectionInput): Promise<ActionR
           !sameQuantity(n.adjustment, toNumber(n.item.adjustmentQuantity)) ||
           !sameQuantity(n.closing, toNumber(n.item.closingQuantity)),
       );
+      const openingStaff = withOpening ? openingName.data : null;
       const namesChanged =
-        openingName.data !== entry.openingStaffName || (closingName !== null && closingName !== entry.closingStaffName);
+        openingStaff !== entry.openingStaffName || (closingName !== null && closingName !== entry.closingStaffName);
 
       if (changed.length === 0 && !namesChanged) throw new UserError("Nothing changed.");
 
@@ -121,7 +135,7 @@ export async function correctStockEntry(input: CorrectionInput): Promise<ActionR
         await tx
           .update(stockEntryItems)
           .set({
-            openingQuantity: toDbQuantity(n.opening),
+            openingQuantity: n.opening === null ? null : toDbQuantity(n.opening),
             adjustmentQuantity: toDbQuantity(n.adjustment),
             closingQuantity: n.closing === null ? null : toDbQuantity(n.closing),
           })
@@ -131,7 +145,9 @@ export async function correctStockEntry(input: CorrectionInput): Promise<ActionR
       await tx
         .update(stockEntries)
         .set({
-          openingStaffName: openingName.data,
+          openingStaffName: openingStaff,
+          // Opening added to a day closed without one, or removed.
+          openingSubmittedAt: withOpening ? (entry.openingSubmittedAt ?? new Date()) : null,
           ...(closingName !== null ? { closingStaffName: closingName } : {}),
           ...(completing ? { status: "COMPLETED" as const, closingSubmittedAt: new Date() } : {}),
         })
@@ -148,14 +164,14 @@ export async function correctStockEntry(input: CorrectionInput): Promise<ActionR
             closingStaffName: entry.closingStaffName,
             status: entry.status,
             items: changed.map((n) =>
-              snapshot(n, toNumber(n.item.openingQuantity) ?? 0, toNumber(n.item.adjustmentQuantity) ?? 0, toNumber(n.item.closingQuantity)),
+              snapshot(n, toNumber(n.item.openingQuantity), toNumber(n.item.adjustmentQuantity) ?? 0, toNumber(n.item.closingQuantity)),
             ),
           },
           newValue: {
             section: entry.sectionName,
             businessDate: entry.businessDate,
             reason: reason.data,
-            openingStaffName: openingName.data,
+            openingStaffName: openingStaff,
             closingStaffName: closingName ?? entry.closingStaffName,
             status: completing ? "COMPLETED" : entry.status,
             items: changed.map((n) => snapshot(n, n.opening, n.adjustment, n.closing)),

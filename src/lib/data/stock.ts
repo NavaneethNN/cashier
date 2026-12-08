@@ -10,7 +10,8 @@ export type EntryItem = {
   productName: string;
   unit: string;
   displayOrder: number;
-  opening: number;
+  /** Null when the opening was not counted (it is optional). */
+  opening: number | null;
   adjustment: number;
   closing: number | null;
   openingCountedBy: string | null;
@@ -54,7 +55,7 @@ function mapEntry(row: EntryRow): Entry {
       productName: i.productName,
       unit: i.unit,
       displayOrder: i.displayOrder,
-      opening: toNumber(i.openingQuantity) ?? 0,
+      opening: toNumber(i.openingQuantity),
       adjustment: toNumber(i.adjustmentQuantity) ?? 0,
       closing: toNumber(i.closingQuantity),
       openingCountedBy: i.openingCountedBy,

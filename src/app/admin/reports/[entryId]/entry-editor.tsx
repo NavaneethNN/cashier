@@ -12,13 +12,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAction } from "@/hooks/use-action";
 import type { StockEntryStatus } from "@/db/schema";
 import { REASON_MAX, STAFF_NAME_MAX } from "@/lib/constants";
-import { formatQuantity, parseAdjustment, parseQuantity, stockReduction } from "@/lib/quantity";
+import { formatQuantity, parseAdjustment, parseQuantity, reductionOf, stockReduction } from "@/lib/quantity";
 
 type Item = {
   id: string;
   productName: string;
   unit: string;
-  opening: number;
+  /** null when the opening was not counted (it is optional). */
+  opening: number | null;
   adjustment: number;
   closing: number | null;
   openingCountedBy?: string | null;
@@ -83,7 +84,7 @@ export function EntryEditor({ entry }: { entry: EntryView }) {
                   {item.closing !== null && <By name={item.closingCountedBy} />}
                 </td>
                 <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-primary">
-                  {item.closing === null ? "—" : formatQuantity(stockReduction(item.opening, item.closing, item.adjustment))}
+                  {formatQuantity(reductionOf(item.opening, item.closing, item.adjustment))}
                 </td>
               </tr>
             ))}
@@ -91,7 +92,7 @@ export function EntryEditor({ entry }: { entry: EntryView }) {
         </table>
       </div>
       <p className="text-xs text-muted-foreground">
-        Sale / reduction = opening + adjustment − closing. Adjustments are admin-authorised changes such as stock received
+        Sale / reduction = opening + adjustment − closing (shown only when the optional opening was counted). Adjustments are admin-authorised changes such as stock received
         during the day (+) or wastage (−).
       </p>
     </div>
@@ -163,7 +164,7 @@ function Editor({ entry, onDone }: { entry: EntryView; onDone: () => void }) {
       {errors.form && <p className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{errors.form}</p>}
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Opening counted by" error={errors.openingStaffName}>
+        <Field label="Opening counted by" error={errors.openingStaffName} hint="Leave the openings and this name empty if the opening was not counted">
           <Input value={openingStaffName} onChange={(e) => setOpeningName(e.target.value)} maxLength={STAFF_NAME_MAX} className="h-10" />
         </Field>
         <Field label="Closing counted by" error={errors.closingStaffName} hint={completing ? "Required when completing the count" : undefined}>
