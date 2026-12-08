@@ -10,14 +10,19 @@
  *  - each slot is worked only by the shifts that see it (Morning: Morning,
  *    Noon and Special show beginning/interval; Mid: Noon, Special and the
  *    Evening interval; Evening: Special finishing, Evening and Night shows);
- *  - each slot's group sizes (B&F | Pass | Backup); with fewer people on
- *    those shifts Pass shrinks first, then Backup; B&F never shrinks;
+ *  - as on the hand-made sheets, each person has one job for the day: POS
+ *    (Pass at every show, and the counters), B&F (Beginning & Finishing at
+ *    Beginnings, Backup at Intervals) or the rest (Backup at Beginnings, Pass
+ *    at Intervals); jobs rotate between days;
+ *  - Beginning slots take at most their group sizes (B&F never short while
+ *    anyone on the shift is free); at Intervals everyone on the shift is in
+ *    the cafe: Pass up to its size, everyone else Backup;
  *  - TLs never do Pass; nobody has the same role in the same slot as on the
  *    previous day (when that is impossible, as few repeats as possible);
  *  - a common TL (in both teams) is never put in a slot they already hold on
  *    the other team's sheet;
  *  - Lobby only: "BMS & Viben" and "Swiggy / Zomato" go to two different
- *    Lobby associates, each different from yesterday's holder.
+ *    Lobby associates — the POS people — each different from yesterday's holder.
  * Results are deterministic: the same choices on the same date give the same
  * sheet. `checkRules` lists rule breaks on any sheet, including hand edits.
  */
@@ -180,41 +185,33 @@ function rng(seed: string): () => number {
   };
 }
 
-function shuffle<T>(items: T[], random: () => number): T[] {
-  const a = [...items];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
-function* combinations<T>(items: T[], k: number, start = 0, acc: T[] = []): Generator<T[]> {
-  if (acc.length === k) return yield [...acc];
-  for (let i = start; i <= items.length - (k - acc.length); i++) {
-    acc.push(items[i]);
-    yield* combinations(items, k, i + 1, acc);
-    acc.pop();
-  }
-}
-
-/** Search limits: small groups are searched exhaustively; big ones are narrowed to stay fast on phones. */
-const limits = (people: number) =>
-  people <= 6 ? { candidates: 1200, beam: 120 } : people <= 9 ? { candidates: 400, beam: 40 } : { candidates: 200, beam: 20 };
-
 /** Days since a person was last in a set on earlier sheets (Infinity = never). */
 function daysSince(history: AllocationData[], pick: (d: AllocationData) => string[], id: string): number {
   const i = history.findIndex((d) => pick(d).includes(id));
   return i === -1 ? Infinity : i;
 }
 
+/** A person's job for the whole day (the manual sheets keep it all day; it rotates between days). */
+export type Crew = "pos" | "bf" | "float";
+const CREWS: Crew[] = ["pos", "bf", "float"];
+
 type RowPlan = { size: Size & { short: number }; ids: Record<RoleKey, string[]> };
-type SlotPlan = { rows: RowPlan[]; load: Map<string, number>; repeats: number };
+type SlotPlan = { rows: RowPlan[]; load: Map<string, number>; repeats: number; crew: Map<string, Crew> };
+
+/** Scores, most important first: B&F places left empty, repeats of yesterday, crew mixing. */
+const W = { short: 1_000_000, repeat: 10_000, counters: 2_000, mixed: 100, extra: 3, idle: 1 };
 
 /**
- * Fills every slot of the table. Hard: shifts, group sizes, no TL on Pass,
- * not busy on the other sheet. Repeating yesterday's role in a slot costs far
- * more than any evenness gain, so it only happens when no sheet avoids it.
+ * Fills every slot of the table the way the duty sheets are made by hand:
+ * each person has one job for the day —
+ *  - POS: Pass at every show (Beginning and Interval) and the counters;
+ *  - B&F: Beginning & Finishing at every Beginning, Backup at Intervals;
+ *  - the rest (float): Backup at Beginnings, Pass at Intervals.
+ * Beginning slots take at most their group sizes; at Intervals everyone on the
+ * shift is listed (Pass up to its size, the rest Backup). Jobs are chosen per
+ * day so nobody has yesterday's role in a slot (only when unavoidable), B&F is
+ * never short, and the fewest places are filled from another job. Hard: shifts,
+ * no TL on Pass, not busy on the other sheet.
  */
 function solveRows(
   layout: AllocationData,
@@ -223,77 +220,132 @@ function solveRows(
   previous: AllocationData | null,
   other: AllocationData | null,
   random: () => number,
+  wantCounters = false,
 ): SlotPlan {
+  const n = people.length;
   const ids = people.map((s) => s.id);
   const isTL = people.map((s) => s.role === "TL");
-  const rows = layout.grid.rows;
-  const { candidates: MAX_CANDIDATES, beam: BEAM } = limits(people.length);
-
-  type Candidate = Record<RoleKey, number[]> & { repeats: number };
-  const sizes: (Size & { short: number })[] = [];
-  const candidates: Candidate[][] = rows.map((row, r) => {
+  const rows = layout.grid.rows.map((row) => {
     const busy = busyIn(other, row.label);
     const allowed = new Set(rowShifts(row));
-    const eligible = ids.map((_, i) => i).filter((i) => allowed.has(shifts[ids[i]]) && !busy.has(ids[i]));
-    const size = fitSize(rowWant(layout, row), eligible.length, eligible.filter((i) => !isTL[i]).length);
-    sizes[r] = size;
+    const present = ids.map((_, i) => i).filter((i) => allowed.has(shifts[ids[i]]) && !busy.has(ids[i]));
+    const want = rowWant(layout, row);
     const before = previous ? rowRoles(previous, sameRow(previous, row.label)) : null;
-    const had = (key: RoleKey, i: number) => (before?.[key]?.includes(ids[i]) ? 1 : 0);
-    const out: Candidate[] = [];
-    for (const bf of combinations(eligible, size.bf ?? 0)) {
-      const rest1 = eligible.filter((i) => !bf.includes(i));
-      for (const pass of combinations(rest1.filter((i) => !isTL[i]), size.pass ?? 0)) {
-        const rest2 = rest1.filter((i) => !pass.includes(i));
-        for (const backup of combinations(rest2, size.backup ?? 0)) {
-          const repeats =
-            bf.reduce((t, i) => t + had("bf", i), 0) + pass.reduce((t, i) => t + had("pass", i), 0) + backup.reduce((t, i) => t + had("backup", i), 0);
-          out.push({ bf, pass, backup, repeats });
+    const had = (key: RoleKey) => new Set((before?.[key] ?? []).map((id) => ids.indexOf(id)).filter((i) => i >= 0));
+    return { want, present, begin: want.bf !== null, had: { bf: had("bf"), pass: had("pass"), backup: had("backup") } };
+  });
+
+  /** One sheet for a given job per person, with its score. */
+  const fill = (job: number[]) => {
+    let short = 0;
+    let repeats = 0;
+    let mixed = 0;
+    let extra = 0;
+    let idle = 0;
+    const plans: RowPlan[] = rows.map(({ want, present, begin, had }) => {
+      const by = (j: number) => present.filter((i) => job[i] === j);
+      const [pos, bfCrew, float] = [by(0), by(1), by(2)];
+      const used = new Set<number>();
+      const take = (pool: number[], k: number, ok: (i: number) => boolean = () => true) => {
+        const out: number[] = [];
+        for (const i of pool) {
+          if (out.length >= k) break;
+          if (used.has(i) || !ok(i)) continue;
+          out.push(i);
+          used.add(i);
+        }
+        return out;
+      };
+      const assoc = (i: number) => !isTL[i];
+      let bf: number[] = [];
+      let pass: number[] = [];
+      let backup: number[] = [];
+      let size: Size & { short: number };
+      if (begin) {
+        const bfN = Math.min(want.bf ?? 0, present.length);
+        bf = take(bfCrew, bfN);
+        const own = bf.length;
+        // Short of B&F people: a TL from the rest first, then anyone in the rest, then POS.
+        for (const [pool, ok] of [[float, (i: number) => isTL[i]], [float, undefined], [pos, undefined]] as const) bf.push(...take(pool, bfN - bf.length, ok));
+        mixed += bf.length - own;
+        extra += Math.max(0, bfCrew.length - bfN);
+        const passN = want.pass ?? 0;
+        pass = take(pos, passN, assoc);
+        const ownPass = pass.length;
+        pass.push(...take(float, passN - pass.length, assoc));
+        pass.push(...take(bfCrew, passN - pass.length, assoc));
+        mixed += pass.length - ownPass;
+        extra += Math.max(0, pos.length - passN);
+        const rest = [...float, ...pos, ...bfCrew].filter((i) => !used.has(i));
+        backup = take(rest, want.backup ?? 0);
+        idle += rest.length - backup.length;
+        size = { bf: want.bf === null ? null : bf.length, pass: want.pass === null ? null : pass.length, backup: want.backup === null ? null : backup.length, short: (want.bf ?? 0) - bf.length };
+        short += size.short;
+      } else {
+        // Interval: everyone on the shift is in the cafe — POS and the rest on Pass, B&F people on Backup.
+        pass = want.pass === null ? [] : take([...pos, ...float], want.pass, assoc);
+        backup = want.backup === null ? [] : [...bfCrew, ...float, ...pos].filter((i) => !used.has(i));
+        backup.forEach((i) => used.add(i));
+        idle += present.length - used.size;
+        size = { bf: null, pass: want.pass === null ? null : pass.length, backup: want.backup === null ? null : backup.length, short: 0 };
+      }
+      repeats += bf.filter((i) => had.bf.has(i)).length + pass.filter((i) => had.pass.has(i)).length + backup.filter((i) => had.backup.has(i)).length;
+      return { size, ids: { bf: bf.map((i) => ids[i]), pass: pass.map((i) => ids[i]), backup: backup.map((i) => ids[i]) } };
+    });
+    // The Lobby counters go to two POS associates.
+    const posAssoc = job.filter((j, i) => j === 0 && !isTL[i]).length;
+    const counterGap = wantCounters ? Math.max(0, Math.min(2, n - isTL.filter(Boolean).length) - posAssoc) : 0;
+    const score = short * W.short + repeats * W.repeat + counterGap * W.counters + mixed * W.mixed + extra * W.extra + idle * W.idle;
+    return { plans, repeats, score };
+  };
+
+  // Every job choice when the group is small; otherwise local search from several starts (all seeded).
+  const choices = (i: number) => (isTL[i] ? [1, 2] : [0, 1, 2]);
+  let best: { job: number[]; score: number; plans: RowPlan[]; repeats: number } | null = null;
+  const consider = (job: number[]) => {
+    const r = fill(job);
+    const score = r.score + random() * 0.5;
+    if (!best || score < best.score) best = { job: [...job], score, plans: r.plans, repeats: r.repeats };
+    return score;
+  };
+  const space = ids.reduce((t, _, i) => t * choices(i).length, 1);
+  if (space <= 30_000) {
+    const job = ids.map(() => 0);
+    const walk = (i: number) => {
+      if (i === n) return void consider(job);
+      for (const c of choices(i)) {
+        job[i] = c;
+        walk(i + 1);
+      }
+    };
+    walk(0);
+  } else {
+    for (let start = 0; start < 24; start++) {
+      const job = ids.map((_, i) => choices(i)[Math.floor(random() * choices(i).length)]);
+      let current = consider(job);
+      for (let improved = true; improved; ) {
+        improved = false;
+        for (let i = 0; i < n; i++) {
+          const keep = job[i];
+          for (const c of choices(i)) {
+            if (c === keep) continue;
+            job[i] = c;
+            const score = consider(job);
+            if (score < current) {
+              current = score;
+              improved = true;
+              break;
+            }
+            job[i] = keep;
+          }
         }
       }
     }
-    // Keep the least-repeating candidates when there are very many.
-    return shuffle(out, random)
-      .sort((a, b) => a.repeats - b.repeats)
-      .slice(0, MAX_CANDIDATES);
-  });
-
-  type State = { picks: (Candidate | null)[]; load: number[]; roles: number[][]; repeats: number; score: number };
-  const scoreOf = (load: number[], roles: number[][], repeats: number) =>
-    repeats * 10_000 +
-    load.reduce((t, l) => t + l * l, 0) +
-    roles.reduce((t, r) => t + r.reduce((u, c) => u + (c * (c - 1)) / 2, 0), 0) * 0.6;
-  let beam: State[] = [{ picks: rows.map(() => null), load: ids.map(() => 0), roles: ids.map(() => [0, 0, 0]), repeats: 0, score: 0 }];
-  // Hardest slots (fewest options) first.
-  const order = rows.map((_, r) => r).sort((a, b) => candidates[a].length - candidates[b].length);
-  for (const r of order) {
-    const next: State[] = [];
-    for (const state of beam) {
-      for (const c of candidates[r]) {
-        const load = [...state.load];
-        const roles = state.roles.map((x) => [...x]);
-        ROLE_KEYS.forEach((key, k) =>
-          c[key].forEach((i) => {
-            load[i] += 1;
-            roles[i][k] += 1;
-          }),
-        );
-        const picks = [...state.picks];
-        picks[r] = c;
-        const repeats = state.repeats + c.repeats;
-        next.push({ picks, load, roles, repeats, score: scoreOf(load, roles, repeats) + random() * 0.3 });
-      }
-    }
-    beam = next.sort((a, b) => a.score - b.score).slice(0, BEAM);
   }
-  const best = beam[0];
-  return {
-    rows: rows.map((_, r) => {
-      const c = best.picks[r] as Candidate;
-      return { size: sizes[r], ids: { bf: c.bf.map((i) => ids[i]), pass: c.pass.map((i) => ids[i]), backup: c.backup.map((i) => ids[i]) } };
-    }),
-    load: new Map(ids.map((id, i) => [id, best.load[i]])),
-    repeats: best.repeats,
-  };
+  const { job, plans, repeats } = best!;
+  const load = new Map(ids.map((id) => [id, 0]));
+  for (const p of plans) for (const key of ROLE_KEYS) for (const id of p.ids[key]) load.set(id, load.get(id)! + 1);
+  return { rows: plans, load, repeats, crew: new Map(ids.map((id, i) => [id, CREWS[job[i]]])) };
 }
 
 /** B&F places that cannot be filled with these people in the table (too few on the shifts that see a slot). */
@@ -422,18 +474,22 @@ export function autoAllocate(input: AutoInput): AutoResult {
 
   /* ---- Slots ---- */
   const layout = layoutFor(kind, current, sections);
-  const plan = solveRows(layout, table, shifts, previous, other, random);
+  const plan = solveRows(layout, table, shifts, previous, other, random, kind === "lobby");
 
   /* ---- Counters (Lobby) ---- */
   let pair: [string, string] | null = null;
   if (kind === "lobby") {
     const counterDays = (c: string, id: string) => daysSince(history, (d) => counterHolders(d, c), id);
     let bestValue = -Infinity;
+    // The POS people hold the counters (as on the hand-made sheets); anyone else only when that breaks a rule.
+    const pos = (s: StaffMember) => (plan.crew.get(s.id) === "pos" ? 1000 : 0);
     for (const x of tableAssociates) {
       if (counterHolders(previous, COUNTERS[0]).includes(x.id)) continue;
       for (const y of tableAssociates) {
         if (y === x || counterHolders(previous, COUNTERS[1]).includes(y.id)) continue;
         const value =
+          pos(x) +
+          pos(y) +
           Math.min(counterDays(COUNTERS[0], x.id), 30) +
           Math.min(counterDays(COUNTERS[1], y.id), 30) -
           ((plan.load.get(x.id) ?? 0) + (plan.load.get(y.id) ?? 0)) * 0.1 +
@@ -531,15 +587,28 @@ export function checkRules({ kind, data, previous, members, shifts, sections, ot
     const size = fitSize(rowWant(data, row), eligible.length, eligible.filter((id) => !tl(id)).length);
     if (size.short) issues.push(`${rowLabel(r)}: Beginning & Finishing needs ${size.bf! + size.short} but only ${eligible.length} on the shifts that work it.`);
     const before = previous ? rowRoles(previous, sameRow(previous, row.label)) : null;
+    const want = rowWant(data, row);
+    const inRow = new Set(ROLE_KEYS.flatMap((k) => roles[k] ?? []));
+    const idle = eligible.filter((id) => !inRow.has(id));
+    const begin = want.bf !== null;
+    if (!begin && idle.length) {
+      issues.push(`${rowLabel(r)}: everyone on the shift is in the cafe at an Interval — add ${idle.map(name).join(", ")} to Pass or Backup.`);
+    }
     for (const key of ROLE_KEYS) {
-      const want = size[key];
-      const got = roles[key];
-      if (want === null) {
-        if (got && got.length) issues.push(`${rowLabel(r)}: ${ROLE_NAME[key]} should be “—”.`);
-      } else if ((got?.length ?? 0) !== want) {
-        issues.push(`${rowLabel(r)}: ${ROLE_NAME[key]} needs ${want} (has ${got?.length ?? 0}).`);
+      const got = roles[key]?.length ?? 0;
+      if (want[key] === null) {
+        if (got) issues.push(`${rowLabel(r)}: ${ROLE_NAME[key]} should be “—”.`);
+      } else if (key === "bf") {
+        if (got !== size.bf) issues.push(`${rowLabel(r)}: ${ROLE_NAME[key]} needs ${size.bf} (has ${got}).`);
+      } else if (got > want[key]! && (begin || key === "pass")) {
+        // (At an Interval everyone not on Pass is listed as Backup, so Backup has no limit there.)
+        issues.push(`${rowLabel(r)}: ${ROLE_NAME[key]} takes at most ${want[key]} (has ${got}).`);
+      } else if (begin && got < want[key]! && idle.some((id) => key !== "pass" || !tl(id))) {
+        // At a Beginning a group is smaller only when nobody on the shift is free for it.
+        issues.push(`${rowLabel(r)}: ${ROLE_NAME[key]} needs ${want[key]} (has ${got}) while ${idle.filter((id) => key !== "pass" || !tl(id)).map(name).join(", ")} is free.`);
       }
-      for (const id of got ?? []) {
+      const ids = roles[key];
+      for (const id of ids ?? []) {
         const shift = shifts[id];
         if (!shift) noShift.add(id);
         else if (!allowed.has(shift)) issues.push(`${rowLabel(r)}: ${name(id)} is on the ${shiftInfo(shift).label} shift, which does not work this slot.`);

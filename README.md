@@ -76,16 +76,22 @@ Excel exports and audit history.
      filled by the rules:
   - only people on a shift that works a slot are put in it (a person without
     a shift blocks allocation until the admin sets one);
-  - each slot's group sizes (B&F | Pass | Backup); with fewer people on those
-    shifts Pass shrinks first (and TLs never do Pass), then Backup; B&F never
-    shrinks — if too few are on shift for it, the rule check says so;
-  - nobody gets the same role in the same slot as yesterday (when the shifts
-    leave no other way, as few repeats as possible);
+  - as on the hand-made sheets, each person has **one job for the day**:
+    *POS* — Pass at every show (Beginning and Interval) and the two counters;
+    *B&F* — Beginning & Finishing at every Beginning, Backup at Intervals;
+    *the rest* — Backup at Beginnings, Pass at Intervals. TLs never do Pass;
+  - Beginnings take at most each group's size (B&F never short while anyone on
+    the shift is free — if too few are on shift for it, the rule check says
+    so); at Intervals everyone on the shift is in the cafe: Pass up to its
+    size, everyone else Backup;
+  - nobody gets the same role in the same slot as yesterday, so the jobs
+    rotate daily (when the shifts leave no other way, as few repeats as
+    possible);
   - a common TL is never put in a slot they already hold on the other sheet;
-  - Lobby only: "BMS & Viben" and "Swiggy / Zomato" go to two different Lobby
+  - Lobby only: "BMS & Viben" and "Swiggy / Zomato" go to the two POS
     associates, neither holding the same counter as yesterday;
-  - among valid sheets it spreads work evenly and favours whoever has gone
-    longest without a counter (last 14 days). The result is the same every
+  - among valid sheets it favours whoever has gone longest without a counter
+    (last 14 days). The result is the same every
     time for the same choices: nothing is random.
 
   The TL can then drag names as usual; a **rule check** above the board lists

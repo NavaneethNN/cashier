@@ -225,3 +225,75 @@ test("deterministic, and fast enough for a phone", () => {
   run({ date: "x" });
   assert.ok(performance.now() - t < 1500, `${performance.now() - t} ms`);
 });
+
+/* The hand-made sheets (07-12-2026 → 08-12-2026): POS people stay on Pass all day and hold the counters; B&F people do every Beginning and back up at Intervals. */
+test("follows the hand-made sheets: 8 Dec from 7 Dec", () => {
+  const staff = [person("Navaneeth", "TL"), person("Lavanya", "TL"), person("Aron"), person("Sarvesh"), person("Jithendira"), person("John")];
+  const layout = layouts.lobby;
+  const by7: Record<string, string[][]> = {
+    "Morning Show – Beginning": [["Aron"], ["Gunamathi"], ["Jithendira"]],
+    "Morning Show – Interval": [[], ["Gunamathi", "Jithendira"], ["Aron"]],
+    "Noon Show – Beginning & Finishing": [["Aron", "Navaneeth"], ["Gunamathi", "Jithendira"], ["Arisudhan"]],
+    "Noon Show – Interval": [[], ["Gunamathi", "Jithendira", "Arisudhan"], ["Aron", "Navaneeth"]],
+    "Special Show – Beginning": [["Aron", "Navaneeth"], ["Gunamathi", "Jithendira"], ["Arisudhan"]],
+    "Special Show – Interval": [[], ["Gunamathi", "Jithendira", "Arisudhan"], ["Aron", "Navaneeth"]],
+  };
+  const dec7: AllocationData = {
+    ...layout,
+    teams: { lobby: [], lounge: ["Sarvesh", "Lavanya"] },
+    grid: {
+      ...layout.grid,
+      rows: layout.grid.rows.map((r) => {
+        const x = by7[r.label];
+        return x ? { ...r, cells: { bf: r.cells.bf === null ? null : x[0], pass: x[1], backup: x[2] } } : r;
+      }),
+    },
+    duties: [
+      { id: "c1", label: COUNTERS[0], userIds: ["Jithendira"] },
+      { id: "c2", label: COUNTERS[1], userIds: ["Gunamathi"] },
+    ],
+  };
+  const day: Day = {
+    members: staff,
+    shifts: Object.fromEntries(staff.map((s) => [s.id, "MORNING" as Shift])),
+    previous: dec7,
+    areas: { lobby: ["Lavanya", "Aron", "Sarvesh", "Jithendira"], lounge: ["Navaneeth", "John"] },
+  };
+  const d = ok(run(day));
+  const cells = d.grid.rows.slice(0, 6).map((r) => [r.cells.bf ?? "—", r.cells.pass, r.cells.backup]);
+  // Same as the sheet made by hand for 8 Dec (names in each cell in any order).
+  const sort = (x: unknown) => (Array.isArray(x) ? [...x].sort() : x);
+  assert.deepEqual(
+    cells.map((c) => c.map(sort)),
+    [
+      [["Jithendira"], ["Aron"], ["Sarvesh"]],
+      ["—", ["Aron", "Sarvesh"], ["Jithendira", "Lavanya"]],
+      [["Jithendira", "Lavanya"], ["Aron", "Sarvesh"], []],
+      ["—", ["Aron", "Sarvesh"], ["Jithendira", "Lavanya"]],
+      [["Jithendira", "Lavanya"], ["Aron", "Sarvesh"], []],
+      ["—", ["Aron", "Sarvesh"], ["Jithendira", "Lavanya"]],
+    ],
+  );
+  assert.deepEqual(COUNTERS.flatMap((c) => d.duties.find((x) => x.label === c)!.userIds).sort(), ["Aron", "Sarvesh"]);
+  assert.deepEqual(check(day, d).filter((i) => !/^([7-9]|1\d)\./.test(i)), []);
+});
+
+test("one job per person all day: POS on Pass everywhere, B&F people back up at Intervals", () => {
+  const members = lobbyTeam;
+  const shifts = Object.fromEntries(members.map((s) => [s.id, "MORNING" as Shift]));
+  shifts.Navaneeth = "MID";
+  shifts.Arisudhan = "MID";
+  const d = ok(run({ members, shifts }));
+  const rows = d.grid.rows.slice(0, 6);
+  const begin = rows.filter((r) => r.cells.bf !== null);
+  const interval = rows.filter((r) => r.cells.bf === null);
+  const full = begin.filter((r) => r.label !== "Morning Show – Beginning"); // the small first show takes one of each
+  const pos = new Set(full.flatMap((r) => r.cells.pass ?? []));
+  const bf = new Set(full.flatMap((r) => r.cells.bf ?? []));
+  for (const r of full) assert.deepEqual(new Set(r.cells.pass), pos, `${r.label} Pass`);
+  for (const r of interval) {
+    for (const id of pos) if (rowShifts(r).includes(shifts[id])) assert.ok(r.cells.pass!.includes(id), `${id} POS off Pass in ${r.label}`);
+    for (const id of bf) if (rowShifts(r).includes(shifts[id])) assert.ok(r.cells.backup!.includes(id), `${id} B&F not Backup in ${r.label}`);
+  }
+  for (const c of COUNTERS) assert.ok(pos.has(d.duties.find((x) => x.label === c)!.userIds[0]), `${c} not POS`);
+});
