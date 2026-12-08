@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, lt, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { dutyAllocations, staffDayTeams, staffShifts, users } from "@/db/schema";
 import type { AllocationData, StaffMember } from "@/lib/allocation";
-import type { Shift } from "@/lib/shifts";
+import { type RosterEntry, type Shift, WEEK_OFF } from "@/lib/shifts";
 
 export type StoredAllocation = {
   businessDate: string;
@@ -96,10 +96,16 @@ export async function getTeamsOf(userId: string, businessDate: string): Promise<
   return rows.map((r) => r.sectionId);
 }
 
-/** Everyone's shift on a day (set by the admin). */
-export async function getShifts(businessDate: string): Promise<Record<string, Shift>> {
+/** Everyone's roster entry on a day (a shift or week off), set by the admin. */
+export async function getRoster(businessDate: string): Promise<Record<string, RosterEntry>> {
   const rows = await db.select({ userId: staffShifts.userId, shift: staffShifts.shift }).from(staffShifts).where(eq(staffShifts.businessDate, businessDate));
   return Object.fromEntries(rows.map((r) => [r.userId, r.shift]));
+}
+
+/** Everyone's working shift on a day (people on week off are left out). */
+export async function getShifts(businessDate: string): Promise<Record<string, Shift>> {
+  const roster = await getRoster(businessDate);
+  return Object.fromEntries(Object.entries(roster).filter((e): e is [string, Shift] => e[1] !== WEEK_OFF));
 }
 
 /** Names for a set of user ids (also inactive ones, for older allocations and PDFs). */

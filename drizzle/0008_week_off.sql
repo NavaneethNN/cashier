@@ -1,0 +1,1 @@
+ALTER TYPE "public"."shift" ADD VALUE 'WEEK_OFF';

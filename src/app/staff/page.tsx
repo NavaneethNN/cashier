@@ -9,9 +9,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { countersBySection, dutiesOf } from "@/lib/allocation";
 import { getCountingSections, requireStaff } from "@/lib/auth/dal";
 import { dayStatus } from "@/lib/constants";
-import { getDayAllocations, getNames, getShifts, getTeamsOf } from "@/lib/data/allocation";
+import { getDayAllocations, getNames, getRoster, getTeamsOf } from "@/lib/data/allocation";
 import { getSections } from "@/lib/data/sections";
-import { shiftInfo } from "@/lib/shifts";
+import { shiftInfo, WEEK_OFF } from "@/lib/shifts";
 import { getEntrySummaries } from "@/lib/data/stock";
 import { formatDateLong, getBusinessDate } from "@/lib/dates";
 import { ChangePinButton } from "./change-pin";
@@ -33,7 +33,7 @@ async function StaffHome() {
     getCountingSections(session.userId, today),
     getDayAllocations(today),
     getEntrySummaries(today, today),
-    getShifts(today),
+    getRoster(today),
     getTeamsOf(session.userId, today),
     getSections(),
   ]);
@@ -42,7 +42,9 @@ async function StaffHome() {
   const duties = sheets.flatMap((a) => dutiesOf(a.data, session.userId, many ? sheetName(a.sheetId) : undefined));
   const teams = new Map<string, Set<string>>();
   for (const a of sheets) for (const [sid, ids] of countersBySection(a.data)) teams.set(sid, new Set([...(teams.get(sid) ?? []), ...ids]));
-  const shift = shifts[session.userId] ? shiftInfo(shifts[session.userId]) : null;
+  const mine = shifts[session.userId];
+  const weekOff = mine === WEEK_OFF;
+  const shift = mine && mine !== WEEK_OFF ? shiftInfo(mine) : null;
   const mySheets = sheets.filter((a) => myTeams.includes(a.sheetId));
   const mateIds = counting.flatMap((s) => [...(teams.get(s.id) ?? [])]).filter((id) => id !== session.userId);
   const names = await getNames([...new Set(mateIds)]);
@@ -71,7 +73,9 @@ async function StaffHome() {
           </p>
           <p className="mt-2 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm" data-testid="my-shift">
             <CalendarClock className="size-4 text-primary" />
-            {shift ? (
+            {weekOff ? (
+              <span className="font-medium">Week off today</span>
+            ) : shift ? (
               <>
                 {shift.label} shift <span className="text-muted-foreground">· {shift.hours}</span>
               </>

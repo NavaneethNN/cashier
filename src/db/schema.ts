@@ -24,8 +24,8 @@ import {
 /** One admin; TLs allocate duties and count; associates count. */
 export const userRole = pgEnum("user_role", ["ADMIN", "TL", "ASSOCIATE"]);
 
-/** Work shifts, set per day by the admin (duty officer): Morning 9 AM–6 PM, Mid 12 PM–9 PM, Evening 5 PM–3 AM. */
-export const shift = pgEnum("shift", ["MORNING", "MID", "EVENING"]);
+/** The day's roster entry, set by the admin (duty officer): Morning 9 AM–6 PM, Mid 12 PM–9 PM, Evening 5 PM–3 AM, or week off. */
+export const shift = pgEnum("shift", ["MORNING", "MID", "EVENING", "WEEK_OFF"]);
 
 export const countStage = pgEnum("count_stage", ["OPENING", "CLOSING"]);
 

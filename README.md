@@ -29,10 +29,12 @@ Excel exports and audit history.
 - **Daily roster (teams and shifts).** Teams change daily, so the admin, as
   duty officer, sets them per day in **Admin → Daily Roster**: one row per
   person, one tap for the team (**Lobby** / **Gold**) and one for the shift
-  (Morning 9 AM – 6 PM, Mid 12 PM – 9 PM, Evening 5 PM – 3 AM); each tap
-  saves. **Copy previous day** fills everyone not yet set in one tap, so only
-  the people who move need a tap. Totals per team and shift (and *Not set*)
-  filter the list. Associates work in one team a day; when there is no second
+  (Morning 9 AM – 6 PM, Mid 12 PM – 9 PM, Evening 5 PM – 3 AM), or
+  **Week off**, which takes the person out of their team for that day (their
+  home page says *Week off today*); each tap saves. **Copy previous day** fills
+  everyone not yet set in one tap from each person's last working day (a week
+  off is never copied), so only week offs and the people who move need a tap.
+  Totals per team and shift (and *Week off*, *Not set*) filter the list. Associates work in one team a day; when there is no second
   TL, one TL can lead both (a *common TL*).
 - **Daily duty sheets, one per team.** A TL only opens their own team's sheet
   (a common TL gets Lobby / Gold tabs; the admin sees both):
@@ -215,7 +217,7 @@ tests/                     unit tests
 `display_order`, unique per section/product), `stock_entries` (unique per
 section + business date), `stock_entry_items`, `audit_logs`, `count_drafts`
 (live counting), `staff_day_teams` (each person's team(s) per business date), `staff_shifts`
-(each person's shift per business date), `duty_allocations` (one JSON
+(each person's shift or week off per business date), `duty_allocations` (one JSON
 document per business date and team) and `section_assignments` (who may count
 which section on which date, rebuilt from each team's sheet on every save so
 access checks are one indexed lookup),

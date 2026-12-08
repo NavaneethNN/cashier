@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, lt, ne, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { atomic, db } from "@/db";
@@ -9,12 +9,13 @@ import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { teamSections } from "@/lib/allocation";
 import { assertAdmin } from "@/lib/auth/dal";
 import { addDays, getBusinessDate } from "@/lib/dates";
-import { SHIFT_IDS, type Shift } from "@/lib/shifts";
+import { type RosterEntry, SHIFT_IDS, WEEK_OFF } from "@/lib/shifts";
 import { isoDateSchema, uuidSchema } from "@/lib/validation";
 
 /*
  * The daily roster: the admin (duty officer) sets, per day, which team
- * (Lobby / Gold) each person works in and their shift. Each tap saves.
+ * (Lobby / Gold) each person works in and their shift — or marks them on
+ * week off (no team that day). Each tap saves.
  */
 
 /** Same window as the duty sheets. */
@@ -48,9 +49,10 @@ async function staffRole(userId: string): Promise<"TL" | "ASSOCIATE"> {
   return person.role as "TL" | "ASSOCIATE";
 }
 
-const setShiftSchema = z.object({ businessDate: isoDateSchema, userId: uuidSchema, shift: z.enum(SHIFT_IDS as [Shift, ...Shift[]]).nullable() });
+const ENTRIES: [RosterEntry, ...RosterEntry[]] = [WEEK_OFF, ...SHIFT_IDS];
+const setShiftSchema = z.object({ businessDate: isoDateSchema, userId: uuidSchema, shift: z.enum(ENTRIES).nullable() });
 
-/** Sets or clears one person's shift for a day. */
+/** Sets or clears one person's shift for a day, or marks them on week off (which also clears their team). */
 export async function setShift(input: z.input<typeof setShiftSchema>): Promise<ActionResult> {
   return runAction(async () => {
     const session = await assertAdmin();
@@ -69,6 +71,9 @@ export async function setShift(input: z.input<typeof setShiftSchema>): Promise<A
               target: [staffShifts.businessDate, staffShifts.userId],
               set: { shift, updatedBy: session.userId, updatedAt: new Date() },
             }),
+      ...(shift === WEEK_OFF
+        ? [db.delete(staffDayTeams).where(and(eq(staffDayTeams.businessDate, businessDate), eq(staffDayTeams.userId, userId)))]
+        : []),
       auditRoster(session.userId, businessDate),
     ]);
     return { ok: true };
@@ -77,7 +82,7 @@ export async function setShift(input: z.input<typeof setShiftSchema>): Promise<A
 
 const setTeamsSchema = z.object({ businessDate: isoDateSchema, userId: uuidSchema, teams: z.array(uuidSchema).max(4) });
 
-/** Sets one person's team(s) for a day. Associates work in one team; a TL may lead both (a common TL). */
+/** Sets one person's team(s) for a day (which ends a week off). Associates work in one team; a TL may lead both (a common TL). */
 export async function setTeams(input: z.input<typeof setTeamsSchema>): Promise<ActionResult> {
   return runAction(async () => {
     const session = await assertAdmin();
@@ -92,7 +97,14 @@ export async function setTeams(input: z.input<typeof setTeamsSchema>): Promise<A
     if (teams.some((id) => !valid.has(id))) throw new UserError("Unknown team.");
     await atomic([
       db.delete(staffDayTeams).where(and(eq(staffDayTeams.businessDate, businessDate), eq(staffDayTeams.userId, userId))),
-      ...(teams.length ? [db.insert(staffDayTeams).values(teams.map((sectionId) => ({ businessDate, userId, sectionId })))] : []),
+      ...(teams.length
+        ? [
+            db.insert(staffDayTeams).values(teams.map((sectionId) => ({ businessDate, userId, sectionId }))),
+            db
+              .delete(staffShifts)
+              .where(and(eq(staffShifts.businessDate, businessDate), eq(staffShifts.userId, userId), eq(staffShifts.shift, WEEK_OFF))),
+          ]
+        : []),
       auditRoster(session.userId, businessDate),
     ]);
     return { ok: true };
@@ -100,46 +112,62 @@ export async function setTeams(input: z.input<typeof setTeamsSchema>): Promise<A
 }
 
 const copySchema = z.object({ businessDate: isoDateSchema });
+/** How far back "Copy previous day" looks for someone's last working day. */
+const COPY_DAYS = 14;
 
 /**
- * Fills the day from the latest earlier day with a roster: teams and shifts of
- * active staff who have none set yet on this day (anything already set stays).
+ * Fills the day for active staff with nothing set yet: each person gets the
+ * shift and team(s) of their own last working day in the past two weeks.
+ * Week offs are never copied (they move), so someone who was off yesterday
+ * gets the day before. Anything already set on this day stays.
  */
-export async function copyRoster(input: z.input<typeof copySchema>): Promise<ActionResult<{ copied: number; from: string }>> {
+export async function copyRoster(input: z.input<typeof copySchema>): Promise<ActionResult<{ copied: number }>> {
   return runAction(async () => {
     const session = await assertAdmin();
     const parsed = copySchema.safeParse(input);
     if (!parsed.success) throw new UserError("Invalid date.");
     const { businessDate } = parsed.data;
     checkDate(businessDate);
-    const [[lastShift], [lastTeam]] = await Promise.all([
-      db.select({ d: staffShifts.businessDate }).from(staffShifts).where(lt(staffShifts.businessDate, businessDate)).orderBy(desc(staffShifts.businessDate)).limit(1),
-      db.select({ d: staffDayTeams.businessDate }).from(staffDayTeams).where(lt(staffDayTeams.businessDate, businessDate)).orderBy(desc(staffDayTeams.businessDate)).limit(1),
-    ]);
-    const from = [lastShift?.d, lastTeam?.d].filter((d): d is string => Boolean(d)).sort().at(-1);
-    if (!from) throw new UserError("No earlier day has a roster to copy.");
-    const [shifts, teams] = await atomic([
-      db.execute(sql`
-        INSERT INTO ${staffShifts} (business_date, user_id, shift, updated_by)
-        SELECT ${businessDate}::date, s.user_id, s.shift, ${session.userId}::uuid
-        FROM ${staffShifts} s JOIN ${users} u ON u.id = s.user_id AND u.is_active
-        WHERE s.business_date = ${from}
-        ON CONFLICT (business_date, user_id) DO NOTHING
-        RETURNING user_id
-      `),
-      db.execute(sql`
+    const since = addDays(businessDate, -COPY_DAYS);
+    // One statement (one snapshot): for each active person with nothing on this day, find their
+    // last working day (a team or a shift, not a week off) and copy that day's team(s) and shift.
+    const result = await db.execute(sql`
+      WITH src AS (
+        SELECT u.id AS user_id, (
+          SELECT max(d.day) FROM (
+            SELECT business_date AS day FROM ${staffDayTeams} WHERE user_id = u.id
+            UNION SELECT business_date FROM ${staffShifts} WHERE user_id = u.id AND shift <> 'WEEK_OFF'
+          ) d
+          WHERE d.day < ${businessDate} AND d.day >= ${since}
+            AND NOT EXISTS (SELECT 1 FROM ${staffShifts} o WHERE o.user_id = u.id AND o.business_date = d.day AND o.shift = 'WEEK_OFF')
+        ) AS day
+        FROM ${users} u
+        WHERE u.is_active AND u.role <> 'ADMIN'
+          AND NOT EXISTS (SELECT 1 FROM ${staffShifts} x WHERE x.business_date = ${businessDate} AND x.user_id = u.id)
+          AND NOT EXISTS (SELECT 1 FROM ${staffDayTeams} x WHERE x.business_date = ${businessDate} AND x.user_id = u.id)
+      ),
+      teams AS (
         INSERT INTO ${staffDayTeams} (business_date, user_id, section_id)
         SELECT ${businessDate}::date, t.user_id, t.section_id
-        FROM ${staffDayTeams} t JOIN ${users} u ON u.id = t.user_id AND u.is_active
-        WHERE t.business_date = ${from}
-          AND NOT EXISTS (SELECT 1 FROM ${staffDayTeams} x WHERE x.business_date = ${businessDate} AND x.user_id = t.user_id)
+        FROM ${staffDayTeams} t JOIN src ON src.user_id = t.user_id AND t.business_date = src.day
         ON CONFLICT DO NOTHING
         RETURNING user_id
-      `),
-      auditRoster(session.userId, businessDate),
-    ]);
-    const people = new Set([...((shifts as { rows?: { user_id: string }[] }).rows ?? []), ...((teams as { rows?: { user_id: string }[] }).rows ?? [])].map((r) => r.user_id));
+      ),
+      shifts AS (
+        INSERT INTO ${staffShifts} (business_date, user_id, shift, updated_by)
+        SELECT ${businessDate}::date, s.user_id, s.shift, ${session.userId}::uuid
+        FROM ${staffShifts} s JOIN src ON src.user_id = s.user_id AND s.business_date = src.day
+        ON CONFLICT DO NOTHING
+        RETURNING user_id
+      )
+      SELECT user_id FROM teams UNION SELECT user_id FROM shifts
+    `);
+    await auditRoster(session.userId, businessDate);
+    const people = new Set(result.rows.map((r) => String(r.user_id)));
+    if (people.size === 0) {
+      throw new UserError(`Nothing to copy: everyone already has an entry, or no one worked in the last ${COPY_DAYS} days.`);
+    }
     refresh();
-    return { ok: true, data: { copied: people.size, from } };
+    return { ok: true, data: { copied: people.size } };
   });
 }

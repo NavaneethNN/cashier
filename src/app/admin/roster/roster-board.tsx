@@ -9,8 +9,8 @@ import { copyRoster, setShift, setTeams } from "@/actions/roster";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { StaffMember } from "@/lib/allocation";
-import { addDays, formatDate, formatDateLong } from "@/lib/dates";
-import { type Shift, SHIFTS } from "@/lib/shifts";
+import { addDays, formatDateLong } from "@/lib/dates";
+import { type RosterEntry, SHIFTS, WEEK_OFF } from "@/lib/shifts";
 
 type Props = {
   today: string;
@@ -20,7 +20,7 @@ type Props = {
   teams: { id: string; name: string }[];
   staff: StaffMember[];
   initialTeams: Record<string, string[]>;
-  initialShifts: Record<string, Shift>;
+  initialShifts: Record<string, RosterEntry>;
 };
 
 type Filter = "all" | "unset" | string;
@@ -29,7 +29,7 @@ type Filter = "all" | "unset" | string;
 export function RosterBoard({ today, date, minDate, maxDate, teams, staff, initialTeams, initialShifts }: Props) {
   const router = useRouter();
   const [teamOf, setTeamOf] = useState<Record<string, string[]>>(initialTeams);
-  const [shiftOf, setShiftOf] = useState<Record<string, Shift | undefined>>(initialShifts);
+  const [shiftOf, setShiftOf] = useState<Record<string, RosterEntry | undefined>>(initialShifts);
   // Fresh data from the server (e.g. after Copy previous day) replaces what is shown.
   const [seen, setSeen] = useState({ initialTeams, initialShifts });
   if (seen.initialTeams !== initialTeams || seen.initialShifts !== initialShifts) {
@@ -69,35 +69,54 @@ export function RosterBoard({ today, date, minDate, maxDate, teams, staff, initi
   }
   const tapTeam = (p: StaffMember, teamId: string) => {
     const before = teamOf[p.id] ?? [];
+    const beforeShift = shiftOf[p.id];
     const on = before.includes(teamId);
     // Associates work in one team (tap switches); a TL may lead both (tap toggles).
     const next = p.role === "TL" ? (on ? before.filter((t) => t !== teamId) : [...before, teamId]) : on ? [] : [teamId];
+    // Choosing a team ends a week off.
+    const endsOff = next.length > 0 && beforeShift === WEEK_OFF;
     void save(
       p.id,
-      () => setTeamOf((t) => ({ ...t, [p.id]: next })),
-      () => setTeamOf((t) => ({ ...t, [p.id]: before })),
+      () => {
+        setTeamOf((t) => ({ ...t, [p.id]: next }));
+        if (endsOff) setShiftOf((s) => ({ ...s, [p.id]: undefined }));
+      },
+      () => {
+        setTeamOf((t) => ({ ...t, [p.id]: before }));
+        if (endsOff) setShiftOf((s) => ({ ...s, [p.id]: beforeShift }));
+      },
       () => setTeams({ businessDate: date, userId: p.id, teams: next }),
     );
   };
-  const tapShift = (p: StaffMember, shift: Shift) => {
+  const tapShift = (p: StaffMember, shift: RosterEntry) => {
     const before = shiftOf[p.id];
+    const beforeTeams = teamOf[p.id] ?? [];
     const next = before === shift ? null : shift;
+    // Week off clears the day's team.
+    const clearsTeams = next === WEEK_OFF && beforeTeams.length > 0;
     void save(
       p.id,
-      () => setShiftOf((s) => ({ ...s, [p.id]: next ?? undefined })),
-      () => setShiftOf((s) => ({ ...s, [p.id]: before })),
+      () => {
+        setShiftOf((s) => ({ ...s, [p.id]: next ?? undefined }));
+        if (clearsTeams) setTeamOf((t) => ({ ...t, [p.id]: [] }));
+      },
+      () => {
+        setShiftOf((s) => ({ ...s, [p.id]: before }));
+        if (clearsTeams) setTeamOf((t) => ({ ...t, [p.id]: beforeTeams }));
+      },
       () => setShift({ businessDate: date, userId: p.id, shift: next }),
     );
   };
 
-  const unset = (p: StaffMember) => !(teamOf[p.id]?.length && shiftOf[p.id]);
+  const off = (p: StaffMember) => shiftOf[p.id] === WEEK_OFF;
+  const unset = (p: StaffMember) => !off(p) && !(teamOf[p.id]?.length && shiftOf[p.id]);
   const unsetCount = staff.filter(unset).length;
   const emptyDay = staff.every((p) => !teamOf[p.id]?.length && !shiftOf[p.id]);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     return staff
       .filter((p) => !q || p.fullName.toLowerCase().includes(q) || p.code.includes(q))
-      .filter((p) => (filter === "all" ? true : filter === "unset" ? unset(p) : (teamOf[p.id] ?? []).includes(filter)))
+      .filter((p) => (filter === "all" ? true : filter === "unset" ? unset(p) : filter === WEEK_OFF ? off(p) : (teamOf[p.id] ?? []).includes(filter)))
       .sort((a, b) => (a.role === b.role ? a.fullName.localeCompare(b.fullName) : a.role === "TL" ? -1 : 1));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `unset` reads teamOf/shiftOf
   }, [staff, query, filter, teamOf, shiftOf]);
@@ -107,8 +126,8 @@ export function RosterBoard({ today, date, minDate, maxDate, teams, staff, initi
       const result = await copyRoster({ businessDate: date }).catch(() => null);
       if (!result) return void toast.error("Could not reach the server. Try again.");
       if (!result.ok) return void toast.error(result.error);
-      const { copied, from } = result.data!;
-      toast.success(copied ? `Copied ${copied} ${copied === 1 ? "person" : "people"} from ${formatDate(from)}.` : `Everyone already had a team and shift.`);
+      const { copied } = result.data!;
+      toast.success(`Filled ${copied} ${copied === 1 ? "person" : "people"} from their last working day. Mark today's week offs.`);
       router.refresh();
     });
 
@@ -147,7 +166,8 @@ export function RosterBoard({ today, date, minDate, maxDate, teams, staff, initi
 
       {emptyDay && staff.length > 0 && (
         <p className="rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-sm">
-          Nothing set for this day yet. <b>Copy previous day</b> fills everyone in one tap — then change only who moves.
+          Nothing set for this day yet. <b>Copy previous day</b> fills everyone in one tap (each person&apos;s last working day) — then mark
+          week offs and change only who moves.
         </p>
       )}
 
@@ -160,6 +180,7 @@ export function RosterBoard({ today, date, minDate, maxDate, teams, staff, initi
             const by = SHIFTS.map((s) => `${s.short} ${people.filter((p) => shiftOf[p.id] === s.id).length}`).join(" · ");
             return { key: t.id, label: `${t.name} · ${people.length} (${by})` };
           }),
+          { key: WEEK_OFF, label: `Week off · ${staff.filter(off).length}` },
           { key: "unset", label: `Not set · ${unsetCount}` },
         ].map((f) => (
           <button
@@ -188,7 +209,7 @@ export function RosterBoard({ today, date, minDate, maxDate, teams, staff, initi
       ) : (
         <ul className="divide-y rounded-2xl border bg-card">
           {shown.map((p) => (
-            <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5 sm:px-4">
+            <li key={p.id} className={cn("flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5 sm:px-4", off(p) && "bg-destructive/5")}>
               <span className="flex min-w-0 flex-1 basis-40 items-center gap-1.5 font-medium">
                 <span className="truncate">{p.fullName}</span>
                 {p.role === "TL" && <span className="rounded bg-primary/20 px-1 text-[10px] font-bold text-primary">TL</span>}
@@ -204,7 +225,11 @@ export function RosterBoard({ today, date, minDate, maxDate, teams, staff, initi
                       role={p.role === "TL" ? "checkbox" : "radio"}
                       aria-checked={on}
                       onClick={() => tapTeam(p, t.id)}
-                      className={cn("h-9 min-w-16 rounded-lg border px-3 text-sm", on ? "border-sky-500 bg-sky-500/20 text-sky-300" : "text-muted-foreground hover:bg-muted")}
+                      className={cn(
+                        "h-9 min-w-16 rounded-lg border px-3 text-sm",
+                        on ? "border-sky-500 bg-sky-500/20 text-sky-300" : "text-muted-foreground hover:bg-muted",
+                        off(p) && "opacity-40",
+                      )}
                     >
                       {t.name}
                     </button>
@@ -228,13 +253,28 @@ export function RosterBoard({ today, date, minDate, maxDate, teams, staff, initi
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={off(p)}
+                  onClick={() => tapShift(p, WEEK_OFF)}
+                  className={cn(
+                    "h-9 rounded-lg border px-3 text-sm",
+                    off(p) ? "border-destructive bg-destructive/20 text-destructive" : "text-muted-foreground hover:bg-muted",
+                  )}
+                >
+                  Week off
+                </button>
               </div>
             </li>
           ))}
           {shown.length === 0 && <li className="p-6 text-center text-sm text-muted-foreground">No one here.</li>}
         </ul>
       )}
-      <p className="text-xs text-muted-foreground">A TL can be in both teams (a common TL) when there is no second TL. Tap a selected option again to clear it.</p>
+      <p className="text-xs text-muted-foreground">
+        A TL can be in both teams (a common TL) when there is no second TL. Week off takes the person out of their team for the day. Tap a
+        selected option again to clear it.
+      </p>
     </div>
   );
 }
