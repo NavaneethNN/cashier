@@ -15,7 +15,12 @@ export const staffNameSchema = cleanText(STAFF_NAME_MAX, "Staff name").pipe(
 );
 
 export const productNameSchema = cleanText(PRODUCT_NAME_MAX, "Product name");
-export const unitSchema = cleanText(UNIT_MAX, "Unit");
+/** Optional: an empty unit is stored as "" and simply not shown. */
+export const unitSchema = z
+  .string()
+  .default("")
+  .transform((v) => v.replace(/\s+/g, " ").trim())
+  .pipe(z.string().max(UNIT_MAX, `Unit must be at most ${UNIT_MAX} characters`));
 export const sectionNameSchema = cleanText(SECTION_NAME_MAX, "Section name");
 export const reasonSchema = cleanText(REASON_MAX, "Reason");
 

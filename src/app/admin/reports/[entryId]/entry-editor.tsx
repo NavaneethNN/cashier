@@ -70,7 +70,7 @@ export function EntryEditor({ entry }: { entry: EntryView }) {
                 <td className="px-4 py-2.5 text-muted-foreground tabular-nums">{i + 1}</td>
                 <td className="px-4 py-2.5">
                   <span className="font-medium">{item.productName}</span>{" "}
-                  <span className="text-xs text-muted-foreground">({item.unit})</span>
+                  {item.unit && <span className="text-xs text-muted-foreground">({item.unit})</span>}
                 </td>
                 <td className="px-4 py-2.5 text-right tabular-nums">
                   {formatQuantity(item.opening)}
@@ -195,7 +195,7 @@ function Editor({ entry, onDone }: { entry: EntryView; onDone: () => void }) {
                 <tr key={item.id} className={cn(rowError && "bg-destructive/5")}>
                   <td className="px-3 py-2">
                     <span className="font-medium">{item.productName}</span>{" "}
-                    <span className="text-xs text-muted-foreground">({item.unit})</span>
+                    {item.unit && <span className="text-xs text-muted-foreground">({item.unit})</span>}
                     {rowError && <span className="block text-xs text-destructive">{rowError}</span>}
                   </td>
                   <td className="px-3 py-2">

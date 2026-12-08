@@ -51,7 +51,7 @@ export function CatalogTable({ products, sections, units }: { products: ProductR
             {visible.map((p) => (
               <tr key={p.id} className={p.isActive ? undefined : "text-muted-foreground"}>
                 <td className="px-4 py-2.5 font-medium">{p.productName}</td>
-                <td className="px-4 py-2.5">{p.unit}</td>
+                <td className="px-4 py-2.5">{p.unit || <span className="text-muted-foreground">—</span>}</td>
                 <td className="px-4 py-2.5">
                   <div className="flex flex-wrap gap-1">
                     {p.sectionIds.length === 0 ? (

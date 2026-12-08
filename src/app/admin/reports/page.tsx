@@ -179,7 +179,7 @@ function ProductTable({ name, entry }: { name: string; entry?: Entry }) {
             {entry.items.map((i) => (
               <tr key={i.id}>
                 <td className="px-4 py-2">
-                  {i.productName} <span className="text-xs text-muted-foreground">({i.unit})</span>
+                  {i.productName} {i.unit && <span className="text-xs text-muted-foreground">({i.unit})</span>}
                 </td>
                 <td className="px-4 py-2 text-right tabular-nums">
                   {formatQuantity(i.opening)}

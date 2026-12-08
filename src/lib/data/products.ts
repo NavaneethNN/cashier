@@ -67,7 +67,7 @@ export async function getAllProducts(): Promise<ProductWithSections[]> {
 export async function getUnits(): Promise<string[]> {
   const rows = await db.selectDistinct({ unit: products.unit }).from(products);
   const seen = new Set<string>(DEFAULT_UNITS);
-  const custom = rows.map((r) => r.unit).filter((u) => !seen.has(u)).sort();
+  const custom = rows.map((r) => r.unit).filter((u) => u && !seen.has(u)).sort();
   return [...DEFAULT_UNITS, ...custom];
 }
 

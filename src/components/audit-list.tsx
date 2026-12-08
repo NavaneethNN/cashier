@@ -44,9 +44,9 @@ function summarize(row: AuditRow): string {
   const o = (row.oldValue ?? {}) as Json & Record<string, unknown>
   switch (row.action) {
     case "PRODUCT_CREATED":
-      return `${n.productName} (${n.unit})`
+      return withUnit(n)
     case "PRODUCT_UPDATED":
-      return `${o.productName} (${o.unit}) → ${n.productName} (${n.unit})`
+      return `${withUnit(o)} → ${withUnit(n)}`
     case "PRODUCT_ACTIVATED":
     case "PRODUCT_DEACTIVATED":
       return String(n.product ?? "")
@@ -131,4 +131,8 @@ export function AuditList({ rows, empty = "No entries." }: { rows: AuditRow[]; e
       })}
     </ol>
   )
+}
+
+function withUnit(v: Record<string, unknown>): string {
+  return v.unit ? `${v.productName} (${v.unit})` : String(v.productName)
 }

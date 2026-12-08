@@ -81,7 +81,7 @@ function ProductForm({ onOpenChange, sections, units, defaultSectionIds = [], pr
         />
       </Field>
 
-      <Field label="Unit of measurement" htmlFor={`${id}-unit`} error={errors.unit} hint="Pick a unit or type a new one.">
+      <Field label="Unit of measurement (optional)" htmlFor={`${id}-unit`} error={errors.unit} hint="Leave empty if there is no unit.">
         <Input
           id={`${id}-unit`}
           list={`${id}-units`}
@@ -89,7 +89,6 @@ function ProductForm({ onOpenChange, sections, units, defaultSectionIds = [], pr
           onChange={(e) => setUnit(e.target.value)}
           maxLength={UNIT_MAX}
           placeholder="e.g. Bottles"
-          required
           className="h-10"
         />
         <datalist id={`${id}-units`}>
@@ -212,8 +211,7 @@ function AssignForm({ onOpenChange, section, candidates }: AssignProps) {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{p.productName}</span>
                     <span className="block text-xs text-muted-foreground">
-                      {p.unit}
-                      {!p.isActive && " · inactive"}
+                      {[p.unit, !p.isActive && "inactive"].filter(Boolean).join(" · ")}
                     </span>
                   </span>
                 </label>

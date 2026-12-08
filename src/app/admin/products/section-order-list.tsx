@@ -196,8 +196,7 @@ function SortableRow({
           {item.productName}
         </p>
         <p className="text-xs text-muted-foreground">
-          {item.unit}
-          {!item.productActive && " · inactive (hidden from staff)"}
+          {[item.unit, !item.productActive && "inactive (hidden from staff)"].filter(Boolean).join(" · ")}
         </p>
       </div>
       <div className="flex shrink-0 items-center">
