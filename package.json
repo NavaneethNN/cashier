@@ -12,6 +12,7 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts",
     "db:seed:vista": "tsx scripts/seed-vista-products.ts",
+    "db:vista-only": "tsx scripts/remove-non-vista-products.ts",
     "db:studio": "drizzle-kit studio",
     "test": "tsx --test \"tests/**/*.test.ts\""
   },

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { CalendarClock, ChevronRight, ClipboardList, Info } from "lucide-react";
+import { CalendarClock, ChevronRight, ClipboardList, Info, FlaskConical } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { LogoutButton } from "@/components/logout-button";
 import { StatusBadge } from "@/components/status-badge";
@@ -152,6 +152,29 @@ async function StaffHome() {
               })}
             </ul>
           )}
+        </section>
+
+        <section className="space-y-2" data-testid="practice">
+          <h2 className="text-sm font-medium text-muted-foreground">Practice counting</h2>
+          <div className="rounded-2xl border bg-card p-4">
+            <p className="flex items-start gap-2 text-sm text-muted-foreground">
+              <FlaskConical className="mt-0.5 size-4 shrink-0 text-warning" />
+              Try a count exactly like the real one. Practice counts stay on your phone and are never sent to the admin.
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {sections
+                .filter((s) => s.isActive)
+                .map((s) => (
+                  <Link
+                    key={s.id}
+                    href={`/staff/practice/${s.slug}`}
+                    className="flex h-11 items-center justify-center rounded-xl border bg-background text-sm font-medium transition-colors hover:bg-muted"
+                  >
+                    {s.name}
+                  </Link>
+                ))}
+            </div>
+          </div>
         </section>
 
         {duties.length > 0 && (

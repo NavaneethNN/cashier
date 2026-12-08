@@ -16,6 +16,7 @@ import { editCounts } from "@/actions/stock";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAction } from "@/hooks/use-action";
+import { usePractice } from "./practice-context";
 import {
   available,
   formatQuantity,
@@ -91,7 +92,8 @@ function EditForm({
   const [closing, setClosing] = useState(() =>
     Object.fromEntries(rows.map((r) => [r.productId, fmt(r.closing)])),
   );
-  const action = useAction(editCounts);
+  const practice = usePractice();
+  const action = useAction(practice?.edit ?? editCounts);
   const coarse = useCoarsePointer();
 
   // Someone else saved edits on another phone while this form was open:

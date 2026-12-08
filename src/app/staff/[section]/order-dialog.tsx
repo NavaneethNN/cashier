@@ -39,6 +39,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useAction } from "@/hooks/use-action";
+import { usePractice } from "./practice-context";
 import { restrictToVerticalAxis } from "@/lib/dnd-modifiers";
 
 type Item = { productId: string; productName: string; unit: string };
@@ -87,7 +88,8 @@ function OrderEditor({
   onClose: () => void;
 }) {
   const [order, setOrder] = useState(items);
-  const save = useAction(saveCountOrder);
+  const practice = usePractice();
+  const save = useAction(practice?.saveOrder ?? saveCountOrder);
   const dirty = order.some((item, i) => item.productId !== items[i]?.productId);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),

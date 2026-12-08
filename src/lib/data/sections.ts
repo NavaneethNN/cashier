@@ -1,5 +1,6 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { sections } from "@/db/schema";
 import { SECTION_SLUG_ORDER } from "@/lib/constants";
@@ -26,4 +27,10 @@ export async function getSections(): Promise<SectionInfo[]> {
 
 export async function getSectionBySlug(slug: string): Promise<SectionInfo | undefined> {
   return (await getSections()).find((s) => s.slug === slug);
+}
+
+/** A section's staff-chosen counting order (product ids). */
+export async function getCountOrder(sectionId: string): Promise<string[]> {
+  const [row] = await db.select({ countOrder: sections.countOrder }).from(sections).where(eq(sections.id, sectionId));
+  return row?.countOrder ?? [];
 }

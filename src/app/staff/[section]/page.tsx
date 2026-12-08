@@ -4,15 +4,15 @@ import Link from "next/link";
 import { ArrowRight, ChevronLeft, Lock, PackageX } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { LogoutButton } from "@/components/logout-button";
-import { StatusBadge, StepPill } from "@/components/status-badge";
+import { StatusBadge } from "@/components/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireCounter } from "@/lib/auth/dal";
 import { dayStatus } from "@/lib/constants";
 import { getLiveState } from "@/lib/data/live";
 import { getCountableProducts } from "@/lib/data/products";
-import { getEntry, type Entry } from "@/lib/data/stock";
+import { getEntry } from "@/lib/data/stock";
 import { formatDateLong, formatTime, getBusinessDate } from "@/lib/dates";
-import { formatQuantity, reductionOf } from "@/lib/quantity";
+import { CompletedSummary, StepInfo } from "./count-parts";
 import { CountForm } from "./count-form";
 import { EditableCounts, type EditRow } from "./edit-counts";
 import { LiveCounted, LiveProvider, LivePeople } from "./live-provider";
@@ -214,7 +214,7 @@ async function StaffDashboard({
               prompt="Today's counts are submitted. You can still edit them until the administrator closes today's stock."
               buttonLabel="Edit counts"
             >
-              <CompletedSummary entry={entry!} />
+              <CompletedSummary items={entry!.items} />
             </EditableCounts>
           )}
 
@@ -232,7 +232,7 @@ async function StaffDashboard({
                   </p>
                 </div>
               </div>
-              <CompletedSummary entry={entry} />
+              <CompletedSummary items={entry.items} />
             </section>
           )}
         </main>
@@ -262,28 +262,6 @@ function StageSwitch({ slug, opening }: { slug: string; opening: boolean }) {
   );
 }
 
-function StepInfo({
-  label,
-  done,
-  pill,
-  detail,
-}: {
-  label: string;
-  done: boolean;
-  pill: string;
-  detail: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-2 rounded-xl border bg-background/40 px-3 py-2.5">
-      <div className="min-w-0">
-        <p className="text-sm font-medium">{label}</p>
-        <p className="truncate text-xs text-muted-foreground">{detail}</p>
-      </div>
-      <StepPill done={done} label={pill} />
-    </div>
-  );
-}
-
 function EmptyProducts() {
   return (
     <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-10 text-center">
@@ -292,50 +270,6 @@ function EmptyProducts() {
       <p className="text-sm text-muted-foreground">
         Ask the administrator to add products to this section.
       </p>
-    </div>
-  );
-}
-
-function CompletedSummary({ entry }: { entry: Entry }) {
-  return (
-    <div className="overflow-hidden rounded-2xl border bg-card">
-      <table className="w-full text-sm">
-        <thead className="bg-muted/50 text-xs text-muted-foreground">
-          <tr>
-            <th className="px-3 py-2.5 text-left font-medium">Product</th>
-            <th className="px-3 py-2.5 text-right font-medium">Opening</th>
-            <th className="px-3 py-2.5 text-right font-medium">Closing</th>
-            <th className="px-3 py-2.5 text-right font-medium">
-              Sale / Reduction
-            </th>
-          </tr>
-        </thead>
-        <tbody className="divide-y">
-          {entry.items.map((item) => (
-            <tr key={item.id}>
-              <td className="px-3 py-2.5">
-                <p className="font-medium">{item.productName}</p>
-                <p className="text-xs text-muted-foreground">{item.unit}</p>
-              </td>
-              <td className="px-3 py-2.5 text-right tabular-nums">
-                {item.opening === null ? "—" : formatQuantity(item.opening)}
-                {item.adjustment !== 0 && (
-                  <span className="block text-xs text-muted-foreground">
-                    {item.adjustment > 0 ? "+" : ""}
-                    {formatQuantity(item.adjustment)} adj.
-                  </span>
-                )}
-              </td>
-              <td className="px-3 py-2.5 text-right tabular-nums">
-                {formatQuantity(item.closing)}
-              </td>
-              <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-primary">
-                {formatQuantity(reductionOf(item.opening, item.closing, item.adjustment))}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   );
 }

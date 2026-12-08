@@ -42,7 +42,7 @@ const RECENT_MS = 90_000;
 
 type Meta = { countedBy: string | null; claimedBy: string | null };
 
-type LiveApi = {
+export type LiveApi = {
   stage: LiveStage | null;
   online: boolean;
   values: Record<string, string>;
@@ -56,7 +56,7 @@ type LiveApi = {
   activeNames: string[];
 };
 
-const LiveContext = createContext<LiveApi | null>(null);
+export const LiveContext = createContext<LiveApi | null>(null);
 
 export function useLive(): LiveApi {
   const api = useContext(LiveContext);

@@ -33,6 +33,7 @@ import {
 import { AutoCount } from "./auto-count";
 import { useLive } from "./live-provider";
 import { OrderDialog } from "./order-dialog";
+import { usePractice } from "./practice-context";
 
 export type CountMode = "opening" | "closing";
 
@@ -117,8 +118,9 @@ function CountFormInner({
   restore,
 }: Props & { restore: boolean }) {
   const live = useLive();
+  const practice = usePractice();
   const values = live.values;
-  const draftKey = `kgc:me:${sectionSlug}:${businessDate}:${mode}`;
+  const draftKey = `kgc:${practice ? "practice:" : ""}me:${sectionSlug}:${businessDate}:${mode}`;
   const [draft, setDraft] = useState<Draft>(() => {
     if (restore) {
       try {
@@ -143,7 +145,15 @@ function CountFormInner({
   const [clientErrors, setClientErrors] = useState<Record<string, string>>({});
   const [confirming, setConfirming] = useState(false);
   const [ordering, setOrdering] = useState(false);
-  const action = useAction(mode === "opening" ? submitOpening : submitClosing);
+  const action = useAction(
+    practice
+      ? mode === "opening"
+        ? practice.submitOpening
+        : practice.submitClosing
+      : mode === "opening"
+        ? submitOpening
+        : submitClosing,
+  );
   const errors = { ...action.fieldErrors, ...clientErrors };
 
   const autoRows = useMemo(
