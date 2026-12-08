@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
   const teams = teamSections(sections);
   const team = teams.find((t) => t.section.slug === request.nextUrl.searchParams.get("team")) ?? teams[0];
   if (!team) return new Response("No team", { status: 404 });
-  if (!(await canEditSheet(session, team.section.id))) return new Response("Forbidden", { status: 403 });
+  if (!(await canEditSheet(session, team.section.id, date))) return new Response("Forbidden", { status: 403 });
   const [allocation, shifts] = await Promise.all([getAllocation(date, team.section.id), getShifts(date)]);
   if (!allocation) return new Response("No allocation for this date", { status: 404 });
 

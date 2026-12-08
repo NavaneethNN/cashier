@@ -29,7 +29,7 @@ const LABELS: Record<string, string> = {
   PIN_RESET: "PIN reset",
   PIN_CHANGED: "PIN changed",
   ALLOCATION_UPDATED: "Duty allocation",
-  SHIFTS_UPDATED: "Shifts",
+  SHIFTS_UPDATED: "Daily roster",
 }
 
 export function auditLabel(action: string): string {

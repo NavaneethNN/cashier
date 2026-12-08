@@ -26,12 +26,14 @@ Excel exports and audit history.
   product records who counted it; anyone can submit once everything is
   counted, and the other devices move on automatically. Edits made on another
   phone while you edit are merged in, keeping your own changes.
-- **Teams and shifts.** The admin puts every TL and associate in a team —
-  **Lobby** or **Gold** (Admin → Staff). Associates belong to one team; when
-  there is no second TL, one TL can lead both (a *common TL*). The admin, as
-  duty officer, also sets each person's shift per day in **Admin → Shifts**:
-  Morning 9 AM – 6 PM, Mid 12 PM – 9 PM, Evening 5 PM – 3 AM (*Copy previous
-  day* fills a new day).
+- **Daily roster (teams and shifts).** Teams change daily, so the admin, as
+  duty officer, sets them per day in **Admin → Daily Roster**: one row per
+  person, one tap for the team (**Lobby** / **Gold**) and one for the shift
+  (Morning 9 AM – 6 PM, Mid 12 PM – 9 PM, Evening 5 PM – 3 AM); each tap
+  saves. **Copy previous day** fills everyone not yet set in one tap, so only
+  the people who move need a tap. Totals per team and shift (and *Not set*)
+  filter the list. Associates work in one team a day; when there is no second
+  TL, one TL can lead both (a *common TL*).
 - **Daily duty sheets, one per team.** A TL only opens their own team's sheet
   (a common TL gets Lobby / Gold tabs; the admin sees both):
   - **Lobby sheet** — the Lobby show/slot table, the **Lounge**, and the
@@ -104,8 +106,8 @@ digit signs in); the admin taps **Admin sign-in** for username and password.
 
 | Role      | Can                                           | Lands on  |
 | --------- | --------------------------------------------- | --------- |
-| Admin     | Admin area, staff and teams, shifts, every team's duty sheet | `/admin`  |
-| TL        | Their own team's duty sheet, counting allocated sections     | `/staff`  |
+| Admin     | Admin area, staff, daily roster, every team's duty sheet     | `/admin`  |
+| TL        | Their team's duty sheet for the day, counting allocated sections | `/staff`  |
 | Associate | Counting allocated sections                   | `/staff`  |
 
 `/staff` shows the person's team and shift for today, today's sections (with
@@ -194,12 +196,12 @@ src/
   lib/shifts.ts            Morning / Mid / Evening shifts
   lib/allocation-pdf.ts    pdf-lib duty sheet
   actions/                 server actions (auth, stock, admin-stock, products, settings,
-                           staff, shifts, allocation)
+                           staff, roster, allocation)
   app/login                Staff ID + PIN keypad, admin sign-in
   app/staff                staff home: shift, today's sections and duties
   app/staff/[section]      one reusable counting page for all four sections
   app/allocation           drag-and-drop board, one sheet per team (admin and the team's TLs)
-  app/admin/*              dashboard, shifts, staff, products, sections, reports, activity, audit, settings
+  app/admin/*              dashboard, daily roster, staff, products, sections, reports, activity, audit, settings
   app/api/admin/export     Excel download (admin only)
   app/api/allocation/pdf   a team's duty sheet PDF (admin and the team's TLs)
 drizzle/                   SQL migrations
@@ -212,7 +214,7 @@ tests/                     unit tests
 `users`, `sections`, `products`, `section_products` (per-section
 `display_order`, unique per section/product), `stock_entries` (unique per
 section + business date), `stock_entry_items`, `audit_logs`, `count_drafts`
-(live counting), `staff_teams` (Lobby / Gold membership), `staff_shifts`
+(live counting), `staff_day_teams` (each person's team(s) per business date), `staff_shifts`
 (each person's shift per business date), `duty_allocations` (one JSON
 document per business date and team) and `section_assignments` (who may count
 which section on which date, rebuilt from each team's sheet on every save so

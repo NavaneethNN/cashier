@@ -247,13 +247,15 @@ export const countDrafts = pgTable(
 /* ------------------------------------------------------------------ */
 
 /**
- * Which duty team(s) — Lobby and/or Gold — a TL or associate belongs to, set
- * by the admin. A TL may lead both teams (a common TL) when there is no
- * second TL. A TL allocates only the sheets of their own team(s).
+ * Which duty team(s) — Lobby and/or Gold — a TL or associate works in on a
+ * day, set by the admin on the daily roster. A TL may lead both teams (a
+ * common TL) when there is no second TL. A TL allocates only the sheets of
+ * their own team(s) that day.
  */
-export const staffTeams = pgTable(
-  "staff_teams",
+export const staffDayTeams = pgTable(
+  "staff_day_teams",
   {
+    businessDate: date("business_date", { mode: "string" }).notNull(),
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
@@ -261,7 +263,10 @@ export const staffTeams = pgTable(
       .notNull()
       .references(() => sections.id, { onDelete: "cascade" }),
   },
-  (t) => [primaryKey({ columns: [t.userId, t.sectionId] }), index("staff_teams_section_idx").on(t.sectionId)],
+  (t) => [
+    primaryKey({ columns: [t.businessDate, t.userId, t.sectionId] }),
+    index("staff_day_teams_date_section_idx").on(t.businessDate, t.sectionId),
+  ],
 );
 
 /** Each person's shift on a day, set by the admin (duty officer). */

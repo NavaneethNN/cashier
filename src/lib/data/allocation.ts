@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, lt, ne } from "drizzle-orm";
 import { db } from "@/db";
-import { dutyAllocations, staffShifts, staffTeams, users } from "@/db/schema";
+import { dutyAllocations, staffDayTeams, staffShifts, users } from "@/db/schema";
 import type { AllocationData, StaffMember } from "@/lib/allocation";
 import type { Shift } from "@/lib/shifts";
 
@@ -76,17 +76,23 @@ export async function getActiveStaff(): Promise<StaffMember[]> {
   return rows as StaffMember[];
 }
 
-/** Team section ids of every TL and associate (Lobby and/or Gold). */
-export async function getStaffTeams(): Promise<Map<string, string[]>> {
-  const rows = await db.select({ userId: staffTeams.userId, sectionId: staffTeams.sectionId }).from(staffTeams);
+/** Team section ids (Lobby and/or Gold) of everyone on a day, from the daily roster. */
+export async function getStaffTeams(businessDate: string): Promise<Map<string, string[]>> {
+  const rows = await db
+    .select({ userId: staffDayTeams.userId, sectionId: staffDayTeams.sectionId })
+    .from(staffDayTeams)
+    .where(eq(staffDayTeams.businessDate, businessDate));
   const map = new Map<string, string[]>();
   for (const r of rows) map.set(r.userId, [...(map.get(r.userId) ?? []), r.sectionId]);
   return map;
 }
 
-/** Team section ids of one person. */
-export async function getTeamsOf(userId: string): Promise<string[]> {
-  const rows = await db.select({ sectionId: staffTeams.sectionId }).from(staffTeams).where(eq(staffTeams.userId, userId));
+/** Team section ids of one person on a day. */
+export async function getTeamsOf(userId: string, businessDate: string): Promise<string[]> {
+  const rows = await db
+    .select({ sectionId: staffDayTeams.sectionId })
+    .from(staffDayTeams)
+    .where(and(eq(staffDayTeams.userId, userId), eq(staffDayTeams.businessDate, businessDate)));
   return rows.map((r) => r.sectionId);
 }
 

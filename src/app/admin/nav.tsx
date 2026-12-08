@@ -9,7 +9,7 @@ import { cn } from "cn";
 /** `segment` is the first path segment under /admin (null for the dashboard). */
 export const ADMIN_NAV = [
   { href: "/admin", segment: null, label: "Dashboard", icon: LayoutDashboard },
-  { href: "/admin/shifts", segment: "shifts", label: "Shifts", icon: CalendarClock },
+  { href: "/admin/roster", segment: "roster", label: "Daily Roster", icon: CalendarClock },
   { href: "/allocation", segment: "-allocation", label: "Duty Allocation", icon: ClipboardList },
   { href: "/admin/staff", segment: "staff", label: "Staff", icon: Users },
   { href: "/admin/products", segment: "products", label: "Products", icon: Boxes },

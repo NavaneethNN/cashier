@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { db } from "@/db";
-import { sectionAssignments, sections, sessions, staffTeams, users } from "@/db/schema";
+import { sectionAssignments, sections, sessions, staffDayTeams, users } from "@/db/schema";
 import { getBusinessDate } from "@/lib/dates";
 import { SESSION_COOKIE, canAllocate, homePath, verifyToken } from "./token";
 
@@ -124,23 +124,25 @@ export async function assertAllocator(): Promise<Session> {
   return session;
 }
 
-/** May this session edit a team's sheet? The admin edits every sheet; a TL only their own team's. */
-export async function canEditSheet(session: Session, sheetId: string): Promise<boolean> {
+/** May this session edit a team's sheet for a day? The admin edits every sheet; a TL only their team's that day (daily roster). */
+export async function canEditSheet(session: Session, sheetId: string, businessDate: string): Promise<boolean> {
   if (session.role === "ADMIN") return true;
   if (session.role !== "TL") return false;
   const [row] = await db
-    .select({ userId: staffTeams.userId })
-    .from(staffTeams)
-    .where(and(eq(staffTeams.userId, session.userId), eq(staffTeams.sectionId, sheetId)))
+    .select({ userId: staffDayTeams.userId })
+    .from(staffDayTeams)
+    .where(
+      and(eq(staffDayTeams.userId, session.userId), eq(staffDayTeams.sectionId, sheetId), eq(staffDayTeams.businessDate, businessDate)),
+    )
     .limit(1);
   return Boolean(row);
 }
 
-/** For server actions: the admin or a TL of the sheet's team; throws otherwise. */
-export async function assertSheetEditor(sheetId: unknown): Promise<Session> {
+/** For server actions: the admin or a TL of the sheet's team that day; throws otherwise. */
+export async function assertSheetEditor(sheetId: unknown, businessDate: string): Promise<Session> {
   const session = await assertAllocator();
-  if (typeof sheetId !== "string" || !(await canEditSheet(session, sheetId))) {
-    throw new AuthorizationError("You can only allocate your own team. Ask the admin to add you to this team.");
+  if (typeof sheetId !== "string" || !(await canEditSheet(session, sheetId, businessDate))) {
+    throw new AuthorizationError("You can only allocate your own team for that day. The admin sets teams on the daily roster.");
   }
   return session;
 }

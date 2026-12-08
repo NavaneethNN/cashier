@@ -1,8 +1,8 @@
 /**
  * Rule-based daily duty allocation for one team's sheet (client-safe, pure).
  *
- * The admin (duty officer) sets each person's shift for the day. The team's
- * TL marks who is available, then chooses each member's area — the Lobby
+ * The admin (duty officer) sets each person's team and shift for the day on the
+ * daily roster. The team's TL marks who is available, then chooses each member's area — the Lobby
  * sheet: Lobby table, Lounge (or another section such as Kitchen); the Gold
  * sheet: Gold table, Box Office. `suggestAreas` can pre-fill this by the
  * rotation rules. `autoAllocate` then fills the show table strictly by the
@@ -412,7 +412,7 @@ export function autoAllocate(input: AutoInput): AutoResult {
 
   const table = members.filter((s) => (areas[home] ?? []).includes(s.id)).sort((a, b) => a.fullName.localeCompare(b.fullName));
   const noShift = table.filter((s) => !shifts[s.id]);
-  if (noShift.length) errors.push(`No shift set for: ${noShift.map((s) => s.fullName).join(", ")}. The admin sets shifts in Admin → Shifts.`);
+  if (noShift.length) errors.push(`No shift set for: ${noShift.map((s) => s.fullName).join(", ")}. The admin sets shifts on the Daily Roster.`);
   if (table.length === 0) errors.push("Put at least one member in the table.");
   const tableAssociates = table.filter((s) => s.role !== "TL");
   if (kind === "lobby" && tableAssociates.length < 2) {
@@ -549,7 +549,7 @@ export function checkRules({ kind, data, previous, members, shifts, sections, ot
       }
     }
   });
-  if (noShift.size) issues.push(`No shift set for: ${[...noShift].map(name).join(", ")} (the admin sets shifts).`);
+  if (noShift.size) issues.push(`No shift set for: ${[...noShift].map(name).join(", ")} (the admin sets shifts on the Daily Roster).`);
 
   if (kind === "lobby") {
     // Lounge: 2 people, not there yesterday; with two TLs, one TL in the Lounge and one in the Lobby.

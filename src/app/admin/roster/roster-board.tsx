@@ -1,0 +1,240 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { CopyPlus, Loader2, Search } from "lucide-react";
+import { toast } from "sonner";
+import { cn } from "cn";
+import { copyRoster, setShift, setTeams } from "@/actions/roster";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import type { StaffMember } from "@/lib/allocation";
+import { addDays, formatDate, formatDateLong } from "@/lib/dates";
+import { type Shift, SHIFTS } from "@/lib/shifts";
+
+type Props = {
+  today: string;
+  date: string;
+  minDate: string;
+  maxDate: string;
+  teams: { id: string; name: string }[];
+  staff: StaffMember[];
+  initialTeams: Record<string, string[]>;
+  initialShifts: Record<string, Shift>;
+};
+
+type Filter = "all" | "unset" | string;
+
+/** One row per person: tap a team and a shift. Each tap saves on its own. */
+export function RosterBoard({ today, date, minDate, maxDate, teams, staff, initialTeams, initialShifts }: Props) {
+  const router = useRouter();
+  const [teamOf, setTeamOf] = useState<Record<string, string[]>>(initialTeams);
+  const [shiftOf, setShiftOf] = useState<Record<string, Shift | undefined>>(initialShifts);
+  // Fresh data from the server (e.g. after Copy previous day) replaces what is shown.
+  const [seen, setSeen] = useState({ initialTeams, initialShifts });
+  if (seen.initialTeams !== initialTeams || seen.initialShifts !== initialShifts) {
+    setSeen({ initialTeams, initialShifts });
+    setTeamOf(initialTeams);
+    setShiftOf(initialShifts);
+  }
+  const [saving, setSaving] = useState<Record<string, number>>({});
+  const [copying, startCopy] = useTransition();
+  const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
+  const go = (d: string) => router.push(`/admin/roster?date=${d}`);
+  const pending = Object.values(saving).some((n) => n > 0);
+  // Warn before closing the page while a tap is still saving.
+  useEffect(() => {
+    if (!pending) return;
+    const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", onUnload);
+    return () => window.removeEventListener("beforeunload", onUnload);
+  }, [pending]);
+
+  // Saves for one person run one after another, so quick taps are stored in the order they were made.
+  const queues = useRef(new Map<string, Promise<unknown>>());
+
+  /** Optimistic save: show the change at once, undo it if the server refuses. */
+  async function save(id: string, apply: () => void, undo: () => void, call: () => Promise<{ ok: boolean; error?: string } | null>) {
+    apply();
+    setSaving((s) => ({ ...s, [id]: (s[id] ?? 0) + 1 }));
+    const run = (queues.current.get(id) ?? Promise.resolve()).then(() => call().catch(() => null));
+    queues.current.set(id, run);
+    const result = await run;
+    setSaving((s) => ({ ...s, [id]: (s[id] ?? 1) - 1 }));
+    if (!result?.ok) {
+      undo();
+      toast.error((result && "error" in result && result.error) || "Could not reach the server. Try again.");
+    }
+  }
+  const tapTeam = (p: StaffMember, teamId: string) => {
+    const before = teamOf[p.id] ?? [];
+    const on = before.includes(teamId);
+    // Associates work in one team (tap switches); a TL may lead both (tap toggles).
+    const next = p.role === "TL" ? (on ? before.filter((t) => t !== teamId) : [...before, teamId]) : on ? [] : [teamId];
+    void save(
+      p.id,
+      () => setTeamOf((t) => ({ ...t, [p.id]: next })),
+      () => setTeamOf((t) => ({ ...t, [p.id]: before })),
+      () => setTeams({ businessDate: date, userId: p.id, teams: next }),
+    );
+  };
+  const tapShift = (p: StaffMember, shift: Shift) => {
+    const before = shiftOf[p.id];
+    const next = before === shift ? null : shift;
+    void save(
+      p.id,
+      () => setShiftOf((s) => ({ ...s, [p.id]: next ?? undefined })),
+      () => setShiftOf((s) => ({ ...s, [p.id]: before })),
+      () => setShift({ businessDate: date, userId: p.id, shift: next }),
+    );
+  };
+
+  const unset = (p: StaffMember) => !(teamOf[p.id]?.length && shiftOf[p.id]);
+  const unsetCount = staff.filter(unset).length;
+  const emptyDay = staff.every((p) => !teamOf[p.id]?.length && !shiftOf[p.id]);
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return staff
+      .filter((p) => !q || p.fullName.toLowerCase().includes(q) || p.code.includes(q))
+      .filter((p) => (filter === "all" ? true : filter === "unset" ? unset(p) : (teamOf[p.id] ?? []).includes(filter)))
+      .sort((a, b) => (a.role === b.role ? a.fullName.localeCompare(b.fullName) : a.role === "TL" ? -1 : 1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `unset` reads teamOf/shiftOf
+  }, [staff, query, filter, teamOf, shiftOf]);
+
+  const copy = () =>
+    startCopy(async () => {
+      const result = await copyRoster({ businessDate: date }).catch(() => null);
+      if (!result) return void toast.error("Could not reach the server. Try again.");
+      if (!result.ok) return void toast.error(result.error);
+      const { copied, from } = result.data!;
+      toast.success(copied ? `Copied ${copied} ${copied === 1 ? "person" : "people"} from ${formatDate(from)}.` : `Everyone already had a team and shift.`);
+      router.refresh();
+    });
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="mr-auto font-medium">{formatDateLong(date)}</p>
+        <div className="flex items-center gap-1 rounded-xl border p-1">
+          {[
+            { d: today, label: "Today" },
+            { d: addDays(today, 1), label: "Tomorrow" },
+          ].map((c) => (
+            <button
+              key={c.d}
+              type="button"
+              onClick={() => go(c.d)}
+              className={cn("h-8 rounded-lg px-3 text-sm font-medium", date === c.d ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}
+            >
+              {c.label}
+            </button>
+          ))}
+          <input
+            type="date"
+            aria-label="Pick a date"
+            className="h-8 rounded-lg bg-transparent px-2 text-sm [color-scheme:dark]"
+            value={date}
+            min={minDate}
+            max={maxDate}
+            onChange={(e) => e.target.value && go(e.target.value)}
+          />
+        </div>
+        <Button variant={emptyDay ? "default" : "outline"} disabled={copying || unsetCount === 0} onClick={copy}>
+          {copying ? <Loader2 className="animate-spin" /> : <CopyPlus />} Copy previous day
+        </Button>
+      </div>
+
+      {emptyDay && staff.length > 0 && (
+        <p className="rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-sm">
+          Nothing set for this day yet. <b>Copy previous day</b> fills everyone in one tap — then change only who moves.
+        </p>
+      )}
+
+      {/* Totals per team and shift; tap to filter. */}
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Show">
+        {[
+          { key: "all", label: `Everyone · ${staff.length}` },
+          ...teams.map((t) => {
+            const people = staff.filter((p) => (teamOf[p.id] ?? []).includes(t.id));
+            const by = SHIFTS.map((s) => `${s.short} ${people.filter((p) => shiftOf[p.id] === s.id).length}`).join(" · ");
+            return { key: t.id, label: `${t.name} · ${people.length} (${by})` };
+          }),
+          { key: "unset", label: `Not set · ${unsetCount}` },
+        ].map((f) => (
+          <button
+            key={f.key}
+            type="button"
+            aria-pressed={filter === f.key}
+            onClick={() => setFilter(f.key)}
+            data-testid={f.key === "unset" ? "roster-unset" : undefined}
+            className={cn(
+              "h-8 rounded-full border px-3 text-xs font-medium",
+              filter === f.key ? "border-primary bg-primary/15 text-primary" : "text-muted-foreground hover:bg-muted",
+              f.key === "unset" && unsetCount > 0 && filter !== f.key && "border-warning/50 text-warning",
+            )}
+          >
+            {f.label}
+          </button>
+        ))}
+        <div className="relative ml-auto w-full sm:w-56">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find staff" className="h-8 pl-8" aria-label="Find staff" />
+        </div>
+      </div>
+
+      {staff.length === 0 ? (
+        <p className="rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">No staff yet. Add them in Admin → Staff.</p>
+      ) : (
+        <ul className="divide-y rounded-2xl border bg-card">
+          {shown.map((p) => (
+            <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5 sm:px-4">
+              <span className="flex min-w-0 flex-1 basis-40 items-center gap-1.5 font-medium">
+                <span className="truncate">{p.fullName}</span>
+                {p.role === "TL" && <span className="rounded bg-primary/20 px-1 text-[10px] font-bold text-primary">TL</span>}
+                {(saving[p.id] ?? 0) > 0 && <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />}
+              </span>
+              <div role="group" aria-label={`${p.fullName} team`} className="flex gap-1">
+                {teams.map((t) => {
+                  const on = (teamOf[p.id] ?? []).includes(t.id);
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      role={p.role === "TL" ? "checkbox" : "radio"}
+                      aria-checked={on}
+                      onClick={() => tapTeam(p, t.id)}
+                      className={cn("h-9 min-w-16 rounded-lg border px-3 text-sm", on ? "border-sky-500 bg-sky-500/20 text-sky-300" : "text-muted-foreground hover:bg-muted")}
+                    >
+                      {t.name}
+                    </button>
+                  );
+                })}
+              </div>
+              <div role="radiogroup" aria-label={`${p.fullName} shift`} className="flex gap-1">
+                {SHIFTS.map((s) => {
+                  const on = shiftOf[p.id] === s.id;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      title={s.hours}
+                      onClick={() => tapShift(p, s.id)}
+                      className={cn("h-9 rounded-lg border px-3 text-sm", on ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}
+                    >
+                      {s.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </li>
+          ))}
+          {shown.length === 0 && <li className="p-6 text-center text-sm text-muted-foreground">No one here.</li>}
+        </ul>
+      )}
+      <p className="text-xs text-muted-foreground">A TL can be in both teams (a common TL) when there is no second TL. Tap a selected option again to clear it.</p>
+    </div>
+  );
+}

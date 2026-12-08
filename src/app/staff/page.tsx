@@ -34,7 +34,7 @@ async function StaffHome() {
     getDayAllocations(today),
     getEntrySummaries(today, today),
     getShifts(today),
-    getTeamsOf(session.userId),
+    getTeamsOf(session.userId, today),
     getSections(),
   ]);
   const sheetName = (id: string) => sections.find((s) => s.id === id)?.name ?? "";

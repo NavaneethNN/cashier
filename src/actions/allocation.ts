@@ -30,13 +30,13 @@ const FUTURE_DAYS = 14;
  */
 export async function saveAllocation(input: SaveAllocationInput): Promise<ActionResult<{ version: string }>> {
   return runAction(async () => {
-    const session = await assertSheetEditor(input?.sheetId);
-    const sheetId = input.sheetId;
     const date = input?.businessDate;
     const today = getBusinessDate();
     if (!isIsoDate(date) || date < addDays(today, -PAST_DAYS) || date > addDays(today, FUTURE_DAYS)) {
       throw new UserError("Allocations can be edited from yesterday up to two weeks ahead.");
     }
+    const session = await assertSheetEditor(input?.sheetId, date);
+    const sheetId = input.sheetId;
 
     const [staff, allSections] = await Promise.all([
       db.select({ id: users.id }).from(users).where(and(eq(users.isActive, true), ne(users.role, "ADMIN"))),

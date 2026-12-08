@@ -9,7 +9,7 @@ import { requireAllocator, sessionHome } from "@/lib/auth/dal";
 import { teamSections } from "@/lib/allocation";
 import { getActiveStaff, getDayAllocations, getRecentAllocations, getShifts, getStaffTeams } from "@/lib/data/allocation";
 import { getSections } from "@/lib/data/sections";
-import { addDays, getBusinessDate, isIsoDate } from "@/lib/dates";
+import { addDays, formatDate, getBusinessDate, isIsoDate } from "@/lib/dates";
 import { Board } from "./board";
 
 export const metadata: Metadata = { title: "Duty allocation" };
@@ -33,7 +33,7 @@ async function Allocation({ searchParams }: Pick<PageProps<"/allocation">, "sear
   const asked = typeof raw === "string" && isIsoDate(raw) ? raw : today;
   const date = asked < addDays(today, -PAST_DAYS) || asked > addDays(today, FUTURE_DAYS) ? today : asked;
 
-  const [allSections, teams, day, staff, shifts] = await Promise.all([getSections(), getStaffTeams(), getDayAllocations(date), getActiveStaff(), getShifts(date)]);
+  const [allSections, teams, day, staff, shifts] = await Promise.all([getSections(), getStaffTeams(date), getDayAllocations(date), getActiveStaff(), getShifts(date)]);
   const sections = allSections.filter((s) => s.isActive).map(({ id, slug, name }) => ({ id, slug, name }));
   // The admin sees every team's sheet; a TL only their own team(s).
   const mine = session.role === "ADMIN" ? null : new Set(teams.get(session.userId) ?? []);
@@ -66,8 +66,23 @@ async function Allocation({ searchParams }: Pick<PageProps<"/allocation">, "sear
         <main className="mx-auto w-full max-w-xl flex-1 px-4 py-10">
           <div className="space-y-2 rounded-2xl border border-dashed p-6 text-center">
             <Users className="mx-auto size-8 text-muted-foreground" />
-            <p className="font-medium">You are not in a team yet</p>
-            <p className="text-sm text-muted-foreground">The admin adds you to the Lobby or Gold team in Admin → Staff. You can then allocate duties for your team.</p>
+            <p className="font-medium">You are not in a team on {formatDate(date)}</p>
+            <p className="text-sm text-muted-foreground">The admin puts you in the Lobby or Gold team for the day on the daily roster. You can then allocate duties for your team.</p>
+            <div className="flex justify-center gap-2 pt-2">
+              {[
+                { d: today, label: "Today" },
+                { d: addDays(today, 1), label: "Tomorrow" },
+              ].map((c) => (
+                <Link
+                  key={c.d}
+                  href={c.d === today ? "/allocation" : `/allocation?date=${c.d}`}
+                  aria-current={c.d === date ? "page" : undefined}
+                  className={`rounded-lg border px-3 py-1.5 text-sm ${c.d === date ? "border-primary bg-primary/15 text-primary" : "text-muted-foreground hover:bg-muted"}`}
+                >
+                  {c.label}
+                </Link>
+              ))}
+            </div>
           </div>
         </main>
       </div>

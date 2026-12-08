@@ -701,7 +701,7 @@ function Pool({
         Drag a name onto a place, or tap a name and then tap places. Drag a placed name back here to remove it.
       </p>
       {staff.length === 0 ? (
-        <p className="mt-3 text-sm text-muted-foreground">No one in the {teamName} team yet. The admin adds people to teams in Admin → Staff.</p>
+        <p className="mt-3 text-sm text-muted-foreground">No one is in the {teamName} team on this day yet. The admin sets teams on the daily roster.</p>
       ) : (
         <ul className="mt-2 flex max-h-32 flex-wrap gap-1.5 overflow-y-auto lg:max-h-[calc(100dvh-14rem)]">
           {shown.map((s) => {
@@ -1374,7 +1374,7 @@ function AutoForm({ date, data, previous, history, other, members, shared, shift
               <Check /> Mark the rest available
             </Button>
           </div>
-          {staff.length === 0 && <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">No one is in the {sheet.name} team yet. The admin adds people to teams in Admin → Staff.</p>}
+          {staff.length === 0 && <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">No one is in the {sheet.name} team on this day yet. The admin sets teams on the daily roster.</p>}
           <ul className="divide-y rounded-xl border">
             {staff.map((s) => {
               const m = marks.get(s.id);

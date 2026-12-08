@@ -7,45 +7,45 @@ import { requireAdmin } from "@/lib/auth/dal";
 import { getActiveStaff, getShifts, getStaffTeams } from "@/lib/data/allocation";
 import { getSections } from "@/lib/data/sections";
 import { addDays, getBusinessDate, isIsoDate } from "@/lib/dates";
-import { ShiftBoard } from "./shift-board";
+import { RosterBoard } from "./roster-board";
 
-export const metadata: Metadata = { title: "Shifts" };
+export const metadata: Metadata = { title: "Daily roster" };
 
 const PAST_DAYS = 1;
 const FUTURE_DAYS = 14;
 
-export default function ShiftsPage({ searchParams }: PageProps<"/admin/shifts">) {
+export default function RosterPage({ searchParams }: PageProps<"/admin/roster">) {
   return (
     <>
       <PageHeader
-        title="Shifts"
-        description="Set each person's shift for the day: Morning 9 AM – 6 PM, Mid 12 PM – 9 PM, Evening 5 PM – 3 AM. TLs then allocate duties within these shifts."
+        title="Daily Roster"
+        description="Each day, tap a team and a shift for everyone (Morning 9 AM – 6 PM, Mid 12 PM – 9 PM, Evening 5 PM – 3 AM). Copy the previous day and change only what differs. TLs then allocate duties for their team."
       />
       <Suspense fallback={<Skeleton className="h-96 rounded-2xl" />}>
-        <Shifts searchParams={searchParams} />
+        <Roster searchParams={searchParams} />
       </Suspense>
     </>
   );
 }
 
-async function Shifts({ searchParams }: Pick<PageProps<"/admin/shifts">, "searchParams">) {
+async function Roster({ searchParams }: Pick<PageProps<"/admin/roster">, "searchParams">) {
   await requireAdmin();
   const today = getBusinessDate();
   const raw = (await searchParams).date;
   const asked = typeof raw === "string" && isIsoDate(raw) ? raw : addDays(today, 1);
   const date = asked < addDays(today, -PAST_DAYS) || asked > addDays(today, FUTURE_DAYS) ? addDays(today, 1) : asked;
-  const [staff, teams, shifts, sections] = await Promise.all([getActiveStaff(), getStaffTeams(), getShifts(date), getSections()]);
-  const teamList = teamSections(sections).map((t) => ({ id: t.section.id, name: t.section.name }));
+  const [staff, teams, shifts, sections] = await Promise.all([getActiveStaff(), getStaffTeams(date), getShifts(date), getSections()]);
   return (
-    <ShiftBoard
+    <RosterBoard
       key={date}
       today={today}
       date={date}
       minDate={addDays(today, -PAST_DAYS)}
       maxDate={addDays(today, FUTURE_DAYS)}
-      teams={teamList}
-      staff={staff.map((s) => ({ ...s, teams: teams.get(s.id) ?? [] }))}
-      shifts={shifts}
+      teams={teamSections(sections).map((t) => ({ id: t.section.id, name: t.section.name }))}
+      staff={staff}
+      initialTeams={Object.fromEntries(teams)}
+      initialShifts={shifts}
     />
   );
 }
