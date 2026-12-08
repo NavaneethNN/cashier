@@ -14,9 +14,9 @@
  *    (Pass at every show, and the counters), B&F (Beginning & Finishing at
  *    Beginnings, Backup at Intervals) or the rest (Backup at Beginnings, Pass
  *    at Intervals); jobs rotate between days;
- *  - Beginning slots take at most their group sizes (B&F never short while
- *    anyone on the shift is free); at Intervals everyone on the shift is in
- *    the cafe: Pass up to its size, everyone else Backup;
+ *  - B&F and Pass take their group sizes (B&F never short while anyone on
+ *    the shift is free); everyone else on the shift is Backup, so nobody on
+ *    shift is left out of a show;
  *  - TLs never do Pass; nobody has the same role in the same slot as on the
  *    previous day (when that is impossible, as few repeats as possible);
  *  - a common TL (in both teams) is never put in a slot they already hold on
@@ -30,11 +30,13 @@ import {
   type AllocationData,
   BOX_OFFICE,
   defaultAllocation,
+  canFillRow,
   findLounge,
   type GridRow,
   placedPeople,
   rowShifts,
   rowSize,
+  type RowScope,
   type SectionRef,
   type SheetKind,
   sheetSectionIds,
@@ -165,6 +167,8 @@ export type AutoInput = {
   sections: SectionRef[];
   /** Fixed per date, so the same choices always give the same sheet. */
   seed: string;
+  /** Slots the person allocating may fill (by their shift); the others are kept as they are. Default: all. */
+  scope?: RowScope;
 };
 
 export type AutoResult = { ok: true; data: AllocationData } | { ok: false; errors: string[] };
@@ -207,8 +211,8 @@ const W = { short: 1_000_000, repeat: 10_000, counters: 2_000, mixed: 100, extra
  *  - POS: Pass at every show (Beginning and Interval) and the counters;
  *  - B&F: Beginning & Finishing at every Beginning, Backup at Intervals;
  *  - the rest (float): Backup at Beginnings, Pass at Intervals.
- * Beginning slots take at most their group sizes; at Intervals everyone on the
- * shift is listed (Pass up to its size, the rest Backup). Jobs are chosen per
+ * B&F and Pass take their group sizes; everyone else on the shift is Backup
+ * (nobody on shift is left out of a show). Jobs are chosen per
  * day so nobody has yesterday's role in a slot (only when unavoidable), B&F is
  * never short, and the fewest places are filled from another job. Hard: shifts,
  * no TL on Pass, not busy on the other sheet.
@@ -221,6 +225,8 @@ function solveRows(
   other: AllocationData | null,
   random: () => number,
   wantCounters = false,
+  /** Slots kept as they are (filled by a TL on another shift). */
+  fixed: Set<string> = new Set(),
 ): SlotPlan {
   const n = people.length;
   const ids = people.map((s) => s.id);
@@ -232,7 +238,15 @@ function solveRows(
     const want = rowWant(layout, row);
     const before = previous ? rowRoles(previous, sameRow(previous, row.label)) : null;
     const had = (key: RoleKey) => new Set((before?.[key] ?? []).map((id) => ids.indexOf(id)).filter((i) => i >= 0));
-    return { want, present, begin: want.bf !== null, had: { bf: had("bf"), pass: had("pass"), backup: had("backup") } };
+    const kept = fixed.has(row.id) ? rowRoles(layout, row) : null;
+    const at = (key: RoleKey) => (kept?.[key] ?? []).map((id) => ids.indexOf(id)).filter((i) => i >= 0);
+    return {
+      want,
+      present,
+      begin: want.bf !== null,
+      had: { bf: had("bf"), pass: had("pass"), backup: had("backup") },
+      kept: kept && { cells: kept, bf: at("bf"), pass: at("pass"), backup: at("backup") },
+    };
   });
 
   /** One sheet for a given job per person, with its score. */
@@ -242,7 +256,19 @@ function solveRows(
     let mixed = 0;
     let extra = 0;
     let idle = 0;
-    const plans: RowPlan[] = rows.map(({ want, present, begin, had }) => {
+    const plans: RowPlan[] = rows.map(({ want, present, begin, had, kept }) => {
+      if (kept) {
+        // Kept as filled by the other shift's TL: jobs today should match it (POS on Pass; B&F at Beginnings, Backup at Intervals).
+        const off = begin
+          ? kept.bf.filter((i) => job[i] !== 1).length + kept.pass.filter((i) => job[i] !== 0).length + kept.backup.filter((i) => job[i] === 1).length
+          : kept.pass.filter((i) => job[i] === 1).length + kept.backup.filter((i) => job[i] === 0).length;
+        mixed += off;
+        const c = kept.cells;
+        return {
+          size: { bf: c.bf && c.bf.length, pass: c.pass && c.pass.length, backup: c.backup && c.backup.length, short: 0 },
+          ids: { bf: c.bf ?? [], pass: c.pass ?? [], backup: c.backup ?? [] },
+        };
+      }
       const by = (j: number) => present.filter((i) => job[i] === j);
       const [pos, bfCrew, float] = [by(0), by(1), by(2)];
       const used = new Set<number>();
@@ -276,8 +302,9 @@ function solveRows(
         pass.push(...take(bfCrew, passN - pass.length, assoc));
         mixed += pass.length - ownPass;
         extra += Math.max(0, pos.length - passN);
+        // Everyone else on the shift backs up: nobody on shift is left out of a show.
         const rest = [...float, ...pos, ...bfCrew].filter((i) => !used.has(i));
-        backup = take(rest, want.backup ?? 0);
+        backup = want.backup === null ? [] : take(rest, rest.length);
         idle += rest.length - backup.length;
         size = { bf: want.bf === null ? null : bf.length, pass: want.pass === null ? null : pass.length, backup: want.backup === null ? null : backup.length, short: (want.bf ?? 0) - bf.length };
         short += size.short;
@@ -474,11 +501,18 @@ export function autoAllocate(input: AutoInput): AutoResult {
 
   /* ---- Slots ---- */
   const layout = layoutFor(kind, current, sections);
-  const plan = solveRows(layout, table, shifts, previous, other, random, kind === "lobby");
+  const scope = input.scope ?? "ALL";
+  const fixed = new Set(layout.grid.rows.filter((r) => !canFillRow(r, scope)).map((r) => r.id));
+  const plan = solveRows(layout, table, shifts, previous, other, random, kind === "lobby", fixed);
 
   /* ---- Counters (Lobby) ---- */
   let pair: [string, string] | null = null;
-  if (kind === "lobby") {
+  // A TL filling only part of the day keeps counters already given out (to people still in the table).
+  const given = COUNTERS.map((c) => counterHolders(current, c));
+  const keepCounters =
+    fixed.size > 0 && given.every((ids) => ids.length === 1 && tableAssociates.some((s) => s.id === ids[0])) && given[0][0] !== given[1][0];
+  if (keepCounters) pair = [given[0][0], given[1][0]];
+  else if (kind === "lobby") {
     const counterDays = (c: string, id: string) => daysSince(history, (d) => counterHolders(d, c), id);
     let bestValue = -Infinity;
     // The POS people hold the counters (as on the hand-made sheets); anyone else only when that breaks a rule.
@@ -509,7 +543,11 @@ export function autoAllocate(input: AutoInput): AutoResult {
   const inGrid = new Set(plan.rows.flatMap((r) => [...r.ids.bf, ...r.ids.pass, ...r.ids.backup]));
   const teams: Record<string, string[]> = {};
   for (const sid of sheetSectionIds(home, kind, sections)) teams[sid] = [...(areas[sid] ?? [])];
-  teams[home] = table.map((s) => s.id).filter((id) => !inGrid.has(id));
+  // Not in a slot: listed under the table — except people the other shift's TL will place in their slots.
+  const later = new Set(
+    layout.grid.rows.filter((r) => fixed.has(r.id)).flatMap((r) => table.filter((s) => rowShifts(r).includes(shifts[s.id])).map((s) => s.id)),
+  );
+  teams[home] = table.map((s) => s.id).filter((id) => !inGrid.has(id) && !later.has(id));
   const basePosts = current.posts ?? (kind === "gold" ? [{ ...BOX_OFFICE, userIds: [] }] : []);
 
   const data: AllocationData = {
@@ -591,8 +629,8 @@ export function checkRules({ kind, data, previous, members, shifts, sections, ot
     const inRow = new Set(ROLE_KEYS.flatMap((k) => roles[k] ?? []));
     const idle = eligible.filter((id) => !inRow.has(id));
     const begin = want.bf !== null;
-    if (!begin && idle.length) {
-      issues.push(`${rowLabel(r)}: everyone on the shift is in the cafe at an Interval — add ${idle.map(name).join(", ")} to Pass or Backup.`);
+    if (idle.length) {
+      issues.push(`${rowLabel(r)}: everyone on the shift works every show — add ${idle.map(name).join(", ")} (Backup if the other groups are full).`);
     }
     for (const key of ROLE_KEYS) {
       const got = roles[key]?.length ?? 0;
@@ -600,12 +638,12 @@ export function checkRules({ kind, data, previous, members, shifts, sections, ot
         if (got) issues.push(`${rowLabel(r)}: ${ROLE_NAME[key]} should be “—”.`);
       } else if (key === "bf") {
         if (got !== size.bf) issues.push(`${rowLabel(r)}: ${ROLE_NAME[key]} needs ${size.bf} (has ${got}).`);
-      } else if (got > want[key]! && (begin || key === "pass")) {
-        // (At an Interval everyone not on Pass is listed as Backup, so Backup has no limit there.)
+      } else if (got > want[key]! && key === "pass") {
+        // (Everyone not in another group is listed as Backup, so Backup has no limit.)
         issues.push(`${rowLabel(r)}: ${ROLE_NAME[key]} takes at most ${want[key]} (has ${got}).`);
-      } else if (begin && got < want[key]! && idle.some((id) => key !== "pass" || !tl(id))) {
-        // At a Beginning a group is smaller only when nobody on the shift is free for it.
-        issues.push(`${rowLabel(r)}: ${ROLE_NAME[key]} needs ${want[key]} (has ${got}) while ${idle.filter((id) => key !== "pass" || !tl(id)).map(name).join(", ")} is free.`);
+      } else if (key === "pass" && begin && got < want[key]! && idle.some((id) => !tl(id))) {
+        // At a Beginning, Pass is smaller only when no associate on the shift is free for it.
+        issues.push(`${rowLabel(r)}: ${ROLE_NAME[key]} needs ${want[key]} (has ${got}) while ${idle.filter((id) => !tl(id)).map(name).join(", ")} is free.`);
       }
       const ids = roles[key];
       for (const id of ids ?? []) {

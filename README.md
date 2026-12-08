@@ -80,10 +80,10 @@ Excel exports and audit history.
     *POS* — Pass at every show (Beginning and Interval) and the two counters;
     *B&F* — Beginning & Finishing at every Beginning, Backup at Intervals;
     *the rest* — Backup at Beginnings, Pass at Intervals. TLs never do Pass;
-  - Beginnings take at most each group's size (B&F never short while anyone on
-    the shift is free — if too few are on shift for it, the rule check says
-    so); at Intervals everyone on the shift is in the cafe: Pass up to its
-    size, everyone else Backup;
+  - B&F and Pass take each group's size (B&F never short while anyone on the
+    shift is free — if too few are on shift for it, the rule check says so);
+    everyone else on the shift is Backup, so nobody on shift is left out of a
+    show;
   - nobody gets the same role in the same slot as yesterday, so the jobs
     rotate daily (when the shifts leave no other way, as few repeats as
     possible);
@@ -93,6 +93,14 @@ Excel exports and audit history.
   - among valid sheets it favours whoever has gone longest without a counter
     (last 14 days). The result is the same every
     time for the same choices: nothing is random.
+
+  **Who fills which slots (by the TL's shift on the Daily Roster):** a
+  *Morning* shift TL fills the slots up to the *Special Show – Interval*; an
+  *Evening* shift TL fills them from the *Special Show – Finishing*; a *Mid*
+  shift TL and the admin fill every slot and are the only ones who can change
+  the layout. Slots outside a TL's shift are shown locked, auto allocation
+  keeps them as they are (and keeps counters already given out), and the
+  server refuses any change to them.
 
   The TL can then drag names as usual; a **rule check** above the board lists
   any rule a change breaks (wrong shift, sizes, TL on Pass, Lounge, counters,

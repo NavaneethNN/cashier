@@ -2,9 +2,9 @@
 
 import { and, eq, ne, sql } from "drizzle-orm";
 import { atomic, db } from "@/db";
-import { auditLogs, dutyAllocations, sectionAssignments, sections, users } from "@/db/schema";
+import { auditLogs, dutyAllocations, sectionAssignments, sections, staffShifts, users } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
-import { countersBySection, sanitizeAllocation, sheetKindOf, sheetSectionIds } from "@/lib/allocation";
+import { type AllocationData, countersBySection, rowScopeFor, rowScopeViolation, sanitizeAllocation, sheetKindOf, sheetSectionIds } from "@/lib/allocation";
 import { assertSheetEditor } from "@/lib/auth/dal";
 import { addDays, getBusinessDate, isIsoDate } from "@/lib/dates";
 
@@ -38,9 +38,19 @@ export async function saveAllocation(input: SaveAllocationInput): Promise<Action
     const session = await assertSheetEditor(input?.sheetId, date);
     const sheetId = input.sheetId;
 
-    const [staff, allSections] = await Promise.all([
+    const [staff, allSections, [stored], [mine]] = await Promise.all([
       db.select({ id: users.id }).from(users).where(and(eq(users.isActive, true), ne(users.role, "ADMIN"))),
       db.select({ id: sections.id, slug: sections.slug, name: sections.name }).from(sections),
+      db
+        .select({ data: dutyAllocations.data })
+        .from(dutyAllocations)
+        .where(and(eq(dutyAllocations.businessDate, date), eq(dutyAllocations.sectionId, input.sheetId)))
+        .limit(1),
+      db
+        .select({ shift: staffShifts.shift })
+        .from(staffShifts)
+        .where(and(eq(staffShifts.businessDate, date), eq(staffShifts.userId, session.userId)))
+        .limit(1),
     ]);
     const kind = sheetKindOf(sheetId, allSections);
     if (!kind) throw new UserError("Unknown team sheet.");
@@ -48,6 +58,10 @@ export async function saveAllocation(input: SaveAllocationInput): Promise<Action
     // A sheet holds only its own sections (e.g. Lobby + Lounge + Kitchen) and always its own table.
     const data = sanitizeAllocation(input.data, new Set(staff.map((s) => s.id)), new Set(sheetSectionIds(sheetId, kind, allSections)));
     data.grid.sectionId = sheetId;
+    // A Morning shift TL fills the slots up to the Special Show Interval, an Evening shift TL from the Special Show Finishing.
+    const scope = rowScopeFor(session.role, mine?.shift);
+    const broken = rowScopeViolation((stored?.data as AllocationData | undefined) ?? null, data, scope);
+    if (broken) throw new UserError(broken);
     const pairs = [...countersBySection(data)].flatMap(([sectionId, ids]) => [...ids].map((userId) => ({ sectionId, userId })));
 
     // Unique marker of THIS save: later statements only run if our write won.

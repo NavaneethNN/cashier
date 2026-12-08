@@ -332,3 +332,74 @@ export function sanitizeAllocation(raw: unknown, staffIds: Set<string>, sectionI
     leave: people(input.leave).filter((id) => !people(input.available).includes(id)),
   };
 }
+
+/* ---------------------------------------------------------------- */
+/* Which slots a TL may fill (by their shift)                        */
+/* ---------------------------------------------------------------- */
+
+/**
+ * Slots a person may fill on a sheet: "ALL" (the admin and a Mid shift TL),
+ * the slots worked by one shift (a Morning TL: up to the Special Show
+ * Interval; an Evening TL: from the Special Show Finishing), or "NONE"
+ * (a TL without a shift that day).
+ */
+export type RowScope = "ALL" | "NONE" | "MORNING" | "EVENING";
+
+export function rowScopeFor(role: "ADMIN" | "TL" | "ASSOCIATE", shift: string | undefined): RowScope {
+  if (role === "ADMIN" || shift === "MID") return "ALL";
+  return shift === "MORNING" || shift === "EVENING" ? shift : "NONE";
+}
+
+export function canFillRow(row: GridRow, scope: RowScope): boolean {
+  if (scope === "ALL") return true;
+  if (scope === "NONE") return false;
+  return rowShifts(row).includes(scope);
+}
+
+/** Who fills the slots this scope cannot (for messages). */
+export const OTHER_FILLERS: Record<"MORNING" | "EVENING" | "NONE", string> = {
+  MORNING: "the Mid or Evening shift TL",
+  EVENING: "the Mid or Morning shift TL",
+  NONE: "a TL on shift that day",
+};
+
+const rowLayout = (r: GridRow) => JSON.stringify([r.id, r.label, r.shifts ?? null, r.size ?? null]);
+const rowCells = (r: GridRow) => JSON.stringify(Object.entries(r.cells).sort(([a], [b]) => a.localeCompare(b)));
+
+/**
+ * Why `after` is not a change this scope may make to `before` (null: it may).
+ * Outside its slots nothing may change; only "ALL" may change the layout.
+ * With no saved sheet yet, the slots outside the scope must be empty.
+ */
+export function rowScopeViolation(before: AllocationData | null, after: AllocationData, scope: RowScope): string | null {
+  if (scope === "ALL") return null;
+  const who = OTHER_FILLERS[scope];
+  if (!before) {
+    const filled = after.grid.rows.find((r) => !canFillRow(r, scope) && Object.values(r.cells).some((ids) => ids && ids.length));
+    return filled ? `“${filled.label}” is filled by ${who}.` : null;
+  }
+  const sameLayout =
+    JSON.stringify(before.grid.roles) === JSON.stringify(after.grid.roles) &&
+    before.grid.rows.length === after.grid.rows.length &&
+    before.grid.rows.every((r, i) => rowLayout(r) === rowLayout(after.grid.rows[i]));
+  if (!sameLayout) return "Only the admin or a Mid shift TL can change the slots and columns.";
+  const changed = before.grid.rows.find((r, i) => !canFillRow(r, scope) && rowCells(r) !== rowCells(after.grid.rows[i]));
+  return changed ? `“${changed.label}” is filled by ${who}.` : null;
+}
+
+/** The sheet with the slots outside a scope taken from `base` (or emptied). */
+export function keepRowsOutside(next: AllocationData, base: AllocationData | null, scope: RowScope): AllocationData {
+  if (scope === "ALL") return next;
+  const kept = new Map((base?.grid.rows ?? []).map((r) => [r.id, r]));
+  return {
+    ...next,
+    grid: {
+      ...next.grid,
+      rows: next.grid.rows.map((r) => {
+        if (canFillRow(r, scope)) return r;
+        const old = kept.get(r.id);
+        return { ...r, cells: old ? old.cells : Object.fromEntries(Object.entries(r.cells).map(([k, v]) => [k, v === null ? null : []])) };
+      }),
+    },
+  };
+}

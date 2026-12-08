@@ -6,7 +6,7 @@ import { Brand } from "@/components/brand";
 import { LogoutButton } from "@/components/logout-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireAllocator, sessionHome } from "@/lib/auth/dal";
-import { teamSections } from "@/lib/allocation";
+import { rowScopeFor, teamSections } from "@/lib/allocation";
 import { getActiveStaff, getDayAllocations, getRecentAllocations, getShifts, getStaffTeams } from "@/lib/data/allocation";
 import { getSections } from "@/lib/data/sections";
 import { addDays, formatDate, getBusinessDate, isIsoDate } from "@/lib/dates";
@@ -114,6 +114,7 @@ async function Allocation({ searchParams }: Pick<PageProps<"/allocation">, "sear
         shared={shared}
         shifts={shifts}
         sections={sections}
+        rowScope={rowScopeFor(session.role, shifts[session.userId])}
       />
     </div>
   );

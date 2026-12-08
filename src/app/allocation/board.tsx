@@ -36,6 +36,7 @@ import {
   Sparkles,
   Trash2,
   X,
+  Lock,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
@@ -56,6 +57,7 @@ import {
   MAX_SIZE,
   removeFromZone,
   rowShifts,
+  placedPeople,
   rowSize,
   type SectionRef,
   setZone,
@@ -65,6 +67,10 @@ import {
   type StaffMember,
   type ZoneId,
   zonesOf,
+  canFillRow,
+  keepRowsOutside,
+  OTHER_FILLERS,
+  type RowScope,
 } from "@/lib/allocation";
 import { type Areas, AWAY, autoAllocate, checkRules, suggestAreas } from "@/lib/auto-allocation";
 import { addDays, formatDate, formatDateLong } from "@/lib/dates";
@@ -93,6 +99,8 @@ type Props = {
   /** Everyone's shift for the day, set by the admin. */
   shifts: Record<string, Shift>;
   sections: SectionRef[];
+  /** Slots this person may fill: a Morning TL up to the Special Show Interval, an Evening TL from the Special Show Finishing. */
+  rowScope: RowScope;
 };
 
 type SaveState = "idle" | "saving" | "saved" | "error";
@@ -142,7 +150,8 @@ export function Board(props: Props) {
   const [data, setData] = useState<AllocationData | null>(() => (initial ? complete(initial.data, sheet, sections) : null));
 
   const [autoOnStart, setAutoOnStart] = useState(false);
-  const start = (next: AllocationData) => setData(next);
+  // Slots outside this TL's shift start empty (their TL fills them).
+  const start = (next: AllocationData) => setData(keepRowsOutside(next, null, props.rowScope));
 
   return (
     <main className="mx-auto w-full max-w-7xl flex-1 space-y-4 px-4 py-4 pb-40 lg:pb-10">
@@ -308,6 +317,7 @@ function Editor({
   shifts,
   sheet,
   sections,
+  rowScope,
   data,
   setData,
   autoOnStart,
@@ -399,9 +409,15 @@ function Editor({
   /** Placing someone marked on leave means they are here after all. */
   const present = (next: AllocationData, userId: string): AllocationData =>
     next.leave?.includes(userId) ? { ...next, leave: next.leave.filter((id) => id !== userId) } : next;
+  /** A slot outside this TL's shift (another shift's TL fills it). */
+  const locked = (zone: ZoneId) => {
+    if (!zone.startsWith("cell:")) return false;
+    const row = data.grid.rows.find((r) => r.id === zone.split(":")[1]);
+    return !!row && !canFillRow(row, rowScope);
+  };
   const toggleIn = (zone: ZoneId, userId: string) => update(present(addToZone(data, zone, userId, true), userId));
   const onZoneTap = (zone: ZoneId) => {
-    if (editLayout) return;
+    if (editLayout || locked(zone)) return;
     if (selected) toggleIn(zone, selected);
     else setPicker(zone);
   };
@@ -415,8 +431,9 @@ function Editor({
   const onDragEnd = (e: DragEndEvent) => {
     setDragging(null);
     const drag = e.active.data.current as DragData | undefined;
-    if (!drag) return;
+    if (!drag || (drag.from && locked(drag.from))) return;
     const target = e.over?.id as string | undefined;
+    if (target && target !== "pool" && locked(target as ZoneId)) return;
     if (target === "pool" || (!target && drag.from)) {
       // Dropped back on the staff list (or nowhere): take them off that place.
       if (drag.from) update(removeFromZone(data, drag.from, drag.userId));
@@ -438,7 +455,7 @@ function Editor({
 
   const gridSection = sections.find((s) => s.id === sheet.id) ?? null;
   const sideSections = sheetSideSections(sheet.kind, sections);
-  const ctx: ZoneCtx = { data, people, shifts, selected, editLayout, onTap: onZoneTap, onRemove: (z, u) => update(removeFromZone(data, z, u)) };
+  const ctx: ZoneCtx = { data, people, shifts, selected, editLayout, locked, onTap: onZoneTap, onRemove: (z, u) => update(removeFromZone(data, z, u)) };
 
   return (
     <DndContext id={dndId} sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
@@ -447,16 +464,32 @@ function Editor({
         <Button onClick={() => setAutoOpen(true)} className="ml-auto" disabled={editLayout}>
           <Sparkles /> Availability &amp; auto allocate
         </Button>
-        <Button
-          variant={editLayout ? "default" : "outline"}
-          onClick={() => {
-            setEditLayout((v) => !v);
-            setSelected(null);
-          }}
-        >
-          {editLayout ? <Check /> : <Pencil />} {editLayout ? "Done editing layout" : "Edit layout"}
-        </Button>
+        {rowScope === "ALL" && (
+          <Button
+            variant={editLayout ? "default" : "outline"}
+            onClick={() => {
+              setEditLayout((v) => !v);
+              setSelected(null);
+            }}
+          >
+            {editLayout ? <Check /> : <Pencil />} {editLayout ? "Done editing layout" : "Edit layout"}
+          </Button>
+        )}
       </div>
+
+      {rowScope !== "ALL" && (
+        <p className="flex items-start gap-2 rounded-xl border bg-muted/40 px-3 py-2 text-sm text-muted-foreground" data-testid="row-scope">
+          <Lock className="mt-0.5 size-4 shrink-0" />
+          <span>
+            {rowScope === "NONE"
+              ? "You have no shift on this day, so you cannot fill the show slots. The admin sets shifts on the Daily Roster."
+              : rowScope === "MORNING"
+                ? "You are on the Morning shift: you fill the slots up to the Special Show – Interval."
+                : "You are on the Evening shift: you fill the slots from the Special Show – Finishing."}{" "}
+            Locked slots are filled by {OTHER_FILLERS[rowScope]}.
+          </span>
+        </p>
+      )}
 
       <RuleCheck kind={sheet.kind} data={data} previous={previous} members={staff} shifts={shifts} sections={sections} other={other} />
 
@@ -527,6 +560,7 @@ function Editor({
         shifts={shifts}
         sheet={sheet}
         sections={sections}
+        rowScope={rowScope}
         onSaveAvailability={(next) => {
           update(next);
           setAutoOpen(false);
@@ -636,8 +670,8 @@ function Chip({ person, shift, lifted = false, onRemove }: { person?: StaffMembe
   );
 }
 
-function DraggableChip({ id, data, children }: { id: string; data: DragData; children: React.ReactNode }) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id, data });
+function DraggableChip({ id, data, children, disabled = false }: { id: string; data: DragData; children: React.ReactNode; disabled?: boolean }) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id, data, disabled });
   // The wrapper only carries the drag listeners; the button inside stays the one focusable control.
   return (
     <span ref={setNodeRef} {...attributes} role={undefined} tabIndex={undefined} {...listeners} className={cn("max-w-full touch-manipulation", isDragging && "opacity-30")}>
@@ -753,6 +787,8 @@ type ZoneCtx = {
   shifts: Record<string, Shift>;
   selected: string | null;
   editLayout: boolean;
+  /** Slots outside this TL's shift: shown, not changed. */
+  locked: (zone: ZoneId) => boolean;
   onTap: (zone: ZoneId) => void;
   onRemove: (zone: ZoneId, userId: string) => void;
 };
@@ -760,14 +796,17 @@ type ZoneCtx = {
 /** A drop target listing the people in it. Tap: add/remove the selected person, or open the picker. */
 function ZoneArea({ zone, ctx, className, compact = false }: { zone: ZoneId; ctx: ZoneCtx; className?: string; compact?: boolean }) {
   const ids = getZone(ctx.data, zone) ?? [];
-  const { setNodeRef, isOver } = useDroppable({ id: zone, disabled: ctx.editLayout });
+  const locked = ctx.locked(zone);
+  const { setNodeRef, isOver } = useDroppable({ id: zone, disabled: ctx.editLayout || locked });
   const hasSelected = ctx.selected !== null && ids.includes(ctx.selected);
   return (
     <div
       ref={setNodeRef}
-      role="button"
-      tabIndex={ctx.editLayout ? -1 : 0}
+      role={locked ? undefined : "button"}
+      tabIndex={ctx.editLayout || locked ? -1 : 0}
+      aria-disabled={locked || undefined}
       data-zone={zone}
+      data-locked={locked || undefined}
       onClick={() => ctx.onTap(zone)}
       onKeyDown={(e) => {
         if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
@@ -777,20 +816,21 @@ function ZoneArea({ zone, ctx, className, compact = false }: { zone: ZoneId; ctx
       }}
       className={cn(
         "flex min-h-11 flex-wrap content-start items-start gap-1.5 rounded-lg p-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        !ctx.editLayout && "cursor-pointer hover:bg-foreground/5",
+        !ctx.editLayout && !locked && "cursor-pointer hover:bg-foreground/5",
+        locked && "opacity-60",
         isOver && "bg-primary/20 ring-2 ring-primary",
         ctx.selected && !ctx.editLayout && !hasSelected && "ring-1 ring-primary/40 ring-dashed",
         className,
       )}
     >
       {ids.map((id) => (
-        <DraggableChip key={id} id={`${zone}|${id}`} data={{ userId: id, from: zone }}>
-          <Chip person={ctx.people.get(id)} shift={zone.startsWith("cell:") ? ctx.shifts[id] : undefined} onRemove={ctx.editLayout ? undefined : () => ctx.onRemove(zone, id)} />
+        <DraggableChip key={id} id={`${zone}|${id}`} data={{ userId: id, from: zone }} disabled={locked}>
+          <Chip person={ctx.people.get(id)} shift={zone.startsWith("cell:") ? ctx.shifts[id] : undefined} onRemove={ctx.editLayout || locked ? undefined : () => ctx.onRemove(zone, id)} />
         </DraggableChip>
       ))}
       {ids.length === 0 && (
         <span className={cn("flex h-8 items-center px-1.5 text-xs text-muted-foreground/70", compact && "sr-only")}>
-          {ctx.editLayout ? "Empty" : "Drop or tap to add"}
+          {ctx.editLayout || locked ? "Empty" : "Drop or tap to add"}
         </span>
       )}
     </div>
@@ -1235,6 +1275,7 @@ type AutoProps = {
   shifts: Record<string, Shift>;
   sheet: Props["sheet"];
   sections: SectionRef[];
+  rowScope: RowScope;
   onSaveAvailability: (data: AllocationData) => void;
   onApply: (data: AllocationData, conflicts: number) => void;
 };
@@ -1267,7 +1308,7 @@ function areaOnSheet(d: AllocationData, id: string): string | null {
  * Step 1: the TL marks every team member available / not available.
  * Step 2: chooses each available member's area. Then the table is filled by the rules.
  */
-function AutoForm({ date, data, previous, history, other, members, shared, shifts, sheet, sections, onApply, onSaveAvailability }: AutoProps) {
+function AutoForm({ date, data, previous, history, other, members, shared, shifts, sheet, sections, rowScope, onApply, onSaveAvailability }: AutoProps) {
   const staff = members;
   const home = sheet.id;
   const options: AreaOption[] = [
@@ -1296,6 +1337,11 @@ function AutoForm({ date, data, previous, history, other, members, shared, shift
       if (key && options.some((o) => o.key === key)) m.set(s.id, key);
       else if (shared.includes(s.id) && other && areaOnSheet(other, s.id)) m.set(s.id, AWAY);
     }
+    // The other shift's TL has already allocated: people left for this shift's slots work the team's table.
+    if (rowScope !== "ALL" && placedPeople(data).size > 0) {
+      const mine = data.grid.rows.filter((r) => canFillRow(r, rowScope));
+      for (const s of staff) if (!m.has(s.id) && mine.some((r) => rowShifts(r).includes(shifts[s.id]))) m.set(s.id, home);
+    }
     return m;
   });
 
@@ -1317,11 +1363,12 @@ function AutoForm({ date, data, previous, history, other, members, shared, shift
     other,
     sections,
     seed: `${date}:${sheet.slug}`,
+    scope: rowScope,
   };
   const result = useMemo(
     () => (step === "areas" ? autoAllocate({ ...common, areas }) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `common`/`areas` derive from these
-    [step, marks, area, data, previous, history, other, staff, shifts, sections, date],
+    [step, marks, area, data, previous, history, other, staff, shifts, sections, date, rowScope],
   );
 
   const yesterday = (id: string): string | null => {

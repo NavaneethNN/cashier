@@ -266,7 +266,7 @@ test("follows the hand-made sheets: 8 Dec from 7 Dec", () => {
   assert.deepEqual(
     cells.map((c) => c.map(sort)),
     [
-      [["Jithendira"], ["Aron"], ["Sarvesh"]],
+      [["Jithendira"], ["Aron"], ["Lavanya", "Sarvesh"]], // the hand-made sheet left Lavanya out; now nobody on shift is
       ["—", ["Aron", "Sarvesh"], ["Jithendira", "Lavanya"]],
       [["Jithendira", "Lavanya"], ["Aron", "Sarvesh"], []],
       ["—", ["Aron", "Sarvesh"], ["Jithendira", "Lavanya"]],
@@ -296,4 +296,38 @@ test("one job per person all day: POS on Pass everywhere, B&F people back up at 
     for (const id of bf) if (rowShifts(r).includes(shifts[id])) assert.ok(r.cells.backup!.includes(id), `${id} B&F not Backup in ${r.label}`);
   }
   for (const c of COUNTERS) assert.ok(pos.has(d.duties.find((x) => x.label === c)!.userIds[0]), `${c} not POS`);
+});
+
+test("slots by the TL's shift: Morning up to Special Show Interval, Evening from Special Show Finishing, Mid all", async () => {
+  const { canFillRow, rowScopeFor, rowScopeViolation } = await import("../src/lib/allocation");
+  const rows = layouts.lobby.grid.rows;
+  const labels = (scope: Parameters<typeof canFillRow>[1]) => rows.filter((r) => canFillRow(r, scope)).map((r) => r.label);
+  assert.equal(rowScopeFor("TL", "MID"), "ALL");
+  assert.equal(rowScopeFor("ADMIN", undefined), "ALL");
+  assert.equal(rowScopeFor("TL", undefined), "NONE");
+  assert.deepEqual(labels(rowScopeFor("TL", "MORNING")), rows.slice(0, 6).map((r) => r.label));
+  assert.equal(labels("MORNING").at(-1), "Special Show – Interval");
+  assert.deepEqual(labels(rowScopeFor("TL", "EVENING")), rows.slice(6).map((r) => r.label));
+  assert.equal(labels("EVENING")[0], "Special Show – Finishing");
+
+  // The Morning TL allocates: only their slots are filled; the Evening TL then fills the rest without changing the morning.
+  const members = lobbyTeam;
+  const shifts = shiftsFor(members);
+  const input = base({ members, shifts });
+  const areas = suggestAreas(input);
+  const am = ok(autoAllocate({ ...input, areas, scope: "MORNING" }));
+  for (const r of am.grid.rows.slice(6)) for (const ids of Object.values(r.cells)) assert.deepEqual(ids ?? [], [], `${r.label} filled by Morning TL`);
+  assert.ok(am.grid.rows.slice(0, 6).some((r) => (r.cells.pass ?? []).length > 0));
+  assert.equal(rowScopeViolation(null, am, "MORNING"), null);
+  const pm = ok(autoAllocate({ ...input, current: am, areas, scope: "EVENING" }));
+  assert.deepEqual(pm.grid.rows.slice(0, 6), am.grid.rows.slice(0, 6), "morning slots kept");
+  assert.ok(pm.grid.rows.slice(6).some((r) => (r.cells.bf ?? []).length > 0));
+  assert.deepEqual(pm.duties, am.duties, "counters kept");
+  assert.equal(rowScopeViolation(am, pm, "EVENING"), null);
+  // Changing the other shift's slot, or the layout, is refused.
+  assert.match(rowScopeViolation(am, pm, "MORNING") ?? "", /filled by the Mid or Evening shift TL/);
+  const moved = structuredClone(am);
+  moved.grid.rows[0].shifts = ["EVENING"];
+  assert.match(rowScopeViolation(am, moved, "MORNING") ?? "", /Only the admin or a Mid shift TL/);
+  assert.equal(rowScopeViolation(am, pm, "ALL"), null);
 });
