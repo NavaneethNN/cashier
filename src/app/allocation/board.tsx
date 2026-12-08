@@ -630,10 +630,10 @@ function SaveStatus({ state, updatedBy }: { state: SaveState; updatedBy: string 
 
 /** M / Mid / E tag, or a warning when the admin has not set a shift. */
 function ShiftTag({ shift, inverted = false }: { shift: Shift | undefined; inverted?: boolean }) {
-  if (!shift) return <span className={cn("rounded px-1 text-[10px] font-bold", inverted ? "bg-black/20" : "bg-destructive/20 text-destructive")}>No shift</span>;
+  if (!shift) return <span className={cn("rounded px-1 text-[10px] font-bold", inverted ? "bg-white/25" : "bg-destructive/20 text-destructive")}>No shift</span>;
   const info = shiftInfo(shift);
   return (
-    <span title={`${info.label} shift, ${info.hours}`} className={cn("rounded px-1 text-[10px] font-bold", inverted ? "bg-black/20" : "bg-muted text-muted-foreground")}>
+    <span title={`${info.label} shift, ${info.hours}`} className={cn("rounded px-1 text-[10px] font-bold", inverted ? "bg-white/25" : "bg-muted text-muted-foreground")}>
       {info.short}
     </span>
   );
@@ -644,13 +644,13 @@ function Chip({ person, shift, lifted = false, onRemove }: { person?: StaffMembe
   return (
     <span
       className={cn(
-        "inline-flex h-8 max-w-full items-center gap-1 rounded-full border bg-background pr-1 pl-3 text-sm font-medium",
-        lifted && "rotate-2 border-primary shadow-xl shadow-black/40",
+        "inline-flex h-8 max-w-full items-center gap-1 rounded-full border bg-card pr-1 pl-3 text-sm font-medium shadow-xs",
+        lifted && "rotate-2 border-primary shadow-xl shadow-primary/25",
         !onRemove && "pr-3",
       )}
     >
       <span className="truncate">{person.fullName}</span>
-      {person.role === "TL" && <span className="rounded bg-primary/20 px-1 text-[10px] font-bold text-primary">TL</span>}
+      {person.role === "TL" && <span className="rounded bg-primary/12 px-1 text-[10px] font-bold text-primary">TL</span>}
       {shift && <ShiftTag shift={shift} />}
       {onRemove && (
         <button
@@ -709,7 +709,7 @@ function Pool({
       ref={setNodeRef}
       className={cn(
         // Phones: a strip pinned to the bottom so names are always at hand. Desktop: a sticky column.
-        "fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 p-3 backdrop-blur lg:sticky lg:top-20 lg:inset-auto lg:z-auto lg:rounded-2xl lg:border lg:bg-card",
+        "fixed inset-x-0 bottom-0 z-30 border-t bg-card/95 p-3 backdrop-blur lg:sticky lg:top-20 lg:inset-auto lg:z-auto lg:rounded-2xl lg:border lg:bg-card",
         isOver && "ring-2 ring-destructive/50",
       )}
       aria-label="Staff"
@@ -754,16 +754,16 @@ function Pool({
                   >
                     <span className="truncate">{s.fullName}</span>
                     {s.role === "TL" && (
-                      <span className={cn("rounded px-1 text-[10px] font-bold", selected === s.id ? "bg-black/20" : "bg-primary/20 text-primary")}>TL</span>
+                      <span className={cn("rounded px-1 text-[10px] font-bold", selected === s.id ? "bg-white/25" : "bg-primary/20 text-primary")}>TL</span>
                     )}
                     <ShiftTag shift={shifts[s.id]} inverted={selected === s.id} />
                     {leave.has(s.id) && (
-                      <span className={cn("rounded px-1 text-[10px] font-bold", selected === s.id ? "bg-black/20" : "bg-warning/20 text-warning")}>
+                      <span className={cn("rounded px-1 text-[10px] font-bold", selected === s.id ? "bg-white/25" : "bg-warning/20 text-warning")}>
                         Off
                       </span>
                     )}
                     {n > 0 && (
-                      <span className={cn("rounded-full px-1.5 text-[10px] tabular-nums", selected === s.id ? "bg-black/20" : "bg-muted")}>{n}</span>
+                      <span className={cn("rounded-full px-1.5 text-[10px] tabular-nums", selected === s.id ? "bg-white/25" : "bg-muted")}>{n}</span>
                     )}
                   </button>
                 </DraggableChip>
@@ -962,7 +962,7 @@ function GridEditor({
           <tbody>
             {rows.map((row, ri) => (
               <tr key={row.id} className="border-t border-background">
-                <td className="bg-[#37474F]/25 px-3 py-2 align-top font-medium">
+                <td className="bg-[#37474F]/8 px-3 py-2 align-top font-medium">
                   {edit ? (
                     <InlineLabel value={row.label} ariaLabel="Slot name" onChange={(label) => setRow(row.id, { label })} />
                   ) : (
@@ -1190,7 +1190,7 @@ function PickerDialog({
                     {on && <Check className="size-4" />}
                   </span>
                   <span className="min-w-0 flex-1 truncate font-medium">{s.fullName}</span>
-                  {s.role === "TL" && <span className="rounded bg-primary/20 px-1 text-[10px] font-bold text-primary">TL</span>}
+                  {s.role === "TL" && <span className="rounded bg-primary/12 px-1 text-[10px] font-bold text-primary">TL</span>}
                   <ShiftTag shift={shifts[s.id]} />
                   {elsewhere > 0 && <span className="text-xs text-muted-foreground">{elsewhere} other</span>}
                 </button>
@@ -1429,7 +1429,7 @@ function AutoForm({ date, data, previous, history, other, members, shared, shift
                 <li key={s.id} className="flex items-center gap-2 px-3 py-2">
                   <span className="flex min-w-0 flex-1 items-center gap-1.5 truncate font-medium">
                     <span className="truncate">{s.fullName}</span>
-                    {s.role === "TL" && <span className="rounded bg-primary/20 px-1 text-[10px] font-bold text-primary">TL</span>}
+                    {s.role === "TL" && <span className="rounded bg-primary/12 px-1 text-[10px] font-bold text-primary">TL</span>}
                     <ShiftTag shift={shifts[s.id]} />
                   </span>
                   <div role="radiogroup" aria-label={`${s.fullName} availability`} className="flex shrink-0 gap-1">
@@ -1510,7 +1510,7 @@ function AutoForm({ date, data, previous, history, other, members, shared, shift
               <li key={s.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
                 <span className="flex min-w-0 flex-1 items-center gap-1.5 truncate font-medium">
                   <span className="truncate">{s.fullName}</span>
-                  {s.role === "TL" && <span className="rounded bg-primary/20 px-1 text-[10px] font-bold text-primary">TL</span>}
+                  {s.role === "TL" && <span className="rounded bg-primary/12 px-1 text-[10px] font-bold text-primary">TL</span>}
                   <ShiftTag shift={shifts[s.id]} />
                   {was && <span className="text-xs font-normal text-muted-foreground">yesterday: {was}</span>}
                 </span>

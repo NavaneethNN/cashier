@@ -11,7 +11,7 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
       {/* Marquee glow */}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_at_top,oklch(0.82_0.14_82/0.18),transparent_70%)]"
+        className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_at_top,oklch(0.75_0.12_240/0.22),transparent_70%)]"
       />
       <div className="relative w-full max-w-sm space-y-8">
         <div className="flex flex-col items-center gap-4 text-center">

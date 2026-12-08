@@ -5,7 +5,7 @@ import { cn } from "cn"
 export function Brand({ className, compact = false }: { className?: string; compact?: boolean }) {
   return (
     <div className={cn("flex items-center gap-2.5", className)}>
-      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground shadow-[0_0_24px_-6px] shadow-primary/60">
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground shadow-sm shadow-primary/30">
         <Clapperboard className="size-5" aria-hidden />
       </span>
       {!compact && (

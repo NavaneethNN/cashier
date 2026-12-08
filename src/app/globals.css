@@ -51,75 +51,41 @@
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
+  /* KG Cinemas: white surfaces, light-blue tints, a clear blue accent. */
+  --background: oklch(0.985 0.006 240);
+  --foreground: oklch(0.24 0.04 255);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.24 0.04 255);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  --popover-foreground: oklch(0.24 0.04 255);
+  --primary: oklch(0.55 0.16 248);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.955 0.022 240);
+  --secondary-foreground: oklch(0.3 0.07 252);
+  --muted: oklch(0.965 0.014 240);
+  --muted-foreground: oklch(0.5 0.03 250);
+  --accent: oklch(0.94 0.03 240);
+  --accent-foreground: oklch(0.3 0.08 252);
+  --destructive: oklch(0.56 0.21 25);
+  --success: oklch(0.53 0.14 155);
+  --warning: oklch(0.6 0.15 60);
+  --border: oklch(0.905 0.022 240);
+  --input: oklch(0.88 0.025 240);
+  --ring: oklch(0.62 0.15 245 / 60%);
+  --chart-1: oklch(0.55 0.16 248);
+  --chart-2: oklch(0.53 0.14 155);
+  --chart-3: oklch(0.7 0.12 220);
+  --chart-4: oklch(0.56 0.21 25);
+  --chart-5: oklch(0.6 0.03 250);
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-}
-
-/* KG Cinemas: charcoal surfaces with a warm marquee-gold accent. */
-.dark {
-  --background: oklch(0.165 0.006 285);
-  --foreground: oklch(0.97 0.004 85);
-  --card: oklch(0.205 0.007 285);
-  --card-foreground: oklch(0.97 0.004 85);
-  --popover: oklch(0.225 0.008 285);
-  --popover-foreground: oklch(0.97 0.004 85);
-  --primary: oklch(0.82 0.14 82);
-  --primary-foreground: oklch(0.2 0.03 70);
-  --secondary: oklch(0.27 0.008 285);
-  --secondary-foreground: oklch(0.97 0.004 85);
-  --muted: oklch(0.255 0.008 285);
-  --muted-foreground: oklch(0.72 0.01 285);
-  --accent: oklch(0.29 0.01 285);
-  --accent-foreground: oklch(0.97 0.004 85);
-  --destructive: oklch(0.7 0.19 22);
-  --success: oklch(0.74 0.15 155);
-  --warning: oklch(0.8 0.14 75);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 16%);
-  --ring: oklch(0.82 0.14 82 / 70%);
-  --chart-1: oklch(0.82 0.14 82);
-  --chart-2: oklch(0.74 0.15 155);
-  --chart-3: oklch(0.7 0.12 250);
-  --chart-4: oklch(0.7 0.19 22);
-  --chart-5: oklch(0.6 0.01 285);
-  --sidebar: oklch(0.185 0.007 285);
-  --sidebar-foreground: oklch(0.97 0.004 85);
-  --sidebar-primary: oklch(0.82 0.14 82);
-  --sidebar-primary-foreground: oklch(0.2 0.03 70);
-  --sidebar-accent: oklch(0.27 0.008 285);
-  --sidebar-accent-foreground: oklch(0.97 0.004 85);
-  --sidebar-border: oklch(1 0 0 / 8%);
-  --sidebar-ring: oklch(0.82 0.14 82 / 70%);
+  --sidebar: oklch(1 0 0);
+  --sidebar-foreground: oklch(0.24 0.04 255);
+  --sidebar-primary: oklch(0.55 0.16 248);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(0.955 0.022 240);
+  --sidebar-accent-foreground: oklch(0.3 0.07 252);
+  --sidebar-border: oklch(0.905 0.022 240);
+  --sidebar-ring: oklch(0.62 0.15 245 / 60%);
 }
 
 @layer base {
@@ -131,7 +97,7 @@
   }
   html {
     @apply font-sans;
-    color-scheme: dark;
+    color-scheme: light;
   }
   /* Hide number spinners: counts are typed, not clicked. */
   input[type="number"]::-webkit-inner-spin-button,
@@ -143,7 +109,7 @@
     -moz-appearance: textfield;
   }
   input[type="date"]::-webkit-calendar-picker-indicator {
-    filter: invert(0.8);
+    opacity: 0.6;
   }
 }
 /* Wrong PIN feedback on the sign-in keypad. */

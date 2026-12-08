@@ -42,7 +42,7 @@ async function Allocation({ searchParams }: Pick<PageProps<"/allocation">, "sear
   const sheet = sheets.find((t) => t.section.slug === askedTeam) ?? sheets[0];
 
   const header = (
-    <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur supports-backdrop-filter:bg-background/70">
+    <header className="sticky top-0 z-30 border-b bg-card/90 backdrop-blur supports-backdrop-filter:bg-card/80">
       <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4">
         <div className="flex min-w-0 items-center gap-1">
           <Link

@@ -227,7 +227,7 @@ export function RosterBoard({ today, date, minDate, maxDate, teams, staff, initi
                       onClick={() => tapTeam(p, t.id)}
                       className={cn(
                         "h-9 min-w-16 rounded-lg border px-3 text-sm",
-                        on ? "border-sky-500 bg-sky-500/20 text-sky-300" : "text-muted-foreground hover:bg-muted",
+                        on ? "border-primary bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted",
                         off(p) && "opacity-40",
                       )}
                     >

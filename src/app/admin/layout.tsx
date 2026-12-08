@@ -23,7 +23,7 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 border-b bg-background/90 px-4 pt-3 backdrop-blur lg:hidden">
+        <header className="sticky top-0 z-30 border-b bg-card/90 px-4 pt-3 backdrop-blur lg:hidden">
           <div className="mb-3 flex items-center justify-between">
             <Brand />
             <LogoutButton iconOnly />

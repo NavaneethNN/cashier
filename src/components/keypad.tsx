@@ -215,7 +215,7 @@ export function DockedKeypad({
   return (
     <div
       id="docked-keypad"
-      className="fixed inset-x-0 bottom-0 z-40 border-t bg-card/98 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_rgb(0_0_0/0.35)] backdrop-blur"
+      className="fixed inset-x-0 bottom-0 z-40 border-t bg-card/98 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_rgb(30_64_120/0.08)] backdrop-blur"
     >
       <div className="mx-auto max-w-3xl space-y-2 px-3 pt-2 pb-2">
         <div className="flex items-center justify-between gap-3 px-1 text-sm">
