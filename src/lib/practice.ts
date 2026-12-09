@@ -1,4 +1,7 @@
-import { maxClosing, parseQuantity, sameQuantity } from "./quantity";
+import { maxClosing, parseOptionalQuantity, sameQuantity } from "./quantity";
+
+const NOTHING_COUNTED =
+  "Enter the quantity of at least one product. Products this section does not have can be left blank.";
 
 /*
  * Practice counting: the same rules as the real submit and edit (src/actions/stock.ts),
@@ -77,17 +80,18 @@ export function practiceOpening(
     return fail("The product list has changed. Start a new practice count.");
   const errors: Record<string, string> = {};
   const items = products.map((p): PracticeItem => {
-    const parsed = parseQuantity(quantities[p.productId]);
+    const parsed = parseOptionalQuantity(quantities[p.productId]);
     if (!parsed.ok) errors[p.productId] = parsed.error;
     return {
       ...p,
-      opening: parsed.ok ? parsed.value : 0,
+      opening: parsed.ok ? parsed.value : null,
       adjustment: 0,
       closing: null,
     };
   });
   if (Object.keys(errors).length)
-    return fail("Please enter a valid quantity for every product.", errors);
+    return fail("Please correct the highlighted quantities.", errors);
+  if (items.every((i) => i.opening === null)) return fail(NOTHING_COUNTED);
   return {
     ok: true,
     message: "Opening stock submitted (practice).",
@@ -126,21 +130,16 @@ export function practiceClosing(
     return fail("The product list has changed. Start a new practice count.");
   const errors: Record<string, string> = {};
   const items = base.map((item): PracticeItem => {
-    const parsed = parseQuantity(quantities[item.productId]);
+    const parsed = parseOptionalQuantity(quantities[item.productId]);
     const max = maxClosing(item.opening, item.adjustment);
     if (!parsed.ok) errors[item.productId] = parsed.error;
-    else if (max !== null && parsed.value > max)
+    else if (max !== null && parsed.value !== null && parsed.value > max)
       errors[item.productId] = `Cannot exceed available stock (${max})`;
-    return { ...item, closing: parsed.ok ? parsed.value : 0 };
+    return { ...item, closing: parsed.ok ? parsed.value : null };
   });
-  if (Object.keys(errors).length) {
-    return fail(
-      entry
-        ? "Please correct the highlighted quantities."
-        : "Please enter a valid quantity for every product.",
-      errors,
-    );
-  }
+  if (Object.keys(errors).length)
+    return fail("Please correct the highlighted quantities.", errors);
+  if (items.every((i) => i.closing === null)) return fail(NOTHING_COUNTED);
   return {
     ok: true,
     message: "Closing stock submitted (practice).",
@@ -174,7 +173,7 @@ export function practiceEdit(
     (typeof input.closing === "object" && input.closing !== null)
   )
     return fail(STALE);
-  const withOpening = entry.items.some((i) => i.opening !== null);
+  const withOpening = entry.openingAt !== null;
   if (!withOpening && Object.keys(input.opening).length) return fail(STALE);
   const keys = [
     ...Object.keys(input.opening),
@@ -187,16 +186,16 @@ export function practiceEdit(
   const items = entry.items.map((item): PracticeItem => {
     let opening = item.opening;
     if (withOpening) {
-      const o = parseQuantity(input.opening[item.productId]);
+      const o = parseOptionalQuantity(input.opening[item.productId]);
       if (!o.ok) errors[`o-${item.productId}`] = o.error;
       else opening = o.value;
     }
     let closing = item.closing;
     if (withClosing) {
-      const c = parseQuantity(input.closing![item.productId]);
+      const c = parseOptionalQuantity(input.closing![item.productId]);
       const max = maxClosing(opening, item.adjustment);
       if (!c.ok) errors[`c-${item.productId}`] = c.error;
-      else if (max !== null && c.value > max)
+      else if (max !== null && c.value !== null && c.value > max)
         errors[`c-${item.productId}`] =
           `Cannot exceed available stock (${max})`;
       else closing = c.value;
@@ -205,6 +204,10 @@ export function practiceEdit(
   });
   if (Object.keys(errors).length)
     return fail("Please correct the highlighted quantities.", errors);
+  if (withOpening && !withClosing && items.every((i) => i.opening === null))
+    return fail(NOTHING_COUNTED);
+  if (withClosing && items.every((i) => i.closing === null))
+    return fail(NOTHING_COUNTED);
   const changed = items.some(
     (v, i) =>
       !sameQuantity(v.opening, entry.items[i].opening) ||

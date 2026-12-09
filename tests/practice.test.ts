@@ -54,18 +54,53 @@ test("opening then closing: closing capped by the opening", () => {
   );
 });
 
-test("invalid and missing quantities are refused like the real count", () => {
+test("invalid quantities are refused; blanks are allowed (not counted), but not all blank", () => {
   const r = practiceClosing(null, products, { a: "abc" });
   assert.equal(r.ok, false);
-  assert.deepEqual(Object.keys((!r.ok && r.fieldErrors) || {}).sort(), [
-    "a",
-    "b",
-  ]);
+  assert.deepEqual(Object.keys((!r.ok && r.fieldErrors) || {}), ["a"]);
+  const blankAll = practiceClosing(null, products, { a: "", b: " " });
+  assert.equal(blankAll.ok, false);
+  assert.match(!blankAll.ok ? blankAll.error : "", /at least one product/);
+  const some = ok(practiceClosing(null, products, { a: "", b: "3" }));
+  assert.deepEqual(
+    some.items.map((i) => i.closing),
+    [null, 3],
+  );
   assert.equal(practiceOpening(null, [], {}).ok, false);
   assert.equal(
     practiceClosing(null, products, { a: "1", b: "1", zzz: "1" }).ok,
     false,
     "unknown product",
+  );
+});
+
+test("partial opening: closing capped only where an opening was counted", () => {
+  const o = ok(practiceOpening(null, products, { a: "5", b: "" }, t0));
+  assert.deepEqual(
+    o.items.map((i) => i.opening),
+    [5, null],
+  );
+  const capped = practiceClosing(o, products, { a: "6", b: "100" }, t1);
+  assert.deepEqual(!capped.ok && capped.fieldErrors, {
+    a: "Cannot exceed available stock (5)",
+  });
+  const c = ok(practiceClosing(o, products, { a: "", b: "100" }, t1));
+  assert.deepEqual(
+    c.items.map((i) => [i.opening, i.closing]),
+    [
+      [5, null],
+      [null, 100],
+    ],
+  );
+  const e = ok(practiceEdit(c, { version: c.version, opening: { a: "5", b: "" }, closing: { a: "2", b: "" } }));
+  assert.deepEqual(
+    e.items.map((i) => i.closing),
+    [2, null],
+  );
+  assert.equal(
+    practiceEdit(e, { version: e.version, opening: { a: "5", b: "" }, closing: { a: "", b: "" } }).ok,
+    false,
+    "cannot blank every closing",
   );
 });
 

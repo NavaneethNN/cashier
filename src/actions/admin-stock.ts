@@ -85,19 +85,15 @@ export async function correctStockEntry(input: CorrectionInput): Promise<ActionR
         return { item, opening: o, adjustment: a, closing: c, openingBlank: opening === null };
       });
 
+      // Not every section stocks every product: any product may be left blank (not counted).
       const opened = next.filter((n) => !n.openingBlank).length;
       const withOpening = opened > 0;
-      if (opened > 0 && opened !== next.length) {
-        errors.form = "Enter opening quantities for all products, or leave them all empty (opening is optional).";
-      }
       const filled = next.filter((n) => n.closing !== null).length;
-      const completing = entry.status === "OPENING_COMPLETED" && filled === next.length;
-      if (!errors.form && entry.status === "OPENING_COMPLETED" && !withOpening && !completing) {
-        errors.form = "Opening quantities are needed until the closing is entered.";
-      } else if (!errors.form && entry.status === "COMPLETED" && filled !== next.length) {
-        errors.form = "Closing quantities are required for a completed count.";
-      } else if (!errors.form && entry.status === "OPENING_COMPLETED" && filled > 0 && filled !== next.length) {
-        errors.form = "Enter closing quantities for all products, or leave them all empty.";
+      const completing = entry.status === "OPENING_COMPLETED" && filled > 0;
+      if (entry.status === "OPENING_COMPLETED" && !withOpening && !completing) {
+        errors.form = "Enter at least one opening quantity, or closing quantities to complete the count.";
+      } else if (entry.status === "COMPLETED" && filled === 0) {
+        errors.form = "A completed count needs at least one closing quantity.";
       }
 
       // A name is needed for an opening count; without one it may be left empty.

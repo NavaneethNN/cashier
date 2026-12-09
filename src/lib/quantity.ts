@@ -62,6 +62,19 @@ export function parseQuantity(raw: unknown): QuantityParse {
   return parse(raw, false);
 }
 
+export type OptionalQuantityParse = { ok: true; value: number | null } | { ok: false; error: string };
+
+/**
+ * A product's count, which may be left blank: not every section stocks every
+ * product, so a blank means "not counted" (null), never zero.
+ */
+export function parseOptionalQuantity(raw: unknown): OptionalQuantityParse {
+  if (raw === undefined || raw === null || (typeof raw === "string" && normalizeExpression(raw) === "")) {
+    return { ok: true, value: null };
+  }
+  return parse(raw, false);
+}
+
 /** Parses an adjustment, which may be negative (e.g. wastage). */
 export function parseAdjustment(raw: unknown): QuantityParse {
   return parse(raw, true);

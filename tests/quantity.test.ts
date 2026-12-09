@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { available, formatQuantity, parseAdjustment, parseQuantity, sameQuantity, stockReduction } from "../src/lib/quantity.ts";
+import { available, formatQuantity, parseAdjustment, parseQuantity, sameQuantity, stockReduction, parseOptionalQuantity } from "../src/lib/quantity.ts";
 
 test("parseQuantity accepts zero, integers and up to 3 decimals", () => {
   assert.deepEqual(parseQuantity("0"), { ok: true, value: 0 });
@@ -55,4 +55,14 @@ test("bad expressions are rejected with a helpful error", () => {
   assert.equal(parseQuantity("1.2345+1").ok, false);
   assert.equal(parseQuantity("-").ok, false);
   assert.deepEqual(parseAdjustment("-5+2"), { ok: true, value: -3 });
+});
+
+test("optional quantity: blank is not counted (null), never zero", () => {
+  assert.deepEqual(parseOptionalQuantity(""), { ok: true, value: null });
+  assert.deepEqual(parseOptionalQuantity("   "), { ok: true, value: null });
+  assert.deepEqual(parseOptionalQuantity(undefined), { ok: true, value: null });
+  assert.deepEqual(parseOptionalQuantity("0"), { ok: true, value: 0 });
+  assert.deepEqual(parseOptionalQuantity("10+2"), { ok: true, value: 12 });
+  assert.equal(parseOptionalQuantity("abc").ok, false);
+  assert.equal(parseOptionalQuantity("-1").ok, false);
 });

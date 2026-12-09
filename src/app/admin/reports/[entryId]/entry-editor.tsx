@@ -152,7 +152,7 @@ function Editor({ entry, onDone }: { entry: EntryView; onDone: () => void }) {
           <h2 className="text-lg font-semibold">Correct stock count</h2>
           <p className="text-sm text-muted-foreground">
             {completing
-              ? "Fix opening values, record adjustments, or enter closing quantities for every product to complete this count."
+              ? "Fix opening values, record adjustments, or enter closing quantities to complete this count. Products the section does not have can be left blank."
               : "Fix any value or name. Every change is recorded in the audit log with your reason."}
           </p>
         </div>

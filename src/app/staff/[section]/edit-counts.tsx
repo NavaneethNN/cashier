@@ -20,6 +20,7 @@ import { usePractice } from "./practice-context";
 import {
   available,
   formatQuantity,
+  parseOptionalQuantity,
   parseQuantity,
   sameQuantity,
   stockReduction,
@@ -165,11 +166,12 @@ function EditForm({
   const parsed = useMemo(
     () =>
       rows.map((r) => {
+        // Blank is allowed (not counted).
         const o = withOpening
-          ? parseQuantity(opening[r.productId] ?? "")
+          ? parseOptionalQuantity(opening[r.productId] ?? "")
           : null;
         const c = withClosing
-          ? parseQuantity(closing[r.productId] ?? "")
+          ? parseOptionalQuantity(closing[r.productId] ?? "")
           : null;
         const changed =
           (o !== null && o.ok && !sameQuantity(o.value, r.opening)) ||
@@ -199,7 +201,12 @@ function EditForm({
       if (o && !o.ok) next[`o-${row.productId}`] = o.error;
       if (c) {
         if (!c.ok) next[`c-${row.productId}`] = c.error;
-        else if (o?.ok && c.value > available(o.value, row.adjustment)) {
+        else if (
+          o?.ok &&
+          o.value !== null &&
+          c.value !== null &&
+          c.value > available(o.value, row.adjustment)
+        ) {
           next[`c-${row.productId}`] =
             `Cannot exceed ${formatQuantity(available(o.value, row.adjustment))}`;
         }
@@ -266,7 +273,7 @@ function EditForm({
           const cKey = `c-${row.productId}`;
           const error = errors[oKey] ?? errors[cKey];
           const reduction =
-            c?.ok && o?.ok
+            c?.ok && o?.ok && c.value !== null && o.value !== null
               ? stockReduction(o.value, c.value, row.adjustment)
               : null;
           return (

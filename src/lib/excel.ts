@@ -118,7 +118,7 @@ export async function buildClosingWorkbook(opts: {
       const header = headerRow(ws, ["S.No", "Product Name", "Closing Balance", "Unit"]);
       if (entry) {
         entry.items.forEach((item, i) => {
-          const row = ws.addRow([i + 1, item.productName, item.closing ?? 0, item.unit]);
+          const row = ws.addRow([i + 1, item.productName, item.closing, item.unit]);
           styleDataRow(row, i % 2 === 1, [1, 3]);
         });
       } else {
@@ -144,7 +144,7 @@ export async function buildClosingWorkbook(opts: {
           continue;
         }
         entry.items.forEach((item, i) => {
-          const row = ws.addRow([excelDate(date), i + 1, item.productName, item.closing ?? 0, item.unit]);
+          const row = ws.addRow([excelDate(date), i + 1, item.productName, item.closing, item.unit]);
           row.getCell(1).numFmt = "dd-mm-yyyy";
           styleDataRow(row, band, [2, 4]);
         });

@@ -94,7 +94,7 @@ export function AutoCount(props: Props) {
           {allDone
             ? "Everything is counted. Review the list and submit."
             : started
-              ? `Continue with the products not counted yet. You can go back, skip and edit any product.`
+              ? `Continue with the products not counted yet, or review and submit: products this section doesn't have can stay blank.`
               : `${rows.length} products will pop up one by one. Type sums like 10+2 — they are added up for you.`}
         </p>
         <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
@@ -107,13 +107,26 @@ export function AutoCount(props: Props) {
               <ListChecks /> Review &amp; submit
             </Button>
           ) : (
-            <Button
-              size="lg"
-              className="h-14 text-base sm:px-8"
-              onClick={() => start("count")}
-            >
-              <Play /> {started ? "Continue counting" : "Start counting"}
-            </Button>
+            <>
+              <Button
+                size="lg"
+                className="h-14 text-base sm:px-8"
+                onClick={() => start("count")}
+              >
+                <Play /> {started ? "Continue counting" : "Start counting"}
+              </Button>
+              {started && (
+                // Products this section does not have can stay blank.
+                <Button
+                  size="lg"
+                  variant="outline"
+                  className="h-14 text-base sm:px-8"
+                  onClick={() => start("review")}
+                >
+                  <ListChecks /> Review &amp; submit
+                </Button>
+              )}
+            </>
           )}
           <Button
             size="lg"
@@ -259,7 +272,7 @@ function Overlay({
 
   function next() {
     if (value.trim() === "") {
-      setHint("Enter the count, or tap Skip to come back to it later.");
+      setHint("Enter the count, or tap Skip to leave it blank (not counted).");
       return;
     }
     if (error) return;
@@ -542,7 +555,8 @@ function Review({
   });
   const skipped = status.filter((s) => s.skipped);
   const invalid = status.filter((s) => s.error);
-  const firstProblem = invalid[0] ?? skipped[0];
+  const firstInvalid = invalid[0];
+  const nothing = skipped.length === rows.length;
 
   return (
     <>
@@ -551,7 +565,7 @@ function Review({
           <p className="px-1 pb-2 text-sm text-muted-foreground">
             {skipped.length === 0 && invalid.length === 0
               ? "All products counted. Tap any product to change it."
-              : `${skipped.length ? `${skipped.length} not counted` : ""}${skipped.length && invalid.length ? " · " : ""}${invalid.length ? `${invalid.length} to fix` : ""}. Tap a product to count it.`}
+              : `${skipped.length ? `${skipped.length} not counted` : ""}${skipped.length && invalid.length ? " · " : ""}${invalid.length ? `${invalid.length} to fix` : ""}. Tap a product to count it.${skipped.length && !invalid.length && !nothing ? " Products this section doesn't have can stay blank." : ""}`}
           </p>
           <ol className="divide-y rounded-2xl border bg-card">
             {status.map(({ row, value, error, skipped: isSkipped }, i) => {
@@ -611,20 +625,30 @@ function Review({
       </div>
       <div className="shrink-0 border-t bg-card pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto flex max-w-xl gap-2 px-3 py-3">
-          {firstProblem ? (
+          {firstInvalid ? (
             <Button
               className="h-14 flex-1 text-base"
-              onClick={() => onPick(firstProblem.row.productId)}
+              onClick={() => onPick(firstInvalid.row.productId)}
             >
-              <Play />{" "}
-              {invalid.length
-                ? "Fix next"
-                : `Count remaining (${skipped.length})`}
+              <Play /> Fix next
             </Button>
           ) : (
-            <Button className="h-14 flex-1 text-base" onClick={onSubmit}>
-              <Check /> Submit {mode}
-            </Button>
+            <>
+              {skipped.length > 0 && (
+                <Button
+                  variant={nothing ? "default" : "outline"}
+                  className="h-14 flex-1 text-base"
+                  onClick={() => onPick(skipped[0].row.productId)}
+                >
+                  <Play /> Count remaining ({skipped.length})
+                </Button>
+              )}
+              {!nothing && (
+                <Button className="h-14 flex-1 text-base" onClick={onSubmit}>
+                  <Check /> Submit {mode}
+                </Button>
+              )}
+            </>
           )}
         </div>
       </div>

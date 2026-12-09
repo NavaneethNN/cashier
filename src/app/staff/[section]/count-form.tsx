@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { AlertTriangle, ListOrdered, Loader2, Send, Sheet } from "lucide-react";
+import { toast } from "sonner";
 import { cn } from "cn";
 import { submitClosing, submitOpening } from "@/actions/stock";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -58,6 +59,8 @@ type Props = {
 };
 
 type EntryStyle = "auto" | "manual";
+
+const NOTHING_COUNTED = "Enter the quantity of at least one product. Products this section does not have can be left blank.";
 /** Per-device state; the counts themselves are shared live (see LiveProvider). */
 type Draft = { cursor?: string | null };
 
@@ -80,6 +83,8 @@ function rowError(
   row: CountRow,
   value: string,
 ): string | null {
+  // Blank is allowed: products this section does not have are left uncounted.
+  if (value.trim() === "") return null;
   const p = parseQuantity(value);
   if (!p.ok) return p.error;
   if (mode === "closing" && row.opening != null) {
@@ -197,7 +202,13 @@ function CountFormInner({
     }
     setClientErrors(next);
     const first = Object.keys(next)[0];
-    if (!first) return true;
+    if (!first) {
+      if (entered === 0) {
+        toast.error(NOTHING_COUNTED);
+        return false;
+      }
+      return true;
+    }
     if (style === "manual") {
       const target = document.getElementById(`q-${first}`);
       target?.focus();
@@ -235,8 +246,8 @@ function CountFormInner({
           <h2 className="text-lg font-semibold">{title}</h2>
           <p className="text-sm text-muted-foreground">
             {mode === "opening"
-              ? "Count every product. Zero is allowed."
-              : "Count what is left. Sale is calculated automatically."}
+              ? "Count the products this section has. Leave the others blank; 0 means none."
+              : "Count what is left; leave products this section doesn't have blank. Sale is calculated automatically."}
           </p>
         </div>
         <div
@@ -332,8 +343,15 @@ function CountFormInner({
         onConfirm={submit}
       >
         <dl className="grid grid-cols-2 gap-2 rounded-lg border bg-muted/40 p-3 text-sm">
-          <dt className="text-muted-foreground">Products</dt>
-          <dd className="text-right font-medium">{rows.length}</dd>
+          <dt className="text-muted-foreground">Counted</dt>
+          <dd className="text-right font-medium">
+            {entered} of {rows.length}
+          </dd>
+          {entered < rows.length && (
+            <dd className="col-span-2 text-xs text-muted-foreground">
+              {rows.length - entered} left blank: recorded as not counted (not 0).
+            </dd>
+          )}
           <dt className="text-muted-foreground">Business date</dt>
           <dd className="text-right font-medium">
             {businessDate.split("-").reverse().join("-")}

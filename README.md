@@ -308,7 +308,7 @@ admin; staff usernames must be 4 digits.
   staff; the admin can reopen them. Edits from two devices are guarded by a
   version check, so a stale edit is rejected rather than overwriting.
 - **Admin corrections** can change opening, adjustment and closing values and
-  staff names, add or clear the optional opening (for every product at once),
+  staff names, add or clear the optional opening; any product may be left blank (not counted),
   and can complete a missing closing count. A reason is required
   and before/after values are written to the audit log. If two people edit the
   same count, the later save is rejected instead of silently overwriting.

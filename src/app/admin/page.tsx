@@ -140,6 +140,7 @@ function SectionCard({
           label="Closing"
           counted={closingDone ? summary!.closedCount : 0}
           total={total}
+          done={closingDone}
           by={closingDone ? summary?.closingStaffName : null}
           at={closingDone ? summary?.closingSubmittedAt : null}
         />
@@ -164,6 +165,7 @@ function Step({
   by,
   at,
   missing = "Not submitted",
+  done = false,
 }: {
   label: string;
   counted: number;
@@ -172,6 +174,8 @@ function Step({
   at?: Date | null;
   /** What to say when nothing is submitted. */
   missing?: string;
+  /** Submitted: products left blank were simply not counted (the section does not stock them). */
+  done?: boolean;
 }) {
   const pct = total ? Math.round((counted / total) * 100) : 0;
   return (
@@ -183,7 +187,7 @@ function Step({
         </span>
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-        <div className={pct === 100 ? "h-full bg-success" : "h-full bg-primary"} style={{ width: `${pct}%` }} />
+        <div className={pct === 100 || done ? "h-full bg-success" : "h-full bg-primary"} style={{ width: `${done ? 100 : pct}%` }} />
       </div>
       <p className="truncate text-xs text-muted-foreground">
         {by ? (

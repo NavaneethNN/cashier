@@ -11,9 +11,14 @@ import { assertCounter } from "@/lib/auth/dal";
 import { getCountableProducts } from "@/lib/data/products";
 import { getEntry } from "@/lib/data/stock";
 import { getBusinessDate } from "@/lib/dates";
-import { maxClosing, parseQuantity, sameQuantity, toDbQuantity, toNumber } from "@/lib/quantity";
+import { maxClosing, parseOptionalQuantity, sameQuantity, toDbQuantity, toNumber } from "@/lib/quantity";
 import { pgArray } from "@/lib/sql-arrays";
 import { uuidSchema } from "@/lib/validation";
+
+/** Not every section stocks every product: a blank count is "not counted" (null). */
+const NOTHING_COUNTED = "Enter the quantity of at least one product. Products this section does not have can be left blank.";
+const dbQuantity = (v: number | null) => (v === null ? null : toDbQuantity(v));
+const arrayQuantity = (v: number | null) => (v === null ? "NULL" : toDbQuantity(v));
 
 /*
  * Each submission is validated against a fresh read, then written as ONE
@@ -68,7 +73,8 @@ export async function submitOpening(input: CountInput): Promise<ActionResult> {
     ]);
     const draftBy = new Map(drafts.map((d) => [d.productId, d]));
     // Who counted each product: the person whose shared count matches what is submitted.
-    const countedBy = (productId: string, value: number) => {
+    const countedBy = (productId: string, value: number | null) => {
+      if (value === null) return null;
       const d = draftBy.get(productId);
       return d?.countedBy && sameQuantity(toNumber(d.quantity), value) ? d.countedBy : staffName;
     };
@@ -80,11 +86,12 @@ export async function submitOpening(input: CountInput): Promise<ActionResult> {
 
     const errors: FieldErrors = {};
     const values = productsList.map((p) => {
-      const parsed = parseQuantity(input.quantities[p.productId]);
+      const parsed = parseOptionalQuantity(input.quantities[p.productId]);
       if (!parsed.ok) errors[p.productId] = parsed.error;
-      return { ...p, opening: parsed.ok ? parsed.value : 0 };
+      return { ...p, opening: parsed.ok ? parsed.value : null };
     });
-    if (Object.keys(errors).length) throw new UserError("Please enter a valid quantity for every product.", errors);
+    if (Object.keys(errors).length) throw new UserError("Please correct the highlighted quantities.", errors);
+    if (values.every((v) => v.opening === null)) throw new UserError(NOTHING_COUNTED);
 
     const entryId = randomUUID();
     await atomic([
@@ -103,7 +110,7 @@ export async function submitOpening(input: CountInput): Promise<ActionResult> {
           productName: v.productName,
           unit: v.unit,
           displayOrder: v.displayOrder,
-          openingQuantity: toDbQuantity(v.opening),
+          openingQuantity: dbQuantity(v.opening),
           openingCountedBy: countedBy(v.productId, v.opening),
         })),
       ),
@@ -141,13 +148,14 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
 
     const errors: FieldErrors = {};
     const values = entry.items.map((item) => {
-      const parsed = parseQuantity(input.quantities[item.productId]);
+      const parsed = parseOptionalQuantity(input.quantities[item.productId]);
       const max = maxClosing(item.opening, item.adjustment);
       if (!parsed.ok) errors[item.productId] = parsed.error;
-      else if (max !== null && parsed.value > max) errors[item.productId] = `Cannot exceed available stock (${max})`;
-      return { ...item, closing: parsed.ok ? parsed.value : 0 };
+      else if (max !== null && parsed.value !== null && parsed.value > max) errors[item.productId] = `Cannot exceed available stock (${max})`;
+      return { ...item, closing: parsed.ok ? parsed.value : null };
     });
     if (Object.keys(errors).length) throw new UserError("Please correct the highlighted quantities.", errors);
+    if (values.every((v) => v.closing === null)) throw new UserError(NOTHING_COUNTED);
 
     // Unique marker of THIS submission; later statements only apply if our status flip won.
     const submittedAt = new Date();
@@ -168,12 +176,12 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
       db.execute(sql`
         UPDATE ${stockEntryItems} AS i
         SET closing_quantity = v.q, updated_at = now(),
-            closing_counted_by = coalesce((
+            closing_counted_by = CASE WHEN v.q IS NULL THEN NULL ELSE coalesce((
               SELECT d.counted_by FROM ${countDrafts} d
               WHERE d.section_id = ${section.id} AND d.business_date = ${businessDate} AND d.stage = 'CLOSING'
                 AND d.product_id = i.product_id AND d.quantity = v.q
-            ), ${staffName})
-        FROM unnest(${pgArray(values.map((v) => v.id), "uuid")}, ${pgArray(values.map((v) => toDbQuantity(v.closing)), "numeric")}) AS v(id, q)
+            ), ${staffName}) END
+        FROM unnest(${pgArray(values.map((v) => v.id), "uuid")}, ${pgArray(values.map((v) => arrayQuantity(v.closing)), "numeric")}) AS v(id, q)
         WHERE i.id = v.id AND i.stock_entry_id = ${entry.id} AND ${won}
       `),
       db.execute(sql`
@@ -220,18 +228,20 @@ async function closingOnly(
     throw new UserError("The product list was changed by Admin. Please reload the page and recount.");
   }
   const draftBy = new Map(drafts.map((d) => [d.productId, d]));
-  const countedBy = (productId: string, value: number) => {
+  const countedBy = (productId: string, value: number | null) => {
+    if (value === null) return null;
     const d = draftBy.get(productId);
     return d?.countedBy && sameQuantity(toNumber(d.quantity), value) ? d.countedBy : staffName;
   };
 
   const errors: FieldErrors = {};
   const values = productsList.map((p) => {
-    const parsed = parseQuantity(input.quantities[p.productId]);
+    const parsed = parseOptionalQuantity(input.quantities[p.productId]);
     if (!parsed.ok) errors[p.productId] = parsed.error;
-    return { ...p, closing: parsed.ok ? parsed.value : 0 };
+    return { ...p, closing: parsed.ok ? parsed.value : null };
   });
-  if (Object.keys(errors).length) throw new UserError("Please enter a valid quantity for every product.", errors);
+  if (Object.keys(errors).length) throw new UserError("Please correct the highlighted quantities.", errors);
+  if (values.every((v) => v.closing === null)) throw new UserError(NOTHING_COUNTED);
 
   const entryId = randomUUID();
   const now = new Date();
@@ -252,7 +262,7 @@ async function closingOnly(
         unit: v.unit,
         displayOrder: v.displayOrder,
         openingQuantity: null,
-        closingQuantity: toDbQuantity(v.closing),
+        closingQuantity: dbQuantity(v.closing),
         closingCountedBy: countedBy(v.productId, v.closing),
       })),
     ),
@@ -312,7 +322,7 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
     const withClosing = entry.status === "COMPLETED";
     if (withClosing !== (typeof input.closing === "object" && input.closing !== null)) throw new UserError(STALE);
     // A day closed without an opening count has no opening to edit.
-    const withOpening = entry.items.some((i) => i.opening !== null);
+    const withOpening = entry.openingSubmittedAt !== null;
     if (!withOpening && Object.keys(input.opening).length) throw new UserError(STALE);
 
     const known = new Set(entry.items.map((i) => i.productId));
@@ -323,21 +333,23 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
     const values = entry.items.map((item) => {
       let opening = item.opening;
       if (withOpening) {
-        const o = parseQuantity(input.opening[item.productId]);
+        const o = parseOptionalQuantity(input.opening[item.productId]);
         if (!o.ok) errors[`o-${item.productId}`] = o.error;
         else opening = o.value;
       }
       let closing = item.closing;
       if (withClosing) {
-        const c = parseQuantity(input.closing![item.productId]);
+        const c = parseOptionalQuantity(input.closing![item.productId]);
         const max = maxClosing(opening, item.adjustment);
         if (!c.ok) errors[`c-${item.productId}`] = c.error;
-        else if (max !== null && c.value > max) errors[`c-${item.productId}`] = `Cannot exceed available stock (${max})`;
+        else if (max !== null && c.value !== null && c.value > max) errors[`c-${item.productId}`] = `Cannot exceed available stock (${max})`;
         else closing = c.value;
       }
       return { item, opening, closing };
     });
     if (Object.keys(errors).length) throw new UserError("Please correct the highlighted quantities.", errors);
+    if (withOpening && !withClosing && values.every((v) => v.opening === null)) throw new UserError(NOTHING_COUNTED);
+    if (withClosing && values.every((v) => v.closing === null)) throw new UserError(NOTHING_COUNTED);
 
     const changed = values.filter((v) => !sameQuantity(v.opening, v.item.opening) || !sameQuantity(v.closing, v.item.closing));
     if (changed.length === 0) throw new UserError("Nothing changed.");
@@ -346,7 +358,7 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
     const editedAt = new Date();
     const won = sql`EXISTS (SELECT 1 FROM ${stockEntries} e WHERE e.id = ${entry.id} AND e.closed_at IS NULL AND e.updated_at = ${editedAt.toISOString()}::timestamptz)`;
     const ids = pgArray(changed.map((v) => v.item.id), "uuid");
-    const openings = pgArray(changed.map((v) => (v.opening === null ? "NULL" : toDbQuantity(v.opening))), "numeric");
+    const openings = pgArray(changed.map((v) => arrayQuantity(v.opening)), "numeric");
     const snapshot = (v: (typeof changed)[number], useNew: boolean) => ({
       product: v.item.productName,
       opening: useNew ? v.opening : v.item.opening,
@@ -377,7 +389,7 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
         ? db.execute(sql`
             UPDATE ${stockEntryItems} AS i
             SET opening_quantity = v.o, closing_quantity = v.c, updated_at = now()
-            FROM unnest(${ids}, ${openings}, ${pgArray(changed.map((v) => toDbQuantity(v.closing!)), "numeric")}) AS v(id, o, c)
+            FROM unnest(${ids}, ${openings}, ${pgArray(changed.map((v) => arrayQuantity(v.closing)), "numeric")}) AS v(id, o, c)
             WHERE i.id = v.id AND i.stock_entry_id = ${entry.id} AND ${won}
           `)
         : db.execute(sql`
