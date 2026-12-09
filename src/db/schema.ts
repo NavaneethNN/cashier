@@ -353,6 +353,33 @@ export const auditLogs = pgTable(
 );
 
 /* ------------------------------------------------------------------ */
+/* Vista sheets                                                        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The latest Vista "Stock Closing Sheet" uploaded for a business date and sheet
+ * (gold | lobby-lounge): the Vista Closing figure of each product row, used for
+ * the overall closing (Gold + Lobby + Lounge). Re-uploading replaces it.
+ */
+export const vistaUploads = pgTable(
+  "vista_uploads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessDate: date("business_date", { mode: "string" }).notNull(),
+    sheet: varchar("sheet", { length: 20 }).notNull(),
+    fileName: varchar("file_name", { length: 255 }).notNull(),
+    /** [{ name, vistaClosing }] in sheet order; vistaClosing null when the cell is empty. */
+    rows: jsonb("rows").notNull(),
+    uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+    uploadedAt: timestamp("uploaded_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("vista_uploads_date_sheet_unique").on(t.businessDate, t.sheet),
+    check("vista_uploads_sheet_check", sql`${t.sheet} IN ('gold', 'lobby-lounge')`),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
 /* Relations (for relational queries)                                  */
 /* ------------------------------------------------------------------ */
 

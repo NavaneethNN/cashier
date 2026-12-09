@@ -13,8 +13,6 @@ import { dayStatus } from "@/lib/constants";
 import { getCountableCounts } from "@/lib/data/products";
 import { getSections } from "@/lib/data/sections";
 import { getEntrySummaries, type EntrySummary } from "@/lib/data/stock";
-import { getVistaSheets } from "@/lib/data/vista";
-import { UPLOAD_SHEETS } from "@/lib/vista-sheet";
 import { VistaSheets } from "./vista-sheets";
 import { formatDateLong, formatDateTime, getBusinessDate } from "@/lib/dates";
 import { parseDate, toQuery } from "@/lib/search-params";
@@ -36,11 +34,10 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
   await requireAdmin();
   const today = getBusinessDate();
   const date = parseDate((await searchParams).date, today);
-  const [sections, summaries, counts, vistaSheets] = await Promise.all([
+  const [sections, summaries, counts] = await Promise.all([
     getSections(),
     getEntrySummaries(date, date),
     getCountableCounts(),
-    getVistaSheets(date, [...UPLOAD_SHEETS]),
   ]);
   const bySection = new Map(summaries.map((s) => [s.sectionId, s]));
   const closed = summaries.filter((s) => s.closedAt).length;
@@ -90,7 +87,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
         ))}
       </div>
 
-      <VistaSheets date={date} sheets={vistaSheets} />
+      <VistaSheets date={date} />
     </>
   );
 }

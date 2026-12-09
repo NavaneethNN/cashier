@@ -87,6 +87,8 @@ export type ClosingTotals = {
  */
 export function closingTotals(opts: {
   key: VistaSheetKey;
+  /** Count only these sections (default: the sheet's sections). */
+  slugs?: string[];
   /** All sections (any order); matched by slug. */
   sections: { id: string; name: string; slug: string }[];
   /** The date's entries (any sections). */
@@ -101,7 +103,7 @@ export function closingTotals(opts: {
   const notClosed: string[] = [];
   const staffNames: string[] = [];
   const done: VistaEntry[] = [];
-  for (const slug of sheet.slugs) {
+  for (const slug of opts.slugs ?? sheet.slugs) {
     const section = opts.sections.find((s) => s.slug === slug);
     if (!section) {
       waitingFor.push(slug);

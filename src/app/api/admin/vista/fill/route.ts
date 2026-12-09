@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { getSession } from "@/lib/auth/dal";
-import { getClosingTotals } from "@/lib/data/vista";
+import { getClosingTotals, saveVistaUpload } from "@/lib/data/vista";
 import { isIsoDate } from "@/lib/dates";
 import { fillVistaFile, VistaFileError } from "@/lib/vista-fill";
 import { MILLI, UPLOAD_SHEETS, VISTA_SHEETS } from "@/lib/vista-sheet";
@@ -17,7 +17,9 @@ const error = (message: string, status: number) =>
  * POST /api/admin/vista/fill  (multipart: date, sheet = gold | lobby-lounge, file = .xlsx)
  * Admin-only. Fills the uploaded Vista Stock Closing Sheet's "Physical Closing" column
  * with the date's closing counts (Gold: Gold; Lobby + Lounge: the two added together)
- * and returns the file, otherwise unchanged, with a report. Nothing is stored.
+ * and returns the file, otherwise unchanged, with a report. The sheet's Vista Closing
+ * figures are kept (latest upload per date and sheet) for the overall closing;
+ * the file itself is not stored.
  */
 export async function POST(request: NextRequest) {
   const session = await getSession();
@@ -72,6 +74,10 @@ export async function POST(request: NextRequest) {
       new Uint8Array(await file.arrayBuffer()),
       totals,
     );
+    // Keep the Vista Closing figures for the overall closing (Gold + Lobby + Lounge).
+    if (report.hasVistaClosing) {
+      await saveVistaUpload({ date, sheet: key, fileName: file.name, rows: report.vistaRows, userId: session.userId });
+    }
     const dot = file.name.lastIndexOf(".");
     const base =
       file.name

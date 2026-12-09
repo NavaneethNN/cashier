@@ -129,6 +129,16 @@ test("fills only Physical Closing; every other byte and cell is unchanged", asyn
   assert.deepEqual(report.formulaCells, []);
   assert.deepEqual(report.replaced, []);
   assert.equal(report.sheetDate, "2026-12-09");
+  assert.equal(report.hasVistaClosing, true);
+  assert.deepEqual(
+    report.vistaRows.slice(0, 3),
+    [
+      { name: "VEG PUFF", vistaClosing: 40 },
+      { name: "EGG PUFF", vistaClosing: 41 },
+      { name: "SAMOSA", vistaClosing: 42 },
+    ],
+  );
+  assert.deepEqual(report.vistaRows.at(-1), { name: "LOUNGE VEGPUFF", vistaClosing: null });
 
   // Zip parts: identical except the filled worksheet and the recalc flag in workbook.xml.
   const before = await entries(original);

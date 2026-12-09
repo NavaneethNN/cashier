@@ -41,6 +41,10 @@ export type VistaFillReport = {
   replaced: string[];
   /** The sheet's DATE, when it could be read (YYYY-MM-DD). */
   sheetDate: string | null;
+  /** Whether the sheet has a "Vista Closing" column (needed for the overall closing). */
+  hasVistaClosing: boolean;
+  /** Every product row in sheet order, with its Vista Closing figure. */
+  vistaRows: { name: string; vistaClosing: number | null }[];
 };
 
 type Cell = {
@@ -298,7 +302,9 @@ type Layout = {
   headerRow: number;
   descCol: number;
   closingCol: number;
-  items: { row: Row; name: string; key: string }[];
+  /** The "Vista Closing" column, when the sheet has one. */
+  vistaCol: number | null;
+  items: { row: Row; name: string; key: string; vistaClosing: number | null }[];
   sheetDate: string | null;
 };
 
@@ -320,7 +326,12 @@ function findLayout(
         : "";
   };
 
-  let header: { row: Row; descCol: number; closingCol: number } | null = null;
+  let header: {
+    row: Row;
+    descCol: number;
+    closingCol: number;
+    vistaCol: number | null;
+  } | null = null;
   for (const row of rows.slice(0, 60)) {
     const labels = row.cells.map((c) => ({
       col: c.col,
@@ -334,7 +345,13 @@ function findLayout(
           `Sheet “${ref.name}” has more than one “Physical Closing” or “Item Description” heading in row ${row.num}.`,
         );
       }
-      header = { row, descCol: desc[0].col, closingCol: closing[0].col };
+      const vista = labels.filter((l) => l.text === "vista closing");
+      header = {
+        row,
+        descCol: desc[0].col,
+        closingCol: closing[0].col,
+        vistaCol: vista.length === 1 ? vista[0].col : null,
+      };
       break;
     }
   }
@@ -347,7 +364,15 @@ function findLayout(
     if (!cell) continue;
     const name = textAt(row, cell).replace(/\s+/g, " ").trim();
     if (!name || label(name) === "item description") continue; // blank or a repeated heading
-    items.push({ row, name, key: vistaKey(name) });
+    // Vista's own closing figure (a formula's last calculated value counts too).
+    let vistaClosing: number | null = null;
+    const vc = header.vistaCol === null ? undefined : row.cells.find((c) => c.col === header.vistaCol);
+    if (vc && !covered.has(`${row.num}:${vc.col}`)) {
+      const v = cellValue(vc, prefix, shared);
+      if (v.kind === "number") vistaClosing = v.value;
+      else if (v.kind === "text" && v.text.trim() !== "" && Number.isFinite(Number(v.text))) vistaClosing = Number(v.text);
+    }
+    items.push({ row, name, key: vistaKey(name), vistaClosing });
   }
 
   // DATE: the first value to the right of a "DATE" label above the heading.
@@ -375,6 +400,7 @@ function findLayout(
     headerRow: header.row.num,
     descCol: header.descCol,
     closingCol: header.closingCol,
+    vistaCol: header.vistaCol,
     items,
     sheetDate,
   };
@@ -505,6 +531,8 @@ export async function fillVistaFile(
     duplicates,
     replaced: [],
     sheetDate: layout.sheetDate,
+    hasVistaClosing: layout.vistaCol !== null,
+    vistaRows: layout.items.map((i) => ({ name: i.name, vistaClosing: i.vistaClosing })),
   };
 
   for (const item of layout.items) {

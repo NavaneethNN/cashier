@@ -11,8 +11,6 @@ import { requireAdmin } from "@/lib/auth/dal";
 import { dayStatus } from "@/lib/constants";
 import { getSections } from "@/lib/data/sections";
 import { getEntriesWithItems, getEntrySummaries, type Entry } from "@/lib/data/stock";
-import { getVistaSheets } from "@/lib/data/vista";
-import { UPLOAD_SHEETS } from "@/lib/vista-sheet";
 import { VistaSheets } from "../vista-sheets";
 import { eachDay, formatDate, formatDateTime, MAX_RANGE_DAYS } from "@/lib/dates";
 import { formatQuantity, reductionOf } from "@/lib/quantity";
@@ -40,11 +38,9 @@ async function Reports({ searchParams }: Pick<PageProps<"/admin/reports">, "sear
   const shown = selected ? [selected] : sections;
   const singleDay = from === to;
 
-  // The Vista sheets are per day: the report's date, or the last day of a range.
-  const [summaries, detailed, vistaSheets] = await Promise.all([
+  const [summaries, detailed] = await Promise.all([
     getEntrySummaries(from, to, selected?.id),
     singleDay ? getEntriesWithItems(from, to, selected ? [selected.id] : undefined) : Promise.resolve([] as Entry[]),
-    getVistaSheets(to, [...UPLOAD_SHEETS]),
   ]);
   const key = (date: string, sectionId: string) => `${date}|${sectionId}`;
   const byKey = new Map(summaries.map((s) => [key(s.businessDate, s.sectionId), s]));
@@ -85,7 +81,7 @@ async function Reports({ searchParams }: Pick<PageProps<"/admin/reports">, "sear
         </span>
       </div>
 
-      <VistaSheets date={to} sheets={vistaSheets} />
+      <VistaSheets date={to} />
       {!singleDay && (
         <p className="-mt-2 text-xs text-muted-foreground">
           The Vista sheet is for one day ({formatDate(to)}, the last day shown). Set From and To to the same date for another day.

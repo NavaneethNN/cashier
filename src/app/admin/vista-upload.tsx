@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CheckCircle2, CircleAlert, Loader2, Upload } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
@@ -16,6 +17,12 @@ type Result = {
   notClosed: string[];
   staffNames: string[];
 };
+
+/**
+ * The last upload's result per date and sheet, kept for this browser tab so the report
+ * stays on screen when the panel refreshes (to show the overall closing).
+ */
+const lastResults = new Map<string, Result>();
 
 function download(base64: string, fileName: string) {
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
@@ -47,9 +54,16 @@ export function VistaUpload({
   sheet: "gold" | "lobby-lounge";
   ready: boolean;
 }) {
+  const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<Result | null>(null);
+  const resultKey = `${date}:${sheet}`;
+  const [result, setResultState] = useState<Result | null>(() => lastResults.get(resultKey) ?? null);
+  const setResult = (r: Result | null) => {
+    if (r) lastResults.set(resultKey, r);
+    else lastResults.delete(resultKey);
+    setResultState(r);
+  };
   const [error, setError] = useState<string | null>(null);
 
   async function upload(file: File) {
@@ -77,6 +91,8 @@ export function VistaUpload({
       }
       download(data.file, data.fileName);
       setResult(data);
+      // Show the upload, and the overall closing once both sheets are in.
+      router.refresh();
       toast.success(
         `${data.title}: ${data.report.filled} Physical Closing values filled. Downloading the sheet.`,
       );
@@ -110,6 +126,9 @@ export function VistaUpload({
           : null,
         r.replaced.length
           ? `Already had a Physical Closing value, replaced by the count: ${r.replaced.join(", ")}`
+          : null,
+        !r.hasVistaClosing
+          ? "This sheet has no Vista Closing column, so it cannot be used for the overall closing."
           : null,
         result.notClosed.length
           ? `Not closed yet (${result.notClosed.join(", ")}): staff may still edit the count.`
