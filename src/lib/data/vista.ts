@@ -5,6 +5,8 @@ import { getSections } from "@/lib/data/sections";
 import { getEntriesWithItems } from "@/lib/data/stock";
 import { VISTA_PRODUCTS, vistaKey } from "@/lib/vista-products";
 import {
+  closingTotals,
+  type ClosingTotals,
   type FilledVistaSheet,
   fillVistaSheet,
   VISTA_SHEETS,
@@ -37,4 +39,19 @@ export async function getVistaSheets(
   return keys.map((key) =>
     fillVistaSheet({ key, date, sections, entries, productNames }),
   );
+}
+
+/**
+ * The summed closing counts of a sheet's sections, keyed by product name, for
+ * filling an uploaded Vista sheet. Any product (by its current name) can match a row.
+ */
+export async function getClosingTotals(date: string, key: VistaSheetKey): Promise<ClosingTotals & { names: Map<string, string> }> {
+  const [sections, entries, rows] = await Promise.all([
+    getSections(),
+    getEntriesWithItems(date, date),
+    db.select({ id: products.id, name: products.productName }).from(products),
+  ]);
+  const productNames = new Map(rows.map((r) => [r.id, r.name]));
+  const totals = closingTotals({ key, sections, entries, productNames });
+  return { ...totals, names: new Map(rows.map((r) => [vistaKey(r.name), r.name])) };
 }

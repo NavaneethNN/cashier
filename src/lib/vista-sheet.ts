@@ -24,6 +24,9 @@ export const VISTA_SHEETS: {
   { key: "lobby-lounge", title: "Lobby + Lounge", slugs: ["lobby", "lounge"] },
 ];
 
+/** The sheets filled from an uploaded Vista file (Gold, and Lobby + Lounge). */
+export const UPLOAD_SHEETS = ["gold", "lobby-lounge"] as const satisfies readonly VistaSheetKey[];
+
 export const isVistaSheetKey = (v: unknown): v is VistaSheetKey =>
   VISTA_SHEETS.some((s) => s.key === v);
 
@@ -63,19 +66,34 @@ export type FilledVistaSheet = {
   notOnSheet: string[];
 };
 
-const MILLI = 1000;
+export const MILLI = 1000;
 const toMilli = (q: number) => Math.round(q * MILLI);
 
-export function fillVistaSheet(opts: {
+export type ClosingTotals = {
+  ready: boolean;
+  waitingFor: string[];
+  notClosed: string[];
+  staffNames: string[];
+  /** vistaKey(product name) → summed closing, in thousandths. */
+  totals: Map<string, number>;
+  /** Counted products not in `productNames` (by their counted name). */
+  unmatched: string[];
+};
+
+/**
+ * Sums the closing counts of a sheet's sections, by product name (vistaKey of the
+ * product's current name, via `productNames`). Shared by the generated sheet and
+ * the uploaded Vista sheet.
+ */
+export function closingTotals(opts: {
   key: VistaSheetKey;
-  date: string;
   /** All sections (any order); matched by slug. */
   sections: { id: string; name: string; slug: string }[];
   /** The date's entries (any sections). */
   entries: VistaEntry[];
-  /** Product id → name for products whose name is on the sheet (vistaKey match). */
+  /** Product id → name of the products that may be filled. */
   productNames: Map<string, string>;
-}): FilledVistaSheet {
+}): ClosingTotals {
   const sheet = VISTA_SHEETS.find((s) => s.key === opts.key);
   if (!sheet) throw new Error(`Unknown Vista sheet: ${opts.key}`);
 
@@ -100,22 +118,35 @@ export function fillVistaSheet(opts: {
     if (name && !staffNames.includes(name)) staffNames.push(name);
   }
 
-  // Sum each sheet product's closing over the sheet's sections, by sheet row name.
   const totals = new Map<string, number>();
-  const notOnSheet: string[] = [];
+  const unmatched: string[] = [];
   for (const entry of done) {
     for (const item of entry.items) {
-      const sheetName = opts.productNames.get(item.productId);
-      if (sheetName === undefined) {
-        if (!notOnSheet.includes(item.productName))
-          notOnSheet.push(item.productName);
+      const name = opts.productNames.get(item.productId);
+      if (name === undefined) {
+        if (!unmatched.includes(item.productName)) unmatched.push(item.productName);
         continue;
       }
       if (item.closing === null) continue;
-      const key = vistaKey(sheetName);
+      const key = vistaKey(name);
       totals.set(key, (totals.get(key) ?? 0) + toMilli(item.closing));
     }
   }
+  return { ready: waitingFor.length === 0, waitingFor, notClosed, staffNames, totals, unmatched };
+}
+
+export function fillVistaSheet(opts: {
+  key: VistaSheetKey;
+  date: string;
+  /** All sections (any order); matched by slug. */
+  sections: { id: string; name: string; slug: string }[];
+  /** The date's entries (any sections). */
+  entries: VistaEntry[];
+  /** Product id → name for products whose name is on the sheet (vistaKey match). */
+  productNames: Map<string, string>;
+}): FilledVistaSheet {
+  const sheet = VISTA_SHEETS.find((s) => s.key === opts.key)!;
+  const { waitingFor, notClosed, staffNames, totals, unmatched: notOnSheet } = closingTotals(opts);
 
   const ready = waitingFor.length === 0;
   const rows: VistaRow[] = [];
