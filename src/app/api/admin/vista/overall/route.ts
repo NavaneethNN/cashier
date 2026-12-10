@@ -6,8 +6,8 @@ import { buildOverallWorkbook } from "@/lib/vista-excel";
 
 /**
  * GET /api/admin/vista/overall?date=YYYY-MM-DD
- * Admin-only Excel: Gold + Lobby + Lounge closing against both uploaded Vista sheets,
- * with each product's overall shortage or excess. Needs both Vista sheets uploaded
+ * Admin-only Excel: Gold + Lobby + Lounge closing against both uploaded Vista reports,
+ * with each product's overall shortage or excess. Needs both Vista reports uploaded
  * and all three closing counts submitted.
  */
 export async function GET(request: NextRequest) {

@@ -6,7 +6,6 @@ import {
   computeOverall,
   type OverallRow,
   type OverallSummary,
-  type VistaRowIn,
 } from "@/lib/vista-overall";
 import { getSections } from "@/lib/data/sections";
 import { getEntriesWithItems } from "@/lib/data/stock";
@@ -14,9 +13,11 @@ import { VISTA_PRODUCTS, vistaKey } from "@/lib/vista-products";
 import {
   closingTotals,
   UPLOAD_SHEETS,
-  type ClosingTotals,
   type FilledVistaSheet,
   fillVistaSheet,
+  type StockRow,
+  stockRows,
+  type StoredFigures,
   VISTA_SHEETS,
   type VistaSheetKey,
 } from "@/lib/vista-sheet";
@@ -49,41 +50,41 @@ export async function getVistaSheets(
   );
 }
 
-/**
- * The summed closing counts of a sheet's sections, keyed by product name, for
- * filling an uploaded Vista sheet. Any product (by its current name) can match a row.
- */
-export async function getClosingTotals(
-  date: string,
-  key: VistaSheetKey,
-): Promise<ClosingTotals & { names: Map<string, string> }> {
-  const [sections, entries, rows] = await Promise.all([
-    getSections(),
-    getEntriesWithItems(date, date),
-    db.select({ id: products.id, name: products.productName }).from(products),
-  ]);
-  const productNames = new Map(rows.map((r) => [r.id, r.name]));
-  const totals = closingTotals({ key, sections, entries, productNames });
-  return {
-    ...totals,
-    names: new Map(rows.map((r) => [vistaKey(r.name), r.name])),
-  };
-}
-
 export type VistaUploadInfo = {
   sheet: (typeof UPLOAD_SHEETS)[number];
   fileName: string;
   uploadedAt: Date;
   uploadedBy: string | null;
-  rows: VistaRowIn[];
+  rows: StoredFigures[];
 };
+
+export type StockSheet = {
+  sheet: FilledVistaSheet;
+  upload: VistaUploadInfo | null;
+  rows: StockRow[];
+};
+
+/**
+ * The Stock Closing Sheets for a date: the uploaded Vista figures (Gold, and
+ * Lobby + Lounge) with the physical closing counts, once submitted.
+ */
+export async function getStockSheets(
+  date: string,
+  keys: VistaSheetKey[] = VISTA_SHEETS.map((s) => s.key),
+): Promise<StockSheet[]> {
+  const [sheets, uploads] = await Promise.all([getVistaSheets(date, keys), getVistaUploads(date)]);
+  return sheets.map((sheet) => {
+    const upload = uploads.get(sheet.key) ?? null;
+    return { sheet, upload, rows: stockRows(sheet, upload?.rows ?? null) };
+  });
+}
 
 /** Saves (or replaces) the Vista Closing figures of an uploaded sheet. */
 export async function saveVistaUpload(opts: {
   date: string;
   sheet: (typeof UPLOAD_SHEETS)[number];
   fileName: string;
-  rows: VistaRowIn[];
+  rows: StoredFigures[];
   userId: string;
 }): Promise<void> {
   const values = {
@@ -126,7 +127,7 @@ export async function getVistaUploads(
   return new Map(
     rows.map((r) => [
       r.sheet,
-      { ...r, rows: r.rows as VistaRowIn[] } as VistaUploadInfo,
+      { ...r, rows: r.rows as StoredFigures[] } as VistaUploadInfo,
     ]),
   );
 }
@@ -142,7 +143,7 @@ export type Overall =
     };
 
 /**
- * Overall closing for a date: needs both Vista sheets uploaded and the Gold, Lobby
+ * Overall closing for a date: needs both Vista reports uploaded and the Gold, Lobby
  * and Lounge closing counts submitted. Uses the counts as they are now.
  */
 export async function getOverall(date: string): Promise<Overall> {
@@ -166,9 +167,9 @@ export async function getOverall(date: string): Promise<Overall> {
   const lounge = per("lounge");
 
   const missing: string[] = [];
-  if (!uploads.has("gold")) missing.push("Gold Vista sheet not uploaded");
+  if (!uploads.has("gold")) missing.push("Gold Vista report not uploaded");
   if (!uploads.has("lobby-lounge"))
-    missing.push("Lobby + Lounge Vista sheet not uploaded");
+    missing.push("Lobby + Lounge Vista report not uploaded");
   for (const t of [gold, lobby, lounge])
     for (const w of t.waitingFor) missing.push(`${w} closing not submitted`);
   if (missing.length) return { ready: false, missing };

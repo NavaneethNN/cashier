@@ -84,7 +84,7 @@ async function Reports({ searchParams }: Pick<PageProps<"/admin/reports">, "sear
       <VistaSheets date={to} />
       {!singleDay && (
         <p className="-mt-2 text-xs text-muted-foreground">
-          The Vista sheet is for one day ({formatDate(to)}, the last day shown). Set From and To to the same date for another day.
+          The Stock Closing Sheet is for one day ({formatDate(to)}, the last day shown). Set From and To to the same date for another day.
         </p>
       )}
 

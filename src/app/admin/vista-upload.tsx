@@ -5,61 +5,46 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CheckCircle2, CircleAlert, Loader2, Upload } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
-import { formatDate } from "@/lib/dates";
-import type { VistaFillReport } from "@/lib/vista-fill";
-
-type Result = {
-  fileName: string;
-  file: string;
-  report: VistaFillReport;
-  title: string;
-  date: string;
-  notClosed: string[];
-  staffNames: string[];
-};
+import type { VistaUploadResult } from "@/lib/vista-report";
 
 /**
  * The last upload's result per date and sheet, kept for this browser tab so the report
- * stays on screen when the panel refreshes (to show the overall closing).
+ * stays on screen when the panel refreshes.
  */
-const lastResults = new Map<string, Result>();
+const lastResults = new Map<string, VistaUploadResult>();
 
-function download(base64: string, fileName: string) {
-  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-  const url = URL.createObjectURL(
-    new Blob([bytes], {
-      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    }),
-  );
+/** Starts a file download from a same-origin URL. */
+export function startDownload(href: string) {
   const a = document.createElement("a");
-  a.href = url;
-  a.download = fileName;
+  a.href = href;
+  a.download = "";
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 /**
- * Upload the Vista Stock Closing Sheet for one sheet (Gold, or Lobby + Lounge): the
- * server fills its Physical Closing column from the closing counts and the filled
- * file downloads straight away. Nothing is stored.
+ * Upload Vista's Cost of Sales Report for one sheet (Gold, or Lobby + Lounge). The
+ * server keeps the report's Opening, Received, Sales and Vista Closing for the sheet's
+ * products, then the filled Stock Closing Sheet downloads.
  */
 export function VistaUpload({
   date,
   sheet,
-  ready,
+  downloadHref,
 }: {
   date: string;
   sheet: "gold" | "lobby-lounge";
-  ready: boolean;
+  downloadHref: string;
 }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const resultKey = `${date}:${sheet}`;
-  const [result, setResultState] = useState<Result | null>(() => lastResults.get(resultKey) ?? null);
-  const setResult = (r: Result | null) => {
+  const [result, setResultState] = useState<VistaUploadResult | null>(
+    () => lastResults.get(resultKey) ?? null,
+  );
+  const setResult = (r: VistaUploadResult | null) => {
     if (r) lastResults.set(resultKey, r);
     else lastResults.delete(resultKey);
     setResultState(r);
@@ -75,64 +60,42 @@ export function VistaUpload({
       body.set("date", date);
       body.set("sheet", sheet);
       body.set("file", file);
-      const res = await fetch("/api/admin/vista/fill", {
-        method: "POST",
-        body,
-      });
+      const res = await fetch("/api/admin/vista/upload", { method: "POST", body });
       const data = (await res
         .json()
-        .catch(() => ({ error: "The server could not fill this file." }))) as
-        Result | { error: string };
+        .catch(() => ({ error: "The server could not read this file." }))) as
+        | VistaUploadResult
+        | { error: string };
       if (!res.ok || "error" in data) {
-        setError(
-          "error" in data ? data.error : "The server could not fill this file.",
-        );
+        setError("error" in data ? data.error : "The server could not read this file.");
         return;
       }
-      download(data.file, data.fileName);
       setResult(data);
-      // Show the upload, and the overall closing once both sheets are in.
+      startDownload(downloadHref);
       router.refresh();
       toast.success(
-        `${data.title}: ${data.report.filled} Physical Closing values filled. Downloading the sheet.`,
+        `${data.title}: ${data.matched} products read from the Vista report. Downloading the Stock Closing Sheet.`,
       );
     } catch {
-      setError(
-        "Could not reach the server. Check your connection and try again.",
-      );
+      setError("Could not reach the server. Check your connection and try again.");
     } finally {
       setBusy(false);
       if (input.current) input.current.value = "";
     }
   }
 
-  const r = result?.report;
-  const warnings = r
+  const warnings = result
     ? [
-        r.sheetDate && r.sheetDate !== date
-          ? `The sheet's DATE is ${formatDate(r.sheetDate)}, but the counts are for ${formatDate(date)}.`
+        result.notInReport.length
+          ? `Not in this report (left blank): ${result.notInReport.join(", ")}`
           : null,
-        r.notCounted.length
-          ? `Left as in the sheet (not counted): ${r.notCounted.join(", ")}`
+        result.duplicates.length
+          ? `Listed more than once in the report (figures added): ${result.duplicates.join(", ")}`
           : null,
-        r.notInSheet.length
-          ? `Counted but not found in the sheet: ${r.notInSheet.join(", ")}`
+        result.mismatched.length
+          ? `Vista's closing does not equal opening + received − usage: ${result.mismatched.join(", ")}`
           : null,
-        r.formulaCells.length
-          ? `Has a formula in Physical Closing, left unchanged: ${r.formulaCells.join(", ")}`
-          : null,
-        r.duplicates.length
-          ? `Listed twice in the sheet, left unchanged: ${r.duplicates.join(", ")}`
-          : null,
-        r.replaced.length
-          ? `Already had a Physical Closing value, replaced by the count: ${r.replaced.join(", ")}`
-          : null,
-        !r.hasVistaClosing
-          ? "This sheet has no Vista Closing column, so it cannot be used for the overall closing."
-          : null,
-        result.notClosed.length
-          ? `Not closed yet (${result.notClosed.join(", ")}): staff may still edit the count.`
-          : null,
+        result.location ? null : "The report's stock location could not be read; check it is the right location.",
       ].filter((w): w is string => w !== null)
     : [];
 
@@ -141,51 +104,41 @@ export function VistaUpload({
       <input
         ref={input}
         type="file"
-        accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        accept=".xls,.xlsx,.xlsm,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         className="sr-only"
         data-testid={`vista-upload-${sheet}`}
         onChange={(e) => {
           const file = e.target.files?.[0];
           if (file) void upload(file);
         }}
-        disabled={!ready || busy}
+        disabled={busy}
       />
       <button
         type="button"
         onClick={() => input.current?.click()}
-        disabled={!ready || busy}
+        disabled={busy}
         className={buttonVariants({ className: "w-full sm:w-auto" })}
       >
-        {busy ? <Loader2 className="animate-spin" /> : <Upload />} Upload Vista
-        sheet
+        {busy ? <Loader2 className="animate-spin" /> : <Upload />} Upload Vista report
       </button>
       {error && (
-        <p
-          className="flex items-start gap-1.5 text-sm text-destructive"
-          role="alert"
-        >
+        <p className="flex items-start gap-1.5 text-sm text-destructive" role="alert">
           <CircleAlert className="mt-0.5 size-4 shrink-0" /> {error}
         </p>
       )}
-      {r && result && (
+      {result && (
         <div
           className="space-y-1 rounded-lg border bg-muted/30 p-3 text-xs"
           data-testid={`vista-report-${sheet}`}
         >
           <p className="flex items-center gap-1.5 text-sm font-medium text-success">
-            <CheckCircle2 className="size-4" /> {r.filled} of {r.rows} products
-            filled in “{r.sheetName}”
+            <CheckCircle2 className="size-4" /> {result.matched} of{" "}
+            {result.matched + result.notInReport.length} products read
+            {result.location && ` · ${result.location}`}
           </p>
           <p className="text-muted-foreground">
-            Downloaded {result.fileName}. Only the Physical Closing cells were
-            written; everything else is as uploaded.{" "}
-            <button
-              type="button"
-              className="font-medium text-primary hover:underline"
-              onClick={() => download(result.file, result.fileName)}
-            >
-              Download again
-            </button>
+            {result.fileName} · {result.items} report items
+            {result.printedAt && ` · printed ${result.printedAt}`}
           </p>
           {warnings.map((w) => (
             <p key={w} className="flex items-start gap-1 text-muted-foreground">

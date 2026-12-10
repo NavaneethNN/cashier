@@ -180,3 +180,66 @@ export function fillVistaSheet(opts: {
     notOnSheet,
   };
 }
+
+/** The Vista figures of one product (see vista-report.ts); older uploads hold only vistaClosing. */
+export type StoredFigures = {
+  name: string;
+  inReport?: boolean;
+  opening?: number | null;
+  received?: number | null;
+  sales?: number | null;
+  wastage?: number | null;
+  vistaClosing: number | null;
+};
+
+export type StockRow = {
+  slNo: number;
+  group: string;
+  name: string;
+  /** In the uploaded Vista report. */
+  inReport: boolean;
+  opening: number | null;
+  received: number | null;
+  sales: number | null;
+  wastage: number | null;
+  vistaClosing: number | null;
+  /** Staff closing count (sheet's sections added); null until closing is submitted or when not counted. */
+  physical: number | null;
+  /** Physical − Vista closing; null without a physical count or a Vista closing. */
+  variance: number | null;
+  remark: string | null;
+};
+
+/**
+ * One row per sheet product: the uploaded Vista figures (null without an upload) and
+ * the physical closing. Variance = Physical − Vista Closing, exact.
+ */
+export function stockRows(sheet: FilledVistaSheet, figures: StoredFigures[] | null): StockRow[] {
+  const byKey = new Map((figures ?? []).map((f) => [vistaKey(f.name), f]));
+  return sheet.rows.map((row) => {
+    const f = figures ? byKey.get(vistaKey(row.name)) : undefined;
+    const inReport = f ? (f.inReport ?? f.vistaClosing !== null) : false;
+    const vistaClosing = inReport ? (f!.vistaClosing ?? null) : null;
+    const physical = row.physicalClosing;
+    const remarks: string[] = [];
+    if (figures && !inReport) remarks.push("Not in Vista report");
+    if (sheet.ready && physical === null && (vistaClosing ?? 0) !== 0) remarks.push("Not counted");
+    return {
+      slNo: row.slNo,
+      group: row.group,
+      name: row.name,
+      inReport,
+      opening: inReport ? (f!.opening ?? null) : null,
+      received: inReport ? (f!.received ?? null) : null,
+      sales: inReport ? (f!.sales ?? null) : null,
+      wastage: inReport ? (f!.wastage ?? null) : null,
+      vistaClosing,
+      physical,
+      variance:
+        physical === null || !inReport || vistaClosing === null
+          ? null
+          : (toMilli(physical) - toMilli(vistaClosing)) / MILLI,
+      remark: remarks.length ? remarks.join("; ") : null,
+    };
+  });
+}
