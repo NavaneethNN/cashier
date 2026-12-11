@@ -8,16 +8,9 @@ import { StatusBadge } from "@/components/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireCounter } from "@/lib/auth/dal";
 import { dayStatus } from "@/lib/constants";
-import {
-  COUNT_SHIFTS,
-  type CountShift,
-  defaultCountShift,
-  parseShiftParam,
-  SHIFT_LABEL,
-  shiftParam,
-} from "@/lib/count-shift";
-import { cn } from "cn";
-import { getRoster } from "@/lib/data/allocation";
+import { type CountShift, SHIFT_LABEL, shiftParam } from "@/lib/count-shift";
+import { staffShift } from "@/lib/data/staff-shift";
+import { SectionNav } from "./section-nav";
 import { getLiveState } from "@/lib/data/live";
 import { getCountableProducts } from "@/lib/data/products";
 import { getEntry } from "@/lib/data/stock";
@@ -48,9 +41,7 @@ async function StaffDashboard({
   const { session, section } = await requireCounter(slug);
   const businessDate = getBusinessDate();
   // Stock is closed per shift: the one picked on screen, else the person's roster shift.
-  const picked = parseShiftParam(query.shift);
-  const shift =
-    picked ?? defaultCountShift((await getRoster(businessDate))[session.userId]);
+  const shift = await staffShift(query.shift, session.userId, businessDate);
   const [entry, products] = await Promise.all([
     getEntry(section.id, businessDate, shift),
     getCountableProducts(section.id),
@@ -121,6 +112,7 @@ async function StaffDashboard({
         </header>
 
         <main className="mx-auto w-full max-w-3xl flex-1 space-y-5 px-4 py-5 pb-36">
+          <SectionNav slug={section.slug} shift={shift} task="count" />
           <section className="rounded-2xl border bg-card p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -174,7 +166,6 @@ async function StaffDashboard({
             <LivePeople />
           </section>
 
-          <ShiftSwitch slug={section.slug} shift={shift} />
 
           {status === "PENDING" &&
             (products.length === 0 ? (
@@ -259,33 +250,6 @@ async function StaffDashboard({
         </main>
       </div>
     </LiveProvider>
-  );
-}
-
-/** Morning or evening shift closing: picked from the roster, switchable here. */
-function ShiftSwitch({ slug, shift }: { slug: string; shift: CountShift }) {
-  return (
-    <nav
-      aria-label="Shift"
-      className="grid grid-cols-2 gap-1 rounded-xl border bg-muted/40 p-1"
-    >
-      {COUNT_SHIFTS.map((s) => (
-        <Link
-          key={s}
-          href={`/staff/${slug}?shift=${shiftParam(s)}`}
-          aria-current={s === shift ? "page" : undefined}
-          data-testid={`shift-${shiftParam(s)}`}
-          className={cn(
-            "flex h-11 items-center justify-center rounded-lg text-sm font-medium transition-colors",
-            s === shift
-              ? "bg-card text-foreground shadow-sm"
-              : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          {SHIFT_LABEL[s]} closing
-        </Link>
-      ))}
-    </nav>
   );
 }
 

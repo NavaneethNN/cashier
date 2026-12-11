@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { CalendarClock, ChevronRight, ClipboardList, Info, FlaskConical } from "lucide-react";
+import { CalendarClock, ChevronRight, ClipboardCheck, ClipboardList, Info, FlaskConical, PackagePlus } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { LogoutButton } from "@/components/logout-button";
 import { StatusBadge } from "@/components/status-badge";
@@ -134,18 +134,13 @@ async function StaffHome() {
                 const entryOf = (shift: CountShift) => entries.find((e) => e.sectionId === s.id && e.shift === shift);
                 const mates = [...(teams.get(s.id) ?? [])].filter((id) => id !== session.userId).map((id) => names.get(id)).filter(Boolean);
                 return (
-                  <li key={s.id}>
-                    <Link
-                      href={`/staff/${s.slug}`}
-                      className="flex items-center gap-3 rounded-2xl border bg-card p-4 transition-colors hover:bg-muted/50"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="text-lg font-semibold">{s.name}</p>
-                        <p className="truncate text-sm text-muted-foreground">
-                          {mates.length ? `With ${mates.join(", ")}` : "Only you"}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 flex-col items-end gap-1">
+                  <li key={s.id} className="overflow-hidden rounded-2xl border bg-card">
+                    <div className="px-4 pt-4 pb-3">
+                      <p className="text-lg font-semibold">{s.name}</p>
+                      <p className="truncate text-sm text-muted-foreground">
+                        {mates.length ? `With ${mates.join(", ")}` : "Only you"}
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
                         {COUNT_SHIFTS.map((shift) => (
                           <StatusBadge
                             key={shift}
@@ -154,8 +149,22 @@ async function StaffHome() {
                           />
                         ))}
                       </div>
-                      <ChevronRight className="size-5 shrink-0 text-muted-foreground" />
-                    </Link>
+                    </div>
+                    <div className="grid grid-cols-2 border-t">
+                      <Link
+                        href={`/staff/${s.slug}`}
+                        className="flex h-12 items-center justify-center gap-1.5 text-sm font-semibold text-primary transition-colors hover:bg-muted/50"
+                      >
+                        <ClipboardCheck className="size-4" /> Closing count
+                      </Link>
+                      <Link
+                        href={`/staff/${s.slug}/receipts`}
+                        className="flex h-12 items-center justify-center gap-1.5 border-l text-sm font-semibold text-primary transition-colors hover:bg-muted/50"
+                        data-testid={`receipts-${s.slug}`}
+                      >
+                        <PackagePlus className="size-4" /> Receipt & Rejection
+                      </Link>
+                    </div>
                   </li>
                 );
               })}

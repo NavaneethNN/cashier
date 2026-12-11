@@ -21,14 +21,16 @@ export type PeriodInfo = {
   hours: string;
   /** Whose physical closing count is compared. */
   shift: CountShift;
+  /** Shifts whose receipts and rejections are added into Received and Wastage. */
+  movementShifts: CountShift[];
   /** SHIFT cell of the sheet and its tab name. */
   label: string;
 };
 
 export const VISTA_PERIODS: PeriodInfo[] = [
-  { key: "morning", title: "Morning shift", hours: "9 AM – 6 PM", shift: "MORNING", label: "Morning" },
-  { key: "evening", title: "Evening shift", hours: "6 PM – 2 AM", shift: "EVENING", label: "Evening" },
-  { key: "day", title: "Full day (overall)", hours: "9 AM – 2 AM", shift: "EVENING", label: "Full Day" },
+  { key: "morning", title: "Morning shift", hours: "9 AM – 6 PM", shift: "MORNING", movementShifts: ["MORNING"], label: "Morning" },
+  { key: "evening", title: "Evening shift", hours: "6 PM – 2 AM", shift: "EVENING", movementShifts: ["EVENING"], label: "Evening" },
+  { key: "day", title: "Full day (overall)", hours: "9 AM – 2 AM", shift: "EVENING", movementShifts: ["MORNING", "EVENING"], label: "Full Day" },
 ];
 
 export const isVistaPeriod = (v: unknown): v is VistaPeriod =>
@@ -83,4 +85,49 @@ export function combineFigures(uploads: StoredFigures[][]): StoredFigures[] {
       vistaClosing: out(a.vistaClosing),
     };
   });
+}
+
+/** The part of a staff receipt / rejection entry the sheet needs. */
+export type MovementEntry = {
+  sectionId: string;
+  shift: CountShift;
+  productId: string;
+  productName: string;
+  receipt: number | null;
+  rejection: number | null;
+};
+
+export type StaffMovements = Map<string, { receipt: number | null; rejection: number | null }>;
+
+/**
+ * Adds the staff's receipts and rejections of the given sections and shifts, by
+ * product (vistaKey of its current name, else of the name entered). A total is null
+ * when nobody entered that figure. Exact (thousandths).
+ */
+export function sumMovements(opts: {
+  movements: MovementEntry[];
+  sectionIds: string[];
+  shifts: CountShift[];
+  /** Product id → current name. */
+  productNames: Map<string, string>;
+}): StaffMovements {
+  const sections = new Set(opts.sectionIds);
+  const acc = new Map<string, { receipt: number | null; rejection: number | null }>();
+  for (const m of opts.movements) {
+    if (!sections.has(m.sectionId) || !opts.shifts.includes(m.shift)) continue;
+    const key = vistaKey(opts.productNames.get(m.productId) ?? m.productName);
+    const a = acc.get(key) ?? { receipt: null, rejection: null };
+    if (m.receipt !== null) a.receipt = (a.receipt ?? 0) + toMilli(m.receipt);
+    if (m.rejection !== null) a.rejection = (a.rejection ?? 0) + toMilli(m.rejection);
+    acc.set(key, a);
+  }
+  return new Map(
+    [...acc].map(([k, a]) => [
+      k,
+      {
+        receipt: a.receipt === null ? null : a.receipt / MILLI,
+        rejection: a.rejection === null ? null : a.rejection / MILLI,
+      },
+    ]),
+  );
 }

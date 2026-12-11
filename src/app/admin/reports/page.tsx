@@ -10,7 +10,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { requireAdmin } from "@/lib/auth/dal";
 import { dayStatus } from "@/lib/constants";
 import { COUNT_SHIFTS, SHIFT_LABEL } from "@/lib/count-shift";
+import { getMovementsForDate, lastEntry, type Movement } from "@/lib/data/movements";
 import { getSections } from "@/lib/data/sections";
+import { formatQuantity } from "@/lib/quantity";
 import { getEntrySummaries, type EntrySummary } from "@/lib/data/stock";
 import { addDays, formatDateLong, formatTime, getBusinessDate } from "@/lib/dates";
 import { one, parseDate, toQuery } from "@/lib/search-params";
@@ -38,7 +40,13 @@ async function Reports({ searchParams }: Pick<PageProps<"/admin/reports">, "sear
   const today = getBusinessDate();
   // `from`/`to` are kept so older links (one day) still open.
   const date = parseDate(sp.date ?? one(sp.to) ?? sp.from, today);
-  const [sections, summaries] = await Promise.all([getSections(), getEntrySummaries(date, date)]);
+  const [sections, summaries, movements] = await Promise.all([
+    getSections(),
+    getEntrySummaries(date, date),
+    getMovementsForDate(date),
+  ]);
+  const receiptsOf = (sectionId: string, shift: string) =>
+    movements.filter((m) => m.sectionId === sectionId && m.shift === shift);
   const entryOf = (sectionId: string, shift: string) =>
     summaries.find((s) => s.sectionId === sectionId && s.shift === shift);
 
@@ -115,6 +123,7 @@ async function Reports({ searchParams }: Pick<PageProps<"/admin/reports">, "sear
                   {COUNT_SHIFTS.map((s) => (
                     <td key={s} className="px-4 py-3">
                       <CountCell entry={entryOf(section.id, s)} />
+                      <ReceiptsLine movements={receiptsOf(section.id, s)} />
                     </td>
                   ))}
                 </tr>
@@ -144,6 +153,41 @@ function CountCell({ entry }: { entry?: EntrySummary }) {
         View <ArrowRight className="size-3" />
       </Link>
     </div>
+  );
+}
+
+function ReceiptsLine({ movements }: { movements: Movement[] }) {
+  if (movements.length === 0)
+    return <p className="mt-1 text-xs text-muted-foreground">Receipt & Rejection: none entered</p>;
+  const last = lastEntry(movements)!;
+  const receipts = movements.filter((m) => m.receipt).length;
+  const rejections = movements.filter((m) => m.rejection).length;
+  return (
+    <details className="mt-1 text-xs">
+      <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
+        Receipt {receipts} · Rejection {rejections} products · {last.by} {formatTime(last.at)}
+      </summary>
+      <table className="mt-1 w-full max-w-sm">
+        <thead className="text-muted-foreground">
+          <tr>
+            <th className="py-0.5 text-left font-medium">Product</th>
+            <th className="py-0.5 text-right font-medium">Receipt</th>
+            <th className="py-0.5 text-right font-medium">Rejection</th>
+          </tr>
+        </thead>
+        <tbody>
+          {movements
+            .toSorted((a, b) => a.productName.localeCompare(b.productName))
+            .map((m) => (
+              <tr key={m.productId}>
+                <td className="py-0.5">{m.productName}</td>
+                <td className="py-0.5 text-right tabular-nums">{formatQuantity(m.receipt)}</td>
+                <td className="py-0.5 text-right tabular-nums">{formatQuantity(m.rejection)}</td>
+              </tr>
+            ))}
+        </tbody>
+      </table>
+    </details>
   );
 }
 

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { BarChart3, CheckCircle2, CircleDashed, Clock, Download } from "lucide-react";
+import { BarChart3, CheckCircle2, CircleDashed, Clock, Download, PackageCheck, type LucideIcon } from "lucide-react";
 import { cn } from "cn";
 import { buttonVariants } from "@/components/ui/button";
 import { getPeriodSheets, type PeriodSheet } from "@/lib/data/vista";
@@ -52,31 +52,42 @@ function PeriodCard({ date, data }: { date: string; data: PeriodSheet }) {
         </p>
       </header>
 
-      <Step n={1} title="Closing count" done={sheet.ready}>
-        <div className="flex flex-wrap gap-1.5">
-          {counted.map((s) => {
-            const done = s.status === "COMPLETED" || s.status === "CLOSED";
-            return (
-              <span
-                key={s.slug}
-                className={cn(
-                  "inline-flex h-6 items-center gap-1 rounded-full border px-2 text-xs font-medium",
-                  done
-                    ? "border-success/30 bg-success/10 text-success"
-                    : "border-border bg-muted text-muted-foreground",
-                )}
-              >
-                {done ? (
-                  <CheckCircle2 className="size-3.5" aria-hidden />
-                ) : s.status === "OPENING_COMPLETED" ? (
-                  <Clock className="size-3.5" aria-hidden />
-                ) : (
-                  <CircleDashed className="size-3.5" aria-hidden />
-                )}
-                {s.name}
-              </span>
-            );
-          })}
+      <Step n={1} title="Staff entries" done={sheet.ready}>
+        <div className="space-y-2">
+          <div>
+            <p className="mb-1 text-xs text-muted-foreground">
+              Closing count{key === "day" ? " (evening)" : ""} → Physical Closing
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {counted.map((s) => {
+                const done = s.status === "COMPLETED" || s.status === "CLOSED";
+                return (
+                  <Chip
+                    key={s.slug}
+                    done={done}
+                    icon={done ? CheckCircle2 : s.status === "OPENING_COMPLETED" ? Clock : CircleDashed}
+                  >
+                    {s.name}
+                  </Chip>
+                );
+              })}
+            </div>
+          </div>
+          <div data-testid={`receipts-${key}`}>
+            <p className="mb-1 text-xs text-muted-foreground">
+              Receipt & Rejection{key === "day" ? " (both shifts)" : ""} → Received, Wastage
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {data.receipts.map((r) => (
+                <Chip key={r.slug} done={r.products > 0} icon={r.products > 0 ? PackageCheck : CircleDashed}>
+                  {r.name}
+                  <span className="font-normal opacity-80">
+                    {r.products > 0 ? ` · ${r.products}` : " · none"}
+                  </span>
+                </Chip>
+              ))}
+            </div>
+          </div>
         </div>
         {sheet.ready && sheet.notClosed.length > 0 && (
           <p className="mt-1 text-xs text-muted-foreground">
@@ -175,5 +186,19 @@ function Step({
       </p>
       <div className="pl-7">{children}</div>
     </section>
+  );
+}
+
+function Chip({ done, icon: Icon, children }: { done: boolean; icon: LucideIcon; children: ReactNode }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex h-6 items-center gap-1 rounded-full border px-2 text-xs font-medium",
+        done ? "border-success/30 bg-success/10 text-success" : "border-border bg-muted text-muted-foreground",
+      )}
+    >
+      <Icon className="size-3.5" aria-hidden />
+      {children}
+    </span>
   );
 }

@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { getSession } from "@/lib/auth/dal";
 import { getSections } from "@/lib/data/sections";
+import { getMovementsBetween } from "@/lib/data/movements";
 import { getEntriesWithItems } from "@/lib/data/stock";
 import { daySpan, isIsoDate, MAX_RANGE_DAYS } from "@/lib/dates";
 import { buildClosingWorkbook, exportFileName } from "@/lib/excel";
@@ -30,8 +31,11 @@ export async function GET(request: NextRequest) {
   if (slug && !section) return Response.json({ error: "Unknown section" }, { status: 400 });
   const sections = section ? [section] : allSections;
 
-  const entries = await getEntriesWithItems(from, to, sections.map((s) => s.id));
-  const buffer = await buildClosingWorkbook({ from, to, sections, entries });
+  const [entries, movements] = await Promise.all([
+    getEntriesWithItems(from, to, sections.map((s) => s.id)),
+    getMovementsBetween(from, to),
+  ]);
+  const buffer = await buildClosingWorkbook({ from, to, sections, entries, movements });
   const filename = exportFileName(from, to, section);
 
   return new Response(new Uint8Array(buffer), {

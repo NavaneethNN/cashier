@@ -247,6 +247,39 @@ export const countDrafts = pgTable(
   ],
 );
 
+/**
+ * Stock received (receipt) and rejected (wastage) at a section during a shift,
+ * entered by staff separately from the closing count. One row per product; a
+ * blank is "none entered". They fill the Stock Closing Sheet's Received and
+ * Wastage columns.
+ */
+export const stockMovements = pgTable(
+  "stock_movements",
+  {
+    sectionId: uuid("section_id")
+      .notNull()
+      .references(() => sections.id, { onDelete: "restrict" }),
+    businessDate: date("business_date", { mode: "string" }).notNull(),
+    shift: shift("shift").notNull(),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    /** Snapshot, so reports keep the name if the product is renamed. */
+    productName: varchar("product_name", { length: 120 }).notNull(),
+    receipt: quantity("receipt"),
+    rejection: quantity("rejection"),
+    enteredBy: varchar("entered_by", { length: 80 }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.sectionId, t.businessDate, t.shift, t.productId] }),
+    index("stock_movements_date_idx").on(t.businessDate),
+    check("stock_movements_shift_check", sql`${t.shift} IN ('MORNING', 'EVENING')`),
+    check("stock_movements_receipt_nonneg", sql`${t.receipt} IS NULL OR ${t.receipt} >= 0`),
+    check("stock_movements_rejection_nonneg", sql`${t.rejection} IS NULL OR ${t.rejection} >= 0`),
+  ],
+);
+
 /* ------------------------------------------------------------------ */
 /* Duty allocation                                                     */
 /* ------------------------------------------------------------------ */

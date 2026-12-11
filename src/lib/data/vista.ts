@@ -4,10 +4,12 @@ import { eq } from "drizzle-orm";
 import { products, users, vistaUploads } from "@/db/schema";
 import { type DayStatus, dayStatus } from "@/lib/constants";
 import { getSections } from "@/lib/data/sections";
+import { getMovementsForDate } from "@/lib/data/movements";
 import { getEntriesWithItems } from "@/lib/data/stock";
 import {
   combineFigures,
   PERIOD_SLUGS,
+  sumMovements,
   type PeriodInfo,
   VISTA_PERIODS,
   type VistaPeriod,
@@ -56,6 +58,8 @@ export type PeriodSheet = {
   vistaReady: boolean;
   /** Vista figures (both reports added) with the physical closing; Vista columns blank until both are uploaded. */
   rows: StockRow[];
+  /** Staff receipts and rejections of the sheet's sections, for the period's shifts. */
+  receipts: { name: string; slug: string; products: number; by: string | null }[];
   /** Count status of every section for the period's shift (Kitchen included). */
   sections: { name: string; slug: string; status: DayStatus }[];
 };
@@ -69,12 +73,16 @@ export async function getPeriodSheets(
   date: string,
   periods: VistaPeriod[] = VISTA_PERIODS.map((p) => p.key),
 ): Promise<PeriodSheet[]> {
-  const [sections, entries, productNames, uploads] = await Promise.all([
+  const [sections, entries, productNames, uploads, movements] = await Promise.all([
     getSections(),
     getEntriesWithItems(date, date),
     vistaProductNames(),
     getVistaUploads(date),
+    getMovementsForDate(date),
   ]);
+  const sheetSections = PERIOD_SLUGS.map((slug) => sections.find((s) => s.slug === slug)).filter(
+    (s): s is (typeof sections)[number] => Boolean(s),
+  );
   const active = sections.filter((s) => s.isActive);
   return periods.map((key) => {
     const period = VISTA_PERIODS.find((p) => p.key === key)!;
@@ -96,7 +104,22 @@ export async function getPeriodSheets(
       sheet,
       uploads: { gold, "lobby-lounge": lobby },
       vistaReady,
-      rows: stockRows(sheet, vistaReady ? combineFigures([gold!.rows, lobby!.rows]) : null),
+      // Received and Wastage are the staff's receipts and rejections; the rest is Vista's.
+      rows: stockRows(
+        sheet,
+        vistaReady ? combineFigures([gold!.rows, lobby!.rows]) : null,
+        sumMovements({
+          movements,
+          sectionIds: sheetSections.map((s) => s.id),
+          shifts: period.movementShifts,
+          productNames,
+        }),
+      ),
+      receipts: sheetSections.map((s) => {
+        const mine = movements.filter((m) => m.sectionId === s.id && period.movementShifts.includes(m.shift));
+        const last = mine.reduce<(typeof mine)[number] | null>((a, m) => (!a || m.updatedAt > a.updatedAt ? m : a), null);
+        return { name: s.name, slug: s.slug, products: mine.length, by: last?.enteredBy ?? null };
+      }),
       sections: active.map((s) => ({
         name: s.name,
         slug: s.slug,
