@@ -108,6 +108,35 @@ Excel exports and audit history.
   repeats, double booking with the other sheet) or confirms all rules are
   met, including anyone whose availability is not marked or who is available
   but not placed.
+- **Cash & card declaration.** At the end of the shift everyone on duty (a
+  roster shift that is not a week off) opens **Cash & card** from `/staff` and
+  enters their notes (₹500, 200, 100, 50, 20, 10 — `₹500 × 3 = ₹1,500`, updated
+  as they type), the coins amount and one card total (slips can be added with
+  `+`, e.g. `1200+350`). Cash, card and grand totals stay on screen; on phones
+  the built-in keypad is used and the field being typed is always kept between
+  the totals and the keypad. A draft stays on the phone until **Submit**
+  (confirmed with the totals). After submitting, staff cannot change it.
+  In **Admin → Cash & Card** the admin picks a date and types each person's
+  **Vista cash and card** figures straight into their row (saved automatically
+  ~0.7 s after typing stops, with a *Saved* mark; allowed before the person
+  submits). Differences and a plain sentence update live, e.g.
+  *₹30 short in cash, ₹30 excess in card. Overall: no shortage.* (any
+  difference counts: no tolerance). People who have not submitted are flagged.
+  - **Correcting a mistake:** only the admin can correct the notes, coins or
+    card. The staff member gets an approval request — *An edit in cash
+    denomination has been done. After the edits you have ₹X shortage. Do you
+    approve this?* — with what changed, the Vista figures and the result, and
+    a single **Approve** button (*By clicking Approve you agree that this is the
+    total you submitted today*). Nothing changes until they approve.
+  - **Locking:** **Lock** (or **Lock all ready**) sends the final figures and
+    the Vista figures to the staff member, who checks them and presses **OK**;
+    only then is the record locked. The admin can withdraw a request before it
+    is answered. Locked records can never change — not by the admin, a script
+    or a bug: database triggers refuse it.
+  - Staff see the Vista figures only inside a request and, once locked, in
+    their history (every past day, read-only with a lock icon). They never see
+    anyone else's records. A day summary (declared, Vista, net result) and an
+    Excel export (reconciliation + notes and coins) are on the admin page.
 - **Admin** manages staff (add, edit, reset PIN, disable), products and their per-section display order, reviews
   date-wise reports, closes each day's stock (locking it for staff), corrects
   counts (fully audited) and downloads Excel reports. There is exactly one
@@ -167,7 +196,7 @@ so production data is never touched.
 | --- | --- |
 | `npm run dev` / `build` / `start` | Next.js |
 | `npm run lint` / `typecheck` | ESLint / `tsc --noEmit` |
-| `npm test` | Unit tests (business date and quantity maths) |
+| `npm test` | Unit tests (business date, quantity and cash maths, allocation, Vista sheets) |
 | `npm run db:generate` | Generate a migration after editing `src/db/schema.ts` |
 | `npm run db:migrate` | Apply pending migrations in `drizzle/` |
 | `npm run db:seed` | Idempotent: creates sections and the admin, never overwrites the admin password |
@@ -210,6 +239,7 @@ src/
   lib/data/                read queries (sections are cached with `use cache`)
   lib/dates.ts             IST business date, DD-MM-YYYY formatting
   lib/quantity.ts          parsing and exact (thousandths) arithmetic
+  lib/cash.ts              money in integer paise: parsing, totals, differences, summary sentences
   lib/excel.ts             ExcelJS workbook builder
   lib/allocation.ts        duty sheet document: teams, standard show table, zones, validation
   lib/auto-allocation.ts   rule-based auto allocation and the rule check (pure, client-safe)
@@ -220,9 +250,11 @@ src/
   app/login                Staff ID + PIN keypad, admin sign-in
   app/staff                staff home: shift, today's sections and duties
   app/staff/[section]      one reusable counting page for all four sections
+  app/staff/cash           cash & card declaration, approval / lock requests, history
   app/allocation           drag-and-drop board, one sheet per team (admin and the team's TLs)
-  app/admin/*              dashboard, daily roster, staff, products, sections, reports, activity, audit, settings
+  app/admin/*              dashboard, daily roster, staff, products, sections, reports, cash & card, activity, audit, settings
   app/api/admin/export     Excel download (admin only)
+  app/api/admin/cash/export a day's cash & card reconciliation as Excel (admin only)
   app/api/allocation/pdf   a team's duty sheet PDF (admin and the team's TLs)
 drizzle/                   SQL migrations
 scripts/                   migrate + seed
@@ -241,6 +273,19 @@ which section on which date, rebuilt from each team's sheet on every save so
 access checks are one indexed lookup),
 plus `sessions` and `login_attempts`. A partial unique index allows only one
 admin; staff usernames must be 4 digits.
+
+Cash & card: `cash_declarations` (one per person per business date; status
+Submitted → Edit pending → Submitted → Lock pending → Locked, a `version`
+bumped on every change), `cash_declaration_denominations` (note counts; the
+coins line is denomination 1 with the amount in paise), `cash_reconciliations`
+(the admin's Vista figures per person and date, plus the differences written
+when locked) and `cash_requests` (each edit and lock request with a snapshot of
+exactly what the staff member was shown). **Money is integer paise (`bigint`)**,
+never floats; totals and differences are computed on the server. Triggers
+(migration 0013) refuse any change or deletion of a locked declaration, its
+lines, its requests and its reconciliation, allow `LOCKED` only from a pending
+lock with a locked reconciliation, and freeze the figures while a lock waits
+for the staff member's OK (error code `KGL01`).
 
 - Counted items **snapshot** the product name, unit and display order at
   opening, so renaming, reordering, removing or deactivating products never
