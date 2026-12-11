@@ -78,7 +78,7 @@ export function Breakdown({
   const before = compare ? NOTES.reduce((s, d) => s + lineAmount(d, compare.counts[d] ?? 0), 0) + (compare.counts[COINS] ?? 0) : 0;
   const changed = (a: number, b: number) => compare !== undefined && a !== b;
   return (
-    <table className={cn("w-full text-sm tabular-nums", className)}>
+    <table className={cn("w-full text-sm tabular-nums [&_td+td]:pl-3 [&_th+th]:pl-3", className)}>
       <thead className="text-xs text-muted-foreground">
         <tr className="border-b">
           <th className="py-1.5 text-left font-medium">Note</th>
@@ -141,43 +141,56 @@ export function ResultTable({
   testId?: string;
 }) {
   const r = reconcile({ cash, card }, { cash: vistaCash, card: vistaCard });
+  const rows = [
+    { label: "Cash", mine: cash, vista: vistaCash, diff: r.cashDiff, total: false },
+    { label: "Card", mine: card, vista: vistaCard, diff: r.cardDiff, total: false },
+    { label: "Overall", mine: cash + card, vista: vistaCash + vistaCard, diff: r.overall, total: true },
+  ];
+  // Sized by its own width, not the screen's: a phone card or a narrow admin panel gets one
+  // block per line (label and result, then Declared and Vista); wider spaces get the table.
   return (
-    <div className={cn("space-y-2", className)} data-testid={testId}>
-      <table className="w-full text-sm tabular-nums">
-        <thead className="text-xs text-muted-foreground">
-          <tr className="border-b">
-            <th className="py-1.5 text-left font-medium" />
-            <th className="py-1.5 text-right font-medium">Declared</th>
-            <th className="py-1.5 text-right font-medium">Vista</th>
-            <th className="py-1.5 text-right font-medium">Result</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(
-            [
-              ["Cash", cash, vistaCash, r.cashDiff],
-              ["Card", card, vistaCard, r.cardDiff],
-            ] as const
-          ).map(([label, mine, vista, diff]) => (
-            <tr key={label} className="border-b border-dashed">
-              <td className="py-1.5 font-medium">{label}</td>
-              <td className="py-1.5 text-right">{formatRupees(mine)}</td>
-              <td className="py-1.5 text-right">{formatRupees(vista)}</td>
-              <td className="py-1.5 text-right">
-                <OutcomeBadge diff={diff} />
-              </td>
-            </tr>
-          ))}
-          <tr className="font-semibold">
-            <td className="py-1.5">Overall</td>
-            <td className="py-1.5 text-right">{formatRupees(cash + card)}</td>
-            <td className="py-1.5 text-right">{formatRupees(vistaCash + vistaCard)}</td>
-            <td className="py-1.5 text-right">
-              <OutcomeBadge diff={r.overall} />
-            </td>
-          </tr>
-        </tbody>
-      </table>
+    <div className={cn("@container space-y-2", className)} data-testid={testId}>
+      <div role="table" aria-label="Declared and Vista figures" className="text-sm tabular-nums @[26rem]:grid @[26rem]:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto] @[26rem]:gap-x-4">
+        <div role="row" className="hidden border-b text-xs text-muted-foreground @[26rem]:col-span-4 @[26rem]:grid @[26rem]:grid-cols-subgrid">
+          <span role="columnheader" className="py-1.5 font-medium">
+            <span className="sr-only">Figure</span>
+          </span>
+          <span role="columnheader" className="py-1.5 text-right font-medium">
+            Declared
+          </span>
+          <span role="columnheader" className="py-1.5 text-right font-medium">
+            Vista
+          </span>
+          <span role="columnheader" className="py-1.5 text-right font-medium">
+            Result
+          </span>
+        </div>
+        {rows.map(({ label, mine, vista, diff, total }) => (
+          <div
+            key={label}
+            role="row"
+            className={cn(
+              "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-2 @[26rem]:col-span-4 @[26rem]:grid-cols-subgrid @[26rem]:gap-y-0 @[26rem]:py-1.5",
+              total ? "font-semibold" : "border-b border-dashed",
+            )}
+          >
+            <span role="rowheader" className={cn("order-1 min-w-0 @[26rem]:order-none", !total && "font-medium")}>
+              {label}
+            </span>
+            <span role="cell" className="order-3 min-w-0 @[26rem]:order-none @[26rem]:text-right">
+              <span className="block text-xs font-normal text-muted-foreground @[26rem]:hidden">Declared</span>
+              {formatRupees(mine)}
+            </span>
+            <span role="cell" className="order-4 min-w-0 text-right @[26rem]:order-none">
+              <span className="block text-xs font-normal text-muted-foreground @[26rem]:hidden">Vista</span>
+              {formatRupees(vista)}
+            </span>
+            <span role="cell" className="order-2 min-w-0 justify-self-end @[26rem]:order-none">
+              <OutcomeBadge diff={diff} />
+            </span>
+          </div>
+        ))}
+      </div>
       <p
         className={cn(
           "rounded-lg border px-3 py-2 text-sm font-medium",

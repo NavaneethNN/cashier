@@ -86,7 +86,7 @@ function CashFormInner({ userId, businessDate, restore }: { userId: string; busi
             </p>
             <Button
               size="lg"
-              className="h-12 min-w-36 text-base"
+              className="h-12 min-w-28 shrink-0 text-base sm:min-w-36"
               disabled={!parsed.ok || action.pending}
               onClick={() => setConfirm(true)}
               data-testid="cash-submit"

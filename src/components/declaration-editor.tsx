@@ -123,7 +123,7 @@ export function DeclarationEditor({
         data-testid={`${idPrefix}-totals`}
         aria-live="polite"
       >
-        <dl className="grid grid-cols-3 gap-2 text-center tabular-nums">
+        <dl className="flex flex-wrap justify-center gap-x-3 gap-y-1 text-center tabular-nums [&>div]:min-w-fit [&>div]:flex-1">
           <div>
             <dt className="text-xs text-muted-foreground">Cash total</dt>
             <dd className="font-semibold" data-testid={`${idPrefix}-total-cash`}>
