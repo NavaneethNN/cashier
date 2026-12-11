@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { CalendarClock, ChevronRight, ClipboardCheck, ClipboardList, Info, FlaskConical, PackagePlus } from "lucide-react";
+import { CalendarClock, ChevronRight, ClipboardCheck, ClipboardList, Info, FlaskConical, PackagePlus, Wallet } from "lucide-react";
+import { CashStatusBadge } from "@/components/cash";
+import { getCashStatus } from "@/lib/data/cash";
 import { Brand } from "@/components/brand";
 import { LogoutButton } from "@/components/logout-button";
 import { StatusBadge } from "@/components/status-badge";
@@ -32,7 +34,7 @@ async function StaffHome() {
   const today = getBusinessDate();
   const tomorrow = addDays(today, 1);
   const isTL = session.role === "TL";
-  const [counting, sheets, entries, shifts, myTeams, sections, teamsTomorrow, sheetsTomorrow] = await Promise.all([
+  const [counting, sheets, entries, shifts, myTeams, sections, teamsTomorrow, sheetsTomorrow, cashStatus] = await Promise.all([
     getCountingSections(session.userId, today),
     getDayAllocations(today),
     getEntrySummaries(today, today),
@@ -42,7 +44,9 @@ async function StaffHome() {
     // A TL can allocate tomorrow as soon as the admin puts them in a team for it.
     isTL ? getTeamsOf(session.userId, tomorrow) : Promise.resolve([] as string[]),
     isTL ? getDayAllocations(tomorrow) : Promise.resolve([]),
+    getCashStatus(session.userId, today),
   ]);
+  const cashAction = cashStatus === "EDIT_PENDING" || cashStatus === "LOCK_PENDING";
   const sheetName = (id: string) => sections.find((s) => s.id === id)?.name ?? "";
   const many = sheets.length > 1;
   const duties = sheets.flatMap((a) => dutiesOf(a.data, session.userId, many ? sheetName(a.sheetId) : undefined));
@@ -115,6 +119,34 @@ async function StaffHome() {
             <ChevronRight className="size-5 text-muted-foreground" />
           </Link>
         ))}
+
+        <Link
+          href="/staff/cash"
+          data-testid="cash-link"
+          className={
+            cashAction
+              ? "flex items-center gap-3 rounded-2xl border-2 border-warning/60 bg-warning/10 p-4 transition-colors hover:bg-warning/15"
+              : "flex items-center gap-3 rounded-2xl border bg-card p-4 transition-colors hover:bg-muted/50"
+          }
+        >
+          <Wallet className={cashAction ? "size-7 shrink-0 text-warning" : "size-7 shrink-0 text-primary"} />
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold">Cash & card</p>
+            <p className="text-sm text-muted-foreground">
+              {cashStatus === "EDIT_PENDING"
+                ? "The admin corrected your cash: please check and approve."
+                : cashStatus === "LOCK_PENDING"
+                  ? "The admin is locking today's cash: please check and press OK."
+                  : cashStatus
+                    ? "Today's cash is submitted. See your history."
+                    : weekOff
+                      ? "Declare your cash and card if you worked today."
+                      : "At the end of your shift, declare your cash and card."}
+            </p>
+            <CashStatusBadge status={cashStatus} className="mt-1.5" />
+          </div>
+          <ChevronRight className="size-5 text-muted-foreground" />
+        </Link>
 
         <section className="space-y-2">
           <h2 className="text-sm font-medium text-muted-foreground">Count stock</h2>

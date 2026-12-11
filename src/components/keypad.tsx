@@ -49,8 +49,11 @@ export function useCoarsePointer(): boolean {
   );
 }
 
-/** Applies one keypad key to the typed text, keeping it well-formed. */
-export function applyKey(value: string, key: KeypadKey): string {
+/**
+ * Applies one keypad key to the typed text, keeping it well-formed. `decimals`
+ * limits each number's decimal places (0: whole numbers only, 2: rupees and paise).
+ */
+export function applyKey(value: string, key: KeypadKey, decimals = 3): string {
   const text = normalizeExpression(value);
   const last = text.at(-1) ?? "";
   const term = text.split(/[+-]/).at(-1) ?? "";
@@ -69,12 +72,12 @@ export function applyKey(value: string, key: KeypadKey): string {
       if (last === "+" || last === "-") return text.slice(0, -1) + key;
       return (last === "." ? text.slice(0, -1) : text) + key;
     case ".":
-      if (term.includes(".")) return text;
+      if (decimals === 0 || term.includes(".")) return text;
       return text + (term === "" ? "0." : ".");
     default: {
-      // Max 3 decimals per number; replace a lone leading zero.
-      const decimals = term.split(".")[1];
-      if (decimals !== undefined && decimals.length >= 3) return text;
+      // Max `decimals` decimals per number; replace a lone leading zero.
+      const typed = term.split(".")[1];
+      if (typed !== undefined && typed.length >= decimals) return text;
       if (term === "0") return text.slice(0, -1) + key;
       if (text.length >= 40) return text;
       return text + key;
@@ -126,10 +129,13 @@ const keepFocus = (e: React.PointerEvent | React.MouseEvent) =>
 export function Keypad({
   onKey,
   compact = false,
+  noDecimal = false,
   className,
 }: {
   onKey: (key: KeypadKey) => void;
   compact?: boolean;
+  /** Whole numbers only: the decimal key is disabled. */
+  noDecimal?: boolean;
   className?: string;
 }) {
   return (
@@ -143,6 +149,7 @@ export function Keypad({
           key={key}
           type="button"
           aria-label={aria ?? String(label)}
+          disabled={noDecimal && key === "."}
           onPointerDown={keepFocus}
           onMouseDown={keepFocus}
           onClick={() => {
@@ -150,7 +157,7 @@ export function Keypad({
             onKey(key);
           }}
           className={cn(
-            "flex items-center justify-center rounded-xl text-2xl font-semibold tabular-nums transition-colors select-none active:scale-[0.97] touch-manipulation",
+            "flex items-center justify-center rounded-xl text-2xl font-semibold tabular-nums transition-colors select-none active:scale-[0.97] touch-manipulation disabled:opacity-30",
             compact ? "h-12" : "h-14",
             tone === "op"
               ? "bg-primary/15 text-primary active:bg-primary/25"
@@ -202,7 +209,9 @@ export function DockedKeypad({
   onDone,
   canPrev,
   canNext,
+  noDecimal,
 }: {
+  noDecimal?: boolean;
   title: ReactNode;
   value: string;
   onKey: (key: KeypadKey) => void;
@@ -225,7 +234,7 @@ export function DockedKeypad({
             <ExpressionHint value={value} />
           </span>
         </div>
-        <Keypad onKey={onKey} compact />
+        <Keypad onKey={onKey} compact noDecimal={noDecimal} />
         <div className="grid grid-cols-3 gap-1.5">
           <Button
             type="button"
@@ -260,14 +269,13 @@ export function DockedKeypad({
  * Scrolls the field being edited into the space between the sticky header
  * and the docked keypad (waits a frame so a just-opened keypad is measured).
  */
-export function revealAboveKeypad(el: Element | null | undefined) {
+export function revealAboveKeypad(el: Element | null | undefined, top = 76) {
   if (!el) return;
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
       const dock = document.getElementById("docked-keypad");
       const bottom =
         (dock?.getBoundingClientRect().top ?? window.innerHeight) - 12;
-      const top = 76;
       const r = el.getBoundingClientRect();
       if (r.top >= top && r.bottom <= bottom) return;
       const target = Math.max(top, (top + bottom) / 2 - r.height / 2);

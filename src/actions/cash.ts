@@ -1,0 +1,464 @@
+"use server";
+
+import { randomUUID } from "node:crypto";
+import { and, eq } from "drizzle-orm";
+import { refresh } from "next/cache";
+import { z } from "zod";
+import { atomic, db, type Tx, withTransaction } from "@/db";
+import { cashDeclarationDenominations, cashDeclarations, cashReconciliations, cashRequests, users } from "@/db/schema";
+import { type ActionResult, runAction, UserError } from "@/lib/action";
+import { audit, auditStatement } from "@/lib/audit";
+import { assertAdmin, assertStaff } from "@/lib/auth/dal";
+import {
+  cashTotal,
+  DENOMINATIONS,
+  formatRupees,
+  fullCounts,
+  parseDeclaration,
+  parseOptionalAmount,
+  reconcile,
+} from "@/lib/cash";
+import { getBusinessDate, isIsoDate } from "@/lib/dates";
+import { uuidSchema } from "@/lib/validation";
+
+const text = z.string().max(400);
+const declarationSchema = z.object({
+  notes: z.record(z.string().max(8), text),
+  coins: text,
+  card: text,
+});
+const versionSchema = z.number().int().positive();
+
+function parsed<T>(schema: z.ZodType<T>, input: unknown): T {
+  const r = schema.safeParse(input);
+  if (!r.success) throw new UserError("Invalid request. Please reload the page.");
+  return r.data;
+}
+
+/** Figures typed on a form → validated note counts and totals (server-side; client totals are never used). */
+function figuresFrom(input: unknown) {
+  const raw = parsed(declarationSchema, input);
+  const result = parseDeclaration(raw);
+  if (!result.ok) throw new UserError(result.errors.form ?? "Please correct the highlighted amounts.", result.errors);
+  return result.figures;
+}
+
+const lineRows = (declarationId: string, counts: Record<number, number>) =>
+  DENOMINATIONS.map((d) => ({ declarationId, denominationPaise: d, count: counts[d] ?? 0 }));
+
+const figuresJson = (counts: Record<number, number>, card: number) => ({
+  counts: Object.fromEntries(DENOMINATIONS.map((d) => [String(d), counts[d] ?? 0])),
+  card,
+});
+
+async function linesOf(tx: Tx, declarationId: string) {
+  const rows = await tx
+    .select({ denomination: cashDeclarationDenominations.denominationPaise, count: cashDeclarationDenominations.count })
+    .from(cashDeclarationDenominations)
+    .where(eq(cashDeclarationDenominations.declarationId, declarationId));
+  return fullCounts(rows);
+}
+
+async function lockDeclaration(tx: Tx, declarationId: string) {
+  const [d] = await tx
+    .select({
+      id: cashDeclarations.id,
+      userId: cashDeclarations.userId,
+      businessDate: cashDeclarations.businessDate,
+      status: cashDeclarations.status,
+      cash: cashDeclarations.cashTotalPaise,
+      card: cashDeclarations.cardTotalPaise,
+      version: cashDeclarations.version,
+      fullName: users.fullName,
+    })
+    .from(cashDeclarations)
+    .innerJoin(users, eq(users.id, cashDeclarations.userId))
+    .where(eq(cashDeclarations.id, declarationId))
+    .for("update", { of: cashDeclarations });
+  if (!d) throw new UserError("This cash record no longer exists. Reload the page.");
+  return d;
+}
+
+async function lockRecon(tx: Tx, userId: string, businessDate: string) {
+  const [r] = await tx
+    .select()
+    .from(cashReconciliations)
+    .where(and(eq(cashReconciliations.userId, userId), eq(cashReconciliations.businessDate, businessDate)))
+    .for("update");
+  return r ?? null;
+}
+
+async function lockRequest(tx: Tx, requestId: string) {
+  const [r] = await tx.select().from(cashRequests).where(eq(cashRequests.id, requestId)).for("update");
+  if (!r) throw new UserError("This request no longer exists. Reload the page.");
+  return r;
+}
+
+const STALE = "This person's cash record changed since you opened the page. It has been refreshed: check the figures and try again.";
+
+/* ------------------------------------------------------------------ */
+/* Staff                                                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Submits today's cash (note counts and coins) and card total. One per person
+ * per business day; after this only the admin can correct it (with the
+ * staff member's approval).
+ */
+export async function submitCash(input: { businessDate: string; figures: unknown }): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertStaff();
+    if (input?.businessDate !== getBusinessDate())
+      throw new UserError("The business date has changed since this page was opened. Please reload the page.");
+    const f = figuresFrom(input.figures);
+    const id = randomUUID();
+    await atomic([
+      db.insert(cashDeclarations).values({
+        id,
+        userId: session.userId,
+        businessDate: input.businessDate,
+        cashTotalPaise: f.cash,
+        cardTotalPaise: f.card,
+      }),
+      db.insert(cashDeclarationDenominations).values(lineRows(id, f.counts)),
+      auditStatement({
+        userId: session.userId,
+        action: "CASH_SUBMITTED",
+        entityType: "cash_declaration",
+        entityId: id,
+        newValue: { staff: session.fullName, businessDate: input.businessDate, ...figuresJson(f.counts, f.card), cash: f.cash },
+      }),
+    ]);
+    refresh();
+    return { ok: true, message: `Submitted: cash ${formatRupees(f.cash)}, card ${formatRupees(f.card)}.` };
+  });
+}
+
+/** The staff member approves the admin's correction: the corrected figures become their declaration. */
+export async function approveCashEdit(input: { requestId: string }): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertStaff();
+    const requestId = parsed(uuidSchema, input?.requestId);
+    await withTransaction(async (tx) => {
+      const req = await lockRequest(tx, requestId);
+      const d = await lockDeclaration(tx, req.declarationId);
+      if (d.userId !== session.userId) throw new UserError("This request is not yours.");
+      if (req.kind !== "EDIT" || req.status !== "PENDING" || d.status !== "EDIT_PENDING")
+        throw new UserError("This request was withdrawn by the admin. Reload the page.");
+      const after = (req.changes as { after?: { counts?: Record<string, number>; card?: number } } | null)?.after;
+      const counts = fullCounts(Object.entries(after?.counts ?? {}).map(([k, v]) => ({ denomination: Number(k), count: Number(v) })));
+      const card = Number(after?.card ?? NaN);
+      if (cashTotal(counts) !== req.cashPaise || card !== req.cardPaise) throw new Error("cash request snapshot mismatch");
+      const before = await linesOf(tx, d.id);
+      const now = new Date();
+      await tx.delete(cashDeclarationDenominations).where(eq(cashDeclarationDenominations.declarationId, d.id));
+      await tx.insert(cashDeclarationDenominations).values(lineRows(d.id, counts));
+      await tx
+        .update(cashDeclarations)
+        .set({ cashTotalPaise: req.cashPaise, cardTotalPaise: req.cardPaise, status: "SUBMITTED", version: d.version + 1, updatedAt: now })
+        .where(eq(cashDeclarations.id, d.id));
+      await tx.update(cashRequests).set({ status: "APPROVED", respondedAt: now }).where(eq(cashRequests.id, req.id));
+      await audit(
+        {
+          userId: session.userId,
+          action: "CASH_EDIT_APPROVED",
+          entityType: "cash_declaration",
+          entityId: d.id,
+          oldValue: { ...figuresJson(before, d.card), cash: d.cash },
+          newValue: { staff: d.fullName, businessDate: d.businessDate, ...figuresJson(counts, card), cash: req.cashPaise },
+        },
+        tx,
+      );
+    });
+    refresh();
+    return { ok: true, message: "Approved. The admin will now lock today's cash." };
+  });
+}
+
+/** The staff member OKs the final figures: the record is locked for good. */
+export async function confirmCashLock(input: { requestId: string }): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertStaff();
+    const requestId = parsed(uuidSchema, input?.requestId);
+    await withTransaction(async (tx) => {
+      const req = await lockRequest(tx, requestId);
+      const d = await lockDeclaration(tx, req.declarationId);
+      if (d.userId !== session.userId) throw new UserError("This request is not yours.");
+      if (req.kind !== "LOCK" || req.status !== "PENDING" || d.status !== "LOCK_PENDING")
+        throw new UserError("This request was withdrawn by the admin. Reload the page.");
+      const r = await lockRecon(tx, d.userId, d.businessDate);
+      // What the staff member was shown must be exactly what gets locked.
+      if (
+        !r ||
+        r.expectedCashPaise !== req.expectedCashPaise ||
+        r.expectedCardPaise !== req.expectedCardPaise ||
+        d.cash !== req.cashPaise ||
+        d.card !== req.cardPaise
+      )
+        throw new UserError("The figures changed since this request was sent. Ask the admin to send it again.");
+      const result = reconcile({ cash: d.cash, card: d.card }, { cash: req.expectedCashPaise, card: req.expectedCardPaise });
+      const now = new Date();
+      await tx
+        .update(cashReconciliations)
+        .set({
+          cashDiffPaise: result.cashDiff,
+          cardDiffPaise: result.cardDiff,
+          overallDiffPaise: result.overall,
+          lockedBy: req.requestedBy,
+          lockedAt: now,
+          updatedAt: now,
+        })
+        .where(and(eq(cashReconciliations.userId, d.userId), eq(cashReconciliations.businessDate, d.businessDate)));
+      await tx.update(cashRequests).set({ status: "APPROVED", respondedAt: now }).where(eq(cashRequests.id, req.id));
+      await tx.update(cashDeclarations).set({ status: "LOCKED", updatedAt: now }).where(eq(cashDeclarations.id, d.id));
+      await audit(
+        {
+          userId: session.userId,
+          action: "CASH_LOCKED",
+          entityType: "cash_declaration",
+          entityId: d.id,
+          newValue: {
+            staff: d.fullName,
+            businessDate: d.businessDate,
+            cash: d.cash,
+            card: d.card,
+            vistaCash: req.expectedCashPaise,
+            vistaCard: req.expectedCardPaise,
+            summary: result.summary,
+          },
+        },
+        tx,
+      );
+    });
+    refresh();
+    return { ok: true, message: "Done. Today's cash is locked." };
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Admin                                                               */
+/* ------------------------------------------------------------------ */
+
+const vistaSchema = z.object({ userId: uuidSchema, businessDate: z.string(), cash: text, card: text });
+
+/**
+ * Saves a person's Vista cash and card figures for a day (blank = not entered
+ * yet). Allowed before the person submits; refused while a request waits for
+ * them or once locked. Every change is audited with the old and new values.
+ */
+export async function saveVistaFigures(input: unknown): Promise<ActionResult<{ cash: number | null; card: number | null }>> {
+  return runAction(async () => {
+    const session = await assertAdmin();
+    const v = parsed(vistaSchema, input);
+    if (!isIsoDate(v.businessDate) || v.businessDate > getBusinessDate()) throw new UserError("Pick a valid business date.");
+    const cash = parseOptionalAmount(v.cash);
+    const card = parseOptionalAmount(v.card);
+    if (!cash.ok || !card.ok)
+      throw new UserError("Please correct the Vista amounts.", {
+        ...(cash.ok ? {} : { vistaCash: cash.error }),
+        ...(card.ok ? {} : { vistaCard: card.error }),
+      });
+    const saved = await withTransaction(async (tx) => {
+      const [person] = await tx.select({ role: users.role, fullName: users.fullName }).from(users).where(eq(users.id, v.userId));
+      if (!person || person.role === "ADMIN") throw new UserError("Unknown staff member.");
+      const [d] = await tx
+        .select({ id: cashDeclarations.id, status: cashDeclarations.status })
+        .from(cashDeclarations)
+        .where(and(eq(cashDeclarations.userId, v.userId), eq(cashDeclarations.businessDate, v.businessDate)))
+        .for("update");
+      if (d && d.status !== "SUBMITTED")
+        throw new UserError(
+          d.status === "LOCKED"
+            ? "This record is locked; its Vista figures can no longer change."
+            : "A request is waiting for this person. Cancel it first to change the Vista figures.",
+        );
+      const r = await lockRecon(tx, v.userId, v.businessDate);
+      const old = { cash: r?.expectedCashPaise ?? null, card: r?.expectedCardPaise ?? null };
+      if (old.cash === cash.value && old.card === card.value) return null;
+      const now = new Date();
+      if (r)
+        await tx
+          .update(cashReconciliations)
+          .set({ expectedCashPaise: cash.value, expectedCardPaise: card.value, enteredBy: session.userId, updatedAt: now })
+          .where(and(eq(cashReconciliations.userId, v.userId), eq(cashReconciliations.businessDate, v.businessDate)));
+      else
+        await tx.insert(cashReconciliations).values({
+          userId: v.userId,
+          businessDate: v.businessDate,
+          expectedCashPaise: cash.value,
+          expectedCardPaise: card.value,
+          enteredBy: session.userId,
+        });
+      await audit(
+        {
+          userId: session.userId,
+          action: "CASH_VISTA_SAVED",
+          entityType: "cash_declaration",
+          entityId: d?.id ?? `${v.userId}:${v.businessDate}`,
+          oldValue: { vistaCash: old.cash, vistaCard: old.card },
+          newValue: { staff: person.fullName, businessDate: v.businessDate, vistaCash: cash.value, vistaCard: card.value },
+        },
+        tx,
+      );
+      return { cash: cash.value, card: card.value };
+    });
+    if (saved) refresh();
+    return { ok: true, data: saved ?? { cash: cash.value, card: card.value } };
+  });
+}
+
+const editSchema = z.object({ declarationId: uuidSchema, version: versionSchema, figures: z.unknown() });
+
+/**
+ * The admin corrects a staff member's figures. Nothing changes yet: the staff
+ * member is asked to approve the corrected figures (with the resulting
+ * shortage or excess, so the Vista figures must be entered first).
+ */
+export async function requestCashEdit(input: unknown): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertAdmin();
+    const v = parsed(editSchema, input);
+    const f = figuresFrom(v.figures);
+    await withTransaction(async (tx) => {
+      const d = await lockDeclaration(tx, v.declarationId);
+      if (d.version !== v.version) throw new UserError(STALE);
+      if (d.status !== "SUBMITTED") throw new UserError("A request is already waiting for this person, or the record is locked.");
+      const r = await lockRecon(tx, d.userId, d.businessDate);
+      if (r?.expectedCashPaise == null || r.expectedCardPaise == null)
+        throw new UserError("Enter the Vista cash and card figures first: the staff member is shown the resulting shortage.");
+      const before = await linesOf(tx, d.id);
+      if (DENOMINATIONS.every((x) => (before[x] ?? 0) === (f.counts[x] ?? 0)) && d.card === f.card)
+        throw new UserError("Nothing changed: the figures are the same as submitted.");
+      await tx.insert(cashRequests).values({
+        declarationId: d.id,
+        kind: "EDIT",
+        changes: { before: figuresJson(before, d.card), after: figuresJson(f.counts, f.card) },
+        cashPaise: f.cash,
+        cardPaise: f.card,
+        expectedCashPaise: r.expectedCashPaise,
+        expectedCardPaise: r.expectedCardPaise,
+        requestedBy: session.userId,
+      });
+      await tx
+        .update(cashDeclarations)
+        .set({ status: "EDIT_PENDING", version: d.version + 1, updatedAt: new Date() })
+        .where(eq(cashDeclarations.id, d.id));
+      await audit(
+        {
+          userId: session.userId,
+          action: "CASH_EDIT_REQUESTED",
+          entityType: "cash_declaration",
+          entityId: d.id,
+          oldValue: { ...figuresJson(before, d.card), cash: d.cash },
+          newValue: { staff: d.fullName, businessDate: d.businessDate, ...figuresJson(f.counts, f.card), cash: f.cash },
+        },
+        tx,
+      );
+    });
+    refresh();
+    return { ok: true, message: "Sent to the staff member for approval." };
+  });
+}
+
+const lockSchema = z.object({ declarationId: uuidSchema, version: versionSchema });
+
+async function sendLock(tx: Tx, adminId: string, declarationId: string, version: number) {
+  const d = await lockDeclaration(tx, declarationId);
+  if (d.version !== version) throw new UserError(STALE);
+  if (d.status !== "SUBMITTED") throw new UserError(`${d.fullName}: a request is already waiting, or the record is locked.`);
+  const r = await lockRecon(tx, d.userId, d.businessDate);
+  if (r?.expectedCashPaise == null || r.expectedCardPaise == null)
+    throw new UserError(`${d.fullName}: enter the Vista cash and card figures first.`);
+  const result = reconcile({ cash: d.cash, card: d.card }, { cash: r.expectedCashPaise, card: r.expectedCardPaise });
+  await tx.insert(cashRequests).values({
+    declarationId: d.id,
+    kind: "LOCK",
+    cashPaise: d.cash,
+    cardPaise: d.card,
+    expectedCashPaise: r.expectedCashPaise,
+    expectedCardPaise: r.expectedCardPaise,
+    requestedBy: adminId,
+  });
+  await tx
+    .update(cashDeclarations)
+    .set({ status: "LOCK_PENDING", version: d.version + 1, updatedAt: new Date() })
+    .where(eq(cashDeclarations.id, d.id));
+  await audit(
+    {
+      userId: adminId,
+      action: "CASH_LOCK_REQUESTED",
+      entityType: "cash_declaration",
+      entityId: d.id,
+      newValue: {
+        staff: d.fullName,
+        businessDate: d.businessDate,
+        cash: d.cash,
+        card: d.card,
+        vistaCash: r.expectedCashPaise,
+        vistaCard: r.expectedCardPaise,
+        summary: result.summary,
+      },
+    },
+    tx,
+  );
+  return d.fullName;
+}
+
+/** Lock: sends the final figures to the staff member, whose OK locks the record. */
+export async function requestCashLock(input: unknown): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertAdmin();
+    const v = parsed(lockSchema, input);
+    const name = await withTransaction((tx) => sendLock(tx, session.userId, v.declarationId, v.version));
+    refresh();
+    return { ok: true, message: `Lock request sent to ${name}. It locks when they press OK.` };
+  });
+}
+
+const lockAllSchema = z.object({ items: z.array(lockSchema).min(1).max(200) });
+
+/** "Lock all ready": a lock request to everyone listed (each must still match the version the admin saw). */
+export async function requestCashLockAll(input: unknown): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertAdmin();
+    const v = parsed(lockAllSchema, input);
+    const names = await withTransaction(async (tx) => {
+      const out: string[] = [];
+      for (const item of v.items) out.push(await sendLock(tx, session.userId, item.declarationId, item.version));
+      return out;
+    });
+    refresh();
+    return { ok: true, message: `Lock requests sent to ${names.length} staff member${names.length === 1 ? "" : "s"}.` };
+  });
+}
+
+/** Withdraws a pending edit or lock request; the record goes back to Submitted. */
+export async function cancelCashRequest(input: { requestId: string }): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertAdmin();
+    const requestId = parsed(uuidSchema, input?.requestId);
+    await withTransaction(async (tx) => {
+      const req = await lockRequest(tx, requestId);
+      const d = await lockDeclaration(tx, req.declarationId);
+      if (req.status !== "PENDING") throw new UserError("The staff member already answered this request. Reload the page.");
+      const now = new Date();
+      await tx.update(cashRequests).set({ status: "CANCELLED", respondedAt: now }).where(eq(cashRequests.id, req.id));
+      await tx
+        .update(cashDeclarations)
+        .set({ status: "SUBMITTED", version: d.version + 1, updatedAt: now })
+        .where(eq(cashDeclarations.id, d.id));
+      await audit(
+        {
+          userId: session.userId,
+          action: "CASH_REQUEST_CANCELLED",
+          entityType: "cash_declaration",
+          entityId: d.id,
+          newValue: { staff: d.fullName, businessDate: d.businessDate, kind: req.kind },
+        },
+        tx,
+      );
+    });
+    refresh();
+    return { ok: true, message: "Request withdrawn." };
+  });
+}
