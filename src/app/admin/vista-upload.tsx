@@ -69,7 +69,7 @@ export function VistaUpload({
       }
       setResult(data);
       router.refresh();
-      toast.success(`${data.title}: ${data.matched} products read from the Vista report.`);
+      toast.success(`${data.title}: filled ${data.matched}, missing ${data.notInReport.length}.`);
     } catch {
       setError("Could not reach the server. Check your connection and try again.");
     } finally {
@@ -80,15 +80,11 @@ export function VistaUpload({
 
   const warnings = result
     ? [
-        result.notInReport.length
-          ? `Not in this report (left blank): ${result.notInReport.join(", ")}`
-          : null,
-        result.duplicates.length
-          ? `Listed more than once in the report (figures added): ${result.duplicates.join(", ")}`
-          : null,
         result.mismatched.length
-          ? `Vista's closing does not equal opening + received − usage: ${result.mismatched.join(", ")}`
+          ? `Opening + Received − Sales − Wastage does not equal Vista Closing: ${result.mismatched.join(", ")}`
           : null,
+        result.negative.length ? `Negative opening or closing stock: ${result.negative.join(", ")}` : null,
+        result.stocktake.length ? `Stocktake adjust is not zero: ${result.stocktake.join(", ")}` : null,
         result.location ? null : "The report's stock location could not be read; check it is the right location.",
       ].filter((w): w is string => w !== null)
     : [];
@@ -136,16 +132,23 @@ export function VistaUpload({
           data-testid={`vista-report-${period}-${sheet}`}
         >
           <p className="flex items-center gap-1.5 text-sm font-medium text-success">
-            <CheckCircle2 className="size-4" /> {result.matched} of{" "}
-            {result.matched + result.notInReport.length} products read
-            {result.location && ` · ${result.location}`}
+            <CheckCircle2 className="size-4" /> Read{result.location && ` · ${result.location}`}
+          </p>
+          <p className="font-medium" data-testid={`vista-summary-${period}-${sheet}`}>
+            Filled {result.matched} · Missing {result.notInReport.length} · Warnings {warnings.length}
           </p>
           <p className="text-muted-foreground">
             {result.fileName} · {result.items} report items
             {result.printedAt && ` · printed ${result.printedAt}`}
           </p>
+          {result.notInReport.length > 0 && (
+            <details className="text-muted-foreground">
+              <summary className="cursor-pointer">Not in Vista report (left blank)</summary>
+              <p className="mt-1">{result.notInReport.join(", ")}</p>
+            </details>
+          )}
           {warnings.map((w) => (
-            <p key={w} className="flex items-start gap-1 text-muted-foreground">
+            <p key={w} className="flex items-start gap-1 text-warning">
               <CircleAlert className="mt-0.5 size-3 shrink-0" /> {w}
             </p>
           ))}

@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
-import { BarChart3, CheckCircle2, CircleDashed, Clock, Download, PackageCheck, type LucideIcon } from "lucide-react";
+import { BarChart3, CheckCircle2, CircleAlert, CircleDashed, Clock, Download, PackageCheck, type LucideIcon } from "lucide-react";
 import { cn } from "cn";
 import { buttonVariants } from "@/components/ui/button";
-import { getPeriodSheets, type PeriodSheet } from "@/lib/data/vista";
+import { getPeriodSheets, type LocationSheet, type PeriodSheet } from "@/lib/data/vista";
+import { formatQuantity } from "@/lib/quantity";
 import { toQuery } from "@/lib/search-params";
 import { PERIOD_SLUGS } from "@/lib/vista-period";
 import { MovementChart, StockSummaryTiles, VarianceChart } from "./stock-charts";
@@ -75,7 +76,7 @@ function PeriodCard({ date, data }: { date: string; data: PeriodSheet }) {
           </div>
           <div data-testid={`receipts-${key}`}>
             <p className="mb-1 text-xs text-muted-foreground">
-              Receipt & Rejection{key === "day" ? " (both shifts)" : ""} → Received, Wastage
+              Receipt & Rejection{key === "day" ? " (both shifts)" : ""} → checked against Vista
             </p>
             <div className="flex flex-wrap gap-1.5">
               {data.receipts.map((r) => (
@@ -109,7 +110,15 @@ function PeriodCard({ date, data }: { date: string; data: PeriodSheet }) {
         </div>
       </Step>
 
-      <Step n={3} title="Result" done={complete}>
+      <Step n={3} title="Checks" done={data.locations.some((l) => l.upload)}>
+        <div className="space-y-2">
+          {data.locations.map((loc) => (
+            <LocationChecks key={loc.key} period={key} loc={loc} />
+          ))}
+        </div>
+      </Step>
+
+      <Step n={4} title="Overall result" done={complete}>
         {complete ? (
           <div className="space-y-3" data-testid={`vista-result-${key}`}>
             <StockSummaryTiles rows={rows} />
@@ -131,29 +140,24 @@ function PeriodCard({ date, data }: { date: string; data: PeriodSheet }) {
         )}
       </Step>
 
-      <div className="mt-auto">
-        {canDownload ? (
-          <a
-            href={href}
-            className={buttonVariants({
-              variant: complete ? "default" : "outline",
-              className: "w-full",
-            })}
-            data-testid={`vista-download-${key}`}
-          >
-            <Download /> Download Stock Closing Sheet
-          </a>
-        ) : (
-          <span
-            className={buttonVariants({
-              variant: "outline",
-              className: "pointer-events-none w-full opacity-50",
-            })}
-            aria-disabled
-          >
-            <Download /> Download Stock Closing Sheet
-          </span>
-        )}
+      <div className="mt-auto space-y-2">
+        <p className="text-xs font-medium text-muted-foreground">Download Stock Closing Sheet</p>
+        <div className="grid grid-cols-3 gap-2">
+          {data.locations.map((loc) => (
+            <DownloadButton
+              key={loc.key}
+              href={`/api/admin/vista${toQuery({ date, period: key, sheet: loc.key })}`}
+              enabled={Boolean(loc.upload) || loc.sheet.ready}
+              primary={false}
+              testId={`vista-download-${key}-${loc.key}`}
+            >
+              {loc.title}
+            </DownloadButton>
+          ))}
+          <DownloadButton href={href} enabled={canDownload} primary={complete} testId={`vista-download-${key}`}>
+            Overall
+          </DownloadButton>
+        </div>
       </div>
     </article>
   );
@@ -200,5 +204,100 @@ function Chip({ done, icon: Icon, children }: { done: boolean; icon: LucideIcon;
       <Icon className="size-3.5" aria-hidden />
       {children}
     </span>
+  );
+}
+
+function DownloadButton({
+  href,
+  enabled,
+  primary,
+  testId,
+  children,
+}: {
+  href: string;
+  enabled: boolean;
+  primary: boolean;
+  testId: string;
+  children: ReactNode;
+}) {
+  const className = buttonVariants({
+    variant: primary ? "default" : "outline",
+    className: cn("w-full", !enabled && "pointer-events-none opacity-50"),
+  });
+  return enabled ? (
+    <a href={href} className={className} data-testid={testId}>
+      <Download /> {children}
+    </a>
+  ) : (
+    <span className={className} aria-disabled>
+      <Download /> {children}
+    </span>
+  );
+}
+
+const q = (n: number) => formatQuantity(n);
+
+/** One location's report checks: the closing guide's flags, and staff Receipt & Rejection vs Vista. */
+function LocationChecks({ period, loc }: { period: string; loc: LocationSheet }) {
+  if (!loc.upload)
+    return (
+      <p className="text-xs text-muted-foreground">
+        <span className="font-medium text-foreground">{loc.title}:</span> Vista report not uploaded.
+      </p>
+    );
+  const filled = loc.rows.filter((r) => r.inReport).length;
+  const flagged = loc.rows.filter((r) => r.flags.length > 0);
+  const diffs = loc.receiptDiffs;
+  return (
+    <div className="rounded-lg border p-2 text-xs" data-testid={`vista-checks-${period}-${loc.key}`}>
+      <p>
+        <span className="font-medium">{loc.title}:</span> Filled {filled} · Missing {loc.rows.length - filled} · Warnings{" "}
+        {flagged.length}
+      </p>
+      {flagged.length > 0 && (
+        <ul className="mt-1 space-y-0.5 text-warning">
+          {flagged.map((r) => (
+            <li key={r.name} className="flex items-start gap-1">
+              <CircleAlert className="mt-0.5 size-3 shrink-0" /> {r.name}: {r.flags.join("; ")}
+            </li>
+          ))}
+        </ul>
+      )}
+      {loc.receiptsEntered === 0 ? (
+        <p className="mt-1 text-muted-foreground">Receipt & Rejection: none entered by staff.</p>
+      ) : diffs.length === 0 ? (
+        <p className="mt-1 flex items-center gap-1 text-success">
+          <CheckCircle2 className="size-3" /> Receipt & Rejection match Vista.
+        </p>
+      ) : (
+        <details className="mt-1" data-testid={`receipt-diffs-${period}-${loc.key}`}>
+          <summary className="cursor-pointer font-medium text-destructive">
+            Receipt & Rejection differ from Vista: {diffs.length} product{diffs.length === 1 ? "" : "s"}
+          </summary>
+          <table className="mt-1 w-full">
+            <thead className="text-muted-foreground">
+              <tr>
+                <th className="py-0.5 text-left font-medium">Product</th>
+                <th className="py-0.5 text-right font-medium">Receipt staff / Vista</th>
+                <th className="py-0.5 text-right font-medium">Rejection staff / Vista</th>
+              </tr>
+            </thead>
+            <tbody>
+              {diffs.map((d) => (
+                <tr key={d.name}>
+                  <td className="py-0.5">{d.name}</td>
+                  <td className={cn("py-0.5 text-right tabular-nums", d.staffReceipt !== d.vistaReceived && "text-destructive")}>
+                    {q(d.staffReceipt)} / {q(d.vistaReceived)}
+                  </td>
+                  <td className={cn("py-0.5 text-right tabular-nums", d.staffRejection !== d.vistaWastage && "text-destructive")}>
+                    {q(d.staffRejection)} / {q(d.vistaWastage)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
+    </div>
   );
 }

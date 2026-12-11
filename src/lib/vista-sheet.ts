@@ -189,6 +189,8 @@ export function fillVistaSheet(opts: {
 export type StoredFigures = {
   name: string;
   inReport?: boolean;
+  /** The closing guide's checks that failed for this product at upload. */
+  flags?: string[];
   opening?: number | null;
   received?: number | null;
   sales?: number | null;
@@ -211,46 +213,43 @@ export type StockRow = {
   physical: number | null;
   /** Physical − Vista closing; null without a physical count or a Vista closing. */
   variance: number | null;
+  /** "Not in Vista report", written in the sheet's Remarks (N). */
   remark: string | null;
+  /** Every section has counted, but nobody counted this product while Vista has stock. */
+  notCounted: boolean;
+  /** The closing guide's checks that failed for this product at upload. */
+  flags: string[];
 };
 
 /**
  * One row per sheet product: the uploaded Vista figures (null without an upload) and
- * the physical closing. Variance = Physical − Vista Closing, exact. With `staff`, the
- * Received and Wastage columns are the staff's receipts and rejections instead of
- * Vista's (blank where none was entered).
+ * the physical closing. Variance = Physical − Vista Closing, exact.
  */
-export function stockRows(
-  sheet: FilledVistaSheet,
-  figures: StoredFigures[] | null,
-  staff?: Map<string, { receipt: number | null; rejection: number | null }>,
-): StockRow[] {
+export function stockRows(sheet: FilledVistaSheet, figures: StoredFigures[] | null): StockRow[] {
   const byKey = new Map((figures ?? []).map((f) => [vistaKey(f.name), f]));
   return sheet.rows.map((row) => {
     const f = figures ? byKey.get(vistaKey(row.name)) : undefined;
     const inReport = f ? (f.inReport ?? f.vistaClosing !== null) : false;
     const vistaClosing = inReport ? (f!.vistaClosing ?? null) : null;
     const physical = row.physicalClosing;
-    const mine = staff?.get(vistaKey(row.name));
-    const remarks: string[] = [];
-    if (figures && !inReport) remarks.push("Not in Vista report");
-    if (sheet.ready && physical === null && (vistaClosing ?? 0) !== 0) remarks.push("Not counted");
     return {
       slNo: row.slNo,
       group: row.group,
       name: row.name,
       inReport,
       opening: inReport ? (f!.opening ?? null) : null,
-      received: staff ? (mine?.receipt ?? null) : inReport ? (f!.received ?? null) : null,
+      received: inReport ? (f!.received ?? null) : null,
       sales: inReport ? (f!.sales ?? null) : null,
-      wastage: staff ? (mine?.rejection ?? null) : inReport ? (f!.wastage ?? null) : null,
+      wastage: inReport ? (f!.wastage ?? null) : null,
       vistaClosing,
       physical,
       variance:
         physical === null || !inReport || vistaClosing === null
           ? null
           : (toMilli(physical) - toMilli(vistaClosing)) / MILLI,
-      remark: remarks.length ? remarks.join("; ") : null,
+      remark: figures && !inReport ? "Not in Vista report" : null,
+      notCounted: sheet.ready && physical === null && (vistaClosing ?? 0) !== 0,
+      flags: inReport ? (f!.flags ?? []) : [],
     };
   });
 }

@@ -170,23 +170,34 @@ test("receipts: staff entries add up by section and shift", async () => {
   assert.deepEqual(day.get("veg puff"), { receipt: 16.5, rejection: 1.5 });
 });
 
-test("receipts: Received and Wastage come from staff, the rest from Vista", () => {
-  const sheet = fillVistaSheet({
-    key: "gold",
-    slugs: ["gold"],
-    date: "2026-12-10",
-    sections: [{ id: "g", name: "Gold", slug: "gold" }],
-    entries: [],
-    productNames: new Map(),
-  });
-  const rows = stockRows(
-    sheet,
-    [{ name: "VEG PUFF", inReport: true, opening: 4, received: 9, sales: 3, wastage: 7, vistaClosing: 1 }],
-    new Map([["veg puff", { receipt: 6, rejection: null }]]),
+test("receipts: staff entries are checked against Vista's Received and Wastage", async () => {
+  const { receiptCheck } = await import("../src/lib/vista-period");
+  const rows = [
+    { name: "VEG PUFF", inReport: true, received: 10, wastage: 0 },
+    { name: "EGG PUFF", inReport: true, received: 10, wastage: 0 },
+    { name: "MONSTER", inReport: true, received: 0, wastage: 0 },
+    { name: "SAMOSA", inReport: false, received: null, wastage: null },
+    { name: "ICE CUP", inReport: false, received: null, wastage: null },
+  ];
+  const staff = new Map([
+    ["veg puff", { receipt: 10, rejection: null }], // matches (blank rejection = 0)
+    ["egg puff", { receipt: 8, rejection: 1 }], // differs
+    ["samosa", { receipt: 4, rejection: null }], // not in Vista report
+  ]);
+  assert.deepEqual(receiptCheck(rows, staff), [
+    { name: "EGG PUFF", staffReceipt: 8, vistaReceived: 10, staffRejection: 1, vistaWastage: 0 },
+    { name: "SAMOSA", staffReceipt: 4, vistaReceived: 0, staffRejection: 0, vistaWastage: 0 },
+  ]);
+});
+
+test("combined figures keep each report's flags, named by location", () => {
+  const combined = combineFigures(
+    [
+      [{ name: "ICE CUP", inReport: true, flags: ["Stocktake adjust 1"], opening: 1, received: 0, sales: 0, wastage: 0, vistaClosing: 1 }],
+      [{ name: "ICE CUP", inReport: true, opening: 2, received: 0, sales: 0, wastage: 0, vistaClosing: 2 }],
+    ],
+    ["Gold", "Lobby"],
   );
-  const puff = rows.find((r) => r.name === "VEG PUFF")!;
-  assert.deepEqual([puff.opening, puff.received, puff.wastage, puff.sales, puff.vistaClosing], [4, 6, null, 3, 1]);
-  // Without staff entries: blank, not Vista's.
-  const monster = stockRows(sheet, null, new Map()).find((r) => r.name === "MONSTER")!;
-  assert.deepEqual([monster.received, monster.wastage], [null, null]);
+  assert.deepEqual(combined[0].flags, ["Gold: Stocktake adjust 1"]);
+  assert.equal(combined[0].vistaClosing, 3);
 });

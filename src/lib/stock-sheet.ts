@@ -98,7 +98,6 @@ const textOf = (xml: string, ref: string) => {
 
 const num = (n: number | null): Content => (n === null ? { kind: "empty" } : { kind: "number", value: n });
 /** Received and Wastage stay blank when zero, like the sheet. */
-const nonZero = (n: number | null): Content => (n === null || n === 0 ? { kind: "empty" } : { kind: "number", value: n });
 
 export const ddmmyyyy = (iso: string) => iso.split("-").reverse().join("-");
 
@@ -138,9 +137,10 @@ export async function buildStockSheet(opts: {
 
     const values: [string, Content][] = [
       ["D", num(row.opening)],
-      ["E", nonZero(row.received)],
+      // In the report: every figure written, 0 included; not in the report: blank (the guide).
+      ["E", num(row.received)],
       ["F", { kind: "empty" }],
-      ["G", nonZero(row.wastage)],
+      ["G", num(row.wastage)],
       ["I", num(row.sales)],
       ["J", num(row.vistaClosing)],
       ["K", num(row.physical)],

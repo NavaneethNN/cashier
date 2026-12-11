@@ -151,7 +151,7 @@ export function StockSummaryTiles({ rows }: { rows: StockRow[] }) {
         />
         <Tile
           label="Not counted"
-          value={rows.filter((r) => r.remark?.includes("Not counted")).length}
+          value={rows.filter((r) => r.notCounted).length}
           icon={CircleAlert}
           tone="muted"
         />

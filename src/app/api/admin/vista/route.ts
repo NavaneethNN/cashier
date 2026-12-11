@@ -6,12 +6,13 @@ import { buildStockSheet, stockSheetFileName } from "@/lib/stock-sheet";
 import { isVistaPeriod } from "@/lib/vista-period";
 
 /**
- * GET /api/admin/vista?date=YYYY-MM-DD&period=morning|evening|day
- * Admin-only download of the period's Stock Closing Sheet (the expected output format):
- * Opening, Received, Wastage, Sales and Vista Closing from the Gold and Lobby + Lounge
- * Vista reports added together, Physical Closing from the Gold + Lobby + Lounge closing
- * counts of the period's shift added together, with the sheet's Total and Variance
- * formulas. Needs both Vista reports or the closing counts; the other part stays blank.
+ * GET /api/admin/vista?date=YYYY-MM-DD&period=morning|evening|day[&sheet=gold|lobby-lounge]
+ * Admin-only download of a Stock Closing Sheet (the template format), filled per the
+ * closing guide: Opening, Received, Wastage, Sales and Vista Closing from Vista,
+ * Physical Closing from the staff closing counts, with the template's Total and
+ * Variance formulas. With `sheet`, one location (its own report and counts: Gold, or
+ * Lobby with Lounge); without it, the overall sheet (Gold + Lobby reports and Gold +
+ * Lobby + Lounge counts added). Needs the report(s) or the counts; the other part stays blank.
  */
 export async function GET(request: NextRequest) {
   const session = await getSession();
@@ -24,11 +25,20 @@ export async function GET(request: NextRequest) {
     return Response.json({ error: "Provide a valid date (YYYY-MM-DD)" }, { status: 400 });
   const period = params.get("period");
   if (!isVistaPeriod(period)) return Response.json({ error: "Unknown period" }, { status: 400 });
+  const which = params.get("sheet");
+  if (which !== null && which !== "gold" && which !== "lobby-lounge")
+    return Response.json({ error: "Unknown sheet" }, { status: 400 });
 
-  const [{ period: info, sheet, vistaReady, rows }] = await getPeriodSheets(date, [period]);
-  if (!vistaReady && !sheet.ready) {
+  const [p] = await getPeriodSheets(date, [period]);
+  const info = p.period;
+  const loc = which ? p.locations.find((l) => l.key === which)! : null;
+  const sheet = loc ? loc.sheet : p.sheet;
+  const rows = loc ? loc.rows : p.rows;
+  const hasVista = loc ? Boolean(loc.upload) : p.vistaReady;
+  const title = loc ? `${info.title}: ${loc.title}` : `${info.title}: overall`;
+  if (!hasVista && !sheet.ready) {
     return new Response(
-      `${info.title}: upload both Vista reports or submit the closing counts first (waiting for ${sheet.waitingFor.join(", ")}).`,
+      `${title}: upload the Vista report${loc ? "" : "s"} or submit the closing counts first (waiting for ${sheet.waitingFor.join(", ")}).`,
       {
         status: 409,
         headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, no-store" },
@@ -37,17 +47,18 @@ export async function GET(request: NextRequest) {
   }
 
   const buffer = await buildStockSheet({
-    sheetName: info.label,
-    location: "GOLD + LOBBY + LOUNGE",
+    sheetName: loc ? loc.title : info.label,
+    location: loc ? loc.title.toUpperCase() : "GOLD + LOBBY + LOUNGE",
     shift: info.label,
     date,
     staffNames: sheet.ready ? sheet.staffNames : [],
     rows,
   });
+  const fileTitle = loc ? `${loc.title} ${info.label}` : `Overall ${info.label}`;
   return new Response(new Uint8Array(buffer), {
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="${stockSheetFileName(info.label, date)}"`,
+      "Content-Disposition": `attachment; filename="${stockSheetFileName(fileTitle, date)}"`,
       "Content-Length": String(buffer.length),
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",

@@ -16,33 +16,45 @@ import type { CellValue, Grid } from "./xls-read";
  *   col  6 (F) Cost Move         col 12 (L) Sales (quantity)
  *   cols 13–23: the cost figures of A–K, then revenue and percentages.
  *
- * Only quantities are used. Vista's own check: Closing = Opening + Receipt +
- * Transfers + Adjustments − Total Stock Usage. On the stock closing sheet:
+ * (Excel columns: the name is A, then report column (A) is Excel B, … (L) is Excel M.)
  *
- *   Opening Stock = A
- *   Received      = B + C + D       (receipts, transfers in/out, adjustments)
- *   Wastage       = I
- *   Sales         = G − I           (all other stock usage)
- *   Vista Closing = E               (so Opening + Received − Sales − Wastage = Vista Closing)
+ * Only quantities are used. On the stock closing sheet (the closing guide):
  *
- * The report lists every Vista item; only the sheet's products are taken (matched by
- * name, ignoring case and extra spaces). An item listed more than once (e.g. under
- * a stock group and a menu group) has its figures added together. Quantities are
- * read from the text exactly and kept in thousandths, so nothing is rounded.
+ *   Opening Stock = (A) Opening                     [Excel B]
+ *   Received      = (B) + (C) + (D)                 [Excel C + D + E]
+ *   Wastage       = (I) Wastage                     [Excel J, as Vista's heading says]
+ *   Sales         = (G) Total Usage − (I) Wastage   [Excel H − J]
+ *   Vista Closing = (E) Closing                     [Excel F]
+ *
+ * Finding a product: by its whole name, ignoring case and repeated spaces. A name
+ * can be listed twice (a stock record and a sales record); the stock record is the
+ * row with any of (A)–(K) [Excel B–L] not zero. Two stock records for one name stop
+ * the upload: they are shown, never picked or added.
+ *
+ * Checks, per product: Opening + Received − Sales − Wastage + (F) Cost Move
+ * [Excel G] = Vista Closing within 0.02; negative opening or closing; (J) Stocktake
+ * Adjust [Excel K] not zero. Quantities are read from the text exactly and kept in
+ * thousandths, so nothing is rounded.
  */
 
 export const MILLI = 1000;
 
 export type ReportItem = {
   name: string;
+  /** The row in the report (1-based), to point at it. */
+  row: number;
   /** Thousandths. */
   opening: number;
   receipt: number;
   transfers: number;
   adjustments: number;
   closing: number;
+  costMove: number;
   usage: number;
+  overCounter: number;
   wastage: number;
+  stocktake: number;
+  preMade: number;
   salesQty: number;
 };
 
@@ -61,6 +73,8 @@ export type CostOfSalesReport = {
 export type StockFigures = {
   name: string;
   inReport: boolean;
+  /** The guide's checks that failed for this product (shown, not corrected). */
+  flags?: string[];
   opening: number | null;
   received: number | null;
   sales: number | null;
@@ -72,10 +86,12 @@ export type ReportMatch = {
   rows: StockFigures[];
   /** Sheet products not found in the report. */
   notInReport: string[];
-  /** Sheet products listed more than once in the report (figures added). */
-  duplicates: string[];
-  /** Products whose Vista closing does not equal opening + received − usage. */
+  /** Products failing Opening + Received − Sales − Wastage + Cost Move = Vista Closing (±0.02). */
   mismatched: string[];
+  /** Products with a negative opening or closing stock. */
+  negative: string[];
+  /** Products whose Stocktake Adjust is not zero. */
+  stocktake: string[];
 };
 
 /** What the upload route reports back. */
@@ -91,8 +107,9 @@ export type VistaUploadResult = {
   /** Sheet products found in the report. */
   matched: number;
   notInReport: string[];
-  duplicates: string[];
   mismatched: string[];
+  negative: string[];
+  stocktake: string[];
 };
 
 export class ReportError extends Error {
@@ -151,13 +168,18 @@ function parseGrid(grid: Grid): CostOfSalesReport | null {
       const q = (c: number) => quantityMilli(row[c])!;
       items.push({
         name: text(row[0]),
+        row: r + 1,
         opening: q(1),
         receipt: q(2),
         transfers: q(3),
         adjustments: q(4),
         closing: q(5),
+        costMove: q(6),
         usage: q(7),
+        overCounter: q(8),
         wastage: q(9),
+        stocktake: q(10),
+        preMade: q(11),
         salesQty: q(12),
       });
       return;
@@ -202,43 +224,85 @@ export function parseCostOfSalesReport(grids: Grid[]): CostOfSalesReport {
   return found[0];
 }
 
+/** Excel B–L: a row with any of them not zero is a stock record (else a sales record). */
+const STOCK_FIELDS = [
+  "opening",
+  "receipt",
+  "transfers",
+  "adjustments",
+  "closing",
+  "costMove",
+  "usage",
+  "overCounter",
+  "wastage",
+  "stocktake",
+  "preMade",
+] as const;
+export const isStockRecord = (item: ReportItem) => STOCK_FIELDS.some((f) => item[f] !== 0);
+
+/** The guide's tolerance for its closing check: 0.02. */
+const TOLERANCE = 20;
+
+const fmt = (m: number) => String(m / MILLI);
+
 /** The report's figures for each sheet product, in sheet order. */
 export function matchReport(report: CostOfSalesReport, products: string[] = VISTA_PRODUCTS): ReportMatch {
-  const byKey = new Map<string, { count: number; sum: ReportItem }>();
+  const byKey = new Map<string, ReportItem[]>();
   for (const item of report.items) {
     const key = vistaKey(item.name);
-    const prev = byKey.get(key);
-    if (!prev) {
-      byKey.set(key, { count: 1, sum: { ...item } });
-      continue;
-    }
-    prev.count++;
-    for (const f of ["opening", "receipt", "transfers", "adjustments", "closing", "usage", "wastage", "salesQty"] as const)
-      prev.sum[f] += item[f];
+    byKey.set(key, [...(byKey.get(key) ?? []), item]);
   }
 
-  const out: ReportMatch = { rows: [], notInReport: [], duplicates: [], mismatched: [] };
+  const out: ReportMatch = { rows: [], notInReport: [], mismatched: [], negative: [], stocktake: [] };
+  const conflicts: string[] = [];
   const n = (m: number) => m / MILLI;
   for (const name of products) {
-    const hit = byKey.get(vistaKey(name));
-    if (!hit) {
+    const hits = byKey.get(vistaKey(name)) ?? [];
+    if (hits.length === 0) {
       out.notInReport.push(name);
       out.rows.push({ name, inReport: false, opening: null, received: null, sales: null, wastage: null, vistaClosing: null });
       continue;
     }
-    const s = hit.sum;
-    if (hit.count > 1) out.duplicates.push(name);
+    const stock = hits.filter(isStockRecord);
+    if (stock.length > 1) {
+      conflicts.push(
+        `${name}: ${stock
+          .map((s) => `row ${s.row} (opening ${fmt(s.opening)}, closing ${fmt(s.closing)})`)
+          .join(" and ")}`,
+      );
+      continue;
+    }
+    // The stock record; a name listed only with B–L all zero reads as zeros either way.
+    const s = stock[0] ?? hits[0];
     const received = s.receipt + s.transfers + s.adjustments;
-    if (s.opening + received - s.usage !== s.closing) out.mismatched.push(name);
+    const sales = s.usage - s.wastage;
+    const flags: string[] = [];
+    if (Math.abs(s.opening + received - sales - s.wastage + s.costMove - s.closing) > TOLERANCE) {
+      out.mismatched.push(name);
+      flags.push("Vista figures do not add up to the closing");
+    }
+    if (s.opening < 0 || s.closing < 0) {
+      out.negative.push(name);
+      flags.push(s.opening < 0 && s.closing < 0 ? "Negative opening and closing" : s.opening < 0 ? "Negative opening" : "Negative closing");
+    }
+    if (s.stocktake !== 0) {
+      out.stocktake.push(name);
+      flags.push(`Stocktake adjust ${fmt(s.stocktake)}`);
+    }
     out.rows.push({
       name,
       inReport: true,
+      ...(flags.length ? { flags } : {}),
       opening: n(s.opening),
       received: n(received),
-      sales: n(s.usage - s.wastage),
+      sales: n(sales),
       wastage: n(s.wastage),
       vistaClosing: n(s.closing),
     });
   }
+  if (conflicts.length)
+    throw new ReportError(
+      `Two stock records in the report for the same product, so nothing was saved. Check them in Vista: ${conflicts.join("; ")}.`,
+    );
   return out;
 }

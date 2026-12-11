@@ -103,8 +103,9 @@ export async function POST(request: NextRequest) {
       items: report.items.length,
       matched: match.rows.length - match.notInReport.length,
       notInReport: match.notInReport,
-      duplicates: match.duplicates,
       mismatched: match.mismatched,
+      negative: match.negative,
+      stocktake: match.stocktake,
     };
     return Response.json(result, { headers: { "Cache-Control": "private, no-store" } });
   } catch (e) {

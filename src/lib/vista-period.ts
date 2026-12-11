@@ -48,36 +48,38 @@ const toMilli = (q: number) => Math.round(q * MILLI);
  * name). A product is in the combined report when it is in any of them; a figure is
  * null only when no report that has the product gives it. Exact (thousandths).
  */
-export function combineFigures(uploads: StoredFigures[][]): StoredFigures[] {
+export function combineFigures(uploads: StoredFigures[][], labels: string[] = []): StoredFigures[] {
   const fields = ["opening", "received", "sales", "wastage", "vistaClosing"] as const;
-  type Acc = { name: string; inReport: boolean } & Record<(typeof fields)[number], number | null>;
+  type Acc = { name: string; inReport: boolean; flags: string[] } & Record<(typeof fields)[number], number | null>;
   const byKey = new Map<string, Acc>();
   const order: string[] = [];
-  for (const rows of uploads) {
+  uploads.forEach((rows, u) => {
     for (const f of rows) {
       const key = vistaKey(f.name);
       let acc = byKey.get(key);
       if (!acc) {
-        acc = { name: f.name, inReport: false, opening: null, received: null, sales: null, wastage: null, vistaClosing: null };
+        acc = { name: f.name, inReport: false, flags: [], opening: null, received: null, sales: null, wastage: null, vistaClosing: null };
         byKey.set(key, acc);
         order.push(key);
       }
       const inReport = f.inReport ?? f.vistaClosing !== null;
       if (!inReport) continue;
       acc.inReport = true;
+      for (const flag of f.flags ?? []) acc.flags.push(labels[u] ? `${labels[u]}: ${flag}` : flag);
       for (const field of fields) {
         const v = f[field];
         if (v === null || v === undefined) continue;
         acc[field] = (acc[field] ?? 0) + toMilli(v);
       }
     }
-  }
+  });
   return order.map((key) => {
     const a = byKey.get(key)!;
     const out = (v: number | null) => (v === null ? null : v / MILLI);
     return {
       name: a.name,
       inReport: a.inReport,
+      ...(a.flags.length ? { flags: a.flags } : {}),
       opening: out(a.opening),
       received: out(a.received),
       sales: out(a.sales),
@@ -130,4 +132,40 @@ export function sumMovements(opts: {
       },
     ]),
   );
+}
+
+export type ReceiptDiff = {
+  name: string;
+  /** Staff receipt (0 when none entered) vs Vista's Received (receipt + transfers + adjustments). */
+  staffReceipt: number;
+  vistaReceived: number;
+  /** Staff rejection (0 when none entered) vs Vista's Wastage. */
+  staffRejection: number;
+  vistaWastage: number;
+};
+
+/**
+ * The staff's receipts and rejections checked against Vista's Received and Wastage
+ * for the same sections and period: the products where they differ. Blank counts as
+ * zero on both sides. Exact (thousandths).
+ */
+export function receiptCheck(
+  rows: { name: string; inReport: boolean; received: number | null; wastage: number | null }[],
+  staff: StaffMovements,
+): ReceiptDiff[] {
+  const out: ReceiptDiff[] = [];
+  for (const row of rows) {
+    const mine = staff.get(vistaKey(row.name));
+    if (!row.inReport && !mine) continue;
+    const d: ReceiptDiff = {
+      name: row.name,
+      staffReceipt: mine?.receipt ?? 0,
+      vistaReceived: row.received ?? 0,
+      staffRejection: mine?.rejection ?? 0,
+      vistaWastage: row.wastage ?? 0,
+    };
+    if (toMilli(d.staffReceipt) !== toMilli(d.vistaReceived) || toMilli(d.staffRejection) !== toMilli(d.vistaWastage))
+      out.push(d);
+  }
+  return out;
 }

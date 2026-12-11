@@ -169,7 +169,8 @@ test("stock rows: Vista figures + physical, exact variance, remarks", () => {
   assert.equal(row("MONSTER").variance, -5);
   assert.equal(row("VEDICA BISLERI").physical, null);
   assert.equal(row("VEDICA BISLERI").variance, null);
-  assert.equal(row("VEDICA BISLERI").remark, "Not counted");
+  assert.equal(row("VEDICA BISLERI").remark, null);
+  assert.equal(row("VEDICA BISLERI").notCounted, true);
   assert.equal(row("SAMOSA").inReport, false);
   assert.equal(row("SAMOSA").variance, null, "no Vista figure, no variance");
   assert.equal(row("SAMOSA").remark, "Not in Vista report");
@@ -268,10 +269,12 @@ test("stock sheet: expected format, values, formulas and their results", async (
 
   const ice = r("ICE CUP");
   assert.equal(v(`G${ice}`), "1", "wastage");
-  assert.equal(v(`E${ice}`), undefined, "zero received stays blank");
+  assert.equal(v(`E${ice}`), "0", "in the report: zero received is written as 0");
 
   const samosa = r("SAMOSA");
   assert.equal(v(`D${samosa}`), undefined);
+  assert.equal(v(`E${samosa}`), undefined, "not in the report: blank, not 0");
+  assert.equal(v(`G${samosa}`), undefined);
   assert.equal(v(`J${samosa}`), undefined);
   assert.equal(v(`K${samosa}`), "3");
   assert.equal(v(`L${samosa}`), "3", "the sheet's formula: K − blank J");
