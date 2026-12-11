@@ -1,12 +1,24 @@
 import "server-only";
-import { neon, Pool } from "@neondatabase/serverless";
+import { neon, neonConfig, Pool } from "@neondatabase/serverless";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle as drizzleHttp } from "drizzle-orm/neon-http";
 import { drizzle as drizzleWs } from "drizzle-orm/neon-serverless";
+import { Agent, fetch as undiciFetch } from "undici";
 import * as schema from "./schema";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error("DATABASE_URL is not set");
+
+/**
+ * Queries go over one kept-alive HTTP/2 connection. With Node's default fetch
+ * most queries paid for a new TCP + TLS connection (about 2 s each when the
+ * database is far away), so pages sat on their loading placeholders for
+ * seconds; over a warm HTTP/2 connection a query costs one round trip, and
+ * parallel queries share it.
+ */
+const agent = new Agent({ allowH2: true, keepAliveTimeout: 60_000, keepAliveMaxTimeout: 300_000 });
+neonConfig.fetchFunction = (input: string, init?: Parameters<typeof undiciFetch>[1]) =>
+  undiciFetch(input, { ...init, dispatcher: agent });
 
 /**
  * Stateless HTTP driver: one round trip per query, no connection to manage.
