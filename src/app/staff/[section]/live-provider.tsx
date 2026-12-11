@@ -19,6 +19,7 @@ import type {
   LiveSnapshot,
   LiveStage,
 } from "@/lib/live-types";
+import type { CountShift } from "@/lib/count-shift";
 import { parseQuantity } from "@/lib/quantity";
 
 /*
@@ -89,6 +90,7 @@ export function LiveProvider({
   sectionSlug,
   me,
   businessDate,
+  shift,
   stage,
   initial,
   pageEntry,
@@ -99,6 +101,8 @@ export function LiveProvider({
   /** The signed-in person's name (shown on their counts). */
   me: string;
   businessDate: string;
+  /** Morning or evening shift closing. */
+  shift: CountShift;
   /** The stage being counted on this page, or null when only watching for changes. */
   stage: LiveStage | null;
   initial: LiveSnapshot;
@@ -131,7 +135,7 @@ export function LiveProvider({
   );
   const recent = useRef(new Map<string, number>());
   const refreshedFor = useRef<string | null>(null);
-  const storageKey = `kgc:live:${sectionSlug}:${businessDate}:${stage}`;
+  const storageKey = `kgc:live:${sectionSlug}:${businessDate}:${shift}:${stage}`;
   const pageEntryRef = useRef(pageEntry);
   useEffect(() => {
     pageEntryRef.current = pageEntry;
@@ -190,6 +194,7 @@ export function LiveProvider({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           businessDate,
+          shift,
           stage,
           sectionId,
           device: device.current,
@@ -256,7 +261,7 @@ export function LiveProvider({
         void flushRef.current();
       }
     }
-  }, [stage, businessDate, sectionId, router, persist]);
+  }, [stage, businessDate, shift, sectionId, router, persist]);
 
   useEffect(() => {
     flushRef.current = flush;
@@ -404,7 +409,7 @@ export function LiveProvider({
       const since = new Date(Date.parse(cursor) - OVERLAP_MS).toISOString();
       try {
         const res = await fetch(
-          `/api/staff/live?section=${sectionId}&date=${businessDate}${stage ? `&stage=${stage}` : ""}&since=${encodeURIComponent(since)}`,
+          `/api/staff/live?section=${sectionId}&date=${businessDate}&shift=${shift}${stage ? `&stage=${stage}` : ""}&since=${encodeURIComponent(since)}`,
           { cache: "no-store", signal: controller.signal },
         );
         if (res.status === 401 || res.status === 403) {
@@ -444,7 +449,7 @@ export function LiveProvider({
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", onVisible);
     };
-  }, [businessDate, sectionId, stage, initial.now, router, applySnapshot, flush]);
+  }, [businessDate, shift, sectionId, stage, initial.now, router, applySnapshot, flush]);
 
   // Keep the current claim alive; release it when leaving.
   useEffect(() => {
@@ -464,6 +469,7 @@ export function LiveProvider({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           businessDate,
+          shift,
           stage,
           sectionId,
           device: device.current,
@@ -478,7 +484,7 @@ export function LiveProvider({
       window.removeEventListener("pagehide", release);
       release();
     };
-  }, [stage, businessDate, sectionId, flush]);
+  }, [stage, businessDate, shift, sectionId, flush]);
 
   const values = useMemo(() => {
     const out: Record<string, string> = {};

@@ -1,0 +1,146 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import ExcelJS from "exceljs";
+import { defaultCountShift, parseShiftParam, shiftParam } from "../src/lib/count-shift";
+import { buildStockSheet } from "../src/lib/stock-sheet";
+import { VISTA_PRODUCTS } from "../src/lib/vista-products";
+import { combineFigures, periodInfo, VISTA_PERIODS } from "../src/lib/vista-period";
+import { fillVistaSheet, stockRows, type VistaEntry } from "../src/lib/vista-sheet";
+
+// 10:00 and 19:30 and 01:00 in Asia/Kolkata (UTC+5:30).
+const at = (iso: string) => new Date(iso);
+const MORNING_TIME = at("2026-12-10T04:30:00Z");
+const EVENING_TIME = at("2026-12-10T14:00:00Z");
+const NIGHT_TIME = at("2026-12-10T19:30:00Z");
+
+test("count shift: the roster's morning or evening shift wins", () => {
+  assert.equal(defaultCountShift("MORNING", NIGHT_TIME), "MORNING");
+  assert.equal(defaultCountShift("EVENING", MORNING_TIME), "EVENING");
+});
+
+test("count shift: mid shift or no roster goes by the time of day", () => {
+  assert.equal(defaultCountShift("MID", MORNING_TIME), "MORNING");
+  assert.equal(defaultCountShift(undefined, MORNING_TIME), "MORNING");
+  assert.equal(defaultCountShift(null, EVENING_TIME), "EVENING");
+  assert.equal(defaultCountShift("WEEK_OFF", NIGHT_TIME), "EVENING");
+});
+
+test("count shift: URL values", () => {
+  assert.equal(parseShiftParam("morning"), "MORNING");
+  assert.equal(parseShiftParam("evening"), "EVENING");
+  assert.equal(parseShiftParam("MID"), null);
+  assert.equal(parseShiftParam(undefined), null);
+  assert.equal(shiftParam("EVENING"), "evening");
+});
+
+test("periods: morning uses the morning closing; evening and full day the evening closing", () => {
+  assert.deepEqual(
+    VISTA_PERIODS.map((p) => [p.key, p.shift, p.hours]),
+    [
+      ["morning", "MORNING", "9 AM – 6 PM"],
+      ["evening", "EVENING", "6 PM – 2 AM"],
+      ["day", "EVENING", "9 AM – 2 AM"],
+    ],
+  );
+  assert.equal(periodInfo("day").label, "Full Day");
+});
+
+test("combine: the Gold and Lobby + Lounge reports add up exactly", () => {
+  const combined = combineFigures([
+    [
+      { name: "SARAKKU MIX", inReport: true, opening: 25.84, received: 12, sales: 4.46, wastage: null, vistaClosing: 33.38 },
+      { name: "VEG PUFF", inReport: true, opening: 10, received: 0, sales: 4, wastage: 1, vistaClosing: 5 },
+      { name: "ICE CUP", inReport: false, opening: null, received: null, sales: null, wastage: null, vistaClosing: null },
+    ],
+    [
+      { name: "sarakku  mix", inReport: true, opening: 0.16, received: 0, sales: 0.04, wastage: 0.1, vistaClosing: 0.02 },
+      { name: "VEG PUFF", inReport: false, opening: null, received: null, sales: null, wastage: null, vistaClosing: null },
+      { name: "ICE CUP", inReport: false, opening: null, received: null, sales: null, wastage: null, vistaClosing: null },
+    ],
+  ]);
+  const by = (n: string) => combined.find((c) => c.name === n)!;
+  assert.deepEqual(by("SARAKKU MIX"), {
+    name: "SARAKKU MIX",
+    inReport: true,
+    opening: 26,
+    received: 12,
+    sales: 4.5,
+    wastage: 0.1,
+    vistaClosing: 33.4,
+  });
+  // Only in Gold's report: Gold's figures.
+  assert.equal(by("VEG PUFF").vistaClosing, 5);
+  assert.equal(by("VEG PUFF").inReport, true);
+  // In neither report.
+  assert.equal(by("ICE CUP").inReport, false);
+  assert.equal(combined.length, 3);
+});
+
+test("combined sheet: physical is Gold + Lobby + Lounge, Kitchen left out", async () => {
+  const sections = [
+    { id: "g", name: "Gold", slug: "gold" },
+    { id: "lb", name: "Lobby", slug: "lobby" },
+    { id: "ln", name: "Lounge", slug: "lounge" },
+    { id: "k", name: "Kitchen", slug: "kitchen" },
+  ];
+  const productNames = new Map(VISTA_PRODUCTS.map((n) => [`p-${n}`, n]));
+  const entry = (sectionId: string, closing: number): VistaEntry => ({
+    sectionId,
+    status: "COMPLETED",
+    closingStaffName: `${sectionId}-staff`,
+    closedAt: null,
+    items: [{ productId: "p-VEG PUFF", productName: "VEG PUFF", closing }],
+  });
+  const sheet = fillVistaSheet({
+    key: "gold",
+    slugs: ["gold", "lobby", "lounge"],
+    title: "Morning shift",
+    date: "2026-12-10",
+    sections,
+    entries: [entry("g", 1.5), entry("lb", 2), entry("ln", 0.25), entry("k", 100)],
+    productNames,
+  });
+  assert.equal(sheet.title, "Morning shift");
+  assert.equal(sheet.ready, true);
+  assert.deepEqual(sheet.notClosed, ["Gold", "Lobby", "Lounge"]);
+  const rows = stockRows(
+    sheet,
+    combineFigures([[{ name: "VEG PUFF", inReport: true, opening: 4, received: 0, sales: 0, wastage: 0, vistaClosing: 4 }]]),
+  );
+  const puff = rows.find((r) => r.name === "VEG PUFF")!;
+  assert.equal(puff.physical, 3.75);
+  assert.equal(puff.variance, -0.25);
+
+  const buffer = await buildStockSheet({
+    sheetName: "Morning",
+    location: "GOLD + LOBBY + LOUNGE",
+    shift: "Morning",
+    date: "2026-12-10",
+    staffNames: sheet.staffNames,
+    rows,
+  });
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buffer as unknown as ArrayBuffer);
+  const ws = wb.getWorksheet("Morning")!;
+  assert.equal(ws.getCell("A1").value, "SHIFT");
+  assert.equal(ws.getCell("C1").value, "Morning");
+  assert.equal(ws.getCell("A2").value, "Stock Closing Sheet - GOLD + LOBBY + LOUNGE");
+  assert.equal(ws.getCell("K1").value, "g-staff, lb-staff, ln-staff");
+});
+
+test("combined sheet: waits for every section of the shift", () => {
+  const sheet = fillVistaSheet({
+    key: "gold",
+    slugs: ["gold", "lobby", "lounge"],
+    date: "2026-12-10",
+    sections: [
+      { id: "g", name: "Gold", slug: "gold" },
+      { id: "lb", name: "Lobby", slug: "lobby" },
+      { id: "ln", name: "Lounge", slug: "lounge" },
+    ],
+    entries: [],
+    productNames: new Map(),
+  });
+  assert.equal(sheet.ready, false);
+  assert.deepEqual(sheet.waitingFor, ["Gold", "Lobby", "Lounge"]);
+});

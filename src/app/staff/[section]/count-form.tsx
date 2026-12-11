@@ -32,6 +32,7 @@ import {
   stockReduction,
 } from "@/lib/quantity";
 import { AutoCount } from "./auto-count";
+import type { CountShift } from "@/lib/count-shift";
 import { useLive } from "./live-provider";
 import { OrderDialog } from "./order-dialog";
 import { usePractice } from "./practice-context";
@@ -52,6 +53,8 @@ type Props = {
   sectionId: string;
   sectionSlug: string;
   businessDate: string;
+  /** Morning or evening shift closing. */
+  shift: CountShift;
   /** Rows in the admin's order (used by manual mode). */
   rows: CountRow[];
   /** The section's custom one-by-one order (product ids). */
@@ -118,6 +121,7 @@ function CountFormInner({
   sectionId,
   sectionSlug,
   businessDate,
+  shift,
   rows,
   countOrder,
   restore,
@@ -125,7 +129,7 @@ function CountFormInner({
   const live = useLive();
   const practice = usePractice();
   const values = live.values;
-  const draftKey = `kgc:${practice ? "practice:" : ""}me:${sectionSlug}:${businessDate}:${mode}`;
+  const draftKey = `kgc:${practice ? "practice:" : ""}me:${sectionSlug}:${businessDate}:${shift}:${mode}`;
   const [draft, setDraft] = useState<Draft>(() => {
     if (restore) {
       try {
@@ -226,7 +230,7 @@ function CountFormInner({
         return [r.productId, p.ok ? String(p.value) : raw];
       }),
     );
-    const ok = await action.run({ sectionId, businessDate, quantities });
+    const ok = await action.run({ sectionId, businessDate, shift, quantities });
     setConfirming(false);
     if (ok) {
       try {

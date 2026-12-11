@@ -15,6 +15,7 @@ import type {
   LiveSnapshot,
   LiveStage,
 } from "@/lib/live-types";
+import type { CountShift } from "@/lib/count-shift";
 
 /** How long a "someone is counting this product" claim lasts without a heartbeat. */
 const CLAIM_SECONDS = 60;
@@ -28,6 +29,7 @@ type RawRow = Omit<LiveRow, "quantity"> & { quantity: string | null };
 export async function getLiveState(
   sectionId: string,
   businessDate: string,
+  shift: CountShift,
   stage: LiveStage | null,
   since: string | null,
 ): Promise<LiveSnapshot> {
@@ -43,7 +45,7 @@ export async function getLiveState(
           'updatedAt', d.updated_at
         )), '[]'::json)
         FROM ${countDrafts} d
-        WHERE d.section_id = ${sectionId} AND d.business_date = ${businessDate} AND d.stage = ${stage}
+        WHERE d.section_id = ${sectionId} AND d.business_date = ${businessDate} AND d.shift = ${shift} AND d.stage = ${stage}
           ${since ? sql`AND d.updated_at >= ${since}::timestamptz` : sql``}
       )`
     : sql`'[]'::json`;
@@ -61,7 +63,7 @@ export async function getLiveState(
           'openingBy', e.opening_staff_name,
           'closingBy', e.closing_staff_name)
         FROM ${stockEntries} e
-        WHERE e.section_id = ${sectionId} AND e.business_date = ${businessDate}) AS entry,
+        WHERE e.section_id = ${sectionId} AND e.business_date = ${businessDate} AND e.shift = ${shift}) AS entry,
       ${drafts} AS rows
   `);
   const row = rows[0];
@@ -92,16 +94,17 @@ export async function getLiveState(
 function allowed(
   sectionId: string,
   businessDate: string,
+  shift: CountShift,
   stage: LiveStage,
   productId: SQL,
   quantity: SQL | null,
 ): SQL {
-  const beforeAnything = sql`NOT EXISTS (SELECT 1 FROM ${stockEntries} e WHERE e.section_id = ${sectionId} AND e.business_date = ${businessDate})
+  const beforeAnything = sql`NOT EXISTS (SELECT 1 FROM ${stockEntries} e WHERE e.section_id = ${sectionId} AND e.business_date = ${businessDate} AND e.shift = ${shift})
       AND EXISTS (SELECT 1 FROM ${sectionProducts} sp JOIN ${products} p ON p.id = sp.product_id
                   WHERE sp.section_id = ${sectionId} AND sp.product_id = ${productId} AND sp.is_active AND p.is_active)`;
   if (stage === "OPENING") return beforeAnything;
   return sql`((${beforeAnything}) OR EXISTS (SELECT 1 FROM ${stockEntries} e JOIN ${stockEntryItems} i ON i.stock_entry_id = e.id
-                WHERE e.section_id = ${sectionId} AND e.business_date = ${businessDate} AND e.status = 'OPENING_COMPLETED'
+                WHERE e.section_id = ${sectionId} AND e.business_date = ${businessDate} AND e.shift = ${shift} AND e.status = 'OPENING_COMPLETED'
                   AND i.product_id = ${productId}
                   ${quantity ? sql`AND (${quantity} IS NULL OR i.opening_quantity IS NULL OR ${quantity} <= i.opening_quantity + i.adjustment_quantity)` : sql``}))`;
 }
@@ -109,6 +112,7 @@ function allowed(
 export type LiveWrite = {
   sectionId: string;
   businessDate: string;
+  shift: CountShift;
   stage: LiveStage;
   staffName: string | null;
   device: string;
@@ -122,7 +126,7 @@ export type LiveWrite = {
 export async function writeLive(
   w: LiveWrite,
 ): Promise<{ conflict: LiveRow | null }> {
-  const { sectionId, businessDate, stage, staffName, device } = w;
+  const { sectionId, businessDate, shift, stage, staffName, device } = w;
   const statements = [];
 
   if (w.changes.length) {
@@ -136,11 +140,11 @@ export async function writeLive(
     );
     statements.push(
       db.execute(sql`
-        INSERT INTO ${countDrafts} (section_id, business_date, stage, product_id, quantity, counted_by, updated_at)
-        SELECT ${sectionId}::uuid, ${businessDate}::date, ${stage}::count_stage, v.pid, v.q, CASE WHEN v.q IS NULL THEN NULL ELSE ${staffName} END, now()
+        INSERT INTO ${countDrafts} (section_id, business_date, shift, stage, product_id, quantity, counted_by, updated_at)
+        SELECT ${sectionId}::uuid, ${businessDate}::date, ${shift}::shift, ${stage}::count_stage, v.pid, v.q, CASE WHEN v.q IS NULL THEN NULL ELSE ${staffName} END, now()
         FROM unnest(${ids}, ${qty}) AS v(pid, q)
-        WHERE ${allowed(sectionId, businessDate, stage, sql`v.pid`, sql`v.q`)}
-        ON CONFLICT (section_id, business_date, stage, product_id) DO UPDATE
+        WHERE ${allowed(sectionId, businessDate, shift, stage, sql`v.pid`, sql`v.q`)}
+        ON CONFLICT (section_id, business_date, shift, stage, product_id) DO UPDATE
           SET quantity = excluded.quantity, counted_by = excluded.counted_by, updated_at = now()
       `),
     );
@@ -152,7 +156,7 @@ export async function writeLive(
       db.execute(sql`
         UPDATE ${countDrafts}
         SET claimed_by = NULL, claim_device = NULL, claimed_until = NULL, updated_at = now()
-        WHERE section_id = ${sectionId} AND business_date = ${businessDate} AND stage = ${stage}
+        WHERE section_id = ${sectionId} AND business_date = ${businessDate} AND shift = ${shift} AND stage = ${stage}
           AND claim_device = ${device}::uuid ${w.claim ? sql`AND product_id <> ${w.claim}::uuid` : sql``}
       `),
     );
@@ -160,11 +164,11 @@ export async function writeLive(
       // Claim (or refresh) — never steal a live claim held by another device.
       statements.push(
         db.execute(sql`
-          INSERT INTO ${countDrafts} (section_id, business_date, stage, product_id, claimed_by, claim_device, claimed_until, updated_at)
-          SELECT ${sectionId}::uuid, ${businessDate}::date, ${stage}::count_stage, ${w.claim}::uuid, ${staffName}, ${device}::uuid,
+          INSERT INTO ${countDrafts} (section_id, business_date, shift, stage, product_id, claimed_by, claim_device, claimed_until, updated_at)
+          SELECT ${sectionId}::uuid, ${businessDate}::date, ${shift}::shift, ${stage}::count_stage, ${w.claim}::uuid, ${staffName}, ${device}::uuid,
                  now() + make_interval(secs => ${CLAIM_SECONDS}), now()
-          WHERE ${allowed(sectionId, businessDate, stage, sql`${w.claim}::uuid`, null)}
-          ON CONFLICT (section_id, business_date, stage, product_id) DO UPDATE
+          WHERE ${allowed(sectionId, businessDate, shift, stage, sql`${w.claim}::uuid`, null)}
+          ON CONFLICT (section_id, business_date, shift, stage, product_id) DO UPDATE
             SET claimed_by = excluded.claimed_by, claim_device = excluded.claim_device,
                 claimed_until = excluded.claimed_until, updated_at = now()
             WHERE ${countDrafts}.claim_device IS NULL OR ${countDrafts}.claim_device = excluded.claim_device
@@ -177,7 +181,7 @@ export async function writeLive(
           SELECT product_id AS "productId", quantity, counted_by AS "countedBy", claimed_by AS "claimedBy",
                  claim_device AS "claimDevice", claimed_until AS "claimedUntil", updated_at AS "updatedAt"
           FROM ${countDrafts}
-          WHERE section_id = ${sectionId} AND business_date = ${businessDate} AND stage = ${stage}
+          WHERE section_id = ${sectionId} AND business_date = ${businessDate} AND shift = ${shift} AND stage = ${stage}
             AND product_id = ${w.claim}::uuid
         `),
       );

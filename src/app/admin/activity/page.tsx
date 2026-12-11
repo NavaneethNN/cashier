@@ -83,7 +83,9 @@ async function Activity({ searchParams }: Pick<PageProps<"/admin/activity">, "se
               <tr key={`${row.entryId}-${row.kind}`}>
                 <td className="px-4 py-2.5 tabular-nums">{formatDateTime(row.submittedAt)}</td>
                 <td className="px-4 py-2.5 font-medium">{row.staffName}</td>
-                <td className="px-4 py-2.5">{row.kind}</td>
+                <td className="px-4 py-2.5">
+                  {row.kind} <span className="text-muted-foreground">· {row.shift === "MORNING" ? "Morning" : "Evening"} shift</span>
+                </td>
                 <td className="px-4 py-2.5">{row.sectionName}</td>
                 <td className="px-4 py-2.5">
                   <Link href={`/admin/reports/${row.entryId}`} className="text-primary hover:underline">

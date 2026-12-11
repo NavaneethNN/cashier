@@ -13,6 +13,7 @@ import { dayStatus } from "@/lib/constants";
 import { getEntityHistory } from "@/lib/data/audit";
 import { getSections } from "@/lib/data/sections";
 import { getEntryById } from "@/lib/data/stock";
+import { SHIFT_LABEL } from "@/lib/count-shift";
 import { formatDateLong, formatDateTime } from "@/lib/dates";
 import { toQuery } from "@/lib/search-params";
 import { uuidSchema } from "@/lib/validation";
@@ -46,14 +47,16 @@ async function EntryDetail({ params }: Pick<PageProps<"/admin/reports/[entryId]"
     <>
       <div className="space-y-3">
         <Link
-          href={`/admin/reports${toQuery({ from: entry.businessDate, to: entry.businessDate })}`}
+          href={`/admin/reports${toQuery({ date: entry.businessDate })}`}
           className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="size-4" /> Back to reports
         </Link>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="text-xs font-medium tracking-widest text-primary uppercase">{section?.name} section</p>
+            <p className="text-xs font-medium tracking-widest text-primary uppercase">
+              {section?.name} · {SHIFT_LABEL[entry.shift]} closing
+            </p>
             <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{formatDateLong(entry.businessDate)}</h1>
           </div>
           <div className="flex items-center gap-2">

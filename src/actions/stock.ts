@@ -12,6 +12,7 @@ import { getCountableProducts } from "@/lib/data/products";
 import { getEntry } from "@/lib/data/stock";
 import { getBusinessDate } from "@/lib/dates";
 import { maxClosing, parseOptionalQuantity, sameQuantity, toDbQuantity, toNumber } from "@/lib/quantity";
+import { type CountShift, isCountShift, SHIFT_LABEL } from "@/lib/count-shift";
 import { pgArray } from "@/lib/sql-arrays";
 import { uuidSchema } from "@/lib/validation";
 
@@ -43,14 +44,17 @@ export type CountInput = {
   sectionId: string;
   /** The business date the form was rendered for; guards against day roll-over. */
   businessDate: string;
+  /** Whose closing this is: the morning shift's or the evening shift's. */
+  shift: CountShift;
   /** productId → raw quantity text */
   quantities: Record<string, string>;
 };
 
-function commonChecks(input: { businessDate: string; quantities: unknown }): void {
+function commonChecks(input: { businessDate: string; shift: unknown; quantities: unknown }): void {
   if (!input || typeof input !== "object" || typeof input.quantities !== "object" || input.quantities === null) {
     throw new UserError("Invalid submission.");
   }
+  if (!isCountShift(input.shift)) throw new UserError("Invalid shift. Please reload the page.");
   if (input.businessDate !== getBusinessDate()) {
     throw new UserError("The business date has changed since this page was opened. Please reload the page.");
   }
@@ -63,13 +67,14 @@ export async function submitOpening(input: CountInput): Promise<ActionResult> {
     const staffName = session.fullName;
     const { id: sectionId, name: sectionName } = section;
     const businessDate = input.businessDate;
+    const shift = input.shift;
 
     const [productsList, drafts] = await Promise.all([
       getCountableProducts(sectionId),
       db
         .select({ productId: countDrafts.productId, quantity: countDrafts.quantity, countedBy: countDrafts.countedBy })
         .from(countDrafts)
-        .where(and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.stage, "OPENING"))),
+        .where(and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.shift, shift), eq(countDrafts.stage, "OPENING"))),
     ]);
     const draftBy = new Map(drafts.map((d) => [d.productId, d]));
     // Who counted each product: the person whose shared count matches what is submitted.
@@ -99,6 +104,7 @@ export async function submitOpening(input: CountInput): Promise<ActionResult> {
         id: entryId,
         sectionId,
         businessDate,
+        shift,
         status: "OPENING_COMPLETED",
         openingStaffName: staffName,
         openingSubmittedAt: new Date(),
@@ -116,7 +122,7 @@ export async function submitOpening(input: CountInput): Promise<ActionResult> {
       ),
       db
         .delete(countDrafts)
-        .where(and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.stage, "OPENING"))),
+        .where(and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.shift, shift), eq(countDrafts.stage, "OPENING"))),
       auditStatement({
         userId: session.userId,
         action: "OPENING_SUBMITTED",
@@ -125,6 +131,7 @@ export async function submitOpening(input: CountInput): Promise<ActionResult> {
         newValue: {
           section: sectionName,
           businessDate,
+          shift,
           staffName,
           items: values.map((v) => ({ product: v.productName, opening: v.opening, countedBy: countedBy(v.productId, v.opening) })),
         },
@@ -140,11 +147,13 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
   return runAction(async () => {
     const { session, section } = await assertCounter(input?.sectionId);
     commonChecks(input);
-    const entry = await getEntry(section.id, input.businessDate);
-    if (entry?.status === "COMPLETED") throw new UserError("Closing stock has already been submitted for today. Use “Edit counts” to change it.");
+    const entry = await getEntry(section.id, input.businessDate, input.shift);
+    if (entry?.status === "COMPLETED")
+      throw new UserError(`The ${SHIFT_LABEL[input.shift].toLowerCase()} closing has already been submitted. Use “Edit counts” to change it.`);
     if (!entry) return closingOnly(input, session, section);
     const staffName = session.fullName;
     const businessDate = input.businessDate;
+    const shift = input.shift;
 
     const errors: FieldErrors = {};
     const values = entry.items.map((item) => {
@@ -163,6 +172,7 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
     const auditValue = JSON.stringify({
       section: section.name,
       businessDate,
+      shift,
       staffName,
       items: values.map((v) => ({ product: v.productName, closing: v.closing })),
     });
@@ -178,7 +188,7 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
         SET closing_quantity = v.q, updated_at = now(),
             closing_counted_by = CASE WHEN v.q IS NULL THEN NULL ELSE coalesce((
               SELECT d.counted_by FROM ${countDrafts} d
-              WHERE d.section_id = ${section.id} AND d.business_date = ${businessDate} AND d.stage = 'CLOSING'
+              WHERE d.section_id = ${section.id} AND d.business_date = ${businessDate} AND d.shift = ${shift} AND d.stage = 'CLOSING'
                 AND d.product_id = i.product_id AND d.quantity = v.q
             ), ${staffName}) END
         FROM unnest(${pgArray(values.map((v) => v.id), "uuid")}, ${pgArray(values.map((v) => arrayQuantity(v.closing)), "numeric")}) AS v(id, q)
@@ -186,7 +196,7 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
       `),
       db.execute(sql`
         DELETE FROM ${countDrafts}
-        WHERE section_id = ${section.id} AND business_date = ${businessDate} AND stage = 'CLOSING' AND ${won}
+        WHERE section_id = ${section.id} AND business_date = ${businessDate} AND shift = ${shift} AND stage = 'CLOSING' AND ${won}
       `),
       db.execute(sql`
         INSERT INTO ${auditLogs} (user_id, action, entity_type, entity_id, new_value)
@@ -195,7 +205,7 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
       `),
     ])) as [{ id: string }[], unknown, unknown, unknown];
 
-    if (flipped.length === 0) throw new UserError("Closing stock has already been submitted for today. Reload the page.");
+    if (flipped.length === 0) throw new UserError("This closing has already been submitted. Reload the page.");
 
     refresh();
     return { ok: true, message: "Closing stock submitted." };
@@ -214,13 +224,14 @@ async function closingOnly(
   const staffName = session.fullName;
   const { id: sectionId, name: sectionName } = section;
   const businessDate = input.businessDate;
+  const shift = input.shift;
 
   const [productsList, drafts] = await Promise.all([
     getCountableProducts(sectionId),
     db
       .select({ productId: countDrafts.productId, quantity: countDrafts.quantity, countedBy: countDrafts.countedBy })
       .from(countDrafts)
-      .where(and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.stage, "CLOSING"))),
+      .where(and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.shift, shift), eq(countDrafts.stage, "CLOSING"))),
   ]);
   if (productsList.length === 0) throw new UserError("No products are assigned to this section yet.");
   const known = new Set(productsList.map((p) => p.productId));
@@ -250,6 +261,7 @@ async function closingOnly(
       id: entryId,
       sectionId,
       businessDate,
+      shift,
       status: "COMPLETED",
       closingStaffName: staffName,
       closingSubmittedAt: now,
@@ -266,8 +278,10 @@ async function closingOnly(
         closingCountedBy: countedBy(v.productId, v.closing),
       })),
     ),
-    // The opening can no longer be counted today: drop both stages' shared drafts.
-    db.delete(countDrafts).where(and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate))),
+    // The shift's opening can no longer be counted: drop both stages' shared drafts.
+    db
+      .delete(countDrafts)
+      .where(and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.shift, shift))),
     auditStatement({
       userId: session.userId,
       action: "CLOSING_SUBMITTED",
@@ -276,6 +290,7 @@ async function closingOnly(
       newValue: {
         section: sectionName,
         businessDate,
+        shift,
         staffName,
         withoutOpening: true,
         items: values.map((v) => ({ product: v.productName, closing: v.closing, countedBy: countedBy(v.productId, v.closing) })),
@@ -290,6 +305,7 @@ async function closingOnly(
 export type EditInput = {
   sectionId: string;
   businessDate: string;
+  shift: CountShift;
   /** `updatedAt` (ISO) of the entry as the form was rendered; rejects stale edits. */
   version: string;
   /** productId → raw quantity text */
@@ -311,11 +327,12 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
     if (!input || typeof input.opening !== "object" || input.opening === null || typeof input.version !== "string") {
       throw new UserError("Invalid submission.");
     }
-    commonChecks({ businessDate: input.businessDate, quantities: input.opening });
+    commonChecks({ businessDate: input.businessDate, shift: input.shift, quantities: input.opening });
     const staffName = session.fullName;
     const businessDate = input.businessDate;
+    const shift = input.shift;
 
-    const entry = await getEntry(section.id, businessDate);
+    const entry = await getEntry(section.id, businessDate, shift);
     if (!entry) throw new UserError("There is nothing to edit yet. Reload the page.");
     if (entry.closedAt) throw new UserError(LOCKED);
     if (entry.updatedAt.toISOString() !== input.version) throw new UserError(STALE);
@@ -368,6 +385,7 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
     const newValue = JSON.stringify({
       section: section.name,
       businessDate,
+      shift,
       staffName,
       items: changed.map((v) => snapshot(v, true)),
     });
@@ -406,7 +424,7 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
     ])) as [{ id: string }[], unknown, unknown];
 
     if (bumped.length === 0) {
-      const fresh = await getEntry(section.id, businessDate);
+      const fresh = await getEntry(section.id, businessDate, shift);
       throw new UserError(fresh?.closedAt ? LOCKED : STALE);
     }
 

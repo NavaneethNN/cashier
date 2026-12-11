@@ -13,34 +13,30 @@ import type { VistaUploadResult } from "@/lib/vista-report";
  */
 const lastResults = new Map<string, VistaUploadResult>();
 
-/** Starts a file download from a same-origin URL. */
-export function startDownload(href: string) {
-  const a = document.createElement("a");
-  a.href = href;
-  a.download = "";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-}
-
 /**
- * Upload Vista's Cost of Sales Report for one sheet (Gold, or Lobby + Lounge). The
- * server keeps the report's Opening, Received, Sales and Vista Closing for the sheet's
- * products, then the filled Stock Closing Sheet downloads.
+ * Upload Vista's Cost of Sales Report of one location (Gold, or Lobby + Lounge) for a
+ * period (morning, evening or full day). The server keeps the report's Opening,
+ * Received, Sales and Vista Closing for the sheet's products.
  */
 export function VistaUpload({
   date,
+  period,
   sheet,
-  downloadHref,
+  label,
+  uploaded,
 }: {
   date: string;
+  period: "morning" | "evening" | "day";
   sheet: "gold" | "lobby-lounge";
-  downloadHref: string;
+  /** Button text, e.g. "Gold". */
+  label: string;
+  /** Already uploaded: the button offers to replace it. */
+  uploaded: boolean;
 }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const resultKey = `${date}:${sheet}`;
+  const resultKey = `${date}:${period}:${sheet}`;
   const [result, setResultState] = useState<VistaUploadResult | null>(
     () => lastResults.get(resultKey) ?? null,
   );
@@ -58,6 +54,7 @@ export function VistaUpload({
     try {
       const body = new FormData();
       body.set("date", date);
+      body.set("period", period);
       body.set("sheet", sheet);
       body.set("file", file);
       const res = await fetch("/api/admin/vista/upload", { method: "POST", body });
@@ -71,11 +68,8 @@ export function VistaUpload({
         return;
       }
       setResult(data);
-      startDownload(downloadHref);
       router.refresh();
-      toast.success(
-        `${data.title}: ${data.matched} products read from the Vista report. Downloading the Stock Closing Sheet.`,
-      );
+      toast.success(`${data.title}: ${data.matched} products read from the Vista report.`);
     } catch {
       setError("Could not reach the server. Check your connection and try again.");
     } finally {
@@ -106,7 +100,7 @@ export function VistaUpload({
         type="file"
         accept=".xls,.xlsx,.xlsm,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         className="sr-only"
-        data-testid={`vista-upload-${sheet}`}
+        data-testid={`vista-upload-${period}-${sheet}`}
         onChange={(e) => {
           const file = e.target.files?.[0];
           if (file) void upload(file);
@@ -117,9 +111,19 @@ export function VistaUpload({
         type="button"
         onClick={() => input.current?.click()}
         disabled={busy}
-        className={buttonVariants({ className: "w-full sm:w-auto" })}
+        className={buttonVariants({
+          variant: uploaded ? "outline" : "default",
+          className: "w-full",
+        })}
       >
-        {busy ? <Loader2 className="animate-spin" /> : <Upload />} Upload Vista report
+        {busy ? (
+          <Loader2 className="animate-spin" />
+        ) : uploaded ? (
+          <CheckCircle2 className="text-success" />
+        ) : (
+          <Upload />
+        )}{" "}
+        {uploaded ? `${label} uploaded · replace` : `Upload ${label} report`}
       </button>
       {error && (
         <p className="flex items-start gap-1.5 text-sm text-destructive" role="alert">
@@ -129,7 +133,7 @@ export function VistaUpload({
       {result && (
         <div
           className="space-y-1 rounded-lg border bg-muted/30 p-3 text-xs"
-          data-testid={`vista-report-${sheet}`}
+          data-testid={`vista-report-${period}-${sheet}`}
         >
           <p className="flex items-center gap-1.5 text-sm font-medium text-success">
             <CheckCircle2 className="size-4" /> {result.matched} of{" "}

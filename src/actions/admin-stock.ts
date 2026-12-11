@@ -226,7 +226,7 @@ export async function closeStockDay(businessDate: string): Promise<ActionResult>
     const { rows } = await db.execute<Changed>(closeStatement(session.userId, sql`business_date = ${businessDate}::date`));
     if (rows.length === 0) throw new UserError("No completed counts are waiting to be closed for this date.");
     refresh();
-    return { ok: true, message: `Closed ${rows.length} section${rows.length === 1 ? "" : "s"}.` };
+    return { ok: true, message: `Closed ${rows.length} count${rows.length === 1 ? "" : "s"}.` };
   });
 }
 

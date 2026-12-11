@@ -139,6 +139,10 @@ export function closingTotals(opts: {
 
 export function fillVistaSheet(opts: {
   key: VistaSheetKey;
+  /** Sections to add together (default: the sheet's sections). */
+  slugs?: string[];
+  /** Title (default: the sheet's title). */
+  title?: string;
   date: string;
   /** All sections (any order); matched by slug. */
   sections: { id: string; name: string; slug: string }[];
@@ -169,7 +173,7 @@ export function fillVistaSheet(opts: {
 
   return {
     key: sheet.key,
-    title: sheet.title,
+    title: opts.title ?? sheet.title,
     date: opts.date,
     ready,
     waitingFor,

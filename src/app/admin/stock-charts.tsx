@@ -1,4 +1,9 @@
-import { CircleAlert, CircleCheck, TrendingDown, TrendingUp } from "lucide-react";
+import {
+  CircleAlert,
+  CircleCheck,
+  TrendingDown,
+  TrendingUp,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { StockRow } from "@/lib/vista-sheet";
 
@@ -35,7 +40,9 @@ export function VarianceChart({
       <div className="mb-1 grid grid-cols-[minmax(0,8rem)_1fr_3.5rem] gap-2 text-[11px] text-muted-foreground sm:grid-cols-[minmax(0,13rem)_1fr_5rem]">
         <span />
         <span className="flex justify-between whitespace-nowrap">
-          <span>← Short<span className="hidden sm:inline">age</span></span>
+          <span>
+            ← Short<span className="hidden sm:inline">age</span>
+          </span>
           <span>Excess →</span>
         </span>
         <span className="text-right whitespace-nowrap">
@@ -122,31 +129,33 @@ function Tile({
 export function StockSummaryTiles({ rows }: { rows: StockRow[] }) {
   const counted = rows.filter((r) => r.variance !== null);
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-      <Tile
-        label="Shortage"
-        value={counted.filter((r) => r.variance! < 0).length}
-        icon={TrendingDown}
-        tone="destructive"
-      />
-      <Tile
-        label="Excess"
-        value={counted.filter((r) => r.variance! > 0).length}
-        icon={TrendingUp}
-        tone="primary"
-      />
-      <Tile
-        label="OK"
-        value={counted.filter((r) => r.variance === 0).length}
-        icon={CircleCheck}
-        tone="success"
-      />
-      <Tile
-        label="Not counted"
-        value={rows.filter((r) => r.remark?.includes("Not counted")).length}
-        icon={CircleAlert}
-        tone="muted"
-      />
+    <div className="@container">
+      <div className="grid grid-cols-2 gap-2 @lg:grid-cols-4">
+        <Tile
+          label="Shortage"
+          value={counted.filter((r) => r.variance! < 0).length}
+          icon={TrendingDown}
+          tone="destructive"
+        />
+        <Tile
+          label="Excess"
+          value={counted.filter((r) => r.variance! > 0).length}
+          icon={TrendingUp}
+          tone="primary"
+        />
+        <Tile
+          label="OK"
+          value={counted.filter((r) => r.variance === 0).length}
+          icon={CircleCheck}
+          tone="success"
+        />
+        <Tile
+          label="Not counted"
+          value={rows.filter((r) => r.remark?.includes("Not counted")).length}
+          icon={CircleAlert}
+          tone="muted"
+        />
+      </div>
     </div>
   );
 }
@@ -162,9 +171,14 @@ export function MovementChart({ rows }: { rows: StockRow[] }) {
   const shown = rows.filter(
     (r) =>
       r.inReport &&
-      [r.opening, r.received, r.sales, r.wastage, r.vistaClosing, r.physical].some(
-        (v) => v !== null && v !== 0,
-      ),
+      [
+        r.opening,
+        r.received,
+        r.sales,
+        r.wastage,
+        r.vistaClosing,
+        r.physical,
+      ].some((v) => v !== null && v !== 0),
   );
   if (shown.length === 0) return null;
   return (
@@ -172,12 +186,15 @@ export function MovementChart({ rows }: { rows: StockRow[] }) {
       <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
         {LEGEND.map((l) => (
           <span key={l.label} className="flex items-center gap-1">
-            <span className={cn("inline-block size-2.5 rounded-sm", l.className)} />
+            <span
+              className={cn("inline-block size-2.5 rounded-sm", l.className)}
+            />
             {l.label}
           </span>
         ))}
         <span className="flex items-center gap-1">
-          <span className="inline-block h-3 w-0.5 bg-foreground" /> Physical count
+          <span className="inline-block h-3 w-0.5 bg-foreground" /> Physical
+          count
         </span>
       </div>
       <ul className="space-y-1.5">
@@ -188,8 +205,13 @@ export function MovementChart({ rows }: { rows: StockRow[] }) {
           const left = r.vistaClosing ?? 0;
           // The physical count is drawn where the Vista closing ends when they agree.
           const used = Math.max(sold, 0) + Math.max(waste, 0);
-          const scale = Math.max(available, used + left, used + (r.physical ?? 0));
-          const pct = (n: number) => (scale > 0 ? `${(Math.max(n, 0) / scale) * 100}%` : "0%");
+          const scale = Math.max(
+            available,
+            used + left,
+            used + (r.physical ?? 0),
+          );
+          const pct = (n: number) =>
+            scale > 0 ? `${(Math.max(n, 0) / scale) * 100}%` : "0%";
           const parts = [
             `Opening ${fmt(r.opening ?? 0)}`,
             r.received ? `Received ${signed(r.received)}` : null,
@@ -199,7 +221,11 @@ export function MovementChart({ rows }: { rows: StockRow[] }) {
             r.physical !== null ? `Physical ${fmt(r.physical)}` : null,
           ].filter(Boolean);
           return (
-            <li key={r.name} className="text-xs" title={`${r.name}: ${parts.join(" · ")}`}>
+            <li
+              key={r.name}
+              className="text-xs"
+              title={`${r.name}: ${parts.join(" · ")}`}
+            >
               <div className="flex flex-wrap items-baseline justify-between gap-x-2">
                 <span className="font-medium">{r.name}</span>
                 <span className="tabular-nums text-muted-foreground">
@@ -209,13 +235,26 @@ export function MovementChart({ rows }: { rows: StockRow[] }) {
               <div className="relative mt-0.5 flex h-2.5 gap-px overflow-hidden rounded-sm bg-muted">
                 {scale > 0 && (
                   <>
-                    <span className="h-full rounded-l-sm bg-chart-5" style={{ width: pct(sold) }} />
-                    {waste > 0 && <span className="h-full bg-warning" style={{ width: pct(waste) }} />}
-                    <span className="h-full rounded-r-sm bg-primary" style={{ width: pct(left) }} />
+                    <span
+                      className="h-full rounded-l-sm bg-chart-5"
+                      style={{ width: pct(sold) }}
+                    />
+                    {waste > 0 && (
+                      <span
+                        className="h-full bg-warning"
+                        style={{ width: pct(waste) }}
+                      />
+                    )}
+                    <span
+                      className="h-full rounded-r-sm bg-primary"
+                      style={{ width: pct(left) }}
+                    />
                     {r.physical !== null && (
                       <span
                         className="absolute inset-y-0 w-0.5 bg-foreground"
-                        style={{ left: `min(${pct(used + r.physical)}, calc(100% - 2px))` }}
+                        style={{
+                          left: `min(${pct(used + r.physical)}, calc(100% - 2px))`,
+                        }}
                       />
                     )}
                   </>

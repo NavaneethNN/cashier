@@ -1,5 +1,6 @@
 "use client";
 
+import type { CountShift } from "@/lib/count-shift";
 import {
   useCallback,
   useEffect,
@@ -45,6 +46,9 @@ import {
   PracticeContext,
   type PracticeApi,
 } from "../../[section]/practice-context";
+
+/** Practice counts are not tied to a shift; they use the evening closing flow. */
+const PRACTICE_SHIFT: CountShift = "EVENING";
 
 type Props = {
   userId: string;
@@ -179,6 +183,7 @@ export function PracticeSession({
   const closingDone = status === "COMPLETED";
   const total = entry ? entry.items.length : products.length;
   const editProps = entry && {
+    shift: PRACTICE_SHIFT,
     sectionId: section.id,
     businessDate,
     version: entry.version,
@@ -307,6 +312,7 @@ export function PracticeSession({
                         sectionSlug={section.slug}
                         countOrder={order}
                         businessDate={businessDate}
+                        shift={PRACTICE_SHIFT}
                         rows={products}
                       />
                     </>
@@ -327,6 +333,7 @@ export function PracticeSession({
                       sectionSlug={section.slug}
                       countOrder={order}
                       businessDate={businessDate}
+                      shift={PRACTICE_SHIFT}
                       rows={entry!.items.map((i) => ({
                         productId: i.productId,
                         productName: i.productName,

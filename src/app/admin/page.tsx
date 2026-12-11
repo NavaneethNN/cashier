@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ArrowRight, Download } from "lucide-react";
+import { ArrowRight, Download, FileSpreadsheet } from "lucide-react";
 import { DateInput, FilterForm } from "@/components/filters";
 import { PageHeader } from "@/components/page-header";
 import { CloseDayButton, CloseEntryButton } from "@/components/close-stock-buttons";
@@ -10,10 +10,10 @@ import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireAdmin } from "@/lib/auth/dal";
 import { dayStatus } from "@/lib/constants";
+import { COUNT_SHIFTS, type CountShift, SHIFT_LABEL } from "@/lib/count-shift";
 import { getCountableCounts } from "@/lib/data/products";
 import { getSections } from "@/lib/data/sections";
 import { getEntrySummaries, type EntrySummary } from "@/lib/data/stock";
-import { VistaSheets } from "./vista-sheets";
 import { formatDateLong, formatDateTime, getBusinessDate } from "@/lib/dates";
 import { parseDate, toQuery } from "@/lib/search-params";
 
@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: "Admin dashboard" };
 export default function AdminDashboardPage({ searchParams }: PageProps<"/admin">) {
   return (
     <>
-      <PageHeader title="Dashboard" description="Opening and closing count status for every section." />
+      <PageHeader title="Dashboard" description="Morning and evening shift closing status for every section." />
       <Suspense fallback={<CardsSkeleton />}>
         <Dashboard searchParams={searchParams} />
       </Suspense>
@@ -39,7 +39,8 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
     getEntrySummaries(date, date),
     getCountableCounts(),
   ]);
-  const bySection = new Map(summaries.map((s) => [s.sectionId, s]));
+  const entryOf = (sectionId: string, shift: CountShift) =>
+    summaries.find((s) => s.sectionId === sectionId && s.shift === shift);
   const closed = summaries.filter((s) => s.closedAt).length;
   const awaitingClose = summaries.filter((s) => dayStatus(s) === "COMPLETED").length;
 
@@ -68,7 +69,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-lg font-semibold">{formatDateLong(date)}</h2>
         <p className="text-sm text-muted-foreground">
-          {closed} of {sections.length} sections closed
+          {closed} of {sections.length * COUNT_SHIFTS.length} shift counts closed
           {awaitingClose > 0 && <span className="text-primary"> · {awaitingClose} waiting for you to close</span>}
         </p>
       </div>
@@ -81,13 +82,27 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
             slug={section.slug}
             isActive={section.isActive}
             date={date}
-            summary={bySection.get(section.id)}
+            entries={{ MORNING: entryOf(section.id, "MORNING"), EVENING: entryOf(section.id, "EVENING") }}
             productCount={counts.get(section.id) ?? 0}
           />
         ))}
       </div>
 
-      <VistaSheets date={date} />
+      <Link
+        href={`/admin/reports${toQuery({ date })}`}
+        className="flex items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/5 p-4 hover:bg-primary/10"
+      >
+        <span className="flex items-center gap-3">
+          <FileSpreadsheet className="size-5 text-primary" />
+          <span>
+            <span className="block font-medium">Stock Closing Sheets</span>
+            <span className="block text-sm text-muted-foreground">
+              Upload the Vista reports and compare with the counts: morning, evening and full day.
+            </span>
+          </span>
+        </span>
+        <ArrowRight className="size-4 shrink-0 text-primary" />
+      </Link>
     </>
   );
 }
@@ -97,60 +112,72 @@ function SectionCard({
   slug,
   isActive,
   date,
-  summary,
+  entries,
   productCount,
 }: {
   name: string;
   slug: string;
   isActive: boolean;
   date: string;
-  summary?: EntrySummary;
+  entries: Record<CountShift, EntrySummary | undefined>;
   productCount: number;
 }) {
-  const status = dayStatus(summary);
-  const closingDone = status === "COMPLETED" || status === "CLOSED";
-  // Once opened, the count covers the products snapshotted at opening time.
-  const total = summary ? summary.itemCount : productCount;
   return (
     <article className="flex flex-col rounded-2xl border bg-card p-4">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <h3 className="text-base font-semibold">{name}</h3>
-          <p className="text-xs text-muted-foreground">
-            {productCount} active product{productCount === 1 ? "" : "s"}
-            {!isActive && " · section inactive"}
-          </p>
-        </div>
-        <StatusBadge status={status} />
+      <div>
+        <h3 className="text-base font-semibold">{name}</h3>
+        <p className="text-xs text-muted-foreground">
+          {productCount} active product{productCount === 1 ? "" : "s"}
+          {!isActive && " · section inactive"}
+        </p>
       </div>
 
-      <div className="mt-4 space-y-3">
-        <Step
-          label="Opening (optional)"
-          counted={summary?.openingSubmittedAt ? summary.itemCount : 0}
-          total={total}
-          by={summary?.openingStaffName}
-          at={summary?.openingSubmittedAt}
-          missing={summary ? "Not counted — closing alone is enough" : "Optional"}
-        />
-        <Step
-          label="Closing"
-          counted={closingDone ? summary!.closedCount : 0}
-          total={total}
-          done={closingDone}
-          by={closingDone ? summary?.closingStaffName : null}
-          at={closingDone ? summary?.closingSubmittedAt : null}
-        />
+      <div className="mt-4 space-y-4">
+        {COUNT_SHIFTS.map((shift) => {
+          const summary = entries[shift];
+          const status = dayStatus(summary);
+          const closingDone = status === "COMPLETED" || status === "CLOSED";
+          // Once opened, the count covers the products snapshotted at opening time.
+          const total = summary ? summary.itemCount : productCount;
+          return (
+            <div key={shift} className="space-y-2" data-testid={`dash-${slug}-${shift.toLowerCase()}`}>
+              <div className="flex items-center justify-between gap-2">
+                <Step
+                  label={`${SHIFT_LABEL[shift]} closing`}
+                  counted={closingDone ? summary!.closedCount : 0}
+                  total={total}
+                  done={closingDone}
+                  by={closingDone ? summary?.closingStaffName : null}
+                  at={closingDone ? summary?.closingSubmittedAt : null}
+                  status={<StatusBadge status={status} />}
+                />
+              </div>
+              <div className="flex gap-2">
+                {status === "COMPLETED" && (
+                  <CloseEntryButton entryId={summary!.id} sectionName={`${name} (${SHIFT_LABEL[shift].toLowerCase()})`} className="flex-1" />
+                )}
+                {summary && (
+                  <Link
+                    href={`/admin/reports/${summary.id}`}
+                    className={buttonVariants({ variant: "outline", size: "sm", className: "flex-1" })}
+                  >
+                    View count <ArrowRight />
+                  </Link>
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
-
       <div className="mt-auto" />
-      {status === "COMPLETED" && <CloseEntryButton entryId={summary!.id} sectionName={name} className="mt-4 w-full" />}
-      <Link
-        href={summary ? `/admin/reports/${summary.id}` : `/admin/reports${toQuery({ from: date, to: date, section: slug })}`}
-        className={buttonVariants({ variant: "outline", className: status === "COMPLETED" ? "mt-2 w-full" : "mt-4 w-full" })}
-      >
-        {summary ? "View count" : "View report"} <ArrowRight />
-      </Link>
+      {!entries.MORNING && !entries.EVENING && (
+        <Link
+          href={`/admin/reports${toQuery({ date })}`}
+          className={buttonVariants({ variant: "ghost", size: "sm", className: "mt-3 w-full" })}
+        >
+          View report <ArrowRight />
+        </Link>
+      )}
     </article>
   );
 }
@@ -163,6 +190,7 @@ function Step({
   at,
   missing = "Not submitted",
   done = false,
+  status,
 }: {
   label: string;
   counted: number;
@@ -173,14 +201,15 @@ function Step({
   missing?: string;
   /** Submitted: products left blank were simply not counted (the section does not stock them). */
   done?: boolean;
+  status?: React.ReactNode;
 }) {
   const pct = total ? Math.round((counted / total) * 100) : 0;
   return (
-    <div className="space-y-1.5">
-      <div className="flex justify-between text-sm">
+    <div className="w-full space-y-1.5">
+      <div className="flex items-center justify-between gap-2 text-sm">
         <span className="font-medium">{label}</span>
-        <span className="tabular-nums text-muted-foreground">
-          {counted}/{total}
+        <span className="flex items-center gap-2 tabular-nums text-muted-foreground">
+          {counted}/{total} {status}
         </span>
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-muted">

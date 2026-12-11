@@ -1,0 +1,43 @@
+import { BUSINESS_TIMEZONE } from "./dates";
+
+/**
+ * Stock is closed twice a day, once per shift:
+ *  - Morning shift closing (done around 6 PM): the morning staff's stock;
+ *  - Evening shift closing (done at night): the stock left at the end of the day.
+ * The evening shift carries on with the stock the morning shift left.
+ */
+export type CountShift = "MORNING" | "EVENING";
+export const COUNT_SHIFTS: CountShift[] = ["MORNING", "EVENING"];
+
+export const SHIFT_LABEL: Record<CountShift, string> = {
+  MORNING: "Morning shift",
+  EVENING: "Evening shift",
+};
+
+export const isCountShift = (v: unknown): v is CountShift => v === "MORNING" || v === "EVENING";
+
+/** From a URL value: "morning" | "evening". */
+export const parseShiftParam = (v: unknown): CountShift | null =>
+  v === "morning" ? "MORNING" : v === "evening" ? "EVENING" : null;
+export const shiftParam = (s: CountShift) => (s === "MORNING" ? "morning" : "evening");
+
+/** The hour (Asia/Kolkata) from which a count without a roster shift is the evening closing. */
+export const EVENING_FROM_HOUR = 18;
+
+const hourFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: BUSINESS_TIMEZONE,
+  hour: "2-digit",
+  hourCycle: "h23",
+});
+
+/**
+ * The shift a person's count belongs to: their roster shift (Morning or Evening);
+ * otherwise (Mid shift, or not on the roster) by the time of day: before 6 PM the
+ * morning closing, from 6 PM through the night the evening closing.
+ */
+export function defaultCountShift(rosterShift: string | null | undefined, now: Date = new Date()): CountShift {
+  if (rosterShift === "MORNING" || rosterShift === "EVENING") return rosterShift;
+  const hour = Number(hourFormatter.format(now));
+  // The business day runs past midnight: early hours belong to the evening shift.
+  return hour >= EVENING_FROM_HOUR || hour < 6 ? "EVENING" : "MORNING";
+}

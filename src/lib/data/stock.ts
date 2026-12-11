@@ -3,6 +3,7 @@ import { and, asc, between, count, desc, eq, ilike, inArray, or } from "drizzle-
 import { db } from "@/db";
 import { sections, stockEntries, stockEntryItems, type StockEntryStatus } from "@/db/schema";
 import { toNumber } from "@/lib/quantity";
+import type { CountShift } from "@/lib/count-shift";
 
 export type EntryItem = {
   id: string;
@@ -22,6 +23,7 @@ export type Entry = {
   id: string;
   sectionId: string;
   businessDate: string;
+  shift: CountShift;
   status: StockEntryStatus;
   openingStaffName: string | null;
   closingStaffName: string | null;
@@ -42,6 +44,7 @@ function mapEntry(row: EntryRow): Entry {
     id: row.id,
     sectionId: row.sectionId,
     businessDate: row.businessDate,
+    shift: row.shift as CountShift,
     status: row.status,
     openingStaffName: row.openingStaffName,
     closingStaffName: row.closingStaffName,
@@ -64,10 +67,14 @@ function mapEntry(row: EntryRow): Entry {
   };
 }
 
-/** A section's count for one business date, with items in counted order. */
-export async function getEntry(sectionId: string, businessDate: string): Promise<Entry | null> {
+/** A section's count for one business date and shift, with items in counted order. */
+export async function getEntry(sectionId: string, businessDate: string, shift: CountShift): Promise<Entry | null> {
   const row = await db.query.stockEntries.findFirst({
-    where: and(eq(stockEntries.sectionId, sectionId), eq(stockEntries.businessDate, businessDate)),
+    where: and(
+      eq(stockEntries.sectionId, sectionId),
+      eq(stockEntries.businessDate, businessDate),
+      eq(stockEntries.shift, shift),
+    ),
     with: { items: { orderBy: itemOrder } },
   });
   return row ? mapEntry(row) : null;
@@ -89,7 +96,7 @@ export async function getEntriesWithItems(from: string, to: string, sectionIds?:
       sectionIds ? inArray(stockEntries.sectionId, sectionIds) : undefined,
     ),
     with: { items: { orderBy: itemOrder } },
-    orderBy: [asc(stockEntries.businessDate)],
+    orderBy: [asc(stockEntries.businessDate), asc(stockEntries.shift)],
   });
   return rows.map(mapEntry);
 }
@@ -98,6 +105,7 @@ export type EntrySummary = {
   id: string;
   sectionId: string;
   businessDate: string;
+  shift: CountShift;
   status: StockEntryStatus;
   openingStaffName: string | null;
   closingStaffName: string | null;
@@ -110,11 +118,12 @@ export type EntrySummary = {
 
 /** Lightweight per-entry summaries (no item rows) for dashboards and report lists. */
 export async function getEntrySummaries(from: string, to: string, sectionId?: string): Promise<EntrySummary[]> {
-  return db
+  const rows = await db
     .select({
       id: stockEntries.id,
       sectionId: stockEntries.sectionId,
       businessDate: stockEntries.businessDate,
+      shift: stockEntries.shift,
       status: stockEntries.status,
       openingStaffName: stockEntries.openingStaffName,
       closingStaffName: stockEntries.closingStaffName,
@@ -134,11 +143,13 @@ export async function getEntrySummaries(from: string, to: string, sectionId?: st
     )
     .groupBy(stockEntries.id)
     .orderBy(desc(stockEntries.businessDate));
+  return rows.map((r) => ({ ...r, shift: r.shift as CountShift }));
 }
 
 export type ActivityRow = {
   entryId: string;
   businessDate: string;
+  shift: CountShift;
   sectionName: string;
   kind: "Opening" | "Closing";
   staffName: string;
@@ -156,6 +167,7 @@ export async function getStaffActivity(
     .select({
       entryId: stockEntries.id,
       businessDate: stockEntries.businessDate,
+      shift: stockEntries.shift,
       sectionName: sections.name,
       openingStaffName: stockEntries.openingStaffName,
       closingStaffName: stockEntries.closingStaffName,
@@ -176,7 +188,7 @@ export async function getStaffActivity(
   const needle = opts.staffName?.toLowerCase();
   const feed: ActivityRow[] = [];
   for (const r of rows) {
-    const base = { entryId: r.entryId, businessDate: r.businessDate, sectionName: r.sectionName };
+    const base = { entryId: r.entryId, businessDate: r.businessDate, shift: r.shift as CountShift, sectionName: r.sectionName };
     if (r.openingStaffName && r.openingSubmittedAt && (!needle || r.openingStaffName.toLowerCase().includes(needle))) {
       feed.push({ ...base, kind: "Opening", staffName: r.openingStaffName, submittedAt: r.openingSubmittedAt });
     }

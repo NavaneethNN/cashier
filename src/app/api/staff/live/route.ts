@@ -4,11 +4,12 @@ import { getLiveState, writeLive } from "@/lib/data/live";
 import { getBusinessDate } from "@/lib/dates";
 import type { LiveStage, LiveWriteBody } from "@/lib/live-types";
 import { parseQuantity, toDbQuantity } from "@/lib/quantity";
+import { isCountShift } from "@/lib/count-shift";
 import { uuidSchema } from "@/lib/validation";
 
 /*
  * Live, shared counting for everyone allocated to a section today.
- *   GET  ?section=<id>&date=YYYY-MM-DD[&stage=OPENING|CLOSING][&since=ISO] → LiveSnapshot
+ *   GET  ?section=<id>&date=YYYY-MM-DD&shift=MORNING|EVENING[&stage=OPENING|CLOSING][&since=ISO] → LiveSnapshot
  *   POST LiveWriteBody                                                     → { ok, conflict }
  * Devices poll GET every few seconds while visible: one session lookup, one
  * allocation lookup and one indexed query per poll.
@@ -33,13 +34,15 @@ export async function GET(request: NextRequest) {
   if (params.get("date") !== today) return Response.json({ rollover: true }, { headers: NO_STORE });
   const access = await counter(params.get("section"), today);
   if (!access) return Response.json({ error: "Not allocated" }, { status: 403, headers: NO_STORE });
+  const shift = params.get("shift");
+  if (!isCountShift(shift)) return Response.json({ error: "Invalid shift" }, { status: 400, headers: NO_STORE });
 
   const stageParam = params.get("stage");
   const stage = stageParam && STAGES.has(stageParam as LiveStage) ? (stageParam as LiveStage) : null;
   const since = params.get("since");
   const sinceValid = since && !Number.isNaN(Date.parse(since)) ? since : null;
 
-  const snapshot = await getLiveState(access.section.id, today, stage, sinceValid);
+  const snapshot = await getLiveState(access.section.id, today, shift, stage, sinceValid);
   return Response.json(snapshot, { headers: NO_STORE });
 }
 
@@ -68,7 +71,7 @@ export async function POST(request: NextRequest) {
   const access = await counter(body.sectionId, body.businessDate);
   if (!access) return Response.json({ error: "Not allocated" }, { status: 403 });
 
-  if (!STAGES.has(body.stage) || !uuidSchema.safeParse(body.device).success || !Array.isArray(body.changes)) {
+  if (!STAGES.has(body.stage) || !isCountShift(body.shift) || !uuidSchema.safeParse(body.device).success || !Array.isArray(body.changes)) {
     return Response.json({ error: "Invalid body" }, { status: 400 });
   }
   if (body.changes.length > MAX_CHANGES) return Response.json({ error: "Too many changes" }, { status: 400 });
@@ -91,6 +94,7 @@ export async function POST(request: NextRequest) {
   const { conflict } = await writeLive({
     sectionId: access.section.id,
     businessDate: body.businessDate,
+    shift: body.shift,
     stage: body.stage,
     staffName: access.session.fullName,
     device: body.device,

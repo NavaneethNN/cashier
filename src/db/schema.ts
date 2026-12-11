@@ -153,6 +153,8 @@ export const stockEntries = pgTable(
       .references(() => sections.id, { onDelete: "restrict" }),
     /** Business date in Asia/Kolkata (see src/lib/dates.ts). */
     businessDate: date("business_date", { mode: "string" }).notNull(),
+    /** Each section is counted twice a day: the morning shift's closing and the evening shift's (night) closing. */
+    shift: shift("shift").notNull(),
     status: stockEntryStatus("status").notNull().default("PENDING"),
     openingStaffName: varchar("opening_staff_name", { length: 80 }),
     closingStaffName: varchar("closing_staff_name", { length: 80 }),
@@ -165,7 +167,8 @@ export const stockEntries = pgTable(
   },
   (t) => [
     check("stock_entries_closed_requires_completed", sql`${t.closedAt} IS NULL OR ${t.status} = 'COMPLETED'`),
-    uniqueIndex("stock_entries_section_date_unique").on(t.sectionId, t.businessDate),
+    uniqueIndex("stock_entries_section_date_shift_unique").on(t.sectionId, t.businessDate, t.shift),
+    check("stock_entries_shift_check", sql`${t.shift} IN ('MORNING', 'EVENING')`),
     index("stock_entries_date_idx").on(t.businessDate),
   ],
 );
@@ -225,6 +228,7 @@ export const countDrafts = pgTable(
       .notNull()
       .references(() => sections.id, { onDelete: "cascade" }),
     businessDate: date("business_date", { mode: "string" }).notNull(),
+    shift: shift("shift").notNull(),
     stage: countStage("stage").notNull(),
     productId: uuid("product_id")
       .notNull()
@@ -237,8 +241,8 @@ export const countDrafts = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    primaryKey({ columns: [t.sectionId, t.businessDate, t.stage, t.productId] }),
-    index("count_drafts_changes_idx").on(t.sectionId, t.businessDate, t.stage, t.updatedAt),
+    primaryKey({ columns: [t.sectionId, t.businessDate, t.shift, t.stage, t.productId] }),
+    index("count_drafts_changes_idx").on(t.sectionId, t.businessDate, t.shift, t.stage, t.updatedAt),
     check("count_drafts_quantity_nonneg", sql`${t.quantity} IS NULL OR ${t.quantity} >= 0`),
   ],
 );
@@ -357,9 +361,10 @@ export const auditLogs = pgTable(
 /* ------------------------------------------------------------------ */
 
 /**
- * The latest Vista "Stock Closing Sheet" uploaded for a business date and sheet
- * (gold | lobby-lounge): the Vista Closing figure of each product row, used for
- * the overall closing (Gold + Lobby + Lounge). Re-uploading replaces it.
+ * The latest Vista Cost of Sales Report uploaded for a business date, location
+ * (gold | lobby-lounge) and period (morning 9 AM–6 PM | evening 6 PM–2 AM |
+ * day 9 AM–2 AM): each sheet product's Opening, Received, Sales, Wastage and
+ * Vista Closing. Re-uploading replaces it.
  */
 export const vistaUploads = pgTable(
   "vista_uploads",
@@ -367,15 +372,17 @@ export const vistaUploads = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     businessDate: date("business_date", { mode: "string" }).notNull(),
     sheet: varchar("sheet", { length: 20 }).notNull(),
+    period: varchar("period", { length: 10 }).notNull(),
     fileName: varchar("file_name", { length: 255 }).notNull(),
-    /** [{ name, vistaClosing }] in sheet order; vistaClosing null when the cell is empty. */
+    /** [{ name, inReport, opening, received, sales, wastage, vistaClosing }] in sheet order. */
     rows: jsonb("rows").notNull(),
     uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
     uploadedAt: timestamp("uploaded_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("vista_uploads_date_sheet_unique").on(t.businessDate, t.sheet),
+    uniqueIndex("vista_uploads_date_sheet_period_unique").on(t.businessDate, t.sheet, t.period),
     check("vista_uploads_sheet_check", sql`${t.sheet} IN ('gold', 'lobby-lounge')`),
+    check("vista_uploads_period_check", sql`${t.period} IN ('morning', 'evening', 'day')`),
   ],
 );
 

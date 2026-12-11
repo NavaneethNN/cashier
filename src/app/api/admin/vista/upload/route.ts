@@ -8,6 +8,7 @@ import {
   ReportError,
   type VistaUploadResult,
 } from "@/lib/vista-report";
+import { isVistaPeriod, periodInfo } from "@/lib/vista-period";
 import { UPLOAD_SHEETS, VISTA_SHEETS } from "@/lib/vista-sheet";
 import { readSpreadsheet, SpreadsheetError } from "@/lib/xlsx-read";
 
@@ -27,11 +28,12 @@ function wrongLocation(sheet: (typeof UPLOAD_SHEETS)[number], location: string |
 }
 
 /**
- * POST /api/admin/vista/upload  (multipart: date, sheet = gold | lobby-lounge, file)
+ * POST /api/admin/vista/upload
+ *   (multipart: date, period = morning | evening | day, sheet = gold | lobby-lounge, file)
  * Admin-only. Reads Vista's "Cost of Sales Report - Detail" (.xls or .xlsx) for the
  * location and keeps, for each Stock Closing Sheet product, its Opening, Received,
- * Sales, Wastage and Vista Closing (latest upload per date and sheet). The file itself
- * is not stored. The filled sheet is then downloaded from GET /api/admin/vista.
+ * Sales, Wastage and Vista Closing (latest upload per date, period and sheet). The
+ * file itself is not stored. The period's sheet downloads from GET /api/admin/vista.
  */
 export async function POST(request: NextRequest) {
   const session = await getSession();
@@ -46,11 +48,13 @@ export async function POST(request: NextRequest) {
   }
   const date = form.get("date");
   const sheet = form.get("sheet");
+  const period = form.get("period");
   const file = form.get("file");
   if (typeof date !== "string" || !isIsoDate(date))
     return error("Choose a valid business date.", 400);
   if (typeof sheet !== "string" || !(UPLOAD_SHEETS as readonly string[]).includes(sheet))
     return error("Unknown sheet.", 400);
+  if (!isVistaPeriod(period)) return error("Choose morning, evening or full day.", 400);
   if (!(file instanceof File) || file.size === 0)
     return error("Choose the Vista report file to upload.", 400);
   if (file.size > MAX_BYTES) return error("The file is larger than 10 MB.", 400);
@@ -58,7 +62,8 @@ export async function POST(request: NextRequest) {
     return error("Upload the Vista report as an Excel file (.xls or .xlsx).", 400);
 
   const key = sheet as (typeof UPLOAD_SHEETS)[number];
-  const title = VISTA_SHEETS.find((s) => s.key === key)!.title;
+  const location = VISTA_SHEETS.find((s) => s.key === key)!.title;
+  const title = `${periodInfo(period).title}: ${location}`;
 
   try {
     const report = parseCostOfSalesReport(
@@ -66,7 +71,7 @@ export async function POST(request: NextRequest) {
     );
     if (wrongLocation(key, report.location))
       return error(
-        `This report is for stock location “${report.location}”, not ${title}. Upload it on the right sheet.`,
+        `This report is for stock location “${report.location}”, not ${location}. Upload it in the right place.`,
         400,
       );
     if (report.reportDate && report.reportDate !== date)
@@ -83,6 +88,7 @@ export async function POST(request: NextRequest) {
     await saveVistaUpload({
       date,
       sheet: key,
+      period,
       fileName: file.name,
       rows: match.rows,
       userId: session.userId,

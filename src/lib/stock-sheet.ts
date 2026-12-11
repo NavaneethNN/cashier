@@ -112,6 +112,8 @@ export async function buildStockSheet(opts: {
   location: string;
   /** Business date, YYYY-MM-DD. */
   date: string;
+  /** The SHIFT cell (C1), e.g. "Morning"; blank when omitted. */
+  shift?: string;
   staffNames: string[];
   /** One row per sheet product, in Sl. No order (VISTA_PRODUCTS). */
   rows: StockSheetRow[];
@@ -123,6 +125,7 @@ export async function buildStockSheet(opts: {
   const path = "xl/worksheets/sheet1.xml";
   let xml = await zip.file(path)!.async("string");
 
+  xml = setCell(xml, "C1", opts.shift ? { kind: "text", value: opts.shift } : { kind: "empty" });
   xml = setCell(xml, "G1", { kind: "text", value: ddmmyyyy(opts.date) });
   xml = setCell(xml, "K1", opts.staffNames.length ? { kind: "text", value: opts.staffNames.join(", ") } : { kind: "empty" });
   xml = setCell(xml, "A2", { kind: "text", value: `Stock Closing Sheet - ${opts.location}` });

@@ -8,7 +8,8 @@ import { StatusBadge } from "@/components/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { countersBySection, dutiesOf } from "@/lib/allocation";
 import { getCountingSections, requireStaff } from "@/lib/auth/dal";
-import { dayStatus } from "@/lib/constants";
+import { DAY_STATUS_LABEL, dayStatus } from "@/lib/constants";
+import { COUNT_SHIFTS, type CountShift } from "@/lib/count-shift";
 import { getDayAllocations, getNames, getRoster, getTeamsOf } from "@/lib/data/allocation";
 import { getSections } from "@/lib/data/sections";
 import { shiftInfo, WEEK_OFF } from "@/lib/shifts";
@@ -130,7 +131,7 @@ async function StaffHome() {
           ) : (
             <ul className="grid gap-2">
               {counting.map((s) => {
-                const entry = entries.find((e) => e.sectionId === s.id);
+                const entryOf = (shift: CountShift) => entries.find((e) => e.sectionId === s.id && e.shift === shift);
                 const mates = [...(teams.get(s.id) ?? [])].filter((id) => id !== session.userId).map((id) => names.get(id)).filter(Boolean);
                 return (
                   <li key={s.id}>
@@ -144,7 +145,15 @@ async function StaffHome() {
                           {mates.length ? `With ${mates.join(", ")}` : "Only you"}
                         </p>
                       </div>
-                      <StatusBadge status={dayStatus(entry)} />
+                      <div className="flex shrink-0 flex-col items-end gap-1">
+                        {COUNT_SHIFTS.map((shift) => (
+                          <StatusBadge
+                            key={shift}
+                            status={dayStatus(entryOf(shift))}
+                            label={`${shift === "MORNING" ? "Morning" : "Evening"}: ${DAY_STATUS_LABEL[dayStatus(entryOf(shift))]}`}
+                          />
+                        ))}
+                      </div>
                       <ChevronRight className="size-5 shrink-0 text-muted-foreground" />
                     </Link>
                   </li>

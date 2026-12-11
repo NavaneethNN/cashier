@@ -1,5 +1,6 @@
 "use client";
 
+import type { CountShift } from "@/lib/count-shift";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   revealAboveKeypad,
@@ -40,6 +41,8 @@ export type EditRow = {
 type Props = {
   sectionId: string;
   businessDate: string;
+  /** Morning or evening shift closing. */
+  shift: CountShift;
   version: string;
   withClosing: boolean;
   /** False when the day was closed without an opening count: only closing is edited. */
@@ -79,6 +82,7 @@ const fmt = (n: number | null) => (n === null ? "" : String(n));
 function EditForm({
   sectionId,
   businessDate,
+  shift,
   version,
   withClosing,
   withOpening,
@@ -235,6 +239,7 @@ function EditForm({
     const ok = await action.run({
       businessDate,
       sectionId,
+      shift,
       version,
       opening: withOpening ? total(opening) : {},
       ...(withClosing ? { closing: total(closing) } : {}),

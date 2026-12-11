@@ -1,5 +1,6 @@
 import "server-only";
 import ExcelJS from "exceljs";
+import { COUNT_SHIFTS, type CountShift, SHIFT_LABEL } from "./count-shift";
 import type { SectionInfo } from "./data/sections";
 import type { Entry } from "./data/stock";
 import { eachDay, formatDate, formatDateTime } from "./dates";
@@ -93,65 +94,59 @@ export async function buildClosingWorkbook(opts: {
     const ws = wb.addWorksheet(sheetName(section.name, used), {
       pageSetup: { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
     });
-    const sectionEntries = new Map(
-      entries.filter((e) => e.sectionId === section.id && e.status === "COMPLETED").map((e) => [e.businessDate, e]),
-    );
+    // Closed twice a day: the morning shift and the evening shift.
+    const entryOf = (date: string, shift: CountShift) =>
+      entries.find(
+        (e) => e.sectionId === section.id && e.businessDate === date && e.shift === shift && e.status === "COMPLETED",
+      );
 
-    if (single) {
-      ws.columns = [{ width: 8 }, { width: 42 }, { width: 18 }, { width: 14 }];
-      const entry = sectionEntries.get(from);
-      titleBlock(
-        ws,
-        [
-          "KG Cinemas — Closing Stock Report",
-          `Section: ${section.name}`,
-          `Business date: ${formatDate(from)}`,
-          entry
-            ? `Closing counted by: ${entry.closingStaffName} · submitted ${formatDateTime(entry.closingSubmittedAt)} · ${
-                entry.closedAt ? `closed by admin ${formatDateTime(entry.closedAt)}` : "NOT closed yet (staff may still edit)"
-              }`
-            : "Status: closing count NOT submitted",
-          generated,
-        ],
-        4,
-      );
-      const header = headerRow(ws, ["S.No", "Product Name", "Closing Balance", "Unit"]);
-      if (entry) {
-        entry.items.forEach((item, i) => {
-          const row = ws.addRow([i + 1, item.productName, item.closing, item.unit]);
-          styleDataRow(row, i % 2 === 1, [1, 3]);
-        });
-      } else {
-        noteRow(ws, ["No closing count was submitted for this section on this date."], 1, 4);
-      }
-      ws.views = [{ state: "frozen", ySplit: header, xSplit: 0 }];
-    } else {
-      ws.columns = [{ width: 15 }, { width: 8 }, { width: 42 }, { width: 18 }, { width: 14 }];
-      titleBlock(
-        ws,
-        ["KG Cinemas — Closing Stock Report", `Section: ${section.name}`, `Period: ${formatDate(from)} to ${formatDate(to)}`, generated],
-        5,
-      );
-      const header = headerRow(ws, ["Business Date", "S.No", "Product Name", "Closing Balance", "Unit"]);
-      let band = false;
-      for (const date of eachDay(from, to)) {
-        const entry = sectionEntries.get(date);
+    ws.columns = [{ width: 15 }, { width: 10 }, { width: 8 }, { width: 42 }, { width: 18 }, { width: 14 }];
+    const status = single
+      ? COUNT_SHIFTS.map((shift) => {
+          const entry = entryOf(from, shift);
+          return `${SHIFT_LABEL[shift]}: ${
+            entry
+              ? `${entry.closingStaffName} · submitted ${formatDateTime(entry.closingSubmittedAt)} · ${
+                  entry.closedAt ? `closed by admin ${formatDateTime(entry.closedAt)}` : "NOT closed yet (staff may still edit)"
+                }`
+              : "closing count NOT submitted"
+          }`;
+        })
+      : [];
+    titleBlock(
+      ws,
+      [
+        "KG Cinemas — Closing Stock Report",
+        `Section: ${section.name}`,
+        single ? `Business date: ${formatDate(from)}` : `Period: ${formatDate(from)} to ${formatDate(to)}`,
+        ...status,
+        generated,
+      ],
+      6,
+    );
+    const header = headerRow(ws, ["Business Date", "Shift", "S.No", "Product Name", "Closing Balance", "Unit"]);
+    let band = false;
+    for (const date of eachDay(from, to)) {
+      for (const shift of COUNT_SHIFTS) {
+        const entry = entryOf(date, shift);
+        const shiftName = shift === "MORNING" ? "Morning" : "Evening";
         band = !band;
         if (!entry) {
-          const row = noteRow(ws, [excelDate(date), "No closing count submitted"], 2, 5);
+          const row = noteRow(ws, [excelDate(date), shiftName, "No closing count submitted"], 3, 6);
           row.getCell(1).numFmt = "dd-mm-yyyy";
           row.getCell(1).font = { name: FONT, size: 11 };
+          row.getCell(2).font = { name: FONT, size: 11 };
           continue;
         }
         entry.items.forEach((item, i) => {
-          const row = ws.addRow([excelDate(date), i + 1, item.productName, item.closing, item.unit]);
+          const row = ws.addRow([excelDate(date), shiftName, i + 1, item.productName, item.closing, item.unit]);
           row.getCell(1).numFmt = "dd-mm-yyyy";
-          styleDataRow(row, band, [2, 4]);
+          styleDataRow(row, band, [3, 5]);
         });
       }
-      ws.autoFilter = { from: { row: header, column: 1 }, to: { row: header, column: 5 } };
-      ws.views = [{ state: "frozen", ySplit: header, xSplit: 0 }];
     }
+    ws.autoFilter = { from: { row: header, column: 1 }, to: { row: header, column: 6 } };
+    ws.views = [{ state: "frozen", ySplit: header, xSplit: 0 }];
   }
 
   return Buffer.from(await wb.xlsx.writeBuffer());
