@@ -2,6 +2,7 @@
 
 import { and, eq, ne, sql } from "drizzle-orm";
 import { atomic, db } from "@/db";
+import { getShiftMap } from "@/lib/data/shifts";
 import { auditLogs, dutyAllocations, sectionAssignments, sections, staffShifts, users } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { type AllocationData, countersBySection, rowScopeFor, rowScopeViolation, sanitizeAllocation, sheetKindOf, sheetSectionIds } from "@/lib/allocation";
@@ -58,8 +59,8 @@ export async function saveAllocation(input: SaveAllocationInput): Promise<Action
     // A sheet holds only its own sections (e.g. Lobby + Lounge + Kitchen) and always its own table.
     const data = sanitizeAllocation(input.data, new Set(staff.map((s) => s.id)), new Set(sheetSectionIds(sheetId, kind, allSections)));
     data.grid.sectionId = sheetId;
-    // A Morning shift TL fills the slots up to the Special Show Interval, an Evening shift TL from the Special Show Finishing.
-    const scope = rowScopeFor(session.role, mine?.shift);
+    // By what the TL's shift works as: a Morning-type TL fills the slots up to the Special Show Interval, an Evening shift TL from the Special Show Finishing.
+    const scope = rowScopeFor(session.role, mine ? (await getShiftMap()).get(mine.shift)?.worksAs : undefined);
     const broken = rowScopeViolation((stored?.data as AllocationData | undefined) ?? null, data, scope);
     if (broken) throw new UserError(broken);
     const pairs = [...countersBySection(data)].flatMap(([sectionId, ids]) => [...ids].map((userId) => ({ sectionId, userId })));

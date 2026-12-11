@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, Check, ChevronDown, Loader2, Lock, LockKeyhole, PencilLine, Send, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
-import { cancelCashRequest, requestCashEdit, requestCashLock, requestCashLockAll, saveVistaFigures } from "@/actions/cash";
+import { cancelCashRequest, reopenCash, requestCashEdit, requestCashLock, requestCashLockAll, saveVistaFigures } from "@/actions/cash";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { Breakdown, CashStatusBadge, OutcomeBadge, ResultTable } from "@/components/cash";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -26,8 +26,8 @@ import {
   summarize,
 } from "@/lib/cash";
 import type { AdminCashRow } from "@/lib/data/cash";
-import { formatDateTime } from "@/lib/dates";
-import { shiftInfo } from "@/lib/shifts";
+import { addDays, formatDateTime, formatTime, getBusinessDate } from "@/lib/dates";
+import { colorOf, formatClock, shiftHours } from "@/lib/shifts";
 
 type Field = "cash" | "card";
 type VistaText = Record<Field, string>;
@@ -327,8 +327,14 @@ function Person({
           <p className="truncate font-medium">{row.fullName}</p>
           <p className="text-xs text-muted-foreground">
             {row.username}
-            {row.shift ? ` · ${shiftInfo(row.shift).label}` : row.weekOff ? " · Week off" : " · not on the roster"}
+            {row.weekOff ? " · Week off" : !row.shift && " · not on the roster"}
           </p>
+          {row.shift && (
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground" title={shiftHours(row.shift)}>
+              <span className={cn("size-2 shrink-0 rounded-full", colorOf(row.shift.color).dot)} aria-hidden />
+              {row.shift.name} · {shiftHours(row.shift)}
+            </p>
+          )}
           <CashStatusBadge status={d?.status ?? null} className="mt-1" />
         </div>
         <Amount label="Declared cash" value={d?.cash ?? null} testId={`declared-cash-${slug}`} />
@@ -348,7 +354,7 @@ function Person({
         </div>
         <p className="col-span-full text-sm" data-testid={`summary-${slug}`}>
           {!d ? (
-            <span className="font-medium text-destructive">Not submitted yet.</span>
+            <NotSubmitted row={row} date={date} />
           ) : result ? (
             <span className={cn(result.overallOutcome === "short" ? "text-destructive" : result.overallOutcome === "excess" ? "text-warning" : "text-success", "font-medium")}>
               {result.summary}
@@ -362,6 +368,60 @@ function Person({
         <Details row={row} date={date} vistaCash={vCash} vistaCard={vCard} vistaSaved={saveState !== "saving" && saveState !== "invalid"} editing={editing} onEditing={onEditing} />
       )}
     </li>
+  );
+}
+
+/** Not declared yet: when the person can still declare, and a way to reopen a closed window. */
+function NotSubmitted({ row, date }: { row: AdminCashRow; date: string }) {
+  const { run, pending } = useAction(reopenCash);
+  const [choosing, setChoosing] = useState(false);
+  const w = row.window;
+  const today = getBusinessDate();
+  const canReopen = date <= today && date >= addDays(today, -1) && !row.weekOff;
+  const when =
+    w.state === "NOT_YET" && w.opensAt
+      ? `Opens at ${formatClock(row.shift!.startMinute)}.`
+      : w.state === "OPEN"
+        ? `${w.reopenedUntil ? "Reopened: can" : "Can"} declare until ${formatTime(w.closesAt)}.`
+        : w.state === "CLOSED"
+          ? `Closed at ${formatTime(w.closesAt)}.`
+          : "";
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span className="font-medium text-destructive">Not submitted yet.</span>
+      {when && (
+        <span className="text-muted-foreground" data-testid={`cash-window-${row.username}`}>
+          {when}
+        </span>
+      )}
+      {canReopen && (w.state === "CLOSED" || w.reopenedUntil) &&
+        (choosing ? (
+          <span className="flex flex-wrap items-center gap-1" role="group" aria-label={`Reopen for ${row.fullName}`}>
+            <span className="text-xs text-muted-foreground">Let them declare for</span>
+            {[30, 60, 120, 240].map((m) => (
+              <Button
+                key={m}
+                size="sm"
+                variant="outline"
+                disabled={pending}
+                data-testid={`reopen-${m}-${row.username}`}
+                onClick={async () => {
+                  if (await run({ userId: row.userId, businessDate: date, minutes: m })) setChoosing(false);
+                }}
+              >
+                {m < 60 ? `${m} min` : `${m / 60} h`}
+              </Button>
+            ))}
+            <Button size="sm" variant="ghost" onClick={() => setChoosing(false)} aria-label="Cancel">
+              <X />
+            </Button>
+          </span>
+        ) : (
+          <Button size="sm" variant="outline" onClick={() => setChoosing(true)} data-testid={`reopen-${row.username}`}>
+            <Undo2 /> {w.reopenedUntil ? "Extend" : "Reopen"}
+          </Button>
+        ))}
+    </span>
   );
 }
 

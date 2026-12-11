@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { StaffMember } from "@/lib/allocation";
 import { addDays, formatDateLong } from "@/lib/dates";
-import { type RosterEntry, SHIFTS, WEEK_OFF } from "@/lib/shifts";
+import { colorOf, type RosterEntry, shiftHours, WEEK_OFF, type WorkShift } from "@/lib/shifts";
 
 type Props = {
   today: string;
@@ -18,6 +18,8 @@ type Props = {
   minDate: string;
   maxDate: string;
   teams: { id: string; name: string }[];
+  /** Shifts in use, plus archived ones already on this day. */
+  shifts: WorkShift[];
   staff: StaffMember[];
   initialTeams: Record<string, string[]>;
   initialShifts: Record<string, RosterEntry>;
@@ -26,7 +28,7 @@ type Props = {
 type Filter = "all" | "unset" | string;
 
 /** One row per person: tap a team and a shift. Each tap saves on its own. */
-export function RosterBoard({ today, date, minDate, maxDate, teams, staff, initialTeams, initialShifts }: Props) {
+export function RosterBoard({ today, date, minDate, maxDate, teams, shifts, staff, initialTeams, initialShifts }: Props) {
   const router = useRouter();
   const [teamOf, setTeamOf] = useState<Record<string, string[]>>(initialTeams);
   const [shiftOf, setShiftOf] = useState<Record<string, RosterEntry | undefined>>(initialShifts);
@@ -177,7 +179,7 @@ export function RosterBoard({ today, date, minDate, maxDate, teams, staff, initi
           { key: "all", label: `Everyone · ${staff.length}` },
           ...teams.map((t) => {
             const people = staff.filter((p) => (teamOf[p.id] ?? []).includes(t.id));
-            const by = SHIFTS.map((s) => `${s.short} ${people.filter((p) => shiftOf[p.id] === s.id).length}`).join(" · ");
+            const by = shifts.map((s) => `${s.shortName} ${people.filter((p) => shiftOf[p.id] === s.id).length}`).join(" · ");
             return { key: t.id, label: `${t.name} · ${people.length} (${by})` };
           }),
           { key: WEEK_OFF, label: `Week off · ${staff.filter(off).length}` },
@@ -236,20 +238,26 @@ export function RosterBoard({ today, date, minDate, maxDate, teams, staff, initi
                   );
                 })}
               </div>
-              <div role="radiogroup" aria-label={`${p.fullName} shift`} className="flex gap-1">
-                {SHIFTS.map((s) => {
+              <div role="radiogroup" aria-label={`${p.fullName} shift`} className="flex flex-wrap gap-1">
+                {shifts.map((s) => {
                   const on = shiftOf[p.id] === s.id;
+                  // An archived shift is shown only for the people already on it.
+                  if (!s.isActive && !on) return null;
                   return (
                     <button
                       key={s.id}
                       type="button"
                       role="radio"
                       aria-checked={on}
-                      title={s.hours}
+                      title={`${s.name}: ${shiftHours(s)}${s.isActive ? "" : " (archived)"}`}
                       onClick={() => tapShift(p, s.id)}
-                      className={cn("h-9 rounded-lg border px-3 text-sm", on ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}
+                      className={cn(
+                        "flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm",
+                        on ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
+                      )}
                     >
-                      {s.label}
+                      <span className={cn("size-2 shrink-0 rounded-full", colorOf(s.color).dot)} aria-hidden />
+                      {s.name}
                     </button>
                   );
                 })}

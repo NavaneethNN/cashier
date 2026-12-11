@@ -4,7 +4,7 @@ import { CASH_STATUS_LABEL, COINS, NOTES, noteLabel, reconcile } from "./cash";
 import type { AdminCashRow } from "./data/cash";
 import { formatDate, formatDateTime } from "./dates";
 import { BORDER, FONT, headerRow, styleDataRow, titleBlock } from "./excel";
-import { shiftInfo } from "./shifts";
+
 
 const MONEY = "#,##,##0.00;[Red]-#,##,##0.00";
 /** Paise → rupees for a cell (display only; all maths was done in integer paise). */
@@ -59,7 +59,7 @@ export async function buildCashWorkbook(date: string, rows: AdminCashRow[]): Pro
       i + 1,
       r.fullName,
       r.username,
-      r.shift ? shiftInfo(r.shift).label : "—",
+      r.shift ? r.shift.name : r.weekOff ? "Week off" : "—",
       d ? CASH_STATUS_LABEL[d.status] : "NOT SUBMITTED",
       rs(d?.cash),
       rs(d?.card),

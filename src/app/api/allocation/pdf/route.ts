@@ -3,7 +3,8 @@ import { countersBySection, teamSections } from "@/lib/allocation";
 import { renderAllocationPdf } from "@/lib/allocation-pdf";
 import { canEditSheet, getSession } from "@/lib/auth/dal";
 import { canAllocate } from "@/lib/auth/token";
-import { getAllocation, getPeople, getShifts } from "@/lib/data/allocation";
+import { getAllocation, getPeople } from "@/lib/data/allocation";
+import { getRosterShifts } from "@/lib/data/shifts";
 import { getSections } from "@/lib/data/sections";
 import { formatDate, isIsoDate } from "@/lib/dates";
 
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
   const team = teams.find((t) => t.section.slug === request.nextUrl.searchParams.get("team")) ?? teams[0];
   if (!team) return new Response("No team", { status: 404 });
   if (!(await canEditSheet(session, team.section.id, date))) return new Response("Forbidden", { status: 403 });
-  const [allocation, shifts] = await Promise.all([getAllocation(date, team.section.id), getShifts(date)]);
+  const [allocation, shifts] = await Promise.all([getAllocation(date, team.section.id), getRosterShifts(date)]);
   if (!allocation) return new Response("No allocation for this date", { status: 404 });
 
   const ids = new Set<string>();

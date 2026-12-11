@@ -9,6 +9,8 @@ import { requireAllocator, sessionHome } from "@/lib/auth/dal";
 import { rowScopeFor, teamSections } from "@/lib/allocation";
 import { getActiveStaff, getDayAllocations, getRecentAllocations, getShifts, getStaffTeams } from "@/lib/data/allocation";
 import { getSections } from "@/lib/data/sections";
+import { getRosterShifts } from "@/lib/data/shifts";
+import { shiftHours } from "@/lib/shifts";
 import { addDays, formatDate, getBusinessDate, isIsoDate } from "@/lib/dates";
 import { Board } from "./board";
 
@@ -33,7 +35,15 @@ async function Allocation({ searchParams }: Pick<PageProps<"/allocation">, "sear
   const asked = typeof raw === "string" && isIsoDate(raw) ? raw : today;
   const date = asked < addDays(today, -PAST_DAYS) || asked > addDays(today, FUTURE_DAYS) ? today : asked;
 
-  const [allSections, teams, day, staff, shifts] = await Promise.all([getSections(), getStaffTeams(date), getDayAllocations(date), getActiveStaff(), getShifts(date)]);
+  const [allSections, teams, day, staff, shifts, rosterShifts] = await Promise.all([
+    getSections(),
+    getStaffTeams(date),
+    getDayAllocations(date),
+    getActiveStaff(),
+    getShifts(date),
+    getRosterShifts(date),
+  ]);
+  const shiftNames = Object.fromEntries(Object.entries(rosterShifts).map(([id, s]) => [id, { name: s.name, short: s.shortName, hours: shiftHours(s) }]));
   const sections = allSections.filter((s) => s.isActive).map(({ id, slug, name }) => ({ id, slug, name }));
   // The admin sees every team's sheet; a TL only their own team(s).
   const mine = session.role === "ADMIN" ? null : new Set(teams.get(session.userId) ?? []);
@@ -113,6 +123,7 @@ async function Allocation({ searchParams }: Pick<PageProps<"/allocation">, "sear
         members={members}
         shared={shared}
         shifts={shifts}
+        shiftNames={shiftNames}
         sections={sections}
         rowScope={rowScopeFor(session.role, shifts[session.userId])}
       />

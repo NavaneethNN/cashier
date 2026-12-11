@@ -1,10 +1,13 @@
 import "server-only";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
 import { db } from "@/db";
-import { cashDeclarationDenominations, cashDeclarations, cashReconciliations, cashRequests, users } from "@/db/schema";
+import { cashDeclarationDenominations, cashDeclarations, cashReconciliations, cashReopenings, cashRequests, users } from "@/db/schema";
 import { type CashStatus, fullCounts } from "@/lib/cash";
-import { type Shift, WEEK_OFF } from "@/lib/shifts";
+import { addDays, getBusinessDate } from "@/lib/dates";
+import { type CashWindow, cashWindow } from "@/lib/cash-window";
+import { WEEK_OFF, type WorkShift } from "@/lib/shifts";
 import { getRoster } from "./allocation";
+import { getMyShift, getShiftMap } from "./shifts";
 
 export type Figures = { counts: Record<number, number>; card: number };
 export type EditChanges = { before: Figures; after: Figures };
@@ -138,7 +141,9 @@ export type AdminCashRow = {
   fullName: string;
   username: string;
   /** Roster shift that day; null when not on the roster (declared anyway). */
-  shift: Shift | null;
+  shift: WorkShift | null;
+  /** When this person can declare (for someone who has not yet). */
+  window: CashWindow;
   /** On week off that day (listed only if they declared before the roster changed). */
   weekOff: boolean;
   declaration: DeclarationView | null;
@@ -150,13 +155,15 @@ export type AdminCashRow = {
  * roster shift, i.e. not on week off), plus anyone else who declared.
  */
 export async function getDayCash(businessDate: string): Promise<AdminCashRow[]> {
-  const [roster, declarations, recons] = await Promise.all([
+  const [roster, shiftMap, declarations, recons, reopenings] = await Promise.all([
     getRoster(businessDate),
+    getShiftMap(),
     load(eq(cashDeclarations.businessDate, businessDate)),
     db.select().from(cashReconciliations).where(eq(cashReconciliations.businessDate, businessDate)),
+    db.select().from(cashReopenings).where(eq(cashReopenings.businessDate, businessDate)),
   ]);
-  const shifts = Object.fromEntries(Object.entries(roster).filter((e): e is [string, Shift] => e[1] !== WEEK_OFF));
-  const ids = [...new Set([...Object.keys(shifts), ...declarations.map((d) => d.userId), ...recons.map((r) => r.userId)])];
+  const shifts = new Map(Object.entries(roster).flatMap(([userId, id]) => (shiftMap.has(id) ? [[userId, shiftMap.get(id)!] as const] : [])));
+  const ids = [...new Set([...shifts.keys(), ...declarations.map((d) => d.userId), ...recons.map((r) => r.userId)])];
   if (ids.length === 0) return [];
   const people = await db
     .select({ id: users.id, fullName: users.fullName, username: users.username, role: users.role })
@@ -170,8 +177,13 @@ export async function getDayCash(businessDate: string): Promise<AdminCashRow[]> 
         userId: p.id,
         fullName: p.fullName,
         username: p.username,
-        shift: shifts[p.id] ?? null,
+        shift: shifts.get(p.id) ?? null,
         weekOff: roster[p.id] === WEEK_OFF,
+        window: cashWindow(
+          businessDate,
+          roster[p.id] === WEEK_OFF ? WEEK_OFF : (shifts.get(p.id) ?? null),
+          reopenings.find((x) => x.userId === p.id)?.until ?? null,
+        ),
         declaration: declarations.find((d) => d.userId === p.id) ?? null,
         recon: r ? reconOf(r) : null,
       };
@@ -179,11 +191,63 @@ export async function getDayCash(businessDate: string): Promise<AdminCashRow[]> 
     .sort((a, b) => a.fullName.localeCompare(b.fullName));
 }
 
-/** Today's declaration status for the staff home card (null: not submitted). */
-export async function getCashStatus(userId: string, businessDate: string): Promise<CashStatus | null> {
-  const [row] = await db
-    .select({ status: cashDeclarations.status })
+/* ------------------------------------------------------------------ */
+/* When staff can declare                                              */
+/* ------------------------------------------------------------------ */
+
+export type { CashWindow };
+
+async function windowOf(userId: string, businessDate: string, now: Date): Promise<CashWindow> {
+  const [entry, [reopening]] = await Promise.all([
+    getMyShift(userId, businessDate),
+    db
+      .select({ until: cashReopenings.until })
+      .from(cashReopenings)
+      .where(and(eq(cashReopenings.userId, userId), eq(cashReopenings.businessDate, businessDate))),
+  ]);
+  return cashWindow(businessDate, entry, reopening?.until ?? null, now);
+}
+
+/**
+ * The day someone declares for now: today; or yesterday while yesterday's
+ * window is still open past the day's cut-over (a late shift) and they have
+ * not declared it yet.
+ */
+export async function getCashDay(userId: string, now: Date = new Date()): Promise<CashWindow> {
+  const today = getBusinessDate(now);
+  const yesterday = addDays(today, -1);
+  const [late, todays, [declaredLate]] = await Promise.all([
+    windowOf(userId, yesterday, now),
+    windowOf(userId, today, now),
+    db
+      .select({ id: cashDeclarations.id })
+      .from(cashDeclarations)
+      .where(and(eq(cashDeclarations.userId, userId), eq(cashDeclarations.businessDate, yesterday))),
+  ]);
+  return late.state === "OPEN" && !declaredLate ? late : todays;
+}
+
+/**
+ * For the staff home card: the day they declare for now and its status, and
+ * any request from the admin waiting for them (on any day).
+ */
+export async function getCashHome(userId: string): Promise<{ day: CashWindow; status: CashStatus | null; waiting: CashStatus | null }> {
+  const day = await getCashDay(userId);
+  const rows = await db
+    .select({ businessDate: cashDeclarations.businessDate, status: cashDeclarations.status })
     .from(cashDeclarations)
-    .where(and(eq(cashDeclarations.userId, userId), eq(cashDeclarations.businessDate, businessDate)));
-  return row?.status ?? null;
+    .where(
+      and(
+        eq(cashDeclarations.userId, userId),
+        or(
+          eq(cashDeclarations.businessDate, day.businessDate),
+          inArray(cashDeclarations.status, ["EDIT_PENDING", "LOCK_PENDING"]),
+        ),
+      ),
+    );
+  return {
+    day,
+    status: rows.find((r) => r.businessDate === day.businessDate)?.status ?? null,
+    waiting: rows.find((r) => r.status === "EDIT_PENDING" || r.status === "LOCK_PENDING")?.status ?? null,
+  };
 }

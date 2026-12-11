@@ -4,12 +4,12 @@ import { and, eq, ne, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { atomic, db } from "@/db";
-import { auditLogs, sections, staffDayTeams, staffShifts, users } from "@/db/schema";
+import { auditLogs, sections, staffDayTeams, staffShifts, users, workShifts } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { teamSections } from "@/lib/allocation";
 import { assertAdmin } from "@/lib/auth/dal";
 import { addDays, getBusinessDate } from "@/lib/dates";
-import { type RosterEntry, SHIFT_IDS, WEEK_OFF } from "@/lib/shifts";
+import { WEEK_OFF } from "@/lib/shifts";
 import { isoDateSchema, uuidSchema } from "@/lib/validation";
 
 /*
@@ -49,8 +49,20 @@ async function staffRole(userId: string): Promise<"TL" | "ASSOCIATE"> {
   return person.role as "TL" | "ASSOCIATE";
 }
 
-const ENTRIES: [RosterEntry, ...RosterEntry[]] = [WEEK_OFF, ...SHIFT_IDS];
-const setShiftSchema = z.object({ businessDate: isoDateSchema, userId: uuidSchema, shift: z.enum(ENTRIES).nullable() });
+const setShiftSchema = z.object({ businessDate: isoDateSchema, userId: uuidSchema, shift: z.string().min(1).max(40).nullable() });
+
+/** A shift can be put on the roster while it is in use (Admin → Shifts); an archived one only stays where it already is. */
+async function checkShift(shift: string, businessDate: string, userId: string) {
+  if (shift === WEEK_OFF) return;
+  const [row] = await db.select({ name: workShifts.name, isActive: workShifts.isActive }).from(workShifts).where(eq(workShifts.id, shift));
+  if (!row) throw new UserError("This shift no longer exists. Reload the page.");
+  if (row.isActive) return;
+  const [current] = await db
+    .select({ shift: staffShifts.shift })
+    .from(staffShifts)
+    .where(and(eq(staffShifts.businessDate, businessDate), eq(staffShifts.userId, userId)));
+  if (current?.shift !== shift) throw new UserError(`The ${row.name} shift is archived. Bring it back in Admin → Shifts to use it.`);
+}
 
 /** Sets or clears one person's shift for a day, or marks them on week off (which also clears their team). */
 export async function setShift(input: z.input<typeof setShiftSchema>): Promise<ActionResult> {
@@ -61,6 +73,7 @@ export async function setShift(input: z.input<typeof setShiftSchema>): Promise<A
     const { businessDate, userId, shift } = parsed.data;
     checkDate(businessDate);
     await staffRole(userId);
+    if (shift !== null) await checkShift(shift, businessDate, userId);
     await atomic([
       shift === null
         ? db.delete(staffShifts).where(and(eq(staffShifts.businessDate, businessDate), eq(staffShifts.userId, userId)))
@@ -157,6 +170,8 @@ export async function copyRoster(input: z.input<typeof copySchema>): Promise<Act
         INSERT INTO ${staffShifts} (business_date, user_id, shift, updated_by)
         SELECT ${businessDate}::date, s.user_id, s.shift, ${session.userId}::uuid
         FROM ${staffShifts} s JOIN src ON src.user_id = s.user_id AND s.business_date = src.day
+        -- An archived shift is not copied: the person shows as "Not set".
+        WHERE EXISTS (SELECT 1 FROM ${workShifts} w WHERE w.id = s.shift AND w.is_active)
         ON CONFLICT DO NOTHING
         RETURNING user_id
       )

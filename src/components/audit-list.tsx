@@ -38,6 +38,12 @@ const LABELS: Record<string, string> = {
   CASH_LOCK_REQUESTED: "Cash lock sent",
   CASH_REQUEST_CANCELLED: "Cash request withdrawn",
   CASH_LOCKED: "Cash locked",
+  CASH_REOPENED: "Cash reopened",
+  SHIFT_CREATED: "Shift added",
+  SHIFT_UPDATED: "Shift edited",
+  SHIFT_ARCHIVED: "Shift archived",
+  SHIFT_RESTORED: "Shift restored",
+  SHIFT_DELETED: "Shift deleted",
 }
 
 const rupees = (paise: unknown) =>
@@ -106,6 +112,16 @@ function summarize(row: AuditRow): string {
     case "CASH_LOCK_REQUESTED":
     case "CASH_LOCKED":
       return `${n.staff} · ${day(n.businessDate)} · ${n.summary}`
+    case "CASH_REOPENED":
+      return `${n.staff} · ${day(n.businessDate)} · open for ${n.for}`
+    case "SHIFT_CREATED":
+    case "SHIFT_ARCHIVED":
+    case "SHIFT_RESTORED":
+      return `${n.name} · ${n.hours}`
+    case "SHIFT_DELETED":
+      return `${o.name} · ${o.hours}`
+    case "SHIFT_UPDATED":
+      return o.summary === n.summary ? `${n.name}` : `${o.summary} → ${n.summary}`
     case "CASH_REQUEST_CANCELLED":
       return `${n.staff} · ${day(n.businessDate)} · ${n.kind === "EDIT" ? "correction" : "lock"} request withdrawn`
     default:

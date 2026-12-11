@@ -31,12 +31,13 @@ const hourFormatter = new Intl.DateTimeFormat("en-GB", {
 });
 
 /**
- * The shift a person's count belongs to: their roster shift (Morning or Evening);
- * otherwise (Mid shift, or not on the roster) by the time of day: before 6 PM the
- * morning closing, from 6 PM through the night the evening closing.
+ * The closing a person's count belongs to: their roster shift's (a shift that
+ * works as Morning or Evening); otherwise (a Mid-type shift, or not on the
+ * roster) by the time of day: before 6 PM the morning closing, from 6 PM
+ * through the night the evening closing.
  */
-export function defaultCountShift(rosterShift: string | null | undefined, now: Date = new Date()): CountShift {
-  if (rosterShift === "MORNING" || rosterShift === "EVENING") return rosterShift;
+export function defaultCountShift(worksAs: string | null | undefined, now: Date = new Date()): CountShift {
+  if (worksAs === "MORNING" || worksAs === "EVENING") return worksAs;
   const hour = Number(hourFormatter.format(now));
   // The business day runs past midnight: early hours belong to the evening shift.
   return hour >= EVENING_FROM_HOUR || hour < 6 ? "EVENING" : "MORNING";

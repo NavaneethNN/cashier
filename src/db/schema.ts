@@ -25,7 +25,11 @@ import {
 /** One admin; TLs allocate duties and count; associates count. */
 export const userRole = pgEnum("user_role", ["ADMIN", "TL", "ASSOCIATE"]);
 
-/** The day's roster entry, set by the admin (duty officer): Morning 9 AM–6 PM, Mid 12 PM–9 PM, Evening 5 PM–3 AM, or week off. */
+/**
+ * Which of the two stock closings a count belongs to (MORNING / EVENING; the
+ * other values are no longer used, kept because Postgres cannot drop enum
+ * values). Work shifts are configured in `work_shifts`.
+ */
 export const shift = pgEnum("shift", ["MORNING", "MID", "EVENING", "WEEK_OFF"]);
 
 export const countStage = pgEnum("count_stage", ["OPENING", "CLOSING"]);
@@ -315,7 +319,44 @@ export const staffDayTeams = pgTable(
   ],
 );
 
-/** Each person's shift on a day, set by the admin (duty officer). */
+/**
+ * The work shifts the admin configures (Admin → Shifts): name, hours, what
+ * the shift works as (Morning / Mid / Evening: decides the stock closing and
+ * the duty slots), and when staff on it stop being able to enter cash and
+ * stock. A shift used on a roster is archived, never deleted.
+ */
+export const workShifts = pgTable(
+  "work_shifts",
+  {
+    /** MORNING / MID / EVENING for the first three; a generated id for the rest. */
+    id: text("id").primaryKey(),
+    name: varchar("name", { length: 40 }).notNull(),
+    /** Tag on the allocation board, e.g. "M". */
+    shortName: varchar("short_name", { length: 6 }).notNull(),
+    /** Minutes after midnight (IST). An end at or before the start is the next day. */
+    startMinute: integer("start_minute").notNull(),
+    endMinute: integer("end_minute").notNull(),
+    worksAs: text("works_as").notNull(),
+    color: text("color").notNull().default("sky"),
+    isActive: boolean("is_active").notNull().default(true),
+    /** Cash declaration closes this long after the shift ends; null: open until the business day ends. */
+    cashCloseMinutes: integer("cash_close_minutes"),
+    /** Stock counts, receipts and rejections close this long after the shift ends; null: no limit. */
+    stockCloseMinutes: integer("stock_close_minutes"),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("work_shifts_name_unique").on(sql`lower(${t.name})`),
+    check("work_shifts_minutes_check", sql`${t.startMinute} BETWEEN 0 AND 1439 AND ${t.endMinute} BETWEEN 0 AND 1439 AND ${t.startMinute} <> ${t.endMinute}`),
+    check("work_shifts_works_as_check", sql`${t.worksAs} IN ('MORNING', 'MID', 'EVENING')`),
+    check(
+      "work_shifts_close_check",
+      sql`(${t.cashCloseMinutes} IS NULL OR ${t.cashCloseMinutes} BETWEEN 0 AND 1440) AND (${t.stockCloseMinutes} IS NULL OR ${t.stockCloseMinutes} BETWEEN 0 AND 1440)`,
+    ),
+  ],
+);
+
+/** Each person's shift on a day, set by the admin (duty officer): a `work_shifts` id, or WEEK_OFF. */
 export const staffShifts = pgTable(
   "staff_shifts",
   {
@@ -323,11 +364,11 @@ export const staffShifts = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    shift: shift("shift").notNull(),
+    shift: text("shift").notNull(),
     updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
     ...timestamps,
   },
-  (t) => [primaryKey({ columns: [t.businessDate, t.userId] })],
+  (t) => [primaryKey({ columns: [t.businessDate, t.userId] }), index("staff_shifts_shift_idx").on(t.shift)],
 );
 
 /**
@@ -542,6 +583,24 @@ export const cashRequests = pgTable(
     check("cash_requests_kind_check", sql`${t.kind} IN ('EDIT', 'LOCK')`),
     check("cash_requests_status_check", sql`${t.status} IN ('PENDING', 'APPROVED', 'CANCELLED')`),
   ],
+);
+
+/**
+ * The admin lets someone declare cash after their shift's window closed
+ * (until `until`).
+ */
+export const cashReopenings = pgTable(
+  "cash_reopenings",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    businessDate: date("business_date", { mode: "string" }).notNull(),
+    until: timestamp("until", { withTimezone: true }).notNull(),
+    grantedBy: uuid("granted_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.businessDate] })],
 );
 
 /* ------------------------------------------------------------------ */

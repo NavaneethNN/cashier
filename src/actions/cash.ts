@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { atomic, db, type Tx, withTransaction } from "@/db";
-import { cashDeclarationDenominations, cashDeclarations, cashReconciliations, cashRequests, users } from "@/db/schema";
+import { cashDeclarationDenominations, cashDeclarations, cashReconciliations, cashReopenings, cashRequests, users } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { audit, auditStatement } from "@/lib/audit";
 import { assertAdmin, assertStaff } from "@/lib/auth/dal";
@@ -19,8 +19,10 @@ import {
   reconcile,
 } from "@/lib/cash";
 import { getRoster } from "@/lib/data/allocation";
-import { getBusinessDate, isIsoDate } from "@/lib/dates";
-import { WEEK_OFF } from "@/lib/shifts";
+import { getCashDay } from "@/lib/data/cash";
+import { getMyShift } from "@/lib/data/shifts";
+import { addDays, formatDate, formatTime, getBusinessDate, isIsoDate } from "@/lib/dates";
+import { formatClock, formatDuration, WEEK_OFF } from "@/lib/shifts";
 import { uuidSchema } from "@/lib/validation";
 
 const text = z.string().max(400);
@@ -110,11 +112,17 @@ const STALE = "This person's cash record changed since you opened the page. It h
 export async function submitCash(input: { businessDate: string; figures: unknown }): Promise<ActionResult> {
   return runAction(async () => {
     const session = await assertStaff();
-    if (input?.businessDate !== getBusinessDate())
+    const f = figuresFrom(input?.figures);
+    const day = await getCashDay(session.userId);
+    if (input?.businessDate !== day.businessDate)
       throw new UserError("The business date has changed since this page was opened. Please reload the page.");
-    const f = figuresFrom(input.figures);
-    if ((await getRoster(input.businessDate))[session.userId] === WEEK_OFF)
+    const shift = day.shift?.name ?? "";
+    if (day.state === "WEEK_OFF")
       throw new UserError("You are on week off today, so you cannot declare cash and card. Ask the admin to change your shift if you worked.");
+    if (day.state === "NOT_YET")
+      throw new UserError(`Cash declaration opens when your ${shift} shift starts, at ${formatClock(day.shift!.startMinute)}.`);
+    if (day.state === "CLOSED")
+      throw new UserError(`Cash declaration for your ${shift} shift closed at ${formatTime(day.closesAt)}. Ask the admin to reopen it.`);
     const id = randomUUID();
     await atomic([
       db.insert(cashDeclarations).values({
@@ -467,5 +475,65 @@ export async function cancelCashRequest(input: { requestId: string }): Promise<A
     });
     refresh();
     return { ok: true, message: "Request withdrawn." };
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Reopening a closed declaration window                               */
+/* ------------------------------------------------------------------ */
+
+const REOPEN_CHOICES = [30, 60, 120, 240] as const;
+const reopenSchema = z.object({
+  userId: uuidSchema,
+  businessDate: z.string(),
+  minutes: z
+    .number()
+    .int()
+    .refine((m) => (REOPEN_CHOICES as readonly number[]).includes(m)),
+});
+
+/**
+ * Lets someone who missed their shift's window declare for a while (from
+ * now). Only for today or yesterday, and only before they have declared.
+ * While a reopened yesterday is open and not declared, it is the day their
+ * cash page shows (see getCashDay).
+ */
+export async function reopenCash(input: unknown): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertAdmin();
+    const v = parsed(reopenSchema, input);
+    const today = getBusinessDate();
+    if (!isIsoDate(v.businessDate) || v.businessDate > today || v.businessDate < addDays(today, -1))
+      throw new UserError("Cash can be reopened for today or yesterday only.");
+    const [[person], [declared], entry] = await Promise.all([
+      db.select({ role: users.role, fullName: users.fullName }).from(users).where(eq(users.id, v.userId)),
+      db
+        .select({ id: cashDeclarations.id })
+        .from(cashDeclarations)
+        .where(and(eq(cashDeclarations.userId, v.userId), eq(cashDeclarations.businessDate, v.businessDate))),
+      getMyShift(v.userId, v.businessDate),
+    ]);
+    if (!person || person.role === "ADMIN") throw new UserError("Unknown staff member.");
+    if (declared) throw new UserError(`${person.fullName} has already declared for this day.`);
+    if (entry === WEEK_OFF) throw new UserError(`${person.fullName} is on week off that day. Change the roster first.`);
+    const until = new Date(Date.now() + v.minutes * 60_000);
+    await atomic([
+      db
+        .insert(cashReopenings)
+        .values({ userId: v.userId, businessDate: v.businessDate, until, grantedBy: session.userId })
+        .onConflictDoUpdate({
+          target: [cashReopenings.userId, cashReopenings.businessDate],
+          set: { until, grantedBy: session.userId, updatedAt: new Date() },
+        }),
+      auditStatement({
+        userId: session.userId,
+        action: "CASH_REOPENED",
+        entityType: "cash_declaration",
+        entityId: v.userId,
+        newValue: { staff: person.fullName, businessDate: v.businessDate, until: until.toISOString(), for: formatDuration(v.minutes) },
+      }),
+    ]);
+    refresh();
+    return { ok: true, message: `${person.fullName} can declare cash for ${formatDate(v.businessDate)} until ${formatTime(until)}.` };
   });
 }

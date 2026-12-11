@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { CalendarClock, ChevronRight, ClipboardCheck, ClipboardList, Info, FlaskConical, PackagePlus, Wallet } from "lucide-react";
 import { CashStatusBadge } from "@/components/cash";
-import { getCashStatus } from "@/lib/data/cash";
+import { getCashHome } from "@/lib/data/cash";
 import { Brand } from "@/components/brand";
 import { LogoutButton } from "@/components/logout-button";
 import { StatusBadge } from "@/components/status-badge";
@@ -12,11 +12,12 @@ import { countersBySection, dutiesOf } from "@/lib/allocation";
 import { getCountingSections, requireStaff } from "@/lib/auth/dal";
 import { DAY_STATUS_LABEL, dayStatus } from "@/lib/constants";
 import { COUNT_SHIFTS, type CountShift } from "@/lib/count-shift";
-import { getDayAllocations, getNames, getRoster, getTeamsOf } from "@/lib/data/allocation";
+import { getDayAllocations, getNames, getTeamsOf } from "@/lib/data/allocation";
+import { getMyShift } from "@/lib/data/shifts";
 import { getSections } from "@/lib/data/sections";
-import { shiftInfo, WEEK_OFF } from "@/lib/shifts";
+import { closesAt, formatClock, shiftHours, WEEK_OFF } from "@/lib/shifts";
 import { getEntrySummaries } from "@/lib/data/stock";
-import { addDays, formatDateLong, getBusinessDate } from "@/lib/dates";
+import { addDays, formatDate, formatDateLong, formatTime, getBusinessDate } from "@/lib/dates";
 import { ChangePinButton } from "./change-pin";
 
 export const metadata: Metadata = { title: "My duties" };
@@ -34,27 +35,30 @@ async function StaffHome() {
   const today = getBusinessDate();
   const tomorrow = addDays(today, 1);
   const isTL = session.role === "TL";
-  const [counting, sheets, entries, shifts, myTeams, sections, teamsTomorrow, sheetsTomorrow, cashStatus] = await Promise.all([
+  const [counting, sheets, entries, mine, myTeams, sections, teamsTomorrow, sheetsTomorrow, cash] = await Promise.all([
     getCountingSections(session.userId, today),
     getDayAllocations(today),
     getEntrySummaries(today, today),
-    getRoster(today),
+    getMyShift(session.userId, today),
     getTeamsOf(session.userId, today),
     getSections(),
     // A TL can allocate tomorrow as soon as the admin puts them in a team for it.
     isTL ? getTeamsOf(session.userId, tomorrow) : Promise.resolve([] as string[]),
     isTL ? getDayAllocations(tomorrow) : Promise.resolve([]),
-    getCashStatus(session.userId, today),
+    getCashHome(session.userId),
   ]);
-  const cashAction = cashStatus === "EDIT_PENDING" || cashStatus === "LOCK_PENDING";
+  const cashStatus = cash.status;
+  const cashAction = cash.waiting !== null;
+  const cashDay = cash.day;
+  const cashDayLabel = cashDay.businessDate === today ? "today's" : `${formatDate(cashDay.businessDate)}'s`;
   const sheetName = (id: string) => sections.find((s) => s.id === id)?.name ?? "";
   const many = sheets.length > 1;
   const duties = sheets.flatMap((a) => dutiesOf(a.data, session.userId, many ? sheetName(a.sheetId) : undefined));
   const teams = new Map<string, Set<string>>();
   for (const a of sheets) for (const [sid, ids] of countersBySection(a.data)) teams.set(sid, new Set([...(teams.get(sid) ?? []), ...ids]));
-  const mine = shifts[session.userId];
   const weekOff = mine === WEEK_OFF;
-  const shift = mine && mine !== WEEK_OFF ? shiftInfo(mine) : null;
+  const shift = mine && mine !== WEEK_OFF ? mine : null;
+  const stockCloses = shift ? closesAt(shift, today, "stock") : null;
   const allocationDays = [
     { date: today, label: "Today", teams: myTeams, done: sheets.filter((a) => myTeams.includes(a.sheetId)).length },
     { date: tomorrow, label: "Tomorrow", teams: teamsTomorrow, done: sheetsTomorrow.filter((a) => teamsTomorrow.includes(a.sheetId)).length },
@@ -89,12 +93,17 @@ async function StaffHome() {
               <span className="font-medium">Week off today</span>
             ) : shift ? (
               <>
-                {shift.label} shift <span className="text-muted-foreground">· {shift.hours}</span>
+                {shift.name} shift <span className="text-muted-foreground">· {shiftHours(shift)}</span>
               </>
             ) : (
               <span className="text-muted-foreground">No shift set for today</span>
             )}
           </p>
+          {stockCloses && (
+            <p className="mt-1.5 text-xs text-muted-foreground" data-testid="stock-closes">
+              Stock entry for your shift closes at {formatTime(stockCloses)}.
+            </p>
+          )}
         </div>
 
         {allocationDays.map((d) => (
@@ -133,17 +142,23 @@ async function StaffHome() {
           <div className="min-w-0 flex-1">
             <p className="font-semibold">Cash & card</p>
             <p className="text-sm text-muted-foreground">
-              {cashStatus === "EDIT_PENDING"
+              {cash.waiting === "EDIT_PENDING"
                 ? "The admin corrected your cash: please check and approve."
-                : cashStatus === "LOCK_PENDING"
-                  ? "The admin is locking today's cash: please check and press OK."
+                : cash.waiting === "LOCK_PENDING"
+                  ? "The admin is locking your cash: please check and press OK."
                   : cashStatus
-                    ? "Today's cash is submitted. See your history."
-                    : weekOff
+                    ? cashDay.businessDate === today
+                      ? "Today's cash is submitted. See your history."
+                      : `Your cash for ${formatDate(cashDay.businessDate)} is submitted. See your history.`
+                    : cashDay.state === "WEEK_OFF"
                       ? "Week off today: no cash and card to declare. See your history."
-                      : "At the end of your shift, declare your cash and card."}
+                      : cashDay.state === "NOT_YET"
+                        ? `Opens when your shift starts, at ${formatClock(cashDay.shift!.startMinute)}.`
+                        : cashDay.state === "CLOSED"
+                          ? `Closed at ${formatTime(cashDay.closesAt)}. Ask the admin to reopen it if you have not declared.`
+                          : `Declare ${cashDayLabel} cash and card by ${formatTime(cashDay.closesAt)}.`}
             </p>
-            <CashStatusBadge status={cashStatus} className="mt-1.5" />
+            <CashStatusBadge status={cash.waiting ?? cashStatus} className="mt-1.5" />
           </div>
           <ChevronRight className="size-5 text-muted-foreground" />
         </Link>

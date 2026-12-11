@@ -1,7 +1,7 @@
 import "server-only";
 import { PDFDocument, type PDFFont, type PDFPage, rgb, StandardFonts } from "pdf-lib";
 import type { AllocationData, SectionRef } from "@/lib/allocation";
-import { type Shift, SHIFTS } from "@/lib/shifts";
+import { shiftHours, sortShifts, type WorkShift } from "@/lib/shifts";
 
 /*
  * The daily duty sheet, laid out like the hand-made original:
@@ -93,8 +93,8 @@ export async function renderAllocationPdf(opts: {
   names: Map<string, string>;
   /** TLs are marked "(TL)" on the Lounge line. */
   tls?: Set<string>;
-  /** Shifts of the people on the sheet, listed under the title. */
-  shifts?: Record<string, Shift>;
+  /** Shifts of the people on the sheet (as configured), listed under the title. */
+  shifts?: Record<string, WorkShift>;
 }): Promise<Uint8Array> {
   const { businessDate, data, sections, names, tls = new Set<string>(), shifts = {} } = opts;
   const doc = await PDFDocument.create();
@@ -116,10 +116,12 @@ export async function renderAllocationPdf(opts: {
   const onSheet = new Set<string>();
   for (const row of data.grid.rows) for (const ids of Object.values(row.cells)) for (const id of ids ?? []) onSheet.add(id);
   if (data.grid.sectionId) for (const id of data.teams[data.grid.sectionId] ?? []) onSheet.add(id);
-  const shiftLine = SHIFTS.map((sh) => {
-    const who = [...onSheet].filter((id) => shifts[id] === sh.id).map((id) => names.get(id)).filter(Boolean);
-    return who.length ? `${sh.label} (${sh.hours}): ${who.join(", ")}` : null;
-  })
+  const used = sortShifts([...new Map([...onSheet].flatMap((id) => (shifts[id] ? [[shifts[id].id, shifts[id]] as const] : []))).values()]);
+  const shiftLine = used
+    .map((sh) => {
+      const who = [...onSheet].filter((id) => shifts[id]?.id === sh.id).map((id) => names.get(id)).filter(Boolean);
+      return who.length ? `${sh.name} (${shiftHours(sh)}): ${who.join(", ")}` : null;
+    })
     .filter(Boolean)
     .join("   ·   ");
   if (shiftLine) y = centered(page, fonts.regular, shiftLine, 9, y - 2, GREY);

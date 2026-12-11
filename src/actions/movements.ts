@@ -11,6 +11,7 @@ import { isCountShift, SHIFT_LABEL, type CountShift } from "@/lib/count-shift";
 import { getSectionMovements } from "@/lib/data/movements";
 import { getCountableProducts } from "@/lib/data/products";
 import { getBusinessDate } from "@/lib/dates";
+import { assertStockOpen } from "@/lib/data/shifts";
 import { parseOptionalQuantity, sameQuantity, toDbQuantity } from "@/lib/quantity";
 
 export type MovementInput = {
@@ -35,6 +36,7 @@ export async function saveMovements(input: MovementInput): Promise<ActionResult>
     if (input.businessDate !== getBusinessDate())
       throw new UserError("The business date has changed since this page was opened. Please reload the page.");
     const { businessDate, shift } = input;
+    await assertStockOpen(session.userId, businessDate);
 
     const [products, existing, [entry]] = await Promise.all([
       getCountableProducts(section.id),

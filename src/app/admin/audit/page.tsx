@@ -26,6 +26,7 @@ const ENTITY_LABEL: Record<string, string> = {
   stock_movement: "Receipt & Rejection",
   allocation: "Duty allocation",
   shift: "Daily roster",
+  work_shift: "Shifts",
   cash_declaration: "Cash & card",
 };
 

@@ -3,7 +3,8 @@ import { and, asc, desc, eq, inArray, lt, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { dutyAllocations, staffDayTeams, staffShifts, users } from "@/db/schema";
 import type { AllocationData, StaffMember } from "@/lib/allocation";
-import { type RosterEntry, type Shift, WEEK_OFF } from "@/lib/shifts";
+import { type RosterEntry, type Shift } from "@/lib/shifts";
+import { getShiftMap } from "./shifts";
 
 export type StoredAllocation = {
   businessDate: string;
@@ -102,10 +103,18 @@ export async function getRoster(businessDate: string): Promise<Record<string, Ro
   return Object.fromEntries(rows.map((r) => [r.userId, r.shift]));
 }
 
-/** Everyone's working shift on a day (people on week off are left out). */
+/**
+ * What everyone's shift works as on a day (Morning / Mid / Evening), for duty
+ * allocation. People on week off are left out.
+ */
 export async function getShifts(businessDate: string): Promise<Record<string, Shift>> {
-  const roster = await getRoster(businessDate);
-  return Object.fromEntries(Object.entries(roster).filter((e): e is [string, Shift] => e[1] !== WEEK_OFF));
+  const [roster, shifts] = await Promise.all([getRoster(businessDate), getShiftMap()]);
+  return Object.fromEntries(
+    Object.entries(roster).flatMap(([userId, id]) => {
+      const s = shifts.get(id);
+      return s ? [[userId, s.worksAs] as const] : [];
+    }),
+  );
 }
 
 /** Names for a set of user ids (also inactive ones, for older allocations and PDFs). */

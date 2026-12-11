@@ -30,13 +30,31 @@ Excel exports and audit history.
 - **Daily roster (teams and shifts).** Teams change daily, so the admin, as
   duty officer, sets them per day in **Admin → Daily Roster**: one row per
   person, one tap for the team (**Lobby** / **Gold**) and one for the shift
-  (Morning 9 AM – 6 PM, Mid 12 PM – 9 PM, Evening 5 PM – 3 AM), or
+  (the shifts set up in **Admin → Shifts**), or
   **Week off**, which takes the person out of their team for that day (their
   home page says *Week off today*); each tap saves. **Copy previous day** fills
   everyone not yet set in one tap from each person's last working day (a week
   off is never copied), so only week offs and the people who move need a tap.
   Totals per team and shift (and *Week off*, *Not set*) filter the list. Associates work in one team a day; when there is no second
   TL, one TL can lead both (a *common TL*).
+- **Shifts (Admin → Shifts).** The admin sets up the shifts the roster
+  offers: name, a short tag for duty sheets, start and end time (an end at or
+  before the start is the next day), a colour and what the shift **works as**:
+  *Morning* (counts the morning closing, morning duty slots), *Evening*
+  (evening closing, evening slots) or *Mid* (closing by the time of day, any
+  slot; a Mid-type TL fills every slot). Each shift also sets when staff on it
+  stop being able to enter things:
+  - **Cash declaration closes** a chosen time after the shift ends (default
+    2 h; or at the end of the business day). It opens when the shift starts. A
+    late shift can still declare after the 4 AM cut-over while its window is
+    open. In **Admin → Cash & Card** the admin sees each person's window and
+    can **Reopen** it for 30 min – 4 h for someone who missed it.
+  - **Stock entry closes** (counts, receipts, rejections) a chosen time after
+    the shift ends, or never. The admin can still correct counts.
+  Shifts start as Morning 9 AM – 6 PM, Mid 12 PM – 9 PM and Evening
+  5 PM – 3 AM. A shift on any roster day can only be archived (it stays on
+  those days; the database refuses deleting it); an unused one can be deleted.
+  Changes apply to every day the shift is on, today included, and are audited.
 - **Daily duty sheets, one per team.** A TL only opens their own team's sheet
   (a common TL gets Lobby / Gold tabs; the admin sees both). As soon as the
   admin puts a TL in a team for tomorrow, their home page shows a
@@ -244,7 +262,8 @@ src/
   lib/excel.ts             ExcelJS workbook builder
   lib/allocation.ts        duty sheet document: teams, standard show table, zones, validation
   lib/auto-allocation.ts   rule-based auto allocation and the rule check (pure, client-safe)
-  lib/shifts.ts            Morning / Mid / Evening shifts
+  lib/shifts.ts            shift types (Morning / Mid / Evening), shift hours and close times (pure)
+  lib/cash-window.ts       when someone can declare cash (pure)
   lib/allocation-pdf.ts    pdf-lib duty sheet
   actions/                 server actions (auth, stock, admin-stock, products, settings,
                            staff, roster, allocation)
@@ -267,8 +286,10 @@ tests/                     unit tests
 `users`, `sections`, `products`, `section_products` (per-section
 `display_order`, unique per section/product), `stock_entries` (unique per
 section + business date), `stock_entry_items`, `audit_logs`, `count_drafts`
-(live counting), `staff_day_teams` (each person's team(s) per business date), `staff_shifts`
-(each person's shift or week off per business date), `duty_allocations` (one JSON
+(live counting), `staff_day_teams` (each person's team(s) per business date), `work_shifts`
+(the configured shifts), `staff_shifts` (each person's shift id or `WEEK_OFF`
+per business date; a trigger refuses unknown shifts and deleting a shift in
+use), `cash_reopenings` (admin let someone declare late), `duty_allocations` (one JSON
 document per business date and team) and `section_assignments` (who may count
 which section on which date, rebuilt from each team's sheet on every save so
 access checks are one indexed lookup),

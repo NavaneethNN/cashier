@@ -38,10 +38,16 @@ export const AUDIT_ACTIONS = [
   "CASH_LOCK_REQUESTED",
   "CASH_REQUEST_CANCELLED",
   "CASH_LOCKED",
+  "CASH_REOPENED",
+  "SHIFT_CREATED",
+  "SHIFT_UPDATED",
+  "SHIFT_ARCHIVED",
+  "SHIFT_RESTORED",
+  "SHIFT_DELETED",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
-export const AUDIT_ENTITIES = ["user", "product", "section", "section_products", "stock_entry", "stock_movement", "allocation", "shift", "cash_declaration"] as const;
+export const AUDIT_ENTITIES = ["user", "product", "section", "section_products", "stock_entry", "stock_movement", "allocation", "shift", "work_shift", "cash_declaration"] as const;
 export type AuditEntity = (typeof AUDIT_ENTITIES)[number];
 
 export type AuditEvent = {

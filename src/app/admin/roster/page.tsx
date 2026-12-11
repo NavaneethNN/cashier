@@ -6,6 +6,7 @@ import { teamSections } from "@/lib/allocation";
 import { requireAdmin } from "@/lib/auth/dal";
 import { getActiveStaff, getRoster, getStaffTeams } from "@/lib/data/allocation";
 import { getSections } from "@/lib/data/sections";
+import { getWorkShifts } from "@/lib/data/shifts";
 import { addDays, getBusinessDate, isIsoDate } from "@/lib/dates";
 import { RosterBoard } from "./roster-board";
 
@@ -19,7 +20,7 @@ export default function RosterPage({ searchParams }: PageProps<"/admin/roster">)
     <>
       <PageHeader
         title="Daily Roster"
-        description="Each day, tap a team and a shift for everyone (Morning 9 AM – 6 PM, Mid 12 PM – 9 PM, Evening 5 PM – 3 AM), or Week off. Copy the previous day and change only what differs. TLs then allocate duties for their team."
+        description="Each day, tap a team and a shift for everyone, or Week off. Copy the previous day and change only what differs. TLs then allocate duties for their team. Shifts and their hours are set in Admin → Shifts."
       />
       <Suspense fallback={<Skeleton className="h-96 rounded-2xl" />}>
         <Roster searchParams={searchParams} />
@@ -34,7 +35,8 @@ async function Roster({ searchParams }: Pick<PageProps<"/admin/roster">, "search
   const raw = (await searchParams).date;
   const asked = typeof raw === "string" && isIsoDate(raw) ? raw : addDays(today, 1);
   const date = asked < addDays(today, -PAST_DAYS) || asked > addDays(today, FUTURE_DAYS) ? addDays(today, 1) : asked;
-  const [staff, teams, shifts, sections] = await Promise.all([getActiveStaff(), getStaffTeams(date), getRoster(date), getSections()]);
+  const [staff, teams, shifts, sections, workShifts] = await Promise.all([getActiveStaff(), getStaffTeams(date), getRoster(date), getSections(), getWorkShifts()]);
+  const onDay = new Set(Object.values(shifts));
   return (
     <RosterBoard
       key={date}
@@ -43,6 +45,7 @@ async function Roster({ searchParams }: Pick<PageProps<"/admin/roster">, "search
       minDate={addDays(today, -PAST_DAYS)}
       maxDate={addDays(today, FUTURE_DAYS)}
       teams={teamSections(sections).map((t) => ({ id: t.section.id, name: t.section.name }))}
+      shifts={workShifts.filter((s) => s.isActive || onDay.has(s.id))}
       staff={staff}
       initialTeams={Object.fromEntries(teams)}
       initialShifts={shifts}

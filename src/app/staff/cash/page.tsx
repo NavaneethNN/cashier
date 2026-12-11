@@ -9,10 +9,9 @@ import { LogoutButton } from "@/components/logout-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireStaff } from "@/lib/auth/dal";
 import { formatRupees } from "@/lib/cash";
-import { getRoster } from "@/lib/data/allocation";
-import { getMyCash, type StaffCashDay } from "@/lib/data/cash";
-import { formatDate, formatDateLong, formatDateTime, getBusinessDate } from "@/lib/dates";
-import { WEEK_OFF } from "@/lib/shifts";
+import { getCashDay, getMyCash, type StaffCashDay } from "@/lib/data/cash";
+import { formatDate, formatDateLong, formatDateTime, formatTime, getBusinessDate } from "@/lib/dates";
+import { closeRule, formatClock, shiftHours } from "@/lib/shifts";
 import { CashForm } from "./cash-form";
 import { EditRequest, LockRequest } from "./requests";
 
@@ -48,42 +47,76 @@ export default function StaffCashPage() {
 async function StaffCash() {
   const session = await requireStaff();
   const today = getBusinessDate();
-  const [days, roster] = await Promise.all([getMyCash(session.userId), getRoster(today)]);
-  const todays = days.find((d) => d.businessDate === today) ?? null;
-  const history = days.filter((d) => d.businessDate !== today);
-  const waiting = todays !== null && todays.status !== "LOCKED";
-  const weekOff = roster[session.userId] === WEEK_OFF;
+  const [days, window] = await Promise.all([getMyCash(session.userId), getCashDay(session.userId)]);
+  const date = window.businessDate;
+  const current = days.find((d) => d.businessDate === date) ?? null;
+  // A request from the admin about another day (e.g. yesterday's, reconciled this morning) is answered here too.
+  const otherRequests = days.filter((d) => d.businessDate !== date && d.pending && (d.status === "EDIT_PENDING" || d.status === "LOCK_PENDING"));
+  const history = days.filter((d) => d.businessDate !== date && !otherRequests.includes(d));
+  const waiting = (current !== null && current.status !== "LOCKED") || otherRequests.length > 0;
+  const shift = window.shift;
+  const isToday = date === today;
 
   return (
     <>
-      {/* Pick up the admin's requests without a reload. */}
-      {waiting && <AutoRefresh seconds={15} />}
+      {/* Pick up the admin's requests, and the window opening or being reopened, without a reload. */}
+      {(waiting || (!current && window.state !== "WEEK_OFF")) && <AutoRefresh seconds={waiting ? 15 : 30} />}
       <section>
-        <p className="text-xs font-medium tracking-widest text-primary uppercase">Cash & card · {formatDateLong(today)}</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">Today&apos;s cash</h1>
-        {!todays && !weekOff && (
+        <p className="text-xs font-medium tracking-widest text-primary uppercase">Cash & card · {formatDateLong(date)}</p>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight">{isToday ? "Today's cash" : `Cash for ${formatDate(date)}`}</h1>
+        {shift && (
+          <p className="text-sm text-muted-foreground" data-testid="cash-shift">
+            {shift.name} shift · {shiftHours(shift)}
+            {!current && window.state === "OPEN" && (
+              <>
+                {" "}
+                · declare by <span className="font-medium text-foreground">{formatTime(window.closesAt)}</span>
+              </>
+            )}
+          </p>
+        )}
+        {!current && window.state === "OPEN" && (
           <p className="text-sm text-muted-foreground">At the end of your shift, count your notes and coins and enter your card total.</p>
         )}
       </section>
 
-      {!todays && weekOff ? (
-        <div className="flex items-start gap-3 rounded-2xl border border-dashed p-5" data-testid="cash-week-off">
-          <CalendarOff className="mt-0.5 size-6 shrink-0 text-muted-foreground" />
-          <div>
-            <p className="font-medium">You are on week off today.</p>
-            <p className="text-sm text-muted-foreground">
-              Staff on week off do not declare cash and card. If you worked today, ask the admin to set your shift on the Daily Roster.
-            </p>
-          </div>
+      {otherRequests.map((d) => (
+        <div key={d.id} className="space-y-2">
+          <p className="text-sm font-medium">For {formatDateLong(d.businessDate)}</p>
+          {d.status === "EDIT_PENDING" ? <EditRequest request={d.pending!} /> : <LockRequest request={d.pending!} />}
         </div>
-      ) : !todays ? (
-        <CashForm userId={session.userId} businessDate={today} />
-      ) : todays.status === "EDIT_PENDING" && todays.pending ? (
-        <EditRequest request={todays.pending} />
-      ) : todays.status === "LOCK_PENDING" && todays.pending ? (
-        <LockRequest request={todays.pending} />
+      ))}
+
+      {current ? (
+        current.status === "EDIT_PENDING" && current.pending ? (
+          <EditRequest request={current.pending} />
+        ) : current.status === "LOCK_PENDING" && current.pending ? (
+          <LockRequest request={current.pending} />
+        ) : (
+          <DayCard day={current} today={isToday} />
+        )
+      ) : window.state === "WEEK_OFF" ? (
+        <Notice icon={CalendarOff} testId="cash-week-off" title="You are on week off today.">
+          Staff on week off do not declare cash and card. If you worked today, ask the admin to set your shift on the Daily Roster.
+        </Notice>
+      ) : window.state === "NOT_YET" ? (
+        <Notice icon={Clock} testId="cash-not-yet" title={`Opens when your shift starts, at ${formatClock(shift!.startMinute)}.`}>
+          Declare your cash and card at the end of your {shift!.name} shift. This page opens the form by itself.
+        </Notice>
+      ) : window.state === "CLOSED" ? (
+        <Notice icon={Lock} testId="cash-closed" title={`Cash declaration closed at ${formatTime(window.closesAt)}.`}>
+          {shift ? `Your ${shift.name} shift's declaration closes ${closeRule(shift.cashCloseMinutes, "at the end of the business day")}. ` : ""}
+          If you have not declared, ask the admin to reopen it.
+        </Notice>
       ) : (
-        <DayCard day={todays} today />
+        <>
+          {window.reopenedUntil && (
+            <p className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm" data-testid="cash-reopened">
+              The admin reopened your declaration until <b>{formatTime(window.reopenedUntil)}</b>.
+            </p>
+          )}
+          <CashForm userId={session.userId} businessDate={date} />
+        </>
       )}
 
       <section className="space-y-2" data-testid="cash-history">
@@ -94,13 +127,25 @@ async function StaffCash() {
           <ul className="space-y-2">
             {history.map((d) => (
               <li key={d.id}>
-                <DayCard day={d} />
+                <DayCard day={d} today={d.businessDate === today} />
               </li>
             ))}
           </ul>
         )}
       </section>
     </>
+  );
+}
+
+function Notice({ icon: Icon, title, testId, children }: { icon: typeof Clock; title: string; testId: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-start gap-3 rounded-2xl border border-dashed p-5" data-testid={testId}>
+      <Icon className="mt-0.5 size-6 shrink-0 text-muted-foreground" />
+      <div>
+        <p className="font-medium">{title}</p>
+        <p className="text-sm text-muted-foreground">{children}</p>
+      </div>
+    </div>
   );
 }
 

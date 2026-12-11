@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createContext, use, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   DndContext,
@@ -96,8 +96,10 @@ type Props = {
   members: StaffMember[];
   /** Members also in the other team (common TLs). */
   shared: string[];
-  /** Everyone's shift for the day, set by the admin. */
+  /** What everyone's shift for the day works as (Morning / Mid / Evening), set by the admin. */
   shifts: Record<string, Shift>;
+  /** Everyone's shift as configured (name, tag, hours), for the tags. */
+  shiftNames: Record<string, ShiftName>;
   sections: SectionRef[];
   /** Slots this person may fill: a Morning TL up to the Special Show Interval, an Evening TL from the Special Show Finishing. */
   rowScope: RowScope;
@@ -145,6 +147,9 @@ function complete(data: AllocationData, sheet: Props["sheet"], sections: Section
   return { ...data, teams, posts: needed, grid: { ...data.grid, sectionId: sheet.id } };
 }
 
+export type ShiftName = { name: string; short: string; hours: string };
+const ShiftNames = createContext<Record<string, ShiftName>>({});
+
 export function Board(props: Props) {
   const { date, initial, previous, members, sections, sheet } = props;
   const [data, setData] = useState<AllocationData | null>(() => (initial ? complete(initial.data, sheet, sections) : null));
@@ -154,6 +159,7 @@ export function Board(props: Props) {
   const start = (next: AllocationData) => setData(keepRowsOutside(next, null, props.rowScope));
 
   return (
+    <ShiftNames value={props.shiftNames}>
     <main className="mx-auto w-full max-w-7xl flex-1 space-y-4 px-4 py-4 pb-40 lg:pb-10">
       <DateBar {...props} hasData={data !== null} />
       {data === null ? (
@@ -174,6 +180,7 @@ export function Board(props: Props) {
         <Editor {...props} data={data} setData={setData} autoOnStart={autoOnStart} />
       )}
     </main>
+    </ShiftNames>
   );
 }
 
@@ -628,13 +635,17 @@ function SaveStatus({ state, updatedBy }: { state: SaveState; updatedBy: string 
 /* People                                                            */
 /* ---------------------------------------------------------------- */
 
-/** M / Mid / E tag, or a warning when the admin has not set a shift. */
-function ShiftTag({ shift, inverted = false }: { shift: Shift | undefined; inverted?: boolean }) {
+/** The person's shift tag (e.g. M / Mid / E), or a warning when the admin has not set a shift. */
+function ShiftTag({ userId, shift, inverted = false }: { userId: string; shift: Shift | undefined; inverted?: boolean }) {
+  const named = use(ShiftNames)[userId];
   if (!shift) return <span className={cn("rounded px-1 text-[10px] font-bold", inverted ? "bg-white/25" : "bg-destructive/20 text-destructive")}>No shift</span>;
   const info = shiftInfo(shift);
   return (
-    <span title={`${info.label} shift, ${info.hours}`} className={cn("rounded px-1 text-[10px] font-bold", inverted ? "bg-white/25" : "bg-muted text-muted-foreground")}>
-      {info.short}
+    <span
+      title={named ? `${named.name} shift, ${named.hours} (works as ${info.label})` : `${info.label} shift`}
+      className={cn("rounded px-1 text-[10px] font-bold", inverted ? "bg-white/25" : "bg-muted text-muted-foreground")}
+    >
+      {named?.short ?? info.short}
     </span>
   );
 }
@@ -651,7 +662,7 @@ function Chip({ person, shift, lifted = false, onRemove }: { person?: StaffMembe
     >
       <span className="truncate">{person.fullName}</span>
       {person.role === "TL" && <span className="rounded bg-primary/12 px-1 text-[10px] font-bold text-primary">TL</span>}
-      {shift && <ShiftTag shift={shift} />}
+      {shift && <ShiftTag userId={person.id} shift={shift} />}
       {onRemove && (
         <button
           type="button"
@@ -756,7 +767,7 @@ function Pool({
                     {s.role === "TL" && (
                       <span className={cn("rounded px-1 text-[10px] font-bold", selected === s.id ? "bg-white/25" : "bg-primary/20 text-primary")}>TL</span>
                     )}
-                    <ShiftTag shift={shifts[s.id]} inverted={selected === s.id} />
+                    <ShiftTag userId={s.id} shift={shifts[s.id]} inverted={selected === s.id} />
                     {leave.has(s.id) && (
                       <span className={cn("rounded px-1 text-[10px] font-bold", selected === s.id ? "bg-white/25" : "bg-warning/20 text-warning")}>
                         Off
@@ -882,7 +893,7 @@ function RowShifts({ row, edit, onChange }: { row: GridRow; edit: boolean; onCha
     return (
       <span className="mt-1 flex flex-wrap gap-1">
         {SHIFTS.filter((s) => on.includes(s.id)).map((s) => (
-          <span key={s.id} title={s.hours} className="rounded bg-background/60 px-1.5 text-[10px] font-medium text-muted-foreground">
+          <span key={s.id} title={`${s.label}-type shifts: ${s.note}`} className="rounded bg-background/60 px-1.5 text-[10px] font-medium text-muted-foreground">
             {s.label}
           </span>
         ))}
@@ -899,7 +910,7 @@ function RowShifts({ row, edit, onChange }: { row: GridRow; edit: boolean; onCha
             type="button"
             role="checkbox"
             aria-checked={checked}
-            title={s.hours}
+            title={`${s.label}-type shifts: ${s.note}`}
             onClick={() => {
               const next = checked ? on.filter((x) => x !== s.id) : [...on, s.id];
               if (next.length) onChange(SHIFTS.map((x) => x.id).filter((x) => next.includes(x)));
@@ -1191,7 +1202,7 @@ function PickerDialog({
                   </span>
                   <span className="min-w-0 flex-1 truncate font-medium">{s.fullName}</span>
                   {s.role === "TL" && <span className="rounded bg-primary/12 px-1 text-[10px] font-bold text-primary">TL</span>}
-                  <ShiftTag shift={shifts[s.id]} />
+                  <ShiftTag userId={s.id} shift={shifts[s.id]} />
                   {elsewhere > 0 && <span className="text-xs text-muted-foreground">{elsewhere} other</span>}
                 </button>
               </li>
@@ -1430,7 +1441,7 @@ function AutoForm({ date, data, previous, history, other, members, shared, shift
                   <span className="flex min-w-0 flex-1 items-center gap-1.5 truncate font-medium">
                     <span className="truncate">{s.fullName}</span>
                     {s.role === "TL" && <span className="rounded bg-primary/12 px-1 text-[10px] font-bold text-primary">TL</span>}
-                    <ShiftTag shift={shifts[s.id]} />
+                    <ShiftTag userId={s.id} shift={shifts[s.id]} />
                   </span>
                   <div role="radiogroup" aria-label={`${s.fullName} availability`} className="flex shrink-0 gap-1">
                     <button
@@ -1511,7 +1522,7 @@ function AutoForm({ date, data, previous, history, other, members, shared, shift
                 <span className="flex min-w-0 flex-1 items-center gap-1.5 truncate font-medium">
                   <span className="truncate">{s.fullName}</span>
                   {s.role === "TL" && <span className="rounded bg-primary/12 px-1 text-[10px] font-bold text-primary">TL</span>}
-                  <ShiftTag shift={shifts[s.id]} />
+                  <ShiftTag userId={s.id} shift={shifts[s.id]} />
                   {was && <span className="text-xs font-normal text-muted-foreground">yesterday: {was}</span>}
                 </span>
                 <div role="radiogroup" aria-label={`${s.fullName} area`} className="flex shrink-0 flex-wrap gap-1">
