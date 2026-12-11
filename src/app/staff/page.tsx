@@ -140,7 +140,7 @@ async function StaffHome() {
                   : cashStatus
                     ? "Today's cash is submitted. See your history."
                     : weekOff
-                      ? "Declare your cash and card if you worked today."
+                      ? "Week off today: no cash and card to declare. See your history."
                       : "At the end of your shift, declare your cash and card."}
             </p>
             <CashStatusBadge status={cashStatus} className="mt-1.5" />

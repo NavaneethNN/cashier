@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ChevronLeft, Clock, Lock } from "lucide-react";
+import { CalendarOff, ChevronLeft, Clock, Lock } from "lucide-react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { Brand } from "@/components/brand";
 import { Breakdown, CashStatusBadge, ResultTable } from "@/components/cash";
@@ -52,6 +52,7 @@ async function StaffCash() {
   const todays = days.find((d) => d.businessDate === today) ?? null;
   const history = days.filter((d) => d.businessDate !== today);
   const waiting = todays !== null && todays.status !== "LOCKED";
+  const weekOff = roster[session.userId] === WEEK_OFF;
 
   return (
     <>
@@ -60,16 +61,22 @@ async function StaffCash() {
       <section>
         <p className="text-xs font-medium tracking-widest text-primary uppercase">Cash & card · {formatDateLong(today)}</p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight">Today&apos;s cash</h1>
-        {!todays && (
-          <p className="text-sm text-muted-foreground">
-            {roster[session.userId] === WEEK_OFF
-              ? "You are on week off today. Only declare if you worked."
-              : "At the end of your shift, count your notes and coins and enter your card total."}
-          </p>
+        {!todays && !weekOff && (
+          <p className="text-sm text-muted-foreground">At the end of your shift, count your notes and coins and enter your card total.</p>
         )}
       </section>
 
-      {!todays ? (
+      {!todays && weekOff ? (
+        <div className="flex items-start gap-3 rounded-2xl border border-dashed p-5" data-testid="cash-week-off">
+          <CalendarOff className="mt-0.5 size-6 shrink-0 text-muted-foreground" />
+          <div>
+            <p className="font-medium">You are on week off today.</p>
+            <p className="text-sm text-muted-foreground">
+              Staff on week off do not declare cash and card. If you worked today, ask the admin to set your shift on the Daily Roster.
+            </p>
+          </div>
+        </div>
+      ) : !todays ? (
         <CashForm userId={session.userId} businessDate={today} />
       ) : todays.status === "EDIT_PENDING" && todays.pending ? (
         <EditRequest request={todays.pending} />

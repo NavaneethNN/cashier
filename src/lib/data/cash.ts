@@ -3,8 +3,8 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { cashDeclarationDenominations, cashDeclarations, cashReconciliations, cashRequests, users } from "@/db/schema";
 import { type CashStatus, fullCounts } from "@/lib/cash";
-import type { Shift } from "@/lib/shifts";
-import { getShifts } from "./allocation";
+import { type Shift, WEEK_OFF } from "@/lib/shifts";
+import { getRoster } from "./allocation";
 
 export type Figures = { counts: Record<number, number>; card: number };
 export type EditChanges = { before: Figures; after: Figures };
@@ -139,6 +139,8 @@ export type AdminCashRow = {
   username: string;
   /** Roster shift that day; null when not on the roster (declared anyway). */
   shift: Shift | null;
+  /** On week off that day (listed only if they declared before the roster changed). */
+  weekOff: boolean;
   declaration: DeclarationView | null;
   recon: ReconView | null;
 };
@@ -148,11 +150,12 @@ export type AdminCashRow = {
  * roster shift, i.e. not on week off), plus anyone else who declared.
  */
 export async function getDayCash(businessDate: string): Promise<AdminCashRow[]> {
-  const [shifts, declarations, recons] = await Promise.all([
-    getShifts(businessDate),
+  const [roster, declarations, recons] = await Promise.all([
+    getRoster(businessDate),
     load(eq(cashDeclarations.businessDate, businessDate)),
     db.select().from(cashReconciliations).where(eq(cashReconciliations.businessDate, businessDate)),
   ]);
+  const shifts = Object.fromEntries(Object.entries(roster).filter((e): e is [string, Shift] => e[1] !== WEEK_OFF));
   const ids = [...new Set([...Object.keys(shifts), ...declarations.map((d) => d.userId), ...recons.map((r) => r.userId)])];
   if (ids.length === 0) return [];
   const people = await db
@@ -168,6 +171,7 @@ export async function getDayCash(businessDate: string): Promise<AdminCashRow[]> 
         fullName: p.fullName,
         username: p.username,
         shift: shifts[p.id] ?? null,
+        weekOff: roster[p.id] === WEEK_OFF,
         declaration: declarations.find((d) => d.userId === p.id) ?? null,
         recon: r ? reconOf(r) : null,
       };

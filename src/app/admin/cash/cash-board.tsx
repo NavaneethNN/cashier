@@ -239,7 +239,7 @@ export function CashBoard({ date, rows }: { date: string; rows: AdminCashRow[] }
 }
 
 /** Vista figures can be typed until a request is sent (and never once locked). */
-const vistaEditable = (r: AdminCashRow) => !r.declaration || r.declaration.status === "SUBMITTED";
+const vistaEditable = (r: AdminCashRow) => (!r.declaration && !r.weekOff) || r.declaration?.status === "SUBMITTED";
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
@@ -327,7 +327,7 @@ function Person({
           <p className="truncate font-medium">{row.fullName}</p>
           <p className="text-xs text-muted-foreground">
             {row.username}
-            {row.shift ? ` · ${shiftInfo(row.shift).label}` : " · not on the roster"}
+            {row.shift ? ` · ${shiftInfo(row.shift).label}` : row.weekOff ? " · Week off" : " · not on the roster"}
           </p>
           <CashStatusBadge status={d?.status ?? null} className="mt-1" />
         </div>

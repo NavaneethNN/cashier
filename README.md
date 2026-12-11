@@ -109,7 +109,8 @@ Excel exports and audit history.
   met, including anyone whose availability is not marked or who is available
   but not placed.
 - **Cash & card declaration.** At the end of the shift everyone on duty (a
-  roster shift that is not a week off) opens **Cash & card** from `/staff` and
+  roster shift that is not a week off; staff on week off cannot declare — the
+  server refuses it — and are not listed for the admin) opens **Cash & card** from `/staff` and
   enters their notes (₹500, 200, 100, 50, 20, 10 — `₹500 × 3 = ₹1,500`, updated
   as they type), the coins amount and one card total (slips can be added with
   `+`, e.g. `1200+350`). Cash, card and grand totals stay on screen; on phones

@@ -18,7 +18,9 @@ import {
   parseOptionalAmount,
   reconcile,
 } from "@/lib/cash";
+import { getRoster } from "@/lib/data/allocation";
 import { getBusinessDate, isIsoDate } from "@/lib/dates";
+import { WEEK_OFF } from "@/lib/shifts";
 import { uuidSchema } from "@/lib/validation";
 
 const text = z.string().max(400);
@@ -111,6 +113,8 @@ export async function submitCash(input: { businessDate: string; figures: unknown
     if (input?.businessDate !== getBusinessDate())
       throw new UserError("The business date has changed since this page was opened. Please reload the page.");
     const f = figuresFrom(input.figures);
+    if ((await getRoster(input.businessDate))[session.userId] === WEEK_OFF)
+      throw new UserError("You are on week off today, so you cannot declare cash and card. Ask the admin to change your shift if you worked.");
     const id = randomUUID();
     await atomic([
       db.insert(cashDeclarations).values({
@@ -258,6 +262,7 @@ export async function saveVistaFigures(input: unknown): Promise<ActionResult<{ c
         ...(cash.ok ? {} : { vistaCash: cash.error }),
         ...(card.ok ? {} : { vistaCard: card.error }),
       });
+    const weekOff = (await getRoster(v.businessDate))[v.userId] === WEEK_OFF;
     const saved = await withTransaction(async (tx) => {
       const [person] = await tx.select({ role: users.role, fullName: users.fullName }).from(users).where(eq(users.id, v.userId));
       if (!person || person.role === "ADMIN") throw new UserError("Unknown staff member.");
@@ -266,6 +271,8 @@ export async function saveVistaFigures(input: unknown): Promise<ActionResult<{ c
         .from(cashDeclarations)
         .where(and(eq(cashDeclarations.userId, v.userId), eq(cashDeclarations.businessDate, v.businessDate)))
         .for("update");
+      // Week off: no declaration is possible, so no Vista figures either (a record made before the roster changed can still be finished).
+      if (!d && weekOff) throw new UserError("This person is on week off that day and does not declare cash and card.");
       if (d && d.status !== "SUBMITTED")
         throw new UserError(
           d.status === "LOCKED"
