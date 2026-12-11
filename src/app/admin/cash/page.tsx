@@ -1,0 +1,64 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Suspense } from "react";
+import { Download } from "lucide-react";
+import { DateInput, FilterForm } from "@/components/filters";
+import { PageHeader } from "@/components/page-header";
+import { buttonVariants } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { requireAdmin } from "@/lib/auth/dal";
+import { getDayCash } from "@/lib/data/cash";
+import { formatDateLong, getBusinessDate } from "@/lib/dates";
+import { parseDate, toQuery } from "@/lib/search-params";
+import { CashBoard } from "./cash-board";
+
+export const metadata: Metadata = { title: "Cash & card" };
+
+export default function AdminCashPage({ searchParams }: PageProps<"/admin/cash">) {
+  return (
+    <>
+      <PageHeader
+        title="Cash & card"
+        description="Each person on duty declares their cash and card. Enter their Vista figures, check the result, correct mistakes (the staff member approves) and lock (the staff member presses OK)."
+      />
+      <Suspense fallback={<Skeleton className="h-96 rounded-2xl" />}>
+        <Cash searchParams={searchParams} />
+      </Suspense>
+    </>
+  );
+}
+
+async function Cash({ searchParams }: Pick<PageProps<"/admin/cash">, "searchParams">) {
+  await requireAdmin();
+  const today = getBusinessDate();
+  const date = parseDate((await searchParams).date, today);
+  const future = date > today;
+  const rows = future ? [] : await getDayCash(date);
+  return (
+    <>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <FilterForm>
+          <DateInput name="date" label="Business date" value={date} />
+          {date !== today && (
+            <Link href="/admin/cash" className={buttonVariants({ variant: "ghost", size: "lg" })}>
+              Today
+            </Link>
+          )}
+        </FilterForm>
+        <a
+          href={`/api/admin/cash/export${toQuery({ date })}`}
+          className={buttonVariants({ size: "lg", variant: "outline" })}
+          data-testid="cash-export"
+        >
+          <Download /> Download Excel
+        </a>
+      </div>
+      <h2 className="text-lg font-semibold">{formatDateLong(date)}</h2>
+      {future ? (
+        <p className="rounded-2xl border border-dashed p-8 text-center text-muted-foreground">This date is in the future.</p>
+      ) : (
+        <CashBoard key={date} date={date} rows={rows} />
+      )}
+    </>
+  );
+}

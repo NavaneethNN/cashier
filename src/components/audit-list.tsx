@@ -30,7 +30,19 @@ const LABELS: Record<string, string> = {
   PIN_CHANGED: "PIN changed",
   ALLOCATION_UPDATED: "Duty allocation",
   SHIFTS_UPDATED: "Daily roster",
+  RECEIPTS_SAVED: "Receipt & Rejection",
+  CASH_SUBMITTED: "Cash submitted",
+  CASH_VISTA_SAVED: "Vista figures entered",
+  CASH_EDIT_REQUESTED: "Cash correction sent",
+  CASH_EDIT_APPROVED: "Cash correction approved",
+  CASH_LOCK_REQUESTED: "Cash lock sent",
+  CASH_REQUEST_CANCELLED: "Cash request withdrawn",
+  CASH_LOCKED: "Cash locked",
 }
+
+const rupees = (paise: unknown) =>
+  typeof paise === "number" ? `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—"
+const day = (iso: unknown) => String(iso ?? "").split("-").reverse().join("-")
 
 export function auditLabel(action: string): string {
   return LABELS[action] ?? action
@@ -82,6 +94,20 @@ function summarize(row: AuditRow): string {
     case "ALLOCATION_UPDATED":
     case "SHIFTS_UPDATED":
       return [`For ${String(n.businessDate ?? "").split("-").reverse().join("-")}`, n.sheet].filter(Boolean).join(" · ")
+    case "RECEIPTS_SAVED":
+      return `${n.section} · ${day(n.businessDate)} · ${(n.changes as unknown[] | undefined)?.length ?? 0} product(s)`
+    case "CASH_SUBMITTED":
+      return `${n.staff} · ${day(n.businessDate)} · cash ${rupees(n.cash)}, card ${rupees(n.card)}`
+    case "CASH_VISTA_SAVED":
+      return `${n.staff} · ${day(n.businessDate)} · Vista cash ${rupees(o.vistaCash)} → ${rupees(n.vistaCash)}, card ${rupees(o.vistaCard)} → ${rupees(n.vistaCard)}`
+    case "CASH_EDIT_REQUESTED":
+    case "CASH_EDIT_APPROVED":
+      return `${n.staff} · ${day(n.businessDate)} · cash ${rupees(o.cash)} → ${rupees(n.cash)}, card ${rupees(o.card)} → ${rupees(n.card)}`
+    case "CASH_LOCK_REQUESTED":
+    case "CASH_LOCKED":
+      return `${n.staff} · ${day(n.businessDate)} · ${n.summary}`
+    case "CASH_REQUEST_CANCELLED":
+      return `${n.staff} · ${day(n.businessDate)} · ${n.kind === "EDIT" ? "correction" : "lock"} request withdrawn`
     default:
       return ""
   }

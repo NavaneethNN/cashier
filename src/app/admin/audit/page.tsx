@@ -23,6 +23,10 @@ const ENTITY_LABEL: Record<string, string> = {
   section: "Sections",
   section_products: "Section assignments",
   stock_entry: "Stock counts",
+  stock_movement: "Receipt & Rejection",
+  allocation: "Duty allocation",
+  shift: "Daily roster",
+  cash_declaration: "Cash & card",
 };
 
 export default function AuditPage({ searchParams }: PageProps<"/admin/audit">) {

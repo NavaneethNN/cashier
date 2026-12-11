@@ -12,17 +12,17 @@ import { eachDay, formatDate, formatDateTime } from "./dates";
  * Only closing balances are exported (no opening, no reduction), in the
  * admin-defined order snapshotted when the count was taken.
  */
-const FONT = "Calibri";
+export const FONT = "Calibri";
 const HEADER_FILL: ExcelJS.Fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1F1D2B" } };
 const BAND_FILL: ExcelJS.Fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF7F5EF" } };
-const BORDER: Partial<ExcelJS.Borders> = {
+export const BORDER: Partial<ExcelJS.Borders> = {
   top: { style: "thin", color: { argb: "FFD4D4D8" } },
   bottom: { style: "thin", color: { argb: "FFD4D4D8" } },
   left: { style: "thin", color: { argb: "FFD4D4D8" } },
   right: { style: "thin", color: { argb: "FFD4D4D8" } },
 };
 
-function sheetName(name: string, used: Set<string>): string {
+export function sheetName(name: string, used: Set<string>): string {
   const base = name.replace(/[\\/*?:[\]]/g, " ").trim().slice(0, 31) || "Section";
   let candidate = base;
   for (let i = 2; used.has(candidate.toLowerCase()); i++) candidate = `${base.slice(0, 28)} ${i}`;
@@ -30,7 +30,7 @@ function sheetName(name: string, used: Set<string>): string {
   return candidate;
 }
 
-function titleBlock(ws: ExcelJS.Worksheet, lines: string[], width: number) {
+export function titleBlock(ws: ExcelJS.Worksheet, lines: string[], width: number) {
   lines.forEach((text, i) => {
     const row = ws.addRow([text]);
     ws.mergeCells(row.number, 1, row.number, width);
@@ -40,7 +40,7 @@ function titleBlock(ws: ExcelJS.Worksheet, lines: string[], width: number) {
   ws.addRow([]);
 }
 
-function headerRow(ws: ExcelJS.Worksheet, labels: string[]) {
+export function headerRow(ws: ExcelJS.Worksheet, labels: string[]) {
   const row = ws.addRow(labels);
   row.height = 22;
   row.eachCell((cell) => {
@@ -52,7 +52,7 @@ function headerRow(ws: ExcelJS.Worksheet, labels: string[]) {
   return row.number;
 }
 
-function styleDataRow(row: ExcelJS.Row, banded: boolean, numericCols: number[]) {
+export function styleDataRow(row: ExcelJS.Row, banded: boolean, numericCols: number[]) {
   row.eachCell({ includeEmpty: true }, (cell, col) => {
     cell.font = { name: FONT, size: 11 };
     cell.border = BORDER;

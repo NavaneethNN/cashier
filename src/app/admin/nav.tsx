@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSelectedLayoutSegment } from "next/navigation";
 import { Suspense } from "react";
-import { Activity, BarChart3, Boxes, CalendarClock, ClipboardList, LayoutDashboard, LayoutGrid, ScrollText, Settings, Users } from "lucide-react";
+import { Activity, BarChart3, Boxes, CalendarClock, ClipboardList, LayoutDashboard, LayoutGrid, ScrollText, Settings, Users, Wallet } from "lucide-react";
 import { cn } from "cn";
 
 /** `segment` is the first path segment under /admin (null for the dashboard). */
@@ -15,6 +15,7 @@ export const ADMIN_NAV = [
   { href: "/admin/products", segment: "products", label: "Products", icon: Boxes },
   { href: "/admin/sections", segment: "sections", label: "Sections", icon: LayoutGrid },
   { href: "/admin/reports", segment: "reports", label: "Stock Reports", icon: BarChart3 },
+  { href: "/admin/cash", segment: "cash", label: "Cash & Card", icon: Wallet },
   { href: "/admin/activity", segment: "activity", label: "Staff Activity", icon: Activity },
   { href: "/admin/audit", segment: "audit", label: "Audit Logs", icon: ScrollText },
   { href: "/admin/settings", segment: "settings", label: "Account Settings", icon: Settings },
