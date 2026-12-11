@@ -23,12 +23,15 @@ const PG_MESSAGES: Record<string, string> = {
   "23505": "That record already exists.",
   "23503": "A related record is missing or still in use.",
   "23514": "A value breaks a data rule (e.g. closing above available stock).",
+  KGL01: "This cash record is locked (or waiting for the staff member's OK) and can no longer be changed.",
 };
 
 /** Friendly messages for specific constraints, which are the source of truth for these rules. */
 const CONSTRAINT_MESSAGES: Record<string, UserError> = {
   products_name_unique: new UserError("A product with this name already exists.", { productName: "Name already in use" }),
   stock_entries_section_date_shift_unique: new UserError("This shift's stock was just submitted from another device. Reload the page."),
+  cash_declarations_user_date_unique: new UserError("Today's cash is already submitted. Reload the page."),
+  cash_requests_one_pending: new UserError("A request is already waiting for this person. Reload the page."),
   stock_entry_items_closing_le_available: new UserError(
     "A closing quantity is higher than the available stock. Reload the page and check the values.",
   ),
@@ -37,7 +40,7 @@ const CONSTRAINT_MESSAGES: Record<string, UserError> = {
 function pgError(error: unknown): { code?: string; constraint?: string } {
   for (let e: unknown = error, depth = 0; e && depth < 4; e = (e as { cause?: unknown }).cause, depth++) {
     const { code, constraint } = e as { code?: unknown; constraint?: unknown };
-    if (typeof code === "string" && /^\d{5}$/.test(code)) {
+    if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) {
       return { code, constraint: typeof constraint === "string" ? constraint : undefined };
     }
   }

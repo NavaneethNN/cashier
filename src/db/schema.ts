@@ -1,5 +1,6 @@
 import { relations, sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   date,
@@ -34,6 +35,13 @@ export const stockEntryStatus = pgEnum("stock_entry_status", [
   "OPENING_COMPLETED",
   "COMPLETED",
 ]);
+
+/**
+ * A staff member's cash & card declaration: Submitted → (admin correction →
+ * Edit pending → staff approves → Submitted) → Lock pending → staff OKs →
+ * Locked. Drafts stay on the device until submitted.
+ */
+export const cashStatus = pgEnum("cash_status", ["SUBMITTED", "EDIT_PENDING", "LOCK_PENDING", "LOCKED"]);
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -420,6 +428,123 @@ export const vistaUploads = pgTable(
 );
 
 /* ------------------------------------------------------------------ */
+/* Cash & card declarations                                            */
+/* ------------------------------------------------------------------ */
+
+/** Money is integer paise (₹1 = 100). */
+const paise = (name: string) => bigint(name, { mode: "number" });
+
+/**
+ * One per staff member per business date. Totals are computed on the server
+ * from the note counts and the card amount. Once LOCKED, a database trigger
+ * refuses any change or deletion (see migration 0013).
+ */
+export const cashDeclarations = pgTable(
+  "cash_declarations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    businessDate: date("business_date", { mode: "string" }).notNull(),
+    status: cashStatus("status").notNull().default("SUBMITTED"),
+    cashTotalPaise: paise("cash_total_paise").notNull(),
+    cardTotalPaise: paise("card_total_paise").notNull(),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Bumped on every change, so nobody acts on figures they have not seen. */
+    version: integer("version").notNull().default(1),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("cash_declarations_user_date_unique").on(t.userId, t.businessDate),
+    index("cash_declarations_date_idx").on(t.businessDate),
+    check("cash_declarations_cash_nonneg", sql`${t.cashTotalPaise} >= 0`),
+    check("cash_declarations_card_nonneg", sql`${t.cardTotalPaise} >= 0`),
+  ],
+);
+
+/** Note counts of a declaration; denomination 1 is the coins line (its count is the coins amount in paise). */
+export const cashDeclarationDenominations = pgTable(
+  "cash_declaration_denominations",
+  {
+    declarationId: uuid("declaration_id")
+      .notNull()
+      .references(() => cashDeclarations.id, { onDelete: "cascade" }),
+    denominationPaise: integer("denomination_paise").notNull(),
+    count: integer("count").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.declarationId, t.denominationPaise] }),
+    check("cash_denominations_allowed", sql`${t.denominationPaise} IN (50000, 20000, 10000, 5000, 2000, 1000, 1)`),
+    check("cash_denominations_count_nonneg", sql`${t.count} >= 0`),
+  ],
+);
+
+/**
+ * The admin's Vista figures for a person and day (may be entered before the
+ * person submits), and the result written when the record is locked.
+ */
+export const cashReconciliations = pgTable(
+  "cash_reconciliations",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    businessDate: date("business_date", { mode: "string" }).notNull(),
+    expectedCashPaise: paise("expected_cash_paise"),
+    expectedCardPaise: paise("expected_card_paise"),
+    enteredBy: uuid("entered_by").references(() => users.id, { onDelete: "restrict" }),
+    enteredAt: timestamp("entered_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+    cashDiffPaise: paise("cash_diff_paise"),
+    cardDiffPaise: paise("card_diff_paise"),
+    overallDiffPaise: paise("overall_diff_paise"),
+    lockedBy: uuid("locked_by").references(() => users.id, { onDelete: "restrict" }),
+    lockedAt: timestamp("locked_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.businessDate] }),
+    check("cash_reconciliations_cash_nonneg", sql`${t.expectedCashPaise} IS NULL OR ${t.expectedCashPaise} >= 0`),
+    check("cash_reconciliations_card_nonneg", sql`${t.expectedCardPaise} IS NULL OR ${t.expectedCardPaise} >= 0`),
+  ],
+);
+
+/**
+ * Requests the staff member must answer: EDIT (the admin corrected the figures:
+ * Approve) and LOCK (the final figures: OK). Each keeps a snapshot of exactly
+ * what the staff member was shown. One pending request per declaration.
+ */
+export const cashRequests = pgTable(
+  "cash_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    declarationId: uuid("declaration_id")
+      .notNull()
+      .references(() => cashDeclarations.id, { onDelete: "cascade" }),
+    kind: varchar("kind", { length: 10 }).notNull(),
+    status: varchar("status", { length: 10 }).notNull().default("PENDING"),
+    /** EDIT: { before: { counts, card }, after: { counts, card } } (counts keyed by denomination in paise). */
+    changes: jsonb("changes"),
+    cashPaise: paise("cash_paise").notNull(),
+    cardPaise: paise("card_paise").notNull(),
+    expectedCashPaise: paise("expected_cash_paise").notNull(),
+    expectedCardPaise: paise("expected_card_paise").notNull(),
+    requestedBy: uuid("requested_by").references(() => users.id, { onDelete: "restrict" }),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+    respondedAt: timestamp("responded_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("cash_requests_declaration_idx").on(t.declarationId),
+    uniqueIndex("cash_requests_one_pending").on(t.declarationId).where(sql`${t.status} = 'PENDING'`),
+    check("cash_requests_kind_check", sql`${t.kind} IN ('EDIT', 'LOCK')`),
+    check("cash_requests_status_check", sql`${t.status} IN ('PENDING', 'APPROVED', 'CANCELLED')`),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
 /* Relations (for relational queries)                                  */
 /* ------------------------------------------------------------------ */
 
@@ -434,3 +559,4 @@ export const stockEntryItemsRelations = relations(stockEntryItems, ({ one }) => 
 
 export type Role = (typeof userRole.enumValues)[number];
 export type StockEntryStatus = (typeof stockEntryStatus.enumValues)[number];
+export type CashStatus = (typeof cashStatus.enumValues)[number];
