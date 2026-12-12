@@ -1,4 +1,4 @@
-import { BUSINESS_TIMEZONE } from "./dates";
+import { BUSINESS_DAY_START_HOUR, BUSINESS_TIMEZONE } from "./dates";
 
 /**
  * Stock is closed twice a day, once per shift:
@@ -34,11 +34,12 @@ const hourFormatter = new Intl.DateTimeFormat("en-GB", {
  * The closing a person's count belongs to: their roster shift's (a shift that
  * works as Morning or Evening); otherwise (a Mid-type shift, or not on the
  * roster) by the time of day: before 6 PM the morning closing, from 6 PM
- * through the night the evening closing.
+ * through the night (until the business day's cut-over) the evening closing.
  */
 export function defaultCountShift(worksAs: string | null | undefined, now: Date = new Date()): CountShift {
   if (worksAs === "MORNING" || worksAs === "EVENING") return worksAs;
   const hour = Number(hourFormatter.format(now));
-  // The business day runs past midnight: early hours belong to the evening shift.
-  return hour >= EVENING_FROM_HOUR || hour < 6 ? "EVENING" : "MORNING";
+  // The business day runs past midnight: the hours before the cut-over (4 AM) belong to
+  // the evening shift; from the cut-over a new business day starts with its morning.
+  return hour >= EVENING_FROM_HOUR || hour < BUSINESS_DAY_START_HOUR ? "EVENING" : "MORNING";
 }

@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { CatalogTable } from "./catalog-table";
+import { useHasDraft } from "@/lib/drafts";
+import { CatalogTable, SECTIONS_DRAFT_KEY } from "./catalog-table";
 import { ProductFormDialog } from "./product-dialogs";
 import { SectionOrderList } from "./section-order-list";
 import type { Assignment, ProductRow, SectionInfo } from "./types";
@@ -20,6 +21,7 @@ type Props = {
 export function ProductManager({ sections, products, assignments, units, initialTab }: Props) {
   const [tab, setTab] = useState(initialTab);
   const [creating, setCreating] = useState(false);
+  const unsavedTicks = useHasDraft(SECTIONS_DRAFT_KEY);
 
   const bySection = useMemo(() => {
     const map = new Map<string, Assignment[]>(sections.map((s) => [s.id, []]));
@@ -47,6 +49,7 @@ export function ProductManager({ sections, products, assignments, units, initial
           ))}
           <TabsTrigger value="all" className="px-3">
             All products
+            {unsavedTicks && <span className="size-2 rounded-full bg-warning" aria-label="unsaved changes" />}
             <span className="rounded-full bg-muted px-1.5 text-[11px] tabular-nums">{products.length}</span>
           </TabsTrigger>
         </TabsList>
@@ -65,6 +68,7 @@ export function ProductManager({ sections, products, assignments, units, initial
               section={s}
               items={items}
               allProducts={products}
+              onShowHide={() => changeTab("all")}
             />
           </TabsContent>
         );

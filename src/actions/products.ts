@@ -4,12 +4,14 @@ import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
+import type { BatchItem } from "drizzle-orm/batch";
 import { atomic, db } from "@/db";
 import { products, sectionProducts, sections } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { auditStatement, type AuditEvent } from "@/lib/audit";
 import { assertAdmin } from "@/lib/auth/dal";
 import { getSections } from "@/lib/data/sections";
+import { pairKey, planAssignments } from "@/lib/section-assignments";
 import { pgArray } from "@/lib/sql-arrays";
 import { fieldErrorsOf, productNameSchema, unitSchema, uuidSchema } from "@/lib/validation";
 
@@ -193,6 +195,79 @@ export async function assignProducts(input: z.input<typeof assignSchema>): Promi
 
     refresh();
     return { ok: true, message: `${toAdd.length} product(s) added to the section.` };
+  });
+}
+
+const assignmentsSchema = z.object({
+  changes: z
+    .array(z.object({ sectionId: uuidSchema, productId: uuidSchema, shown: z.boolean() }))
+    .min(1)
+    .max(10_000),
+});
+
+/**
+ * Shows or hides many products in many sections at once (the admin grid).
+ * Changes already in the requested state are skipped, so a stale or repeated
+ * save is harmless. Newly shown products go to the end of the section's order.
+ * A shift whose opening is submitted keeps the opening's products for its closing.
+ */
+export async function saveSectionAssignments(input: z.input<typeof assignmentsSchema>): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertAdmin();
+    const { changes } = parse(assignmentsSchema, input);
+    const sectionIds = [...new Set(changes.map((c) => c.sectionId))];
+    const productIds = [...new Set(changes.map((c) => c.productId))];
+    const sectionName = await sectionNames(sectionIds);
+
+    const [found, current] = await Promise.all([
+      db.select({ id: products.id, productName: products.productName }).from(products).where(inArray(products.id, productIds)),
+      db
+        .select({ sectionId: sectionProducts.sectionId, productId: sectionProducts.productId })
+        .from(sectionProducts)
+        .where(
+          and(
+            eq(sectionProducts.isActive, true),
+            inArray(sectionProducts.sectionId, sectionIds),
+            inArray(sectionProducts.productId, productIds),
+          ),
+        ),
+    ]);
+    if (found.length !== productIds.length) throw new UserError("One or more products no longer exist. Reload and try again.");
+
+    const plans = planAssignments(new Set(current.map((r) => pairKey(r.sectionId, r.productId))), changes);
+    if (plans.length === 0) return { ok: true, message: "Already saved." };
+
+    const productName = new Map(found.map((p) => [p.id, p.productName]));
+    const names = (ids: string[]) => ids.map((id) => productName.get(id));
+    const statements: BatchItem<"pg">[] = [];
+    const audit: AuditEvent[] = [];
+    const base = { userId: session.userId, entityType: "section_products" } as const;
+    for (const { sectionId, show, hide } of plans) {
+      const section = sectionName.get(sectionId);
+      // Each insert's "next position" subquery sees the previous inserts (same transaction).
+      statements.push(...show.flatMap((productId) => placeInSection(sectionId, productId)));
+      if (show.length) {
+        audit.push({ ...base, entityId: sectionId, action: "PRODUCT_ASSIGNED", newValue: { section, products: names(show), position: "end" } });
+      }
+      if (hide.length) {
+        statements.push(
+          db
+            .update(sectionProducts)
+            .set({ isActive: false })
+            .where(and(eq(sectionProducts.sectionId, sectionId), eq(sectionProducts.isActive, true), inArray(sectionProducts.productId, hide))),
+        );
+        audit.push({ ...base, entityId: sectionId, action: "PRODUCT_UNASSIGNED", oldValue: { section, products: names(hide) } });
+      }
+    }
+    await atomic([...statements, auditStatement(audit)]);
+
+    refresh();
+    const summary = plans
+      .map(({ sectionId, show, hide }) =>
+        [sectionName.get(sectionId), [show.length && `${show.length} shown`, hide.length && `${hide.length} hidden`].filter(Boolean).join(", ")].join(": "),
+      )
+      .join(" · ");
+    return { ok: true, message: `Saved. ${summary}.` };
   });
 }
 

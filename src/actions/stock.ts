@@ -7,7 +7,7 @@ import { atomic, db } from "@/db";
 import { dataTables } from "@/lib/data/mode";
 import { sections } from "@/db/schema";
 import { type ActionResult, runAction, UserError, type FieldErrors } from "@/lib/action";
-import { auditInto, auditTable } from "@/lib/audit";
+import { auditInto, auditStatement, auditTable } from "@/lib/audit";
 import { assertCounter } from "@/lib/auth/dal";
 import { getCountableProducts } from "@/lib/data/products";
 import { assertStockOpen } from "@/lib/data/shifts";
@@ -52,6 +52,20 @@ export type CountInput = {
   quantities: Record<string, string>;
 };
 
+const PRODUCTS_CHANGED = "The admin changed this section's product list. Reload the page: counts already entered are kept.";
+
+/**
+ * The form sends every product it shows (blanks included), so the products it
+ * lists must be exactly the ones being counted. One added or removed by the
+ * admin since the page loaded would otherwise be dropped or recorded as "not
+ * counted" without anyone noticing.
+ */
+function assertSameProducts(productIds: readonly string[], quantities: Record<string, string>): void {
+  const known = new Set(productIds);
+  const sent = Object.keys(quantities);
+  if (sent.length !== known.size || sent.some((id) => !known.has(id))) throw new UserError(PRODUCTS_CHANGED);
+}
+
 function commonChecks(input: { businessDate: string; shift: unknown; quantities: unknown }): void {
   if (!input || typeof input !== "object" || typeof input.quantities !== "object" || input.quantities === null) {
     throw new UserError("Invalid submission.");
@@ -63,8 +77,8 @@ function commonChecks(input: { businessDate: string; shift: unknown; quantities:
 }
 
 export async function submitOpening(input: CountInput): Promise<ActionResult> {
-  const { stockEntries, stockEntryItems, countDrafts } = await dataTables();
   return runAction(async () => {
+    const { stockEntries, stockEntryItems, countDrafts } = await dataTables();
     const { session, section } = await assertCounter(input?.sectionId);
     commonChecks(input);
     await assertStockOpen(session.userId, input.businessDate);
@@ -88,10 +102,7 @@ export async function submitOpening(input: CountInput): Promise<ActionResult> {
       return d?.countedBy && sameQuantity(toNumber(d.quantity), value) ? d.countedBy : staffName;
     };
     if (productsList.length === 0) throw new UserError("No products are assigned to this section yet.");
-    const known = new Set(productsList.map((p) => p.productId));
-    if (Object.keys(input.quantities).some((id) => !known.has(id))) {
-      throw new UserError("The product list was changed by Admin. Please reload the page and recount.");
-    }
+    assertSameProducts(productsList.map((p) => p.productId), input.quantities);
 
     const errors: FieldErrors = {};
     const values = productsList.map((p) => {
@@ -148,8 +159,8 @@ export async function submitOpening(input: CountInput): Promise<ActionResult> {
 }
 
 export async function submitClosing(input: CountInput): Promise<ActionResult> {
-  const { stockEntries, stockEntryItems, countDrafts, auditLogs } = await dataTables();
   return runAction(async () => {
+    const { stockEntries, stockEntryItems, countDrafts, auditLogs } = await dataTables();
     const { session, section } = await assertCounter(input?.sectionId);
     commonChecks(input);
     await assertStockOpen(session.userId, input.businessDate);
@@ -157,6 +168,8 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
     if (entry?.status === "COMPLETED")
       throw new UserError(`The ${SHIFT_LABEL[input.shift].toLowerCase()} closing has already been submitted. Use “Edit counts” to change it.`);
     if (!entry) return closingOnly(input, session, section);
+    // After an opening, the closing counts exactly the opening's products.
+    assertSameProducts(entry.items.map((i) => i.productId), input.quantities);
     const staffName = session.fullName;
     const businessDate = input.businessDate;
     const shift = input.shift;
@@ -241,10 +254,7 @@ async function closingOnly(
       .where(and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.shift, shift), eq(countDrafts.stage, "CLOSING"))),
   ]);
   if (productsList.length === 0) throw new UserError("No products are assigned to this section yet.");
-  const known = new Set(productsList.map((p) => p.productId));
-  if (Object.keys(input.quantities).some((id) => !known.has(id))) {
-    throw new UserError("The product list was changed by Admin. Please reload the page and recount.");
-  }
+  assertSameProducts(productsList.map((p) => p.productId), input.quantities);
   const draftBy = new Map(drafts.map((d) => [d.productId, d]));
   const countedBy = (productId: string, value: number | null) => {
     if (value === null) return null;
@@ -329,8 +339,8 @@ const LOCKED = "The administrator has closed today's stock. Counts can no longer
  * submitted). Allowed until the admin closes the day.
  */
 export async function editCounts(input: EditInput): Promise<ActionResult> {
-  const { stockEntries, stockEntryItems, auditLogs } = await dataTables();
   return runAction(async () => {
+    const { stockEntries, stockEntryItems, auditLogs } = await dataTables();
     const { session, section } = await assertCounter(input?.sectionId);
     if (!input || typeof input.opening !== "object" || input.opening === null || typeof input.version !== "string") {
       throw new UserError("Invalid submission.");
@@ -456,7 +466,8 @@ export async function saveCountOrder(sectionId: string, productIds: string[]): P
     const order = [...new Set(productIds)];
     await atomic([
       db.update(sections).set({ countOrder: order }).where(eq(sections.id, section.id)),
-      auditInto(await auditTable(), {
+      // The order is a setting of the (shared) section, not test data: always the real log.
+      auditStatement({
         userId: session.userId,
         action: "COUNT_ORDER_CHANGED",
         entityType: "section",

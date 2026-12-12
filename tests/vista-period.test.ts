@@ -25,6 +25,12 @@ test("count shift: mid shift or no roster goes by the time of day", () => {
   assert.equal(defaultCountShift("WEEK_OFF", NIGHT_TIME), "EVENING");
 });
 
+test("count shift: the early hours are the evening until the business day's 4 AM cut-over", () => {
+  // 03:00 and 05:00 in Asia/Kolkata.
+  assert.equal(defaultCountShift(null, at("2026-12-10T21:30:00Z")), "EVENING");
+  assert.equal(defaultCountShift(null, at("2026-12-10T23:30:00Z")), "MORNING");
+});
+
 test("count shift: URL values", () => {
   assert.equal(parseShiftParam("morning"), "MORNING");
   assert.equal(parseShiftParam("evening"), "EVENING");

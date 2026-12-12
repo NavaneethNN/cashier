@@ -115,8 +115,8 @@ const STALE = "This person's cash record changed since you opened the page. It h
  * staff member's approval).
  */
 export async function submitCash(input: { businessDate: string; figures: unknown }): Promise<ActionResult> {
-  const { cashDeclarations, cashDeclarationDenominations } = await dataTables();
   return runAction(async () => {
+    const { cashDeclarations, cashDeclarationDenominations } = await dataTables();
     const session = await assertStaff();
     const f = figuresFrom(input?.figures);
     const day = await getCashDay(session.userId);
@@ -154,8 +154,8 @@ export async function submitCash(input: { businessDate: string; figures: unknown
 
 /** The staff member approves the admin's correction: the corrected figures become their declaration. */
 export async function approveCashEdit(input: { requestId: string }): Promise<ActionResult> {
-  const { cashDeclarations, cashDeclarationDenominations, cashRequests } = await dataTables();
   return runAction(async () => {
+    const { cashDeclarations, cashDeclarationDenominations, cashRequests } = await dataTables();
     const session = await assertStaff();
     const requestId = parsed(uuidSchema, input?.requestId);
     await withTransaction(async (tx) => {
@@ -196,8 +196,8 @@ export async function approveCashEdit(input: { requestId: string }): Promise<Act
 
 /** The staff member OKs the final figures: the record is locked for good. */
 export async function confirmCashLock(input: { requestId: string }): Promise<ActionResult> {
-  const { cashDeclarations, cashReconciliations, cashRequests } = await dataTables();
   return runAction(async () => {
+    const { cashDeclarations, cashReconciliations, cashRequests } = await dataTables();
     const session = await assertStaff();
     const requestId = parsed(uuidSchema, input?.requestId);
     await withTransaction(async (tx) => {
@@ -267,8 +267,8 @@ const vistaSchema = z.object({ userId: uuidSchema, businessDate: z.string(), cas
  * them or once locked. Every change is audited with the old and new values.
  */
 export async function saveVistaFigures(input: unknown): Promise<ActionResult<{ cash: number | null; card: number | null }>> {
-  const { cashDeclarations, cashReconciliations } = await dataTables();
   return runAction(async () => {
+    const { cashDeclarations, cashReconciliations } = await dataTables();
     const session = await assertAdmin();
     const v = parsed(vistaSchema, input);
     if (!isIsoDate(v.businessDate) || v.businessDate > getBusinessDate()) throw new UserError("Pick a valid business date.");
@@ -339,8 +339,8 @@ const editSchema = z.object({ declarationId: uuidSchema, version: versionSchema,
  * shortage or excess, so the Vista figures must be entered first).
  */
 export async function requestCashEdit(input: unknown): Promise<ActionResult> {
-  const { cashDeclarations, cashRequests } = await dataTables();
   return runAction(async () => {
+    const { cashDeclarations, cashRequests } = await dataTables();
     const session = await assertAdmin();
     const v = parsed(editSchema, input);
     const f = figuresFrom(v.figures);
@@ -460,8 +460,8 @@ export async function requestCashLockAll(input: unknown): Promise<ActionResult> 
 
 /** Withdraws a pending edit or lock request; the record goes back to Submitted. */
 export async function cancelCashRequest(input: { requestId: string }): Promise<ActionResult> {
-  const { cashDeclarations, cashRequests } = await dataTables();
   return runAction(async () => {
+    const { cashDeclarations, cashRequests } = await dataTables();
     const session = await assertAdmin();
     const requestId = parsed(uuidSchema, input?.requestId);
     await withTransaction(async (tx) => {
@@ -511,8 +511,8 @@ const reopenSchema = z.object({
  * cash page shows (see getCashDay).
  */
 export async function reopenCash(input: unknown): Promise<ActionResult> {
-  const { cashDeclarations, cashReopenings } = await dataTables();
   return runAction(async () => {
+    const { cashDeclarations, cashReopenings } = await dataTables();
     const session = await assertAdmin();
     const v = parsed(reopenSchema, input);
     const today = getBusinessDate();

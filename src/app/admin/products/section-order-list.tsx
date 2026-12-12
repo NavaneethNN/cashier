@@ -29,9 +29,15 @@ import { useAction } from "@/hooks/use-action";
 import { AssignDialog } from "./product-dialogs";
 import type { Assignment, ProductRow, SectionInfo } from "./types";
 
-type Props = { section: SectionInfo; items: Assignment[]; allProducts: ProductRow[] };
+type Props = {
+  section: SectionInfo;
+  items: Assignment[];
+  allProducts: ProductRow[];
+  /** Opens the grid for showing or hiding many products at once. */
+  onShowHide: () => void;
+};
 
-export function SectionOrderList({ section, items, allProducts }: Props) {
+export function SectionOrderList({ section, items, allProducts, onShowHide }: Props) {
   const [order, setOrder] = useState(items);
   const [assigning, setAssigning] = useState(false);
   const [removing, setRemoving] = useState<Assignment | null>(null);
@@ -66,7 +72,10 @@ export function SectionOrderList({ section, items, allProducts }: Props) {
         <div>
           <h2 className="font-semibold">{section.name} — display order</h2>
           <p className="text-xs text-muted-foreground">
-            Drag rows (or use the arrows) and save. Staff see products in exactly this order.
+            Drag rows (or use the arrows) and save. Staff see only these products, in exactly this order.{" "}
+            <button type="button" className="font-medium text-primary underline-offset-2 hover:underline" onClick={onShowHide}>
+              Show or hide many products at once
+            </button>
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

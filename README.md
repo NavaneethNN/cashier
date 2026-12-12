@@ -178,6 +178,17 @@ Excel exports and audit history.
   successful save clears the draft; a correction made on an older version of a
   record is dropped instead of overwriting newer figures. Drafts older than
   three days are forgotten (`src/lib/drafts.ts`).
+- **Each section counts its own products.** In Admin → Products → All
+  products, every product has a checkbox per section; staff of a section see
+  only its ticked products (Lobby and Kitchen can count different sets). Tick
+  or untick any number, or use a column's tick-all box for the listed active
+  products, then Save: one transaction, audited per section (the products shown
+  and the products hidden). Unsaved
+  ticks stay on the device. A newly shown product goes to the end of the
+  section's display order. Once a shift's opening is submitted, its closing
+  keeps the opening's products; a count not yet submitted asks staff to reload.
+  A section's tab sets its display order and can still add or
+  remove products one at a time.
 - **Admin** manages staff (add, edit, reset PIN, disable), products and their per-section display order, reviews
   date-wise reports, closes each day's stock (locking it for staff), corrects
   counts (fully audited) and downloads Excel reports. There is exactly one

@@ -29,8 +29,8 @@ type Snapshot = { product: string; opening: number | null; adjustment: number; c
  * closing count. Every change is audited with before/after values and a reason.
  */
 export async function correctStockEntry(input: CorrectionInput): Promise<ActionResult> {
-  const { stockEntries, stockEntryItems } = await dataTables();
   return runAction(async () => {
+    const { stockEntries, stockEntryItems } = await dataTables();
     const session = await assertAdmin();
     if (!uuidSchema.safeParse(input?.entryId).success || !Array.isArray(input.items)) {
       throw new UserError("Invalid request.");
@@ -235,8 +235,8 @@ export async function closeStockDay(businessDate: string): Promise<ActionResult>
 
 /** Unlock a closed count so staff can edit it again. */
 export async function reopenStockEntry(entryId: string): Promise<ActionResult> {
-  const { stockEntries, auditLogs } = await dataTables();
   return runAction(async () => {
+    const { stockEntries, auditLogs } = await dataTables();
     const session = await assertAdmin();
     if (!uuidSchema.safeParse(entryId).success) throw new UserError("Invalid request.");
     const { rows } = await db.execute<Changed>(sql`

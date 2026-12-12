@@ -30,8 +30,8 @@ export type MovementInput = {
  * written, so each keeps the name of whoever entered it.
  */
 export async function saveMovements(input: MovementInput): Promise<ActionResult> {
-  const { stockEntries, stockMovements } = await dataTables();
   return runAction(async () => {
+    const { stockEntries, stockMovements } = await dataTables();
     const { session, section } = await assertCounter(input?.sectionId);
     if (!input || typeof input.values !== "object" || input.values === null) throw new UserError("Invalid submission.");
     if (!isCountShift(input.shift)) throw new UserError("Invalid shift. Please reload the page.");
