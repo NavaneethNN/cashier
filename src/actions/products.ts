@@ -6,13 +6,14 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import type { BatchItem } from "drizzle-orm/batch";
 import { atomic, db } from "@/db";
-import { products, sectionProducts, sections } from "@/db/schema";
+import { products, sectionProducts } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { auditStatement, type AuditEvent } from "@/lib/audit";
 import { assertAdmin } from "@/lib/auth/dal";
 import { getSections } from "@/lib/data/sections";
 import { pairKey, planAssignments } from "@/lib/section-assignments";
 import { pgArray } from "@/lib/sql-arrays";
+import { unassignStatement } from "@/lib/unassign-product";
 import { fieldErrorsOf, productNameSchema, unitSchema, uuidSchema } from "@/lib/validation";
 
 /*
@@ -278,20 +279,7 @@ export async function unassignProduct(input: z.input<typeof unassignSchema>): Pr
   return runAction(async () => {
     const session = await assertAdmin();
     const data = parse(unassignSchema, input);
-    const [row] = await db
-      .update(sectionProducts)
-      .set({ isActive: false })
-      .from(products)
-      .innerJoin(sections, eq(sections.id, sectionProducts.sectionId))
-      .where(
-        and(
-          eq(products.id, sectionProducts.productId),
-          eq(sectionProducts.sectionId, data.sectionId),
-          eq(sectionProducts.productId, data.productId),
-          eq(sectionProducts.isActive, true),
-        ),
-      )
-      .returning({ displayOrder: sectionProducts.displayOrder, product: products.productName, section: sections.name });
+    const [row] = await unassignStatement(db, data.sectionId, data.productId);
     if (!row) throw new UserError("This product is not assigned to the section.");
 
     await auditStatement({
