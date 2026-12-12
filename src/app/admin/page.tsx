@@ -89,7 +89,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
       </div>
 
       <Link
-        href={`/admin/reports${toQuery({ date })}`}
+        href={`/admin/closing${toQuery({ date })}`}
         className="flex items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/5 p-4 hover:bg-primary/10"
       >
         <span className="flex items-center gap-3">
@@ -97,7 +97,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
           <span>
             <span className="block font-medium">Stock Closing Sheets</span>
             <span className="block text-sm text-muted-foreground">
-              Upload the Vista reports and compare with the counts: morning, evening and full day.
+              Upload the Vista reports, check shortages and excess, adjust, download and lock.
             </span>
           </span>
         </span>

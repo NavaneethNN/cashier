@@ -1,10 +1,9 @@
 import type { NextRequest } from "next/server";
 import { getSession } from "@/lib/auth/dal";
-import { getPeriodSheets } from "@/lib/data/vista";
+import { getClosingPeriod } from "@/lib/data/closing";
 import { isIsoDate } from "@/lib/dates";
 import { buildStockSheet, stockSheetFileName } from "@/lib/stock-sheet";
 import { isVistaPeriod } from "@/lib/vista-period";
-import { sheetLocation } from "@/lib/vista-sheet";
 
 /**
  * GET /api/admin/vista?date=YYYY-MM-DD&period=morning|evening|day[&sheet=gold|lobby-lounge]
@@ -15,7 +14,8 @@ import { sheetLocation } from "@/lib/vista-sheet";
  * Lobby with Lounge); without it, the overall sheet (Gold + Lobby reports and Gold +
  * Lobby + Lounge counts added). Needs the report(s) or at least one submitted closing
  * count; the other part stays blank. A section still counting is named in the title, and
- * its counts are added once it submits.
+ * its counts are added once it submits. Physical Closing includes the admin's adjustments
+ * made on the Stock Closing table; a locked sheet downloads exactly as it was locked.
  */
 export async function GET(request: NextRequest) {
   const session = await getSession();
@@ -32,16 +32,17 @@ export async function GET(request: NextRequest) {
   if (which !== null && which !== "gold" && which !== "lobby-lounge")
     return Response.json({ error: "Unknown sheet" }, { status: 400 });
 
-  const [p] = await getPeriodSheets(date, [period]);
-  const info = p.period;
-  const loc = which ? p.locations.find((l) => l.key === which)! : null;
-  const sheet = loc ? loc.sheet : p.sheet;
-  const rows = loc ? loc.rows : p.rows;
-  const hasVista = loc ? Boolean(loc.upload) : p.vistaReady;
+  const data = await getClosingPeriod(date, period);
+  const info = data.period;
+  const loc = which ? data.locations.find((l) => l.key === which)! : null;
+  const rows = loc ? loc.rows : data.overall.rows;
+  const hasVista = loc ? Boolean(loc.upload) || rows.some((r) => r.inReport) : data.overall.withVista;
+  const counted = loc ? loc.counted : data.locations.flatMap((l) => l.counted);
   const title = loc ? `${info.title}: ${loc.title}` : `${info.title}: overall`;
-  if (!hasVista && sheet.counted.length === 0) {
+  if (!hasVista && counted.length === 0) {
+    const waiting = loc ? loc.waitingFor : data.locations.flatMap((l) => l.waitingFor);
     return new Response(
-      `${title}: upload the Vista report${loc ? "" : "s"} or submit a closing count first (waiting for ${sheet.waitingFor.join(", ")}).`,
+      `${title}: upload the Vista report${loc ? "" : "s"} or submit a closing count first (waiting for ${waiting.join(", ")}).`,
       {
         status: 409,
         headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, no-store" },
@@ -51,10 +52,10 @@ export async function GET(request: NextRequest) {
 
   const buffer = await buildStockSheet({
     sheetName: loc ? loc.title : info.label,
-    location: sheetLocation(loc ? loc.title.toUpperCase() : "GOLD + LOBBY + LOUNGE", sheet),
+    location: loc ? loc.location : data.overall.location,
     shift: info.label,
     date,
-    staffNames: sheet.staffNames,
+    staffNames: loc ? loc.staffNames : data.overall.staffNames,
     rows,
   });
   const fileTitle = loc ? `${loc.title} ${info.label}` : `Overall ${info.label}`;

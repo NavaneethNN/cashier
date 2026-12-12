@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { getSession } from "@/lib/auth/dal";
+import { isClosingLocked } from "@/lib/data/closing";
 import { saveVistaUpload } from "@/lib/data/vista";
 import { isIsoDate } from "@/lib/dates";
 import {
@@ -64,6 +65,8 @@ export async function POST(request: NextRequest) {
   const key = sheet as (typeof UPLOAD_SHEETS)[number];
   const location = VISTA_SHEETS.find((s) => s.key === key)!.title;
   const title = `${periodInfo(period).title}: ${location}`;
+  if (await isClosingLocked(date, period, key))
+    return error(`${title} closing is locked. Unlock it to replace the Vista report.`, 409);
 
   try {
     const report = parseCostOfSalesReport(

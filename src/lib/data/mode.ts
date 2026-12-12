@@ -40,10 +40,11 @@ export async function dataTables(): Promise<DataTables> {
 export async function getTestDataSummary(): Promise<{ label: string; rows: number }[]> {
   const t = TEST_TABLES;
   const n = (table: Parameters<typeof db.$count>[0]) => db.$count(table);
-  const [counts, movements, vista, cash, logs] = await Promise.all([
+  const [counts, movements, vista, closing, cash, logs] = await Promise.all([
     n(t.stockEntries),
     n(t.stockMovements),
     n(t.vistaUploads),
+    n(t.closingSheets),
     n(t.cashDeclarations),
     n(t.auditLogs),
   ]);
@@ -51,6 +52,7 @@ export async function getTestDataSummary(): Promise<{ label: string; rows: numbe
     { label: "Stock counts", rows: counts },
     { label: "Receipt & rejection lines", rows: movements },
     { label: "Vista uploads", rows: vista },
+    { label: "Stock closing sheets", rows: closing },
     { label: "Cash & card declarations", rows: cash },
     { label: "Test audit entries", rows: logs },
   ];

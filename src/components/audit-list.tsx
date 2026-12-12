@@ -47,10 +47,14 @@ const LABELS: Record<string, string> = {
   TEST_MODE_ON: "Test mode on",
   TEST_MODE_OFF: "Test mode off",
   TEST_DATA_CLEARED: "Test data deleted",
+  CLOSING_ADJUSTED: "Closing value adjusted",
+  CLOSING_LOCKED: "Closing locked",
+  CLOSING_UNLOCKED: "Closing unlocked",
 }
 
 const rupees = (paise: unknown) =>
   typeof paise === "number" ? `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—"
+const qty = (v: unknown) => (v === null ? "blank" : typeof v === "number" ? v.toLocaleString("en-IN", { maximumFractionDigits: 3 }) : String(v ?? "—"))
 const day = (iso: unknown) => String(iso ?? "").split("-").reverse().join("-")
 
 export function auditLabel(action: string): string {
@@ -127,6 +131,12 @@ function summarize(row: AuditRow): string {
       return o.summary === n.summary ? `${n.name}` : `${o.summary} → ${n.summary}`
     case "TEST_DATA_CLEARED":
       return `${o.rows ?? 0} test record(s) deleted`
+    case "CLOSING_ADJUSTED":
+      return `${n.sheet} · ${n.period} · ${day(n.businessDate)} · ${n.product}: ${qty(o.physical)} → ${qty(n.physical)}`
+    case "CLOSING_LOCKED":
+      return `${n.sheet} · ${n.period} · ${day(n.businessDate)} · ${n.short ?? 0} short, ${n.excess ?? 0} excess, ${n.adjusted ?? 0} adjusted`
+    case "CLOSING_UNLOCKED":
+      return `${n.sheet} · ${n.period} · ${day(n.businessDate)}`
     case "CASH_REQUEST_CANCELLED":
       return `${n.staff} · ${day(n.businessDate)} · ${n.kind === "EDIT" ? "correction" : "lock"} request withdrawn`
     default:

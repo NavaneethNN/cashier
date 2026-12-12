@@ -1,0 +1,226 @@
+"use server";
+
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { refresh } from "next/cache";
+import { db, withTransaction } from "@/db";
+import { sections } from "@/db/schema";
+import { type ActionResult, runAction, UserError } from "@/lib/action";
+import { dataAudit } from "@/lib/audit";
+import { assertAdmin } from "@/lib/auth/dal";
+import type { ClosingSnapshot } from "@/lib/closing-sheet";
+import { getClosingPeriod, LOCATION_SLUGS } from "@/lib/data/closing";
+import { dataTables } from "@/lib/data/mode";
+import type { UploadSheet } from "@/lib/data/vista";
+import { parseOptionalQuantity } from "@/lib/quantity";
+import { isoDateSchema } from "@/lib/validation";
+import { isVistaPeriod, periodInfo, type VistaPeriod } from "@/lib/vista-period";
+import { VISTA_PRODUCTS, vistaKey } from "@/lib/vista-products";
+
+export type ClosingTarget = { date: string; period: VistaPeriod; sheet: UploadSheet };
+
+const SHEET_TITLE: Record<UploadSheet, string> = { gold: "Gold", "lobby-lounge": "Lobby + Lounge" };
+
+function target(input: unknown): ClosingTarget {
+  const t = (input ?? {}) as Partial<ClosingTarget>;
+  if (!isoDateSchema.safeParse(t.date).success || !isVistaPeriod(t.period) || (t.sheet !== "gold" && t.sheet !== "lobby-lounge"))
+    throw new UserError("Invalid request. Reload the page and try again.");
+  return { date: t.date!, period: t.period, sheet: t.sheet };
+}
+
+const lockedError = (t: ClosingTarget) =>
+  new UserError(`${SHEET_TITLE[t.sheet]} ${periodInfo(t.period).title.toLowerCase()} closing is locked. Unlock it to make changes.`);
+
+/**
+ * Sets the Physical Closing of one product on a closing sheet. `value`: the quantity
+ * as typed (sums such as 10+2 allowed), "" to leave it blank, or null to go back to
+ * the staff count. Staff counts are not changed. Refused once the sheet is locked.
+ */
+export async function adjustPhysical(input: ClosingTarget & { product: string; value: string | null }): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertAdmin();
+    const t = target(input);
+    const product = VISTA_PRODUCTS.find((p) => p === input?.product);
+    if (!product) throw new UserError("This product is not on the Stock Closing Sheet.");
+    const reset = input.value === null;
+    let value: number | null = null;
+    if (!reset) {
+      const parsed = parseOptionalQuantity(typeof input.value === "string" ? input.value : "");
+      if (!parsed.ok) throw new UserError(parsed.error, { value: parsed.error });
+      value = parsed.value;
+    }
+    const key = vistaKey(product);
+    const { closingSheets } = await dataTables();
+
+    const [before] = await db
+      .select({ adjustments: closingSheets.adjustments, lockedAt: closingSheets.lockedAt })
+      .from(closingSheets)
+      .where(and(eq(closingSheets.businessDate, t.date), eq(closingSheets.period, t.period), eq(closingSheets.sheet, t.sheet)));
+    if (before?.lockedAt) throw lockedError(t);
+    const old = (before?.adjustments ?? {}) as Record<string, number | null>;
+    const hadAdjustment = Object.hasOwn(old, key);
+    if (reset && !hadAdjustment) return { ok: true };
+    if (!reset && hadAdjustment && old[key] === value) return { ok: true };
+
+    const patch = JSON.stringify(reset ? {} : { [key]: value });
+    const rows = await db
+      .insert(closingSheets)
+      .values({ businessDate: t.date, period: t.period, sheet: t.sheet, adjustments: reset ? {} : { [key]: value } })
+      .onConflictDoUpdate({
+        target: [closingSheets.businessDate, closingSheets.period, closingSheets.sheet],
+        set: {
+          adjustments: reset ? sql`${closingSheets.adjustments} - ${key}::text` : sql`${closingSheets.adjustments} || ${patch}::jsonb`,
+          updatedAt: new Date(),
+        },
+        setWhere: isNull(closingSheets.lockedAt),
+      })
+      .returning({ id: closingSheets.id });
+    if (rows.length === 0) throw lockedError(t);
+
+    await dataAudit({
+      userId: session.userId,
+      action: "CLOSING_ADJUSTED",
+      entityType: "closing_sheet",
+      entityId: rows[0].id,
+      oldValue: { physical: hadAdjustment ? old[key] : "staff count" },
+      newValue: {
+        businessDate: t.date,
+        period: periodInfo(t.period).title,
+        sheet: SHEET_TITLE[t.sheet],
+        product,
+        physical: reset ? "staff count" : value,
+      },
+    });
+    refresh();
+    return { ok: true };
+  });
+}
+
+/**
+ * Locks a closing sheet: its rows are kept exactly as shown (and downloaded) from now
+ * on, its adjustments and Vista report can no longer change, and the staff counts of
+ * its sections for the period's shift are closed, so staff can no longer edit them.
+ * Needs the Vista report and every section's closing count.
+ */
+export async function lockClosingSheet(input: ClosingTarget): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertAdmin();
+    const t = target(input);
+    const info = periodInfo(t.period);
+    const data = await getClosingPeriod(t.date, t.period);
+    const loc = data.locations.find((l) => l.key === t.sheet)!;
+    const name = `${SHEET_TITLE[t.sheet]} ${info.title.toLowerCase()}`;
+    if (loc.lock) throw new UserError(`${name} closing is already locked.`);
+    if (!loc.upload) throw new UserError(`Upload the ${SHEET_TITLE[t.sheet]} Vista report before locking.`);
+    if (!loc.ready) throw new UserError(`Waiting for the ${loc.waitingFor.join(" and ")} closing count. Lock once it is submitted.`);
+
+    const snapshot: ClosingSnapshot = { rows: loc.rows, staffNames: loc.staffNames, counted: loc.counted };
+    const sectionIds = (await db.select({ id: sections.id }).from(sections).where(inArray(sections.slug, LOCATION_SLUGS[t.sheet]))).map(
+      (s) => s.id,
+    );
+    const { closingSheets, stockEntries } = await dataTables();
+
+    const closed = await withTransaction(async (tx) => {
+      await tx
+        .insert(closingSheets)
+        .values({ businessDate: t.date, period: t.period, sheet: t.sheet })
+        .onConflictDoNothing({ target: [closingSheets.businessDate, closingSheets.period, closingSheets.sheet] });
+      const locked = await tx
+        .update(closingSheets)
+        .set({ lockedAt: new Date(), lockedBy: session.userId, snapshot, updatedAt: new Date() })
+        .where(
+          and(
+            eq(closingSheets.businessDate, t.date),
+            eq(closingSheets.period, t.period),
+            eq(closingSheets.sheet, t.sheet),
+            isNull(closingSheets.lockedAt),
+          ),
+        )
+        .returning({ id: closingSheets.id });
+      if (locked.length === 0) throw new UserError(`${name} closing is already locked.`);
+
+      // Close the staff counts (as "Close stock" does), so they match the locked sheet.
+      const entries = sectionIds.length
+        ? await tx
+            .update(stockEntries)
+            .set({ closedAt: new Date(), closedBy: session.userId, updatedAt: new Date() })
+            .where(
+              and(
+                eq(stockEntries.businessDate, t.date),
+                eq(stockEntries.shift, info.shift),
+                inArray(stockEntries.sectionId, sectionIds),
+                eq(stockEntries.status, "COMPLETED"),
+                isNull(stockEntries.closedAt),
+              ),
+            )
+            .returning({ id: stockEntries.id, sectionId: stockEntries.sectionId })
+        : [];
+      const sectionNames = await tx.select({ id: sections.id, name: sections.name }).from(sections);
+      const nameOf = (id: string) => sectionNames.find((s) => s.id === id)?.name ?? "";
+
+      await dataAudit(
+        [
+          ...entries.map((e) => ({
+            userId: session.userId,
+            action: "STOCK_CLOSED" as const,
+            entityType: "stock_entry" as const,
+            entityId: e.id,
+            newValue: { section: nameOf(e.sectionId), businessDate: t.date, by: "Stock Closing lock" },
+          })),
+          {
+            userId: session.userId,
+            action: "CLOSING_LOCKED" as const,
+            entityType: "closing_sheet" as const,
+            entityId: locked[0].id,
+            newValue: {
+              businessDate: t.date,
+              period: info.title,
+              sheet: SHEET_TITLE[t.sheet],
+              adjusted: loc.rows.filter((r) => r.adjusted).length,
+              short: loc.rows.filter((r) => r.variance !== null && r.variance < 0).length,
+              excess: loc.rows.filter((r) => r.variance !== null && r.variance > 0).length,
+            },
+          },
+        ],
+        tx,
+      );
+      return entries.length;
+    });
+
+    refresh();
+    return {
+      ok: true,
+      message: `${name} closing locked${closed ? `; ${closed} staff count${closed === 1 ? "" : "s"} closed` : ""}.`,
+    };
+  });
+}
+
+/** Unlocks a closing sheet so it can be adjusted again. Staff counts stay closed (reopen them from the count). */
+export async function unlockClosingSheet(input: ClosingTarget): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertAdmin();
+    const t = target(input);
+    const { closingSheets } = await dataTables();
+    const rows = await db
+      .update(closingSheets)
+      .set({ lockedAt: null, lockedBy: null, snapshot: null, updatedAt: new Date() })
+      .where(
+        and(
+          eq(closingSheets.businessDate, t.date),
+          eq(closingSheets.period, t.period),
+          eq(closingSheets.sheet, t.sheet),
+          isNotNull(closingSheets.lockedAt),
+        ),
+      )
+      .returning({ id: closingSheets.id });
+    if (rows.length === 0) throw new UserError("This closing is not locked.");
+    await dataAudit({
+      userId: session.userId,
+      action: "CLOSING_UNLOCKED",
+      entityType: "closing_sheet",
+      entityId: rows[0].id,
+      newValue: { businessDate: t.date, period: periodInfo(t.period).title, sheet: SHEET_TITLE[t.sheet] },
+    });
+    refresh();
+    return { ok: true, message: "Closing unlocked. The staff counts stay closed; reopen a count from its page if staff need to edit it." };
+  });
+}

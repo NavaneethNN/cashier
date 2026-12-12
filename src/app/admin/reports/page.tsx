@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ArrowRight, ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight, Download, FileSpreadsheet } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -16,7 +16,6 @@ import { formatQuantity } from "@/lib/quantity";
 import { getEntrySummaries, type EntrySummary } from "@/lib/data/stock";
 import { addDays, formatDateLong, formatTime, getBusinessDate } from "@/lib/dates";
 import { one, parseDate, toQuery } from "@/lib/search-params";
-import { VistaSheets } from "../vista-sheets";
 
 export const metadata: Metadata = { title: "Stock reports" };
 
@@ -92,7 +91,22 @@ async function Reports({ searchParams }: Pick<PageProps<"/admin/reports">, "sear
         </h2>
       </div>
 
-      <VistaSheets date={date} />
+      <Link
+        href={`/admin/closing${toQuery({ date })}`}
+        className="flex items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/5 p-4 hover:bg-primary/10"
+        data-testid="closing-link"
+      >
+        <span className="flex items-center gap-3">
+          <FileSpreadsheet className="size-5 text-primary" />
+          <span>
+            <span className="block font-medium">Stock Closing</span>
+            <span className="block text-sm text-muted-foreground">
+              Vista reports, physical closing, shortage and excess for this day, with download and lock.
+            </span>
+          </span>
+        </span>
+        <ArrowRight className="size-4 shrink-0 text-primary" />
+      </Link>
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">

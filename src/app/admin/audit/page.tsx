@@ -30,6 +30,7 @@ const ENTITY_LABEL: Record<string, string> = {
   work_shift: "Shifts",
   settings: "Test mode",
   cash_declaration: "Cash & card",
+  closing_sheet: "Stock closing",
 };
 
 export default function AuditPage({ searchParams }: PageProps<"/admin/audit">) {

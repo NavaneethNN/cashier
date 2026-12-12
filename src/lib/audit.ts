@@ -48,10 +48,13 @@ export const AUDIT_ACTIONS = [
   "TEST_MODE_ON",
   "TEST_MODE_OFF",
   "TEST_DATA_CLEARED",
+  "CLOSING_ADJUSTED",
+  "CLOSING_LOCKED",
+  "CLOSING_UNLOCKED",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
-export const AUDIT_ENTITIES = ["user", "product", "section", "section_products", "stock_entry", "stock_movement", "allocation", "shift", "work_shift", "cash_declaration", "settings"] as const;
+export const AUDIT_ENTITIES = ["user", "product", "section", "section_products", "stock_entry", "stock_movement", "allocation", "shift", "work_shift", "cash_declaration", "closing_sheet", "settings"] as const;
 export type AuditEntity = (typeof AUDIT_ENTITIES)[number];
 
 export type AuditEvent = {

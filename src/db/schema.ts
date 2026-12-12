@@ -485,6 +485,36 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
   );
 
   /**
+   * The admin's Stock Closing work on one sheet: a business date, period
+   * (morning | evening | day) and location (gold | lobby-lounge). `adjustments`
+   * holds the Physical Closing values the admin changed on the closing table, by
+   * product (vistaKey of the sheet name → quantity, or null for blank); staff counts
+   * are never rewritten. Locking freezes the sheet: `snapshot` keeps the final rows
+   * exactly as shown and downloaded, and adjustments and Vista uploads are refused.
+   */
+  const closingSheets = pgTable(
+    "closing_sheets",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      businessDate: date("business_date", { mode: "string" }).notNull(),
+      period: varchar("period", { length: 10 }).notNull(),
+      sheet: varchar("sheet", { length: 20 }).notNull(),
+      adjustments: jsonb("adjustments").notNull().default(sql`'{}'::jsonb`),
+      lockedAt: timestamp("locked_at", { withTimezone: true }),
+      lockedBy: uuid("locked_by").references(() => users.id, { onDelete: "set null" }),
+      /** The final sheet when locked: { rows, staffNames, location }. */
+      snapshot: jsonb("snapshot"),
+      ...timestamps,
+    },
+    (t) => [
+      uniqueIndex("closing_sheets_date_period_sheet_unique").on(t.businessDate, t.period, t.sheet),
+      check("closing_sheets_sheet_check", sql`${t.sheet} IN ('gold', 'lobby-lounge')`),
+      check("closing_sheets_period_check", sql`${t.period} IN ('morning', 'evening', 'day')`),
+      check("closing_sheets_locked_snapshot", sql`${t.lockedAt} IS NULL OR ${t.snapshot} IS NOT NULL`),
+    ],
+  );
+
+  /**
    * One per staff member per business date. Totals are computed on the server
    * from the note counts and the card amount. Once LOCKED, a database trigger
    * refuses any change or deletion (see migration 0013).
@@ -619,6 +649,7 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     stockMovements,
     auditLogs,
     vistaUploads,
+    closingSheets,
     cashDeclarations,
     cashDeclarationDenominations,
     cashReconciliations,
@@ -635,6 +666,7 @@ export const {
   stockMovements,
   auditLogs,
   vistaUploads,
+  closingSheets,
   cashDeclarations,
   cashDeclarationDenominations,
   cashReconciliations,
@@ -652,6 +684,7 @@ export const {
   stockMovements: testStockMovements,
   auditLogs: testAuditLogs,
   vistaUploads: testVistaUploads,
+  closingSheets: testClosingSheets,
   cashDeclarations: testCashDeclarations,
   cashDeclarationDenominations: testCashDeclarationDenominations,
   cashReconciliations: testCashReconciliations,

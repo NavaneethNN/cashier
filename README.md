@@ -126,6 +126,19 @@ Excel exports and audit history.
   repeats, double booking with the other sheet) or confirms all rules are
   met, including anyone whose availability is not marked or who is available
   but not placed.
+- **Stock closing.** In **Admin → Stock Closing** the admin picks a date, a period
+  (morning 9 AM–6 PM, evening 6 PM–2 AM, full day) and a sheet (Gold, Lobby +
+  Lounge, Overall). Each sheet shows its staff counts, an upload button for its
+  Vista Cost of Sales report and one table of all 43 products: Opening,
+  Received, Wastage, Sales, Vista closing, Physical closing and Variance. Physical
+  closing is filled from the staff closing counts. Each row is coloured by its
+  variance: red for a shortage, white when it balances, green for an excess, with
+  summary tiles that filter the table. The admin can tap a Physical closing value
+  to change it (kept apart in `closing_sheets`, so staff counts are never
+  rewritten; each change is audited and can be reset to the staff count), then
+  **Download sheet** and **Lock closing**. Locking keeps the sheet exactly as shown,
+  stops further changes and Vista re-uploads, and closes the sections' staff
+  counts. It can be unlocked. The Overall tab adds both locations and is read-only.
 - **Cash & card declaration.** At the end of the shift everyone on duty (a
   roster shift that is not a week off; staff on week off cannot declare — the
   server refuses it — and are not listed for the admin) opens **Cash & card** from `/staff` and
@@ -248,7 +261,7 @@ so production data is never touched.
 | --- | --- |
 | `npm run dev` / `build` / `start` | Next.js |
 | `npm run lint` / `typecheck` | ESLint / `tsc --noEmit` |
-| `npm test` | Unit tests (business date, quantity and cash maths, allocation, Vista sheets) |
+| `npm test` | Unit tests (business date, quantity and cash maths, allocation, Vista and closing sheets) |
 | `npm run db:generate` | Generate a migration after editing `src/db/schema.ts` |
 | `npm run db:migrate` | Apply pending migrations in `drizzle/` |
 | `npm run db:seed` | Idempotent: creates sections and the admin, never overwrites the admin password |
@@ -343,8 +356,12 @@ lines, its requests and its reconciliation, allow `LOCKED` only from a pending
 lock with a locked reconciliation, and freeze the figures while a lock waits
 for the staff member's OK (error code `KGL01`).
 
+Stock closing: `closing_sheets` (one per business date, period and sheet) holds
+the admin's Physical closing changes as JSON (product → quantity or blank), and,
+once locked, who locked it and a snapshot of the rows as they were shown.
+
 Test mode: the `test` schema holds a copy of every data table (stock entries
-and items, drafts, movements, Vista uploads, cash tables and `audit_logs`)
+and items, drafts, movements, Vista uploads, closing sheets, cash tables and `audit_logs`)
 without the locked-record triggers. Code reaches the active set through
 `dataTables()` (`src/lib/data/mode.ts`), never the real tables directly.
 
