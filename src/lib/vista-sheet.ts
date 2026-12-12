@@ -6,7 +6,9 @@ import { VISTA_GROUPS, vistaKey } from "./vista-products";
  * Only the "Physical Closing" column is filled: it is the staff's physical closing
  * count. Every other column (opening, received, sales, Vista closing, variance, …)
  * comes from Vista and is left empty. Lobby and Lounge share one sheet: a product's
- * physical closing there is the Lobby count plus the Lounge count.
+ * physical closing there is the Lobby count plus the Lounge count. A section that has
+ * submitted its closing is filled straight away; a section still counting is listed in
+ * `waitingFor` and adds its counts once it submits.
  *
  * Pure, so it is unit-tested; quantities are added in integer thousandths (the
  * counts have at most 3 decimals), so sums are exact.
@@ -43,7 +45,7 @@ export type VistaRow = {
   slNo: number;
   group: string;
   name: string;
-  /** Sum of the sections' closing counts; null when no section of this sheet counted it. */
+  /** Sum of the submitted sections' closing counts; null when none of them counted it. */
   physicalClosing: number | null;
 };
 
@@ -55,6 +57,8 @@ export type FilledVistaSheet = {
   ready: boolean;
   /** Section names whose closing count is not submitted (or whose section is missing). */
   waitingFor: string[];
+  /** Section names whose closing count is submitted (and filled in), in section order. */
+  counted: string[];
   /** Closing submitted but not yet closed by the admin, so staff may still edit. */
   notClosed: string[];
   /** Closing staff, in section order, without repeats. */
@@ -72,6 +76,7 @@ const toMilli = (q: number) => Math.round(q * MILLI);
 export type ClosingTotals = {
   ready: boolean;
   waitingFor: string[];
+  counted: string[];
   notClosed: string[];
   staffNames: string[];
   /** vistaKey(product name) → summed closing, in thousandths. */
@@ -100,6 +105,7 @@ export function closingTotals(opts: {
   if (!sheet) throw new Error(`Unknown Vista sheet: ${opts.key}`);
 
   const waitingFor: string[] = [];
+  const counted: string[] = [];
   const notClosed: string[] = [];
   const staffNames: string[] = [];
   const done: VistaEntry[] = [];
@@ -115,6 +121,7 @@ export function closingTotals(opts: {
       continue;
     }
     done.push(entry);
+    counted.push(section.name);
     if (!entry.closedAt) notClosed.push(section.name);
     const name = entry.closingStaffName?.trim();
     if (name && !staffNames.includes(name)) staffNames.push(name);
@@ -134,7 +141,7 @@ export function closingTotals(opts: {
       totals.set(key, (totals.get(key) ?? 0) + toMilli(item.closing));
     }
   }
-  return { ready: waitingFor.length === 0, waitingFor, notClosed, staffNames, totals, unmatched };
+  return { ready: waitingFor.length === 0, waitingFor, counted, notClosed, staffNames, totals, unmatched };
 }
 
 export function fillVistaSheet(opts: {
@@ -152,7 +159,7 @@ export function fillVistaSheet(opts: {
   productNames: Map<string, string>;
 }): FilledVistaSheet {
   const sheet = VISTA_SHEETS.find((s) => s.key === opts.key)!;
-  const { waitingFor, notClosed, staffNames, totals, unmatched: notOnSheet } = closingTotals(opts);
+  const { waitingFor, counted, notClosed, staffNames, totals, unmatched: notOnSheet } = closingTotals(opts);
 
   const ready = waitingFor.length === 0;
   const rows: VistaRow[] = [];
@@ -160,7 +167,8 @@ export function fillVistaSheet(opts: {
   let slNo = 0;
   for (const group of VISTA_GROUPS) {
     for (const name of group.products) {
-      const milli = ready ? totals.get(vistaKey(name)) : undefined;
+      // Filled from the sections that have submitted, even while another is still counting.
+      const milli = totals.get(vistaKey(name));
       if (ready && milli === undefined) notCounted.push(name);
       rows.push({
         slNo: ++slNo,
@@ -177,6 +185,7 @@ export function fillVistaSheet(opts: {
     date: opts.date,
     ready,
     waitingFor,
+    counted,
     notClosed,
     staffNames,
     rows,
@@ -184,6 +193,15 @@ export function fillVistaSheet(opts: {
     notOnSheet,
   };
 }
+
+/**
+ * The sheet title's location, naming the sections still counting when the sheet holds
+ * only some sections' counts, e.g. "LOBBY (Lounge not counted yet)".
+ */
+export const sheetLocation = (location: string, sheet: Pick<FilledVistaSheet, "counted" | "waitingFor">) =>
+  sheet.counted.length > 0 && sheet.waitingFor.length > 0
+    ? `${location} (${sheet.waitingFor.join(", ")} not counted yet)`
+    : location;
 
 /** The Vista figures of one product (see vista-report.ts); older uploads hold only vistaClosing. */
 export type StoredFigures = {

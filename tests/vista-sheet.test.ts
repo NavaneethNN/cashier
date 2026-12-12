@@ -5,6 +5,7 @@ import JSZip from "jszip";
 import { VISTA_GROUPS, VISTA_PRODUCTS } from "../src/lib/vista-products";
 import {
   fillVistaSheet,
+  sheetLocation,
   stockRows,
   type StoredFigures,
   type VistaEntry,
@@ -99,14 +100,22 @@ test("Lobby + Lounge: counts are added exactly", () => {
   assert.deepEqual(sheet.staffNames, ["s-lobby-staff", "s-lounge-staff"]);
 });
 
-test("Lobby + Lounge waits for both closing counts", () => {
-  const onlyLobby = fill("lobby-lounge", [entry("s-lobby", [["VEG PUFF", 4]])]);
+test("Lobby + Lounge: Lobby's counts are filled while Lounge is still counting", () => {
+  const onlyLobby = fill("lobby-lounge", [entry("s-lobby", [["VEG PUFF", 4], ["ICE CUP", 34]])]);
   assert.equal(onlyLobby.ready, false);
   assert.deepEqual(onlyLobby.waitingFor, ["Lounge"]);
-  assert.ok(
-    onlyLobby.rows.every((r) => r.physicalClosing === null),
-    "nothing filled until ready",
-  );
+  assert.deepEqual(onlyLobby.counted, ["Lobby"]);
+  assert.equal(closingOf(onlyLobby, "VEG PUFF"), 4, "the submitted count is in Physical Closing");
+  assert.equal(closingOf(onlyLobby, "ICE CUP"), 34);
+  assert.equal(closingOf(onlyLobby, "EGG PUFF"), null);
+  assert.deepEqual(onlyLobby.staffNames, ["s-lobby-staff"]);
+  assert.deepEqual(onlyLobby.notCounted, [], "not-counted products only once every section is in");
+  assert.equal(sheetLocation("LOBBY", onlyLobby), "LOBBY (Lounge not counted yet)");
+
+  const both = fill("lobby-lounge", [entry("s-lobby", [["VEG PUFF", 4]]), entry("s-lounge", [["VEG PUFF", 1]])]);
+  assert.equal(closingOf(both, "VEG PUFF"), 5, "Lounge's count is added once it submits");
+  assert.equal(sheetLocation("LOBBY", both), "LOBBY");
+  assert.equal(sheetLocation("LOBBY", fill("lobby-lounge", [])), "LOBBY", "nothing counted: no note");
 
   const openingOnly = fill("lobby-lounge", [
     entry("s-lobby", [["VEG PUFF", 4]]),
@@ -114,6 +123,29 @@ test("Lobby + Lounge waits for both closing counts", () => {
   ]);
   assert.equal(openingOnly.ready, false);
   assert.deepEqual(openingOnly.waitingFor, ["Lounge"]);
+  assert.equal(closingOf(openingOnly, "VEG PUFF"), 4, "an opening-only section adds nothing");
+});
+
+test("stock sheet: Lobby's counts land in Physical Closing (K) while Lounge is counting", async () => {
+  const sheet = fill("lobby-lounge", [entry("s-lobby", [["BROWINE", 42], ["ICE CUP", 34]])]);
+  const rows = stockRows(sheet, figures({ BROWINE: { opening: 32, received: 0, sales: 1, vistaClosing: 31 } }));
+  const buffer = await buildStockSheet({
+    sheetName: "Lobby",
+    location: sheetLocation("LOBBY", sheet),
+    date: "2026-12-12",
+    staffNames: sheet.staffNames,
+    rows,
+  });
+  const { map } = await cells(buffer);
+  const v = (ref: string) => /<v>([^<]*)<\/v>/.exec(map.get(ref) ?? "")?.[1];
+  const r = (name: string) => FIRST_ROW + VISTA_PRODUCTS.indexOf(name);
+  assert.equal(v(`J${r("BROWINE")}`), "31", "Vista Closing");
+  assert.equal(v(`K${r("BROWINE")}`), "42", "Physical Closing");
+  assert.equal(v(`L${r("BROWINE")}`), "11", "Variance");
+  assert.equal(v(`K${r("ICE CUP")}`), "34");
+  for (const col of ["D", "E", "F", "G", "I", "J", "M"]) assert.equal(v(`${col}${r("ICE CUP")}`), undefined, `${col} stays blank`);
+  assert.match(map.get("K1")!, /s-lobby-staff/);
+  assert.match(map.get("A2")!, /Stock Closing Sheet - LOBBY \(Lounge not counted yet\)/);
 });
 
 test("not closed by admin yet is flagged, still ready", () => {

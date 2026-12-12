@@ -30,7 +30,7 @@ function PeriodCard({ date, data }: { date: string; data: PeriodSheet }) {
   const { period, sheet, uploads, vistaReady, rows } = data;
   const key = period.key;
   const href = `/api/admin/vista${toQuery({ date, period: key })}`;
-  const canDownload = vistaReady || sheet.ready;
+  const canDownload = vistaReady || sheet.counted.length > 0;
   const complete = vistaReady && sheet.ready;
   const variance = rows
     .filter((r) => r.variance !== null)
@@ -147,7 +147,7 @@ function PeriodCard({ date, data }: { date: string; data: PeriodSheet }) {
             <DownloadButton
               key={loc.key}
               href={`/api/admin/vista${toQuery({ date, period: key, sheet: loc.key })}`}
-              enabled={Boolean(loc.upload) || loc.sheet.ready}
+              enabled={Boolean(loc.upload) || loc.sheet.counted.length > 0}
               primary={false}
               testId={`vista-download-${key}-${loc.key}`}
             >
