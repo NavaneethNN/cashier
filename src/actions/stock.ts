@@ -4,9 +4,10 @@ import { randomUUID } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { atomic, db } from "@/db";
-import { auditLogs, countDrafts, sections, stockEntries, stockEntryItems } from "@/db/schema";
+import { dataTables } from "@/lib/data/mode";
+import { sections } from "@/db/schema";
 import { type ActionResult, runAction, UserError, type FieldErrors } from "@/lib/action";
-import { auditStatement } from "@/lib/audit";
+import { auditInto, auditTable } from "@/lib/audit";
 import { assertCounter } from "@/lib/auth/dal";
 import { getCountableProducts } from "@/lib/data/products";
 import { assertStockOpen } from "@/lib/data/shifts";
@@ -62,6 +63,7 @@ function commonChecks(input: { businessDate: string; shift: unknown; quantities:
 }
 
 export async function submitOpening(input: CountInput): Promise<ActionResult> {
+  const { stockEntries, stockEntryItems, countDrafts } = await dataTables();
   return runAction(async () => {
     const { session, section } = await assertCounter(input?.sectionId);
     commonChecks(input);
@@ -125,7 +127,7 @@ export async function submitOpening(input: CountInput): Promise<ActionResult> {
       db
         .delete(countDrafts)
         .where(and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.shift, shift), eq(countDrafts.stage, "OPENING"))),
-      auditStatement({
+      auditInto(await auditTable(), {
         userId: session.userId,
         action: "OPENING_SUBMITTED",
         entityType: "stock_entry",
@@ -146,6 +148,7 @@ export async function submitOpening(input: CountInput): Promise<ActionResult> {
 }
 
 export async function submitClosing(input: CountInput): Promise<ActionResult> {
+  const { stockEntries, stockEntryItems, countDrafts, auditLogs } = await dataTables();
   return runAction(async () => {
     const { session, section } = await assertCounter(input?.sectionId);
     commonChecks(input);
@@ -224,6 +227,7 @@ async function closingOnly(
   session: Awaited<ReturnType<typeof assertCounter>>["session"],
   section: Awaited<ReturnType<typeof assertCounter>>["section"],
 ): Promise<ActionResult> {
+  const { stockEntries, stockEntryItems, countDrafts } = await dataTables();
   const staffName = session.fullName;
   const { id: sectionId, name: sectionName } = section;
   const businessDate = input.businessDate;
@@ -285,7 +289,7 @@ async function closingOnly(
     db
       .delete(countDrafts)
       .where(and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.shift, shift))),
-    auditStatement({
+    auditInto(await auditTable(), {
       userId: session.userId,
       action: "CLOSING_SUBMITTED",
       entityType: "stock_entry",
@@ -325,6 +329,7 @@ const LOCKED = "The administrator has closed today's stock. Counts can no longer
  * submitted). Allowed until the admin closes the day.
  */
 export async function editCounts(input: EditInput): Promise<ActionResult> {
+  const { stockEntries, stockEntryItems, auditLogs } = await dataTables();
   return runAction(async () => {
     const { session, section } = await assertCounter(input?.sectionId);
     if (!input || typeof input.opening !== "object" || input.opening === null || typeof input.version !== "string") {
@@ -451,7 +456,7 @@ export async function saveCountOrder(sectionId: string, productIds: string[]): P
     const order = [...new Set(productIds)];
     await atomic([
       db.update(sections).set({ countOrder: order }).where(eq(sections.id, section.id)),
-      auditStatement({
+      auditInto(await auditTable(), {
         userId: session.userId,
         action: "COUNT_ORDER_CHANGED",
         entityType: "section",

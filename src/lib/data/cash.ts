@@ -1,11 +1,12 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
 import { db } from "@/db";
-import { cashDeclarationDenominations, cashDeclarations, cashReconciliations, cashReopenings, cashRequests, users } from "@/db/schema";
+import { dataTables, isTestMode } from "@/lib/data/mode";
+import { cashReconciliations, users } from "@/db/schema";
 import { type CashStatus, fullCounts } from "@/lib/cash";
 import { addDays, getBusinessDate } from "@/lib/dates";
 import { type CashWindow, cashWindow } from "@/lib/cash-window";
-import { WEEK_OFF, type WorkShift } from "@/lib/shifts";
+import { businessDayEnd, WEEK_OFF, type WorkShift } from "@/lib/shifts";
 import { getRoster } from "./allocation";
 import { getMyShift, getShiftMap } from "./shifts";
 
@@ -63,6 +64,7 @@ function changesOf(raw: unknown): EditChanges | null {
 }
 
 async function load(where: ReturnType<typeof and>, order: "asc" | "desc" = "desc"): Promise<DeclarationView[]> {
+  const { cashDeclarations, cashDeclarationDenominations, cashRequests } = await dataTables();
   const rows = await db
     .select()
     .from(cashDeclarations)
@@ -126,6 +128,7 @@ export type StaffCashDay = DeclarationView & {
 
 /** Every declaration of one staff member, newest first. Vista figures only for locked days (and inside pending requests). */
 export async function getMyCash(userId: string): Promise<StaffCashDay[]> {
+  const { cashDeclarations, cashReconciliations } = await dataTables();
   const [days, recons] = await Promise.all([
     load(eq(cashDeclarations.userId, userId)),
     db.select().from(cashReconciliations).where(eq(cashReconciliations.userId, userId)),
@@ -155,6 +158,7 @@ export type AdminCashRow = {
  * roster shift, i.e. not on week off), plus anyone else who declared.
  */
 export async function getDayCash(businessDate: string): Promise<AdminCashRow[]> {
+  const { cashDeclarations, cashReconciliations, cashReopenings } = await dataTables();
   const [roster, shiftMap, declarations, recons, reopenings] = await Promise.all([
     getRoster(businessDate),
     getShiftMap(),
@@ -198,6 +202,7 @@ export async function getDayCash(businessDate: string): Promise<AdminCashRow[]> 
 export type { CashWindow };
 
 async function windowOf(userId: string, businessDate: string, now: Date): Promise<CashWindow> {
+  const { cashReopenings } = await dataTables();
   const [entry, [reopening]] = await Promise.all([
     getMyShift(userId, businessDate),
     db
@@ -214,7 +219,13 @@ async function windowOf(userId: string, businessDate: string, now: Date): Promis
  * not declared it yet.
  */
 export async function getCashDay(userId: string, now: Date = new Date()): Promise<CashWindow> {
+  const { cashDeclarations } = await dataTables();
   const today = getBusinessDate(now);
+  // Test mode: anyone can declare today, whatever their shift or roster says.
+  if (await isTestMode()) {
+    const entry = await getMyShift(userId, today);
+    return { ...cashWindow(today, entry === WEEK_OFF ? null : entry, null, now), state: "OPEN", opensAt: null, closesAt: businessDayEnd(today) };
+  }
   const yesterday = addDays(today, -1);
   const [late, todays, [declaredLate]] = await Promise.all([
     windowOf(userId, yesterday, now),
@@ -232,6 +243,7 @@ export async function getCashDay(userId: string, now: Date = new Date()): Promis
  * any request from the admin waiting for them (on any day).
  */
 export async function getCashHome(userId: string): Promise<{ day: CashWindow; status: CashStatus | null; waiting: CashStatus | null }> {
+  const { cashDeclarations } = await dataTables();
   const day = await getCashDay(userId);
   const rows = await db
     .select({ businessDate: cashDeclarations.businessDate, status: cashDeclarations.status })

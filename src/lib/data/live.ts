@@ -1,13 +1,8 @@
 import "server-only";
 import { sql, type SQL } from "drizzle-orm";
 import { atomic, db } from "@/db";
-import {
-  countDrafts,
-  sectionProducts,
-  products,
-  stockEntries,
-  stockEntryItems,
-} from "@/db/schema";
+import { dataTables } from "@/lib/data/mode";
+import { type DataTables, products, sectionProducts } from "@/db/schema";
 import { pgArray } from "@/lib/sql-arrays";
 import type {
   LiveEntry,
@@ -33,6 +28,7 @@ export async function getLiveState(
   stage: LiveStage | null,
   since: string | null,
 ): Promise<LiveSnapshot> {
+  const { stockEntries, countDrafts } = await dataTables();
   const drafts = stage
     ? sql`(
         SELECT coalesce(json_agg(json_build_object(
@@ -92,6 +88,7 @@ export async function getLiveState(
  * available stock.
  */
 function allowed(
+  { stockEntries, stockEntryItems }: Pick<DataTables, "stockEntries" | "stockEntryItems">,
   sectionId: string,
   businessDate: string,
   shift: CountShift,
@@ -126,6 +123,8 @@ export type LiveWrite = {
 export async function writeLive(
   w: LiveWrite,
 ): Promise<{ conflict: LiveRow | null }> {
+  const tables = await dataTables();
+  const { countDrafts } = tables;
   const { sectionId, businessDate, shift, stage, staffName, device } = w;
   const statements = [];
 
@@ -143,7 +142,7 @@ export async function writeLive(
         INSERT INTO ${countDrafts} (section_id, business_date, shift, stage, product_id, quantity, counted_by, updated_at)
         SELECT ${sectionId}::uuid, ${businessDate}::date, ${shift}::shift, ${stage}::count_stage, v.pid, v.q, CASE WHEN v.q IS NULL THEN NULL ELSE ${staffName} END, now()
         FROM unnest(${ids}, ${qty}) AS v(pid, q)
-        WHERE ${allowed(sectionId, businessDate, shift, stage, sql`v.pid`, sql`v.q`)}
+        WHERE ${allowed(tables, sectionId, businessDate, shift, stage, sql`v.pid`, sql`v.q`)}
         ON CONFLICT (section_id, business_date, shift, stage, product_id) DO UPDATE
           SET quantity = excluded.quantity, counted_by = excluded.counted_by, updated_at = now()
       `),
@@ -167,7 +166,7 @@ export async function writeLive(
           INSERT INTO ${countDrafts} (section_id, business_date, shift, stage, product_id, claimed_by, claim_device, claimed_until, updated_at)
           SELECT ${sectionId}::uuid, ${businessDate}::date, ${shift}::shift, ${stage}::count_stage, ${w.claim}::uuid, ${staffName}, ${device}::uuid,
                  now() + make_interval(secs => ${CLAIM_SECONDS}), now()
-          WHERE ${allowed(sectionId, businessDate, shift, stage, sql`${w.claim}::uuid`, null)}
+          WHERE ${allowed(tables, sectionId, businessDate, shift, stage, sql`${w.claim}::uuid`, null)}
           ON CONFLICT (section_id, business_date, shift, stage, product_id) DO UPDATE
             SET claimed_by = excluded.claimed_by, claim_device = excluded.claim_device,
                 claimed_until = excluded.claimed_until, updated_at = now()

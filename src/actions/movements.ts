@@ -3,9 +3,10 @@
 import { and, eq, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { atomic, db } from "@/db";
-import { stockEntries, stockMovements } from "@/db/schema";
+import { dataTables } from "@/lib/data/mode";
+
 import { type ActionResult, type FieldErrors, runAction, UserError } from "@/lib/action";
-import { auditStatement } from "@/lib/audit";
+import { auditInto, auditTable } from "@/lib/audit";
 import { assertCounter } from "@/lib/auth/dal";
 import { isCountShift, SHIFT_LABEL, type CountShift } from "@/lib/count-shift";
 import { getSectionMovements } from "@/lib/data/movements";
@@ -29,6 +30,7 @@ export type MovementInput = {
  * written, so each keeps the name of whoever entered it.
  */
 export async function saveMovements(input: MovementInput): Promise<ActionResult> {
+  const { stockEntries, stockMovements } = await dataTables();
   return runAction(async () => {
     const { session, section } = await assertCounter(input?.sectionId);
     if (!input || typeof input.values !== "object" || input.values === null) throw new UserError("Invalid submission.");
@@ -111,7 +113,7 @@ export async function saveMovements(input: MovementInput): Promise<ActionResult>
                 },
               }),
       ),
-      auditStatement({
+      auditInto(await auditTable(), {
         userId: session.userId,
         action: "RECEIPTS_SAVED",
         entityType: "stock_movement",

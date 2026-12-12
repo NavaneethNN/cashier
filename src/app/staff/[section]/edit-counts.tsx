@@ -17,6 +17,7 @@ import { editCounts } from "@/actions/stock";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAction } from "@/hooks/use-action";
+import { clearDraft, loadDraft, saveDraft, useHasDraft } from "@/lib/drafts";
 import { usePractice } from "./practice-context";
 import {
   available,
@@ -62,8 +63,22 @@ export function EditableCounts({
   buttonLabel,
   ...form
 }: Props) {
+  const practice = usePractice();
+  const draftKey = `edit:${practice ? "practice:" : ""}${form.sectionId}:${form.businessDate}:${form.shift}`;
+  // Unsaved edits reopen the form after a reload, Back or a closed browser.
+  const hasDraft = useHasDraft(draftKey);
   const [editing, setEditing] = useState(false);
-  if (editing) return <EditForm {...form} onDone={() => setEditing(false)} />;
+  if (editing || hasDraft)
+    return (
+      <EditForm
+        {...form}
+        draftKey={draftKey}
+        onDone={() => {
+          clearDraft(draftKey);
+          setEditing(false);
+        }}
+      />
+    );
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/5 p-4">
@@ -79,6 +94,14 @@ export function EditableCounts({
 
 const fmt = (n: number | null) => (n === null ? "" : String(n));
 
+/** Edits not saved yet, with the version and figures they were made on (for merging). */
+type EditDraft = {
+  version: string;
+  rows: EditRow[];
+  opening: Record<string, string>;
+  closing: Record<string, string>;
+};
+
 function EditForm({
   sectionId,
   businessDate,
@@ -87,15 +110,22 @@ function EditForm({
   withClosing,
   withOpening,
   rows,
+  draftKey,
   onDone,
 }: Omit<Props, "children" | "prompt" | "buttonLabel"> & {
+  draftKey: string;
   onDone: () => void;
 }) {
-  const [opening, setOpening] = useState(() =>
-    Object.fromEntries(rows.map((r) => [r.productId, fmt(r.opening)])),
+  const [restored] = useState(() => loadDraft<EditDraft>(draftKey));
+  const [opening, setOpening] = useState(
+    () =>
+      restored?.opening ??
+      Object.fromEntries(rows.map((r) => [r.productId, fmt(r.opening)])),
   );
-  const [closing, setClosing] = useState(() =>
-    Object.fromEntries(rows.map((r) => [r.productId, fmt(r.closing)])),
+  const [closing, setClosing] = useState(
+    () =>
+      restored?.closing ??
+      Object.fromEntries(rows.map((r) => [r.productId, fmt(r.closing)])),
   );
   const practice = usePractice();
   const action = useAction(practice?.edit ?? editCounts);
@@ -104,7 +134,10 @@ function EditForm({
   // Someone else saved edits on another phone while this form was open:
   // take their new values for every field not changed here, keep ours, and
   // continue from the new version (so only our own changes are saved).
-  const [base, setBase] = useState({ version, rows });
+  // A restored draft starts from the version it was made on, so newer saves are merged in below.
+  const [base, setBase] = useState(() =>
+    restored ? { version: restored.version, rows: restored.rows } : { version, rows },
+  );
   const [merged, setMerged] = useState(false);
   if (version !== base.version) {
     const rebase = (
@@ -187,6 +220,18 @@ function EditForm({
     [rows, opening, closing, withClosing, withOpening],
   );
   const changedCount = parsed.filter((p) => p.changed).length;
+
+  // Keep unsaved edits on this device; nothing changed means nothing to keep.
+  useEffect(() => {
+    if (changedCount === 0) clearDraft(draftKey);
+    else
+      saveDraft<EditDraft>(draftKey, {
+        version: base.version,
+        rows: base.rows,
+        opening,
+        closing,
+      });
+  }, [draftKey, changedCount, base, opening, closing]);
 
   function clearError(key: string) {
     if (!errors[key]) return;

@@ -2,14 +2,13 @@
 
 import { randomUUID } from "node:crypto";
 import { and, eq, ne, sql } from "drizzle-orm";
-import { refresh, updateTag } from "next/cache";
+import { refresh } from "next/cache";
 import { z } from "zod";
 import { atomic, db } from "@/db";
 import { staffShifts, workShifts } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { auditStatement } from "@/lib/audit";
 import { assertAdmin } from "@/lib/auth/dal";
-import { SHIFTS_TAG } from "@/lib/data/shifts";
 import { closeRule, MAX_CLOSE_MINUTES, parseClock, SHIFT_COLOR_IDS, SHIFT_IDS, shiftHours, shiftInfo, type Shift } from "@/lib/shifts";
 import { fieldErrorsOf } from "@/lib/validation";
 
@@ -76,7 +75,6 @@ async function find(id: string): Promise<Row> {
 }
 
 const done = (message: string): ActionResult => {
-  updateTag(SHIFTS_TAG);
   refresh();
   return { ok: true, message };
 };

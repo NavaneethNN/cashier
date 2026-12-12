@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AUDIT_ACTIONS, AUDIT_ENTITIES } from "@/lib/audit";
 import { requireAdmin } from "@/lib/auth/dal";
 import { AUDIT_PAGE_SIZE, getAuditLogs } from "@/lib/data/audit";
+import { getTestMode } from "@/lib/data/mode";
 import { addDays } from "@/lib/dates";
 import { one, parseRange, toQuery } from "@/lib/search-params";
 
@@ -27,6 +28,7 @@ const ENTITY_LABEL: Record<string, string> = {
   allocation: "Duty allocation",
   shift: "Daily roster",
   work_shift: "Shifts",
+  settings: "Test mode",
   cash_declaration: "Cash & card",
 };
 
@@ -49,13 +51,35 @@ async function Audit({ searchParams }: Pick<PageProps<"/admin/audit">, "searchPa
   const action = (AUDIT_ACTIONS as readonly string[]).includes(one(sp.action) ?? "") ? one(sp.action) : undefined;
   const entityType = (AUDIT_ENTITIES as readonly string[]).includes(one(sp.entity) ?? "") ? one(sp.entity) : undefined;
   const page = Math.max(1, Math.min(10_000, Number.parseInt(one(sp.page) ?? "1", 10) || 1));
-  const { rows, total } = await getAuditLogs({ ...range, action, entityType, page });
+  const log = one(sp.log) === "test" ? "test" : "real";
+  const [{ rows, total }, mode] = await Promise.all([getAuditLogs({ ...range, action, entityType, page, log }), getTestMode()]);
   const pages = Math.max(1, Math.ceil(total / AUDIT_PAGE_SIZE));
-  const link = (p: number) => `/admin/audit${toQuery({ from: range.from, to: range.to, action, entity: entityType, page: p })}`;
+  const link = (p: number) => `/admin/audit${toQuery({ from: range.from, to: range.to, action, entity: entityType, page: p, log: log === "test" ? "test" : undefined })}`;
+  const logLink = (l: "real" | "test") => `/admin/audit${toQuery({ from: range.from, to: range.to, log: l === "test" ? "test" : undefined })}`;
 
   return (
     <>
+      <nav className="flex flex-wrap items-center gap-2 text-sm" aria-label="Which log" data-testid="audit-log-switch">
+        {(["real", "test"] as const).map((l) => (
+          <Link
+            key={l}
+            href={logLink(l)}
+            aria-current={log === l ? "page" : undefined}
+            className={buttonVariants({ variant: log === l ? "default" : "outline", size: "sm" })}
+          >
+            {l === "real" ? "Real log" : "Test mode log"}
+          </Link>
+        ))}
+        <span className="text-xs text-muted-foreground">
+          {log === "test"
+            ? "Counts, receipts, Vista and cash entered in test mode."
+            : mode.enabled
+              ? "Test mode is on: counts and cash entered now are in the test mode log."
+              : "Everything real, including test mode being turned on and off."}
+        </span>
+      </nav>
       <FilterForm>
+        {log === "test" && <input type="hidden" name="log" value="test" />}
         <DateInput name="from" label="From" value={range.from} />
         <DateInput name="to" label="To" value={range.to} />
         <div className="grid gap-1.5">

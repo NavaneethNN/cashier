@@ -1,19 +1,19 @@
 import "server-only";
-import { cacheLife, cacheTag } from "next/cache";
+import { cache } from "react";
 import { and, count, eq, max, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { staffShifts, workShifts } from "@/db/schema";
 import { UserError } from "@/lib/action";
+import { isTestMode } from "./mode";
 import { formatTime } from "@/lib/dates";
 import { closesAt, isShift, isShiftColor, sortShifts, WEEK_OFF, type WorkShift } from "@/lib/shifts";
 
-export const SHIFTS_TAG = "work-shifts";
-
-/** Every configured shift (archived ones too, for older rosters), in the order of the day. Cached until a shift is edited. */
-export async function getWorkShifts(): Promise<WorkShift[]> {
-  "use cache";
-  cacheTag(SHIFTS_TAG);
-  cacheLife("days");
+/**
+ * Every configured shift (archived ones too, for older rosters), in the order
+ * of the day. Read once per request (a tiny table): shift hours and windows
+ * decide who may enter what, so no server may act on stale settings.
+ */
+export const getWorkShifts = cache(async (): Promise<WorkShift[]> => {
   const rows = await db.select().from(workShifts);
   return sortShifts(
     rows.map((r) => ({
@@ -29,7 +29,7 @@ export async function getWorkShifts(): Promise<WorkShift[]> {
       stockCloseMinutes: r.stockCloseMinutes,
     })),
   );
-}
+});
 
 /** id → shift. */
 export async function getShiftMap(): Promise<Map<string, WorkShift>> {
@@ -64,6 +64,7 @@ export async function getShiftUsage(): Promise<Record<string, { days: number; la
  * stock window has closed (the admin can still make changes).
  */
 export async function assertStockOpen(userId: string, businessDate: string, now: Date = new Date()): Promise<void> {
+  if (await isTestMode()) return;
   const mine = await getMyShift(userId, businessDate);
   if (!mine || mine === WEEK_OFF) return;
   const at = closesAt(mine, businessDate, "stock");

@@ -1,7 +1,8 @@
 import "server-only";
 import { and, asc, between, count, desc, eq, ilike, inArray, or } from "drizzle-orm";
 import { db } from "@/db";
-import { sections, stockEntries, stockEntryItems, type StockEntryStatus } from "@/db/schema";
+import { dataTables, isTestMode } from "@/lib/data/mode";
+import { type DataTables, sections, stockEntries, stockEntryItems, type StockEntryStatus } from "@/db/schema";
 import { toNumber } from "@/lib/quantity";
 import type { CountShift } from "@/lib/count-shift";
 
@@ -37,7 +38,12 @@ export type Entry = {
 type ItemRow = typeof stockEntryItems.$inferSelect;
 type EntryRow = typeof stockEntries.$inferSelect & { items: ItemRow[] };
 
-const itemOrder = [asc(stockEntryItems.displayOrder), asc(stockEntryItems.productName)];
+const itemOrder = (items: DataTables["stockEntryItems"]) => [asc(items.displayOrder), asc(items.productName)];
+
+/** Relational queries on the current mode's stock entries (both sets have the same shape). */
+async function entryQuery() {
+  return (await isTestMode()) ? (db.query.testStockEntries as unknown as typeof db.query.stockEntries) : db.query.stockEntries;
+}
 
 function mapEntry(row: EntryRow): Entry {
   return {
@@ -69,33 +75,36 @@ function mapEntry(row: EntryRow): Entry {
 
 /** A section's count for one business date and shift, with items in counted order. */
 export async function getEntry(sectionId: string, businessDate: string, shift: CountShift): Promise<Entry | null> {
-  const row = await db.query.stockEntries.findFirst({
+  const { stockEntries, stockEntryItems } = await dataTables();
+  const row = await (await entryQuery()).findFirst({
     where: and(
       eq(stockEntries.sectionId, sectionId),
       eq(stockEntries.businessDate, businessDate),
       eq(stockEntries.shift, shift),
     ),
-    with: { items: { orderBy: itemOrder } },
+    with: { items: { orderBy: itemOrder(stockEntryItems) } },
   });
   return row ? mapEntry(row) : null;
 }
 
 export async function getEntryById(id: string): Promise<Entry | null> {
-  const row = await db.query.stockEntries.findFirst({
+  const { stockEntries, stockEntryItems } = await dataTables();
+  const row = await (await entryQuery()).findFirst({
     where: eq(stockEntries.id, id),
-    with: { items: { orderBy: itemOrder } },
+    with: { items: { orderBy: itemOrder(stockEntryItems) } },
   });
   return row ? mapEntry(row) : null;
 }
 
 /** Full entries (with items) for a date range, optionally limited to some sections. */
 export async function getEntriesWithItems(from: string, to: string, sectionIds?: string[]): Promise<Entry[]> {
-  const rows = await db.query.stockEntries.findMany({
+  const { stockEntries, stockEntryItems } = await dataTables();
+  const rows = await (await entryQuery()).findMany({
     where: and(
       between(stockEntries.businessDate, from, to),
       sectionIds ? inArray(stockEntries.sectionId, sectionIds) : undefined,
     ),
-    with: { items: { orderBy: itemOrder } },
+    with: { items: { orderBy: itemOrder(stockEntryItems) } },
     orderBy: [asc(stockEntries.businessDate), asc(stockEntries.shift)],
   });
   return rows.map(mapEntry);
@@ -118,6 +127,7 @@ export type EntrySummary = {
 
 /** Lightweight per-entry summaries (no item rows) for dashboards and report lists. */
 export async function getEntrySummaries(from: string, to: string, sectionId?: string): Promise<EntrySummary[]> {
+  const { stockEntries, stockEntryItems } = await dataTables();
   const rows = await db
     .select({
       id: stockEntries.id,
@@ -162,6 +172,7 @@ export async function getStaffActivity(
   to: string,
   opts: { sectionId?: string; staffName?: string } = {},
 ): Promise<ActivityRow[]> {
+  const { stockEntries } = await dataTables();
   const name = opts.staffName ? `%${opts.staffName.replace(/[%_\\]/g, "\\$&")}%` : null;
   const rows = await db
     .select({

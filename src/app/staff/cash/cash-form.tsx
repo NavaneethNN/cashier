@@ -70,7 +70,8 @@ function CashFormInner({ userId, businessDate, restore }: { userId: string; busi
           if (Object.keys(action.fieldErrors).length) action.setFieldErrors({});
         }}
         errors={action.fieldErrors}
-        disabled={action.pending}
+        // Not before this device's draft is loaded: typing would be replaced by it.
+        disabled={action.pending || !restore}
         onKeypadChange={onKeypadChange}
       />
       <p className="mt-3 text-xs text-muted-foreground">

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 import { db } from "@/db";
 import { sectionAssignments, sections, sessions, staffDayTeams, users } from "@/db/schema";
+import { isTestMode } from "@/lib/data/mode";
 import { getBusinessDate } from "@/lib/dates";
 import { SESSION_COOKIE, canAllocate, homePath, verifyToken } from "./token";
 
@@ -42,8 +43,18 @@ export const getSession = cache(async (): Promise<Session | null> => {
   return { sessionId: token.sid, userId: row.userId, username: row.username, fullName: row.fullName, role: row.role } as Session;
 });
 
-/** Sections the staff member is allocated to on a business date (active sections only). */
+/**
+ * Sections the staff member is allocated to on a business date (active
+ * sections only). In test mode: every active section (staff pick one).
+ */
 export const getCountingSections = cache(async (userId: string, businessDate: string): Promise<CountingSection[]> => {
+  if (await isTestMode()) {
+    return db
+      .select({ id: sections.id, slug: sections.slug, name: sections.name, countOrder: sections.countOrder })
+      .from(sections)
+      .where(eq(sections.isActive, true))
+      .orderBy(asc(sections.name));
+  }
   return db
     .select({ id: sections.id, slug: sections.slug, name: sections.name, countOrder: sections.countOrder })
     .from(sectionAssignments)

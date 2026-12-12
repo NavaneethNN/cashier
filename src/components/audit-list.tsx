@@ -44,6 +44,9 @@ const LABELS: Record<string, string> = {
   SHIFT_ARCHIVED: "Shift archived",
   SHIFT_RESTORED: "Shift restored",
   SHIFT_DELETED: "Shift deleted",
+  TEST_MODE_ON: "Test mode on",
+  TEST_MODE_OFF: "Test mode off",
+  TEST_DATA_CLEARED: "Test data deleted",
 }
 
 const rupees = (paise: unknown) =>
@@ -122,6 +125,8 @@ function summarize(row: AuditRow): string {
       return `${o.name} · ${o.hours}`
     case "SHIFT_UPDATED":
       return o.summary === n.summary ? `${n.name}` : `${o.summary} → ${n.summary}`
+    case "TEST_DATA_CLEARED":
+      return `${o.rows ?? 0} test record(s) deleted`
     case "CASH_REQUEST_CANCELLED":
       return `${n.staff} · ${day(n.businessDate)} · ${n.kind === "EDIT" ? "correction" : "lock"} request withdrawn`
     default:

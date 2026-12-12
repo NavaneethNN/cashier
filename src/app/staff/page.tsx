@@ -13,6 +13,7 @@ import { getCountingSections, requireStaff } from "@/lib/auth/dal";
 import { DAY_STATUS_LABEL, dayStatus } from "@/lib/constants";
 import { COUNT_SHIFTS, type CountShift } from "@/lib/count-shift";
 import { getDayAllocations, getNames, getTeamsOf } from "@/lib/data/allocation";
+import { getTestMode } from "@/lib/data/mode";
 import { getMyShift } from "@/lib/data/shifts";
 import { getSections } from "@/lib/data/sections";
 import { closesAt, formatClock, shiftHours, WEEK_OFF } from "@/lib/shifts";
@@ -35,7 +36,7 @@ async function StaffHome() {
   const today = getBusinessDate();
   const tomorrow = addDays(today, 1);
   const isTL = session.role === "TL";
-  const [counting, sheets, entries, mine, myTeams, sections, teamsTomorrow, sheetsTomorrow, cash] = await Promise.all([
+  const [counting, sheets, entries, mine, myTeams, sections, teamsTomorrow, sheetsTomorrow, cash, mode] = await Promise.all([
     getCountingSections(session.userId, today),
     getDayAllocations(today),
     getEntrySummaries(today, today),
@@ -46,7 +47,9 @@ async function StaffHome() {
     isTL ? getTeamsOf(session.userId, tomorrow) : Promise.resolve([] as string[]),
     isTL ? getDayAllocations(tomorrow) : Promise.resolve([]),
     getCashHome(session.userId),
+    getTestMode(),
   ]);
+  const testMode = mode.enabled;
   const cashStatus = cash.status;
   const cashAction = cash.waiting !== null;
   const cashDay = cash.day;
@@ -58,7 +61,7 @@ async function StaffHome() {
   for (const a of sheets) for (const [sid, ids] of countersBySection(a.data)) teams.set(sid, new Set([...(teams.get(sid) ?? []), ...ids]));
   const weekOff = mine === WEEK_OFF;
   const shift = mine && mine !== WEEK_OFF ? mine : null;
-  const stockCloses = shift ? closesAt(shift, today, "stock") : null;
+  const stockCloses = shift && !testMode ? closesAt(shift, today, "stock") : null;
   const allocationDays = [
     { date: today, label: "Today", teams: myTeams, done: sheets.filter((a) => myTeams.includes(a.sheetId)).length },
     { date: tomorrow, label: "Tomorrow", teams: teamsTomorrow, done: sheetsTomorrow.filter((a) => teamsTomorrow.includes(a.sheetId)).length },
@@ -165,6 +168,11 @@ async function StaffHome() {
 
         <section className="space-y-2">
           <h2 className="text-sm font-medium text-muted-foreground">Count stock</h2>
+          {testMode && (
+            <p className="rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-sm" data-testid="test-mode-pick">
+              <b>Test mode:</b> every section is open to you. Choose the one you are counting.
+            </p>
+          )}
           {counting.length === 0 ? (
             <div className="flex items-start gap-3 rounded-2xl border border-dashed p-5">
               <Info className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
@@ -185,7 +193,7 @@ async function StaffHome() {
                     <div className="px-4 pt-4 pb-3">
                       <p className="text-lg font-semibold">{s.name}</p>
                       <p className="truncate text-sm text-muted-foreground">
-                        {mates.length ? `With ${mates.join(", ")}` : "Only you"}
+                        {testMode ? "Open to everyone in test mode" : mates.length ? `With ${mates.join(", ")}` : "Only you"}
                       </p>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {COUNT_SHIFTS.map((shift) => (

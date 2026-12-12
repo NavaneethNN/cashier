@@ -1,7 +1,8 @@
 import "server-only";
 import { db } from "@/db";
+import { dataTables } from "@/lib/data/mode";
 import { eq } from "drizzle-orm";
-import { products, users, vistaUploads } from "@/db/schema";
+import { products, users } from "@/db/schema";
 import { type DayStatus, dayStatus } from "@/lib/constants";
 import { getSections } from "@/lib/data/sections";
 import { getMovementsForDate } from "@/lib/data/movements";
@@ -172,6 +173,7 @@ export async function saveVistaUpload(opts: {
   rows: StoredFigures[];
   userId: string;
 }): Promise<void> {
+  const { vistaUploads } = await dataTables();
   const values = {
     businessDate: opts.date,
     sheet: opts.sheet,
@@ -199,6 +201,7 @@ export async function saveVistaUpload(opts: {
 export async function getVistaUploads(
   date: string,
 ): Promise<Map<string, VistaUploadInfo>> {
+  const { vistaUploads } = await dataTables();
   const rows = await db
     .select({
       sheet: vistaUploads.sheet,

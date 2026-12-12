@@ -9,7 +9,9 @@ import {
   jsonb,
   numeric,
   pgEnum,
+  pgSchema,
   pgTable,
+  type PgTableFn,
   text,
   timestamp,
   uniqueIndex,
@@ -153,146 +155,6 @@ export const sectionProducts = pgTable(
 );
 
 /* ------------------------------------------------------------------ */
-/* Stock counts                                                        */
-/* ------------------------------------------------------------------ */
-
-export const stockEntries = pgTable(
-  "stock_entries",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    sectionId: uuid("section_id")
-      .notNull()
-      .references(() => sections.id, { onDelete: "restrict" }),
-    /** Business date in Asia/Kolkata (see src/lib/dates.ts). */
-    businessDate: date("business_date", { mode: "string" }).notNull(),
-    /** Each section is counted twice a day: the morning shift's closing and the evening shift's (night) closing. */
-    shift: shift("shift").notNull(),
-    status: stockEntryStatus("status").notNull().default("PENDING"),
-    openingStaffName: varchar("opening_staff_name", { length: 80 }),
-    closingStaffName: varchar("closing_staff_name", { length: 80 }),
-    openingSubmittedAt: timestamp("opening_submitted_at", { withTimezone: true }),
-    closingSubmittedAt: timestamp("closing_submitted_at", { withTimezone: true }),
-    /** Set when admin closes the day's count; until then staff may edit their submissions. */
-    closedAt: timestamp("closed_at", { withTimezone: true }),
-    closedBy: uuid("closed_by").references(() => users.id, { onDelete: "set null" }),
-    ...timestamps,
-  },
-  (t) => [
-    check("stock_entries_closed_requires_completed", sql`${t.closedAt} IS NULL OR ${t.status} = 'COMPLETED'`),
-    uniqueIndex("stock_entries_section_date_shift_unique").on(t.sectionId, t.businessDate, t.shift),
-    check("stock_entries_shift_check", sql`${t.shift} IN ('MORNING', 'EVENING')`),
-    index("stock_entries_date_idx").on(t.businessDate),
-  ],
-);
-
-/**
- * One row per product counted. Product name, unit and display order are
- * snapshotted at opening time so later catalogue edits never rewrite history.
- * `adjustment_quantity` is an admin-authorised change (e.g. stock received)
- * between opening and closing; reduction = opening + adjustment − closing.
- */
-export const stockEntryItems = pgTable(
-  "stock_entry_items",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    stockEntryId: uuid("stock_entry_id")
-      .notNull()
-      .references(() => stockEntries.id, { onDelete: "cascade" }),
-    productId: uuid("product_id")
-      .notNull()
-      .references(() => products.id, { onDelete: "restrict" }),
-    productName: varchar("product_name", { length: 120 }).notNull(),
-    unit: varchar("unit", { length: 30 }).notNull(),
-    displayOrder: integer("display_order").notNull(),
-    /** Null when the day's opening was not counted (opening is optional; closing alone is enough). */
-    openingQuantity: quantity("opening_quantity"),
-    adjustmentQuantity: quantity("adjustment_quantity").notNull().default("0"),
-    closingQuantity: quantity("closing_quantity"),
-    /** Who counted each product (several staff may count one section together). */
-    openingCountedBy: varchar("opening_counted_by", { length: 80 }),
-    closingCountedBy: varchar("closing_counted_by", { length: 80 }),
-    ...timestamps,
-  },
-  (t) => [
-    uniqueIndex("stock_entry_items_entry_product_unique").on(t.stockEntryId, t.productId),
-    index("stock_entry_items_product_idx").on(t.productId),
-    check("stock_entry_items_opening_nonneg", sql`${t.openingQuantity} >= 0`),
-    check("stock_entry_items_closing_nonneg", sql`${t.closingQuantity} IS NULL OR ${t.closingQuantity} >= 0`),
-    check("stock_entry_items_available_nonneg", sql`${t.openingQuantity} + ${t.adjustmentQuantity} >= 0`),
-    check(
-      "stock_entry_items_closing_le_available",
-      sql`${t.closingQuantity} IS NULL OR ${t.closingQuantity} <= ${t.openingQuantity} + ${t.adjustmentQuantity}`,
-    ),
-  ],
-);
-
-/**
- * Live, shared counting in progress: one row per product being counted for a
- * section's opening or closing. Every device signed in to the section reads
- * and writes these rows, so counts appear on all devices within seconds. A
- * row may also hold a short-lived "claim" (someone is counting this product
- * right now). Rows are removed when the stage is submitted.
- */
-export const countDrafts = pgTable(
-  "count_drafts",
-  {
-    sectionId: uuid("section_id")
-      .notNull()
-      .references(() => sections.id, { onDelete: "cascade" }),
-    businessDate: date("business_date", { mode: "string" }).notNull(),
-    shift: shift("shift").notNull(),
-    stage: countStage("stage").notNull(),
-    productId: uuid("product_id")
-      .notNull()
-      .references(() => products.id, { onDelete: "cascade" }),
-    quantity: quantity("quantity"),
-    countedBy: varchar("counted_by", { length: 80 }),
-    claimedBy: varchar("claimed_by", { length: 80 }),
-    claimDevice: uuid("claim_device"),
-    claimedUntil: timestamp("claimed_until", { withTimezone: true }),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.sectionId, t.businessDate, t.shift, t.stage, t.productId] }),
-    index("count_drafts_changes_idx").on(t.sectionId, t.businessDate, t.shift, t.stage, t.updatedAt),
-    check("count_drafts_quantity_nonneg", sql`${t.quantity} IS NULL OR ${t.quantity} >= 0`),
-  ],
-);
-
-/**
- * Stock received (receipt) and rejected (wastage) at a section during a shift,
- * entered by staff separately from the closing count. One row per product; a
- * blank is "none entered". They fill the Stock Closing Sheet's Received and
- * Wastage columns.
- */
-export const stockMovements = pgTable(
-  "stock_movements",
-  {
-    sectionId: uuid("section_id")
-      .notNull()
-      .references(() => sections.id, { onDelete: "restrict" }),
-    businessDate: date("business_date", { mode: "string" }).notNull(),
-    shift: shift("shift").notNull(),
-    productId: uuid("product_id")
-      .notNull()
-      .references(() => products.id, { onDelete: "cascade" }),
-    /** Snapshot, so reports keep the name if the product is renamed. */
-    productName: varchar("product_name", { length: 120 }).notNull(),
-    receipt: quantity("receipt"),
-    rejection: quantity("rejection"),
-    enteredBy: varchar("entered_by", { length: 80 }).notNull(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.sectionId, t.businessDate, t.shift, t.productId] }),
-    index("stock_movements_date_idx").on(t.businessDate),
-    check("stock_movements_shift_check", sql`${t.shift} IN ('MORNING', 'EVENING')`),
-    check("stock_movements_receipt_nonneg", sql`${t.receipt} IS NULL OR ${t.receipt} >= 0`),
-    check("stock_movements_rejection_nonneg", sql`${t.rejection} IS NULL OR ${t.rejection} >= 0`),
-  ],
-);
-
-/* ------------------------------------------------------------------ */
 /* Duty allocation                                                     */
 /* ------------------------------------------------------------------ */
 
@@ -416,192 +278,391 @@ export const sectionAssignments = pgTable(
   ],
 );
 
-/* ------------------------------------------------------------------ */
-/* Audit                                                               */
-/* ------------------------------------------------------------------ */
-
-export const auditLogs = pgTable(
-  "audit_logs",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
-    action: varchar("action", { length: 60 }).notNull(),
-    entityType: varchar("entity_type", { length: 40 }).notNull(),
-    entityId: text("entity_id"),
-    oldValue: jsonb("old_value"),
-    newValue: jsonb("new_value"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    index("audit_logs_created_at_idx").on(t.createdAt.desc()),
-    index("audit_logs_entity_idx").on(t.entityType, t.entityId),
-  ],
-);
-
-/* ------------------------------------------------------------------ */
-/* Vista sheets                                                        */
-/* ------------------------------------------------------------------ */
-
-/**
- * The latest Vista Cost of Sales Report uploaded for a business date, location
- * (gold | lobby-lounge) and period (morning 9 AM–6 PM | evening 6 PM–2 AM |
- * day 9 AM–2 AM): each sheet product's Opening, Received, Sales, Wastage and
- * Vista Closing. Re-uploading replaces it.
- */
-export const vistaUploads = pgTable(
-  "vista_uploads",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    businessDate: date("business_date", { mode: "string" }).notNull(),
-    sheet: varchar("sheet", { length: 20 }).notNull(),
-    period: varchar("period", { length: 10 }).notNull(),
-    fileName: varchar("file_name", { length: 255 }).notNull(),
-    /** [{ name, inReport, opening, received, sales, wastage, vistaClosing }] in sheet order. */
-    rows: jsonb("rows").notNull(),
-    uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
-    uploadedAt: timestamp("uploaded_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    uniqueIndex("vista_uploads_date_sheet_period_unique").on(t.businessDate, t.sheet, t.period),
-    check("vista_uploads_sheet_check", sql`${t.sheet} IN ('gold', 'lobby-lounge')`),
-    check("vista_uploads_period_check", sql`${t.period} IN ('morning', 'evening', 'day')`),
-  ],
-);
-
-/* ------------------------------------------------------------------ */
-/* Cash & card declarations                                            */
-/* ------------------------------------------------------------------ */
+/** App-wide switches set by the admin, e.g. `test_mode` → { enabled, since, by }. */
+export const appSettings = pgTable("app_settings", {
+  key: varchar("key", { length: 40 }).primaryKey(),
+  value: jsonb("value").notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
 
 /** Money is integer paise (₹1 = 100). */
 const paise = (name: string) => bigint(name, { mode: "number" });
 
-/**
- * One per staff member per business date. Totals are computed on the server
- * from the note counts and the card amount. Once LOCKED, a database trigger
- * refuses any change or deletion (see migration 0013).
- */
-export const cashDeclarations = pgTable(
-  "cash_declarations",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "restrict" }),
-    businessDate: date("business_date", { mode: "string" }).notNull(),
-    status: cashStatus("status").notNull().default("SUBMITTED"),
-    cashTotalPaise: paise("cash_total_paise").notNull(),
-    cardTotalPaise: paise("card_total_paise").notNull(),
-    submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
-    /** Bumped on every change, so nobody acts on figures they have not seen. */
-    version: integer("version").notNull().default(1),
-    ...timestamps,
-  },
-  (t) => [
-    uniqueIndex("cash_declarations_user_date_unique").on(t.userId, t.businessDate),
-    index("cash_declarations_date_idx").on(t.businessDate),
-    check("cash_declarations_cash_nonneg", sql`${t.cashTotalPaise} >= 0`),
-    check("cash_declarations_card_nonneg", sql`${t.cardTotalPaise} >= 0`),
-  ],
-);
-
-/** Note counts of a declaration; denomination 1 is the coins line (its count is the coins amount in paise). */
-export const cashDeclarationDenominations = pgTable(
-  "cash_declaration_denominations",
-  {
-    declarationId: uuid("declaration_id")
-      .notNull()
-      .references(() => cashDeclarations.id, { onDelete: "cascade" }),
-    denominationPaise: integer("denomination_paise").notNull(),
-    count: integer("count").notNull(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.declarationId, t.denominationPaise] }),
-    check("cash_denominations_allowed", sql`${t.denominationPaise} IN (50000, 20000, 10000, 5000, 2000, 1000, 1)`),
-    check("cash_denominations_count_nonneg", sql`${t.count} >= 0`),
-  ],
-);
+/* ------------------------------------------------------------------ */
+/* Day-to-day data: real (public) and test mode (schema "test")        */
+/* ------------------------------------------------------------------ */
 
 /**
- * The admin's Vista figures for a person and day (may be entered before the
- * person submits), and the result written when the record is locked.
+ * The tables staff and the admin fill day to day: counts, receipts and
+ * rejections, Vista uploads, cash & card and their audit trail. They exist
+ * twice: in `public` (real data) and in the `test` schema (data entered while
+ * test mode is on, see src/lib/data/mode.ts). Accounts, sections, products,
+ * shifts, the roster and duty sheets are shared.
  */
-export const cashReconciliations = pgTable(
-  "cash_reconciliations",
-  {
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "restrict" }),
-    businessDate: date("business_date", { mode: "string" }).notNull(),
-    expectedCashPaise: paise("expected_cash_paise"),
-    expectedCardPaise: paise("expected_card_paise"),
-    enteredBy: uuid("entered_by").references(() => users.id, { onDelete: "restrict" }),
-    enteredAt: timestamp("entered_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .notNull()
-      .defaultNow()
-      .$onUpdate(() => new Date()),
-    cashDiffPaise: paise("cash_diff_paise"),
-    cardDiffPaise: paise("card_diff_paise"),
-    overallDiffPaise: paise("overall_diff_paise"),
-    lockedBy: uuid("locked_by").references(() => users.id, { onDelete: "restrict" }),
-    lockedAt: timestamp("locked_at", { withTimezone: true }),
-  },
-  (t) => [
-    primaryKey({ columns: [t.userId, t.businessDate] }),
-    check("cash_reconciliations_cash_nonneg", sql`${t.expectedCashPaise} IS NULL OR ${t.expectedCashPaise} >= 0`),
-    check("cash_reconciliations_card_nonneg", sql`${t.expectedCardPaise} IS NULL OR ${t.expectedCardPaise} >= 0`),
-  ],
-);
+function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
+  const stockEntries = pgTable(
+    "stock_entries",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      sectionId: uuid("section_id")
+        .notNull()
+        .references(() => sections.id, { onDelete: "restrict" }),
+      /** Business date in Asia/Kolkata (see src/lib/dates.ts). */
+      businessDate: date("business_date", { mode: "string" }).notNull(),
+      /** Each section is counted twice a day: the morning shift's closing and the evening shift's (night) closing. */
+      shift: shift("shift").notNull(),
+      status: stockEntryStatus("status").notNull().default("PENDING"),
+      openingStaffName: varchar("opening_staff_name", { length: 80 }),
+      closingStaffName: varchar("closing_staff_name", { length: 80 }),
+      openingSubmittedAt: timestamp("opening_submitted_at", { withTimezone: true }),
+      closingSubmittedAt: timestamp("closing_submitted_at", { withTimezone: true }),
+      /** Set when admin closes the day's count; until then staff may edit their submissions. */
+      closedAt: timestamp("closed_at", { withTimezone: true }),
+      closedBy: uuid("closed_by").references(() => users.id, { onDelete: "set null" }),
+      ...timestamps,
+    },
+    (t) => [
+      check("stock_entries_closed_requires_completed", sql`${t.closedAt} IS NULL OR ${t.status} = 'COMPLETED'`),
+      uniqueIndex("stock_entries_section_date_shift_unique").on(t.sectionId, t.businessDate, t.shift),
+      check("stock_entries_shift_check", sql`${t.shift} IN ('MORNING', 'EVENING')`),
+      index("stock_entries_date_idx").on(t.businessDate),
+    ],
+  );
 
-/**
- * Requests the staff member must answer: EDIT (the admin corrected the figures:
- * Approve) and LOCK (the final figures: OK). Each keeps a snapshot of exactly
- * what the staff member was shown. One pending request per declaration.
- */
-export const cashRequests = pgTable(
-  "cash_requests",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    declarationId: uuid("declaration_id")
-      .notNull()
-      .references(() => cashDeclarations.id, { onDelete: "cascade" }),
-    kind: varchar("kind", { length: 10 }).notNull(),
-    status: varchar("status", { length: 10 }).notNull().default("PENDING"),
-    /** EDIT: { before: { counts, card }, after: { counts, card } } (counts keyed by denomination in paise). */
-    changes: jsonb("changes"),
-    cashPaise: paise("cash_paise").notNull(),
-    cardPaise: paise("card_paise").notNull(),
-    expectedCashPaise: paise("expected_cash_paise").notNull(),
-    expectedCardPaise: paise("expected_card_paise").notNull(),
-    requestedBy: uuid("requested_by").references(() => users.id, { onDelete: "restrict" }),
-    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
-    respondedAt: timestamp("responded_at", { withTimezone: true }),
-  },
-  (t) => [
-    index("cash_requests_declaration_idx").on(t.declarationId),
-    uniqueIndex("cash_requests_one_pending").on(t.declarationId).where(sql`${t.status} = 'PENDING'`),
-    check("cash_requests_kind_check", sql`${t.kind} IN ('EDIT', 'LOCK')`),
-    check("cash_requests_status_check", sql`${t.status} IN ('PENDING', 'APPROVED', 'CANCELLED')`),
-  ],
-);
+  /**
+   * One row per product counted. Product name, unit and display order are
+   * snapshotted at opening time so later catalogue edits never rewrite history.
+   * `adjustment_quantity` is an admin-authorised change (e.g. stock received)
+   * between opening and closing; reduction = opening + adjustment − closing.
+   */
+  const stockEntryItems = pgTable(
+    "stock_entry_items",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      stockEntryId: uuid("stock_entry_id")
+        .notNull()
+        .references(() => stockEntries.id, { onDelete: "cascade" }),
+      productId: uuid("product_id")
+        .notNull()
+        .references(() => products.id, { onDelete: "restrict" }),
+      productName: varchar("product_name", { length: 120 }).notNull(),
+      unit: varchar("unit", { length: 30 }).notNull(),
+      displayOrder: integer("display_order").notNull(),
+      /** Null when the day's opening was not counted (opening is optional; closing alone is enough). */
+      openingQuantity: quantity("opening_quantity"),
+      adjustmentQuantity: quantity("adjustment_quantity").notNull().default("0"),
+      closingQuantity: quantity("closing_quantity"),
+      /** Who counted each product (several staff may count one section together). */
+      openingCountedBy: varchar("opening_counted_by", { length: 80 }),
+      closingCountedBy: varchar("closing_counted_by", { length: 80 }),
+      ...timestamps,
+    },
+    (t) => [
+      uniqueIndex("stock_entry_items_entry_product_unique").on(t.stockEntryId, t.productId),
+      index("stock_entry_items_product_idx").on(t.productId),
+      check("stock_entry_items_opening_nonneg", sql`${t.openingQuantity} >= 0`),
+      check("stock_entry_items_closing_nonneg", sql`${t.closingQuantity} IS NULL OR ${t.closingQuantity} >= 0`),
+      check("stock_entry_items_available_nonneg", sql`${t.openingQuantity} + ${t.adjustmentQuantity} >= 0`),
+      check(
+        "stock_entry_items_closing_le_available",
+        sql`${t.closingQuantity} IS NULL OR ${t.closingQuantity} <= ${t.openingQuantity} + ${t.adjustmentQuantity}`,
+      ),
+    ],
+  );
 
-/**
- * The admin lets someone declare cash after their shift's window closed
- * (until `until`).
- */
-export const cashReopenings = pgTable(
-  "cash_reopenings",
-  {
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    businessDate: date("business_date", { mode: "string" }).notNull(),
-    until: timestamp("until", { withTimezone: true }).notNull(),
-    grantedBy: uuid("granted_by").references(() => users.id, { onDelete: "set null" }),
-    ...timestamps,
-  },
-  (t) => [primaryKey({ columns: [t.userId, t.businessDate] })],
-);
+  /**
+   * Live, shared counting in progress: one row per product being counted for a
+   * section's opening or closing. Every device signed in to the section reads
+   * and writes these rows, so counts appear on all devices within seconds. A
+   * row may also hold a short-lived "claim" (someone is counting this product
+   * right now). Rows are removed when the stage is submitted.
+   */
+  const countDrafts = pgTable(
+    "count_drafts",
+    {
+      sectionId: uuid("section_id")
+        .notNull()
+        .references(() => sections.id, { onDelete: "cascade" }),
+      businessDate: date("business_date", { mode: "string" }).notNull(),
+      shift: shift("shift").notNull(),
+      stage: countStage("stage").notNull(),
+      productId: uuid("product_id")
+        .notNull()
+        .references(() => products.id, { onDelete: "cascade" }),
+      quantity: quantity("quantity"),
+      countedBy: varchar("counted_by", { length: 80 }),
+      claimedBy: varchar("claimed_by", { length: 80 }),
+      claimDevice: uuid("claim_device"),
+      claimedUntil: timestamp("claimed_until", { withTimezone: true }),
+      updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [
+      primaryKey({ columns: [t.sectionId, t.businessDate, t.shift, t.stage, t.productId] }),
+      index("count_drafts_changes_idx").on(t.sectionId, t.businessDate, t.shift, t.stage, t.updatedAt),
+      check("count_drafts_quantity_nonneg", sql`${t.quantity} IS NULL OR ${t.quantity} >= 0`),
+    ],
+  );
+
+  /**
+   * Stock received (receipt) and rejected (wastage) at a section during a shift,
+   * entered by staff separately from the closing count. One row per product; a
+   * blank is "none entered". They fill the Stock Closing Sheet's Received and
+   * Wastage columns.
+   */
+  const stockMovements = pgTable(
+    "stock_movements",
+    {
+      sectionId: uuid("section_id")
+        .notNull()
+        .references(() => sections.id, { onDelete: "restrict" }),
+      businessDate: date("business_date", { mode: "string" }).notNull(),
+      shift: shift("shift").notNull(),
+      productId: uuid("product_id")
+        .notNull()
+        .references(() => products.id, { onDelete: "cascade" }),
+      /** Snapshot, so reports keep the name if the product is renamed. */
+      productName: varchar("product_name", { length: 120 }).notNull(),
+      receipt: quantity("receipt"),
+      rejection: quantity("rejection"),
+      enteredBy: varchar("entered_by", { length: 80 }).notNull(),
+      updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [
+      primaryKey({ columns: [t.sectionId, t.businessDate, t.shift, t.productId] }),
+      index("stock_movements_date_idx").on(t.businessDate),
+      check("stock_movements_shift_check", sql`${t.shift} IN ('MORNING', 'EVENING')`),
+      check("stock_movements_receipt_nonneg", sql`${t.receipt} IS NULL OR ${t.receipt} >= 0`),
+      check("stock_movements_rejection_nonneg", sql`${t.rejection} IS NULL OR ${t.rejection} >= 0`),
+    ],
+  );
+
+  const auditLogs = pgTable(
+    "audit_logs",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+      action: varchar("action", { length: 60 }).notNull(),
+      entityType: varchar("entity_type", { length: 40 }).notNull(),
+      entityId: text("entity_id"),
+      oldValue: jsonb("old_value"),
+      newValue: jsonb("new_value"),
+      createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [
+      index("audit_logs_created_at_idx").on(t.createdAt.desc()),
+      index("audit_logs_entity_idx").on(t.entityType, t.entityId),
+    ],
+  );
+
+  /**
+   * The latest Vista Cost of Sales Report uploaded for a business date, location
+   * (gold | lobby-lounge) and period (morning 9 AM–6 PM | evening 6 PM–2 AM |
+   * day 9 AM–2 AM): each sheet product's Opening, Received, Sales, Wastage and
+   * Vista Closing. Re-uploading replaces it.
+   */
+  const vistaUploads = pgTable(
+    "vista_uploads",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      businessDate: date("business_date", { mode: "string" }).notNull(),
+      sheet: varchar("sheet", { length: 20 }).notNull(),
+      period: varchar("period", { length: 10 }).notNull(),
+      fileName: varchar("file_name", { length: 255 }).notNull(),
+      /** [{ name, inReport, opening, received, sales, wastage, vistaClosing }] in sheet order. */
+      rows: jsonb("rows").notNull(),
+      uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+      uploadedAt: timestamp("uploaded_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [
+      uniqueIndex("vista_uploads_date_sheet_period_unique").on(t.businessDate, t.sheet, t.period),
+      check("vista_uploads_sheet_check", sql`${t.sheet} IN ('gold', 'lobby-lounge')`),
+      check("vista_uploads_period_check", sql`${t.period} IN ('morning', 'evening', 'day')`),
+    ],
+  );
+
+  /**
+   * One per staff member per business date. Totals are computed on the server
+   * from the note counts and the card amount. Once LOCKED, a database trigger
+   * refuses any change or deletion (see migration 0013).
+   */
+  const cashDeclarations = pgTable(
+    "cash_declarations",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      userId: uuid("user_id")
+        .notNull()
+        .references(() => users.id, { onDelete: "restrict" }),
+      businessDate: date("business_date", { mode: "string" }).notNull(),
+      status: cashStatus("status").notNull().default("SUBMITTED"),
+      cashTotalPaise: paise("cash_total_paise").notNull(),
+      cardTotalPaise: paise("card_total_paise").notNull(),
+      submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
+      /** Bumped on every change, so nobody acts on figures they have not seen. */
+      version: integer("version").notNull().default(1),
+      ...timestamps,
+    },
+    (t) => [
+      uniqueIndex("cash_declarations_user_date_unique").on(t.userId, t.businessDate),
+      index("cash_declarations_date_idx").on(t.businessDate),
+      check("cash_declarations_cash_nonneg", sql`${t.cashTotalPaise} >= 0`),
+      check("cash_declarations_card_nonneg", sql`${t.cardTotalPaise} >= 0`),
+    ],
+  );
+
+  /** Note counts of a declaration; denomination 1 is the coins line (its count is the coins amount in paise). */
+  const cashDeclarationDenominations = pgTable(
+    "cash_declaration_denominations",
+    {
+      declarationId: uuid("declaration_id")
+        .notNull()
+        .references(() => cashDeclarations.id, { onDelete: "cascade" }),
+      denominationPaise: integer("denomination_paise").notNull(),
+      count: integer("count").notNull(),
+    },
+    (t) => [
+      primaryKey({ columns: [t.declarationId, t.denominationPaise] }),
+      check("cash_denominations_allowed", sql`${t.denominationPaise} IN (50000, 20000, 10000, 5000, 2000, 1000, 1)`),
+      check("cash_denominations_count_nonneg", sql`${t.count} >= 0`),
+    ],
+  );
+
+  /**
+   * The admin's Vista figures for a person and day (may be entered before the
+   * person submits), and the result written when the record is locked.
+   */
+  const cashReconciliations = pgTable(
+    "cash_reconciliations",
+    {
+      userId: uuid("user_id")
+        .notNull()
+        .references(() => users.id, { onDelete: "restrict" }),
+      businessDate: date("business_date", { mode: "string" }).notNull(),
+      expectedCashPaise: paise("expected_cash_paise"),
+      expectedCardPaise: paise("expected_card_paise"),
+      enteredBy: uuid("entered_by").references(() => users.id, { onDelete: "restrict" }),
+      enteredAt: timestamp("entered_at", { withTimezone: true }).notNull().defaultNow(),
+      updatedAt: timestamp("updated_at", { withTimezone: true })
+        .notNull()
+        .defaultNow()
+        .$onUpdate(() => new Date()),
+      cashDiffPaise: paise("cash_diff_paise"),
+      cardDiffPaise: paise("card_diff_paise"),
+      overallDiffPaise: paise("overall_diff_paise"),
+      lockedBy: uuid("locked_by").references(() => users.id, { onDelete: "restrict" }),
+      lockedAt: timestamp("locked_at", { withTimezone: true }),
+    },
+    (t) => [
+      primaryKey({ columns: [t.userId, t.businessDate] }),
+      check("cash_reconciliations_cash_nonneg", sql`${t.expectedCashPaise} IS NULL OR ${t.expectedCashPaise} >= 0`),
+      check("cash_reconciliations_card_nonneg", sql`${t.expectedCardPaise} IS NULL OR ${t.expectedCardPaise} >= 0`),
+    ],
+  );
+
+  /**
+   * Requests the staff member must answer: EDIT (the admin corrected the figures:
+   * Approve) and LOCK (the final figures: OK). Each keeps a snapshot of exactly
+   * what the staff member was shown. One pending request per declaration.
+   */
+  const cashRequests = pgTable(
+    "cash_requests",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      declarationId: uuid("declaration_id")
+        .notNull()
+        .references(() => cashDeclarations.id, { onDelete: "cascade" }),
+      kind: varchar("kind", { length: 10 }).notNull(),
+      status: varchar("status", { length: 10 }).notNull().default("PENDING"),
+      /** EDIT: { before: { counts, card }, after: { counts, card } } (counts keyed by denomination in paise). */
+      changes: jsonb("changes"),
+      cashPaise: paise("cash_paise").notNull(),
+      cardPaise: paise("card_paise").notNull(),
+      expectedCashPaise: paise("expected_cash_paise").notNull(),
+      expectedCardPaise: paise("expected_card_paise").notNull(),
+      requestedBy: uuid("requested_by").references(() => users.id, { onDelete: "restrict" }),
+      requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+      respondedAt: timestamp("responded_at", { withTimezone: true }),
+    },
+    (t) => [
+      index("cash_requests_declaration_idx").on(t.declarationId),
+      uniqueIndex("cash_requests_one_pending").on(t.declarationId).where(sql`${t.status} = 'PENDING'`),
+      check("cash_requests_kind_check", sql`${t.kind} IN ('EDIT', 'LOCK')`),
+      check("cash_requests_status_check", sql`${t.status} IN ('PENDING', 'APPROVED', 'CANCELLED')`),
+    ],
+  );
+
+  /**
+   * The admin lets someone declare cash after their shift's window closed
+   * (until `until`).
+   */
+  const cashReopenings = pgTable(
+    "cash_reopenings",
+    {
+      userId: uuid("user_id")
+        .notNull()
+        .references(() => users.id, { onDelete: "cascade" }),
+      businessDate: date("business_date", { mode: "string" }).notNull(),
+      until: timestamp("until", { withTimezone: true }).notNull(),
+      grantedBy: uuid("granted_by").references(() => users.id, { onDelete: "set null" }),
+      ...timestamps,
+    },
+    (t) => [primaryKey({ columns: [t.userId, t.businessDate] })],
+  );
+
+  return {
+    stockEntries,
+    stockEntryItems,
+    countDrafts,
+    stockMovements,
+    auditLogs,
+    vistaUploads,
+    cashDeclarations,
+    cashDeclarationDenominations,
+    cashReconciliations,
+    cashRequests,
+    cashReopenings,
+  };
+}
+
+const realTables = defineDataTables(pgTable);
+export const {
+  stockEntries,
+  stockEntryItems,
+  countDrafts,
+  stockMovements,
+  auditLogs,
+  vistaUploads,
+  cashDeclarations,
+  cashDeclarationDenominations,
+  cashReconciliations,
+  cashRequests,
+  cashReopenings,
+} = realTables;
+
+/** Test mode's copy of the data tables. */
+export const testSchema = pgSchema("test");
+const testTables = defineDataTables(testSchema.table);
+export const {
+  stockEntries: testStockEntries,
+  stockEntryItems: testStockEntryItems,
+  countDrafts: testCountDrafts,
+  stockMovements: testStockMovements,
+  auditLogs: testAuditLogs,
+  vistaUploads: testVistaUploads,
+  cashDeclarations: testCashDeclarations,
+  cashDeclarationDenominations: testCashDeclarationDenominations,
+  cashReconciliations: testCashReconciliations,
+  cashRequests: testCashRequests,
+  cashReopenings: testCashReopenings,
+} = testTables;
+
+/** One set of data tables (real or test); both have the same columns. */
+export type DataTables = typeof realTables;
+export const REAL_TABLES: DataTables = realTables;
+export const TEST_TABLES = testTables as unknown as DataTables;
 
 /* ------------------------------------------------------------------ */
 /* Relations (for relational queries)                                  */
@@ -614,6 +675,15 @@ export const stockEntriesRelations = relations(stockEntries, ({ many, one }) => 
 
 export const stockEntryItemsRelations = relations(stockEntryItems, ({ one }) => ({
   entry: one(stockEntries, { fields: [stockEntryItems.stockEntryId], references: [stockEntries.id] }),
+}));
+
+export const testStockEntriesRelations = relations(testStockEntries, ({ many, one }) => ({
+  items: many(testStockEntryItems),
+  section: one(sections, { fields: [testStockEntries.sectionId], references: [sections.id] }),
+}));
+
+export const testStockEntryItemsRelations = relations(testStockEntryItems, ({ one }) => ({
+  entry: one(testStockEntries, { fields: [testStockEntryItems.stockEntryId], references: [testStockEntries.id] }),
 }));
 
 export type Role = (typeof userRole.enumValues)[number];

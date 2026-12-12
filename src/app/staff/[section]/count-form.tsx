@@ -31,7 +31,7 @@ import {
   parseQuantity,
   stockReduction,
 } from "@/lib/quantity";
-import { AutoCount } from "./auto-count";
+import { AutoCount, type AutoView } from "./auto-count";
 import type { CountShift } from "@/lib/count-shift";
 import { useLive } from "./live-provider";
 import { OrderDialog } from "./order-dialog";
@@ -65,7 +65,7 @@ type EntryStyle = "auto" | "manual";
 
 const NOTHING_COUNTED = "Enter the quantity of at least one product. Products this section does not have can be left blank.";
 /** Per-device state; the counts themselves are shared live (see LiveProvider). */
-type Draft = { cursor?: string | null };
+type Draft = { cursor?: string | null; view?: AutoView | null };
 
 const STYLE_KEY = "kgc:count-style";
 const subscribeNoop = () => () => {};
@@ -171,12 +171,14 @@ function CountFormInner({
   );
 
   useEffect(() => {
+    // The first (server-matching) render must not overwrite the saved draft before it is read.
+    if (!restore) return;
     try {
       localStorage.setItem(draftKey, JSON.stringify(draft));
     } catch {
       /* storage full or disabled: best-effort */
     }
-  }, [draftKey, draft]);
+  }, [draftKey, draft, restore]);
 
   function chooseStyle(next: EntryStyle) {
     setStyle(next);
@@ -297,6 +299,8 @@ function CountFormInner({
           setCursor={(productId) =>
             setDraft((d) => ({ ...d, cursor: productId }))
           }
+          open={draft.view ?? null}
+          setOpen={(view) => setDraft((d) => ({ ...d, view }))}
           isCustomOrder={countOrder.length > 0}
           onCustomize={() => setOrdering(true)}
           onSubmit={() => validate() && setConfirming(true)}

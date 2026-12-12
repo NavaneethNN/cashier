@@ -41,5 +41,12 @@ npm run build
   the shift's `worksAs` (`src/lib/shifts.ts`), never the shift id.
 - Server actions go through `runAction` (`src/lib/action.ts`) and throw `UserError` for messages
   the user should see. Every important change writes an audit row (`src/lib/audit.ts`).
+- Test mode: data and action code gets the stock/cash/movement/Vista/audit tables from
+  `await dataTables()` (`src/lib/data/mode.ts`) so test entries go to the `test` schema; write
+  their audit rows with `auditInto(await auditTable(), …)` or `dataAudit(…)`. Rules that test
+  mode lifts (roster, sections, shift windows, week off) check `isTestMode()`.
+- Forms keep unsaved input on the device with `src/lib/drafts.ts` (`saveDraft`/`loadDraft`/`clearDraft`,
+  `useHasDraft` to reopen an editor); tie edits of existing records to their version (`base`). New
+  forms must survive reload, Back and closing the browser.
 - The staff UI is phone-first (built-in keypad on touch devices). Check changes at phone and
   desktop sizes.

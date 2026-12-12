@@ -1,6 +1,7 @@
 import "server-only";
 import { db, type Tx } from "@/db";
-import { auditLogs } from "@/db/schema";
+import { auditLogs, type DataTables } from "@/db/schema";
+import { dataTables } from "@/lib/data/mode";
 
 export const AUDIT_ACTIONS = [
   "LOGIN",
@@ -44,10 +45,13 @@ export const AUDIT_ACTIONS = [
   "SHIFT_ARCHIVED",
   "SHIFT_RESTORED",
   "SHIFT_DELETED",
+  "TEST_MODE_ON",
+  "TEST_MODE_OFF",
+  "TEST_DATA_CLEARED",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
-export const AUDIT_ENTITIES = ["user", "product", "section", "section_products", "stock_entry", "stock_movement", "allocation", "shift", "work_shift", "cash_declaration"] as const;
+export const AUDIT_ENTITIES = ["user", "product", "section", "section_products", "stock_entry", "stock_movement", "allocation", "shift", "work_shift", "cash_declaration", "settings"] as const;
 export type AuditEntity = (typeof AUDIT_ENTITIES)[number];
 
 export type AuditEvent = {
@@ -69,13 +73,32 @@ const toRow = (e: AuditEvent) => ({
 });
 
 /** An (unexecuted) insert of audit rows, for use inside `atomic([...])`. */
-export function auditStatement(events: AuditEvent | AuditEvent[]) {
-  return db.insert(auditLogs).values((Array.isArray(events) ? events : [events]).map(toRow));
+export function auditStatement(events: AuditEvent | AuditEvent[], table: DataTables["auditLogs"] = auditLogs) {
+  return db.insert(table).values((Array.isArray(events) ? events : [events]).map(toRow));
 }
 
 /** Writes audit rows, inside the caller's transaction when given one. */
-export async function audit(events: AuditEvent | AuditEvent[], tx?: Tx): Promise<void> {
+export async function audit(events: AuditEvent | AuditEvent[], tx?: Tx, table: DataTables["auditLogs"] = auditLogs): Promise<void> {
   const rows = (Array.isArray(events) ? events : [events]).map(toRow);
   if (rows.length === 0) return;
-  await (tx ?? db).insert(auditLogs).values(rows);
+  await (tx ?? db).insert(table).values(rows);
+}
+
+/*
+ * Day-to-day data (counts, receipts, Vista, cash) is audited in the current
+ * mode's log: test mode's entries go to the test log, like the data itself.
+ * Setup changes (staff, products, roster, shifts, settings) always use the
+ * real log (`audit` / `auditStatement`).
+ */
+export async function auditTable(): Promise<DataTables["auditLogs"]> {
+  return (await dataTables()).auditLogs;
+}
+
+/** An (unexecuted) insert into the given log (see `auditTable`). Not async: a query returned from an async function would run. */
+export function auditInto(table: DataTables["auditLogs"], events: AuditEvent | AuditEvent[]) {
+  return auditStatement(events, table);
+}
+
+export async function dataAudit(events: AuditEvent | AuditEvent[], tx?: Tx): Promise<void> {
+  await audit(events, tx, (await dataTables()).auditLogs);
 }

@@ -5,9 +5,10 @@ import { and, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { atomic, db, type Tx, withTransaction } from "@/db";
-import { cashDeclarationDenominations, cashDeclarations, cashReconciliations, cashReopenings, cashRequests, users } from "@/db/schema";
+import { dataTables, isTestMode } from "@/lib/data/mode";
+import { users } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
-import { audit, auditStatement } from "@/lib/audit";
+import { auditInto, auditTable, dataAudit } from "@/lib/audit";
 import { assertAdmin, assertStaff } from "@/lib/auth/dal";
 import {
   cashTotal,
@@ -56,6 +57,7 @@ const figuresJson = (counts: Record<number, number>, card: number) => ({
 });
 
 async function linesOf(tx: Tx, declarationId: string) {
+  const { cashDeclarationDenominations } = await dataTables();
   const rows = await tx
     .select({ denomination: cashDeclarationDenominations.denominationPaise, count: cashDeclarationDenominations.count })
     .from(cashDeclarationDenominations)
@@ -64,6 +66,8 @@ async function linesOf(tx: Tx, declarationId: string) {
 }
 
 async function lockDeclaration(tx: Tx, declarationId: string) {
+  const { cashDeclarations } = await dataTables();
+  // Lock the declaration alone: FOR UPDATE OF cannot name a schema-qualified table (test mode).
   const [d] = await tx
     .select({
       id: cashDeclarations.id,
@@ -73,17 +77,17 @@ async function lockDeclaration(tx: Tx, declarationId: string) {
       cash: cashDeclarations.cashTotalPaise,
       card: cashDeclarations.cardTotalPaise,
       version: cashDeclarations.version,
-      fullName: users.fullName,
     })
     .from(cashDeclarations)
-    .innerJoin(users, eq(users.id, cashDeclarations.userId))
     .where(eq(cashDeclarations.id, declarationId))
-    .for("update", { of: cashDeclarations });
+    .for("update");
   if (!d) throw new UserError("This cash record no longer exists. Reload the page.");
-  return d;
+  const [person] = await tx.select({ fullName: users.fullName }).from(users).where(eq(users.id, d.userId));
+  return { ...d, fullName: person?.fullName ?? "" };
 }
 
 async function lockRecon(tx: Tx, userId: string, businessDate: string) {
+  const { cashReconciliations } = await dataTables();
   const [r] = await tx
     .select()
     .from(cashReconciliations)
@@ -93,6 +97,7 @@ async function lockRecon(tx: Tx, userId: string, businessDate: string) {
 }
 
 async function lockRequest(tx: Tx, requestId: string) {
+  const { cashRequests } = await dataTables();
   const [r] = await tx.select().from(cashRequests).where(eq(cashRequests.id, requestId)).for("update");
   if (!r) throw new UserError("This request no longer exists. Reload the page.");
   return r;
@@ -110,6 +115,7 @@ const STALE = "This person's cash record changed since you opened the page. It h
  * staff member's approval).
  */
 export async function submitCash(input: { businessDate: string; figures: unknown }): Promise<ActionResult> {
+  const { cashDeclarations, cashDeclarationDenominations } = await dataTables();
   return runAction(async () => {
     const session = await assertStaff();
     const f = figuresFrom(input?.figures);
@@ -133,7 +139,7 @@ export async function submitCash(input: { businessDate: string; figures: unknown
         cardTotalPaise: f.card,
       }),
       db.insert(cashDeclarationDenominations).values(lineRows(id, f.counts)),
-      auditStatement({
+      auditInto(await auditTable(), {
         userId: session.userId,
         action: "CASH_SUBMITTED",
         entityType: "cash_declaration",
@@ -148,6 +154,7 @@ export async function submitCash(input: { businessDate: string; figures: unknown
 
 /** The staff member approves the admin's correction: the corrected figures become their declaration. */
 export async function approveCashEdit(input: { requestId: string }): Promise<ActionResult> {
+  const { cashDeclarations, cashDeclarationDenominations, cashRequests } = await dataTables();
   return runAction(async () => {
     const session = await assertStaff();
     const requestId = parsed(uuidSchema, input?.requestId);
@@ -170,7 +177,7 @@ export async function approveCashEdit(input: { requestId: string }): Promise<Act
         .set({ cashTotalPaise: req.cashPaise, cardTotalPaise: req.cardPaise, status: "SUBMITTED", version: d.version + 1, updatedAt: now })
         .where(eq(cashDeclarations.id, d.id));
       await tx.update(cashRequests).set({ status: "APPROVED", respondedAt: now }).where(eq(cashRequests.id, req.id));
-      await audit(
+      await dataAudit(
         {
           userId: session.userId,
           action: "CASH_EDIT_APPROVED",
@@ -189,6 +196,7 @@ export async function approveCashEdit(input: { requestId: string }): Promise<Act
 
 /** The staff member OKs the final figures: the record is locked for good. */
 export async function confirmCashLock(input: { requestId: string }): Promise<ActionResult> {
+  const { cashDeclarations, cashReconciliations, cashRequests } = await dataTables();
   return runAction(async () => {
     const session = await assertStaff();
     const requestId = parsed(uuidSchema, input?.requestId);
@@ -223,7 +231,7 @@ export async function confirmCashLock(input: { requestId: string }): Promise<Act
         .where(and(eq(cashReconciliations.userId, d.userId), eq(cashReconciliations.businessDate, d.businessDate)));
       await tx.update(cashRequests).set({ status: "APPROVED", respondedAt: now }).where(eq(cashRequests.id, req.id));
       await tx.update(cashDeclarations).set({ status: "LOCKED", updatedAt: now }).where(eq(cashDeclarations.id, d.id));
-      await audit(
+      await dataAudit(
         {
           userId: session.userId,
           action: "CASH_LOCKED",
@@ -259,6 +267,7 @@ const vistaSchema = z.object({ userId: uuidSchema, businessDate: z.string(), cas
  * them or once locked. Every change is audited with the old and new values.
  */
 export async function saveVistaFigures(input: unknown): Promise<ActionResult<{ cash: number | null; card: number | null }>> {
+  const { cashDeclarations, cashReconciliations } = await dataTables();
   return runAction(async () => {
     const session = await assertAdmin();
     const v = parsed(vistaSchema, input);
@@ -270,7 +279,7 @@ export async function saveVistaFigures(input: unknown): Promise<ActionResult<{ c
         ...(cash.ok ? {} : { vistaCash: cash.error }),
         ...(card.ok ? {} : { vistaCard: card.error }),
       });
-    const weekOff = (await getRoster(v.businessDate))[v.userId] === WEEK_OFF;
+    const weekOff = !(await isTestMode()) && (await getRoster(v.businessDate))[v.userId] === WEEK_OFF;
     const saved = await withTransaction(async (tx) => {
       const [person] = await tx.select({ role: users.role, fullName: users.fullName }).from(users).where(eq(users.id, v.userId));
       if (!person || person.role === "ADMIN") throw new UserError("Unknown staff member.");
@@ -304,7 +313,7 @@ export async function saveVistaFigures(input: unknown): Promise<ActionResult<{ c
           expectedCardPaise: card.value,
           enteredBy: session.userId,
         });
-      await audit(
+      await dataAudit(
         {
           userId: session.userId,
           action: "CASH_VISTA_SAVED",
@@ -330,6 +339,7 @@ const editSchema = z.object({ declarationId: uuidSchema, version: versionSchema,
  * shortage or excess, so the Vista figures must be entered first).
  */
 export async function requestCashEdit(input: unknown): Promise<ActionResult> {
+  const { cashDeclarations, cashRequests } = await dataTables();
   return runAction(async () => {
     const session = await assertAdmin();
     const v = parsed(editSchema, input);
@@ -358,7 +368,7 @@ export async function requestCashEdit(input: unknown): Promise<ActionResult> {
         .update(cashDeclarations)
         .set({ status: "EDIT_PENDING", version: d.version + 1, updatedAt: new Date() })
         .where(eq(cashDeclarations.id, d.id));
-      await audit(
+      await dataAudit(
         {
           userId: session.userId,
           action: "CASH_EDIT_REQUESTED",
@@ -378,6 +388,7 @@ export async function requestCashEdit(input: unknown): Promise<ActionResult> {
 const lockSchema = z.object({ declarationId: uuidSchema, version: versionSchema });
 
 async function sendLock(tx: Tx, adminId: string, declarationId: string, version: number) {
+  const { cashDeclarations, cashRequests } = await dataTables();
   const d = await lockDeclaration(tx, declarationId);
   if (d.version !== version) throw new UserError(STALE);
   if (d.status !== "SUBMITTED") throw new UserError(`${d.fullName}: a request is already waiting, or the record is locked.`);
@@ -398,7 +409,7 @@ async function sendLock(tx: Tx, adminId: string, declarationId: string, version:
     .update(cashDeclarations)
     .set({ status: "LOCK_PENDING", version: d.version + 1, updatedAt: new Date() })
     .where(eq(cashDeclarations.id, d.id));
-  await audit(
+  await dataAudit(
     {
       userId: adminId,
       action: "CASH_LOCK_REQUESTED",
@@ -449,6 +460,7 @@ export async function requestCashLockAll(input: unknown): Promise<ActionResult> 
 
 /** Withdraws a pending edit or lock request; the record goes back to Submitted. */
 export async function cancelCashRequest(input: { requestId: string }): Promise<ActionResult> {
+  const { cashDeclarations, cashRequests } = await dataTables();
   return runAction(async () => {
     const session = await assertAdmin();
     const requestId = parsed(uuidSchema, input?.requestId);
@@ -462,7 +474,7 @@ export async function cancelCashRequest(input: { requestId: string }): Promise<A
         .update(cashDeclarations)
         .set({ status: "SUBMITTED", version: d.version + 1, updatedAt: now })
         .where(eq(cashDeclarations.id, d.id));
-      await audit(
+      await dataAudit(
         {
           userId: session.userId,
           action: "CASH_REQUEST_CANCELLED",
@@ -499,6 +511,7 @@ const reopenSchema = z.object({
  * cash page shows (see getCashDay).
  */
 export async function reopenCash(input: unknown): Promise<ActionResult> {
+  const { cashDeclarations, cashReopenings } = await dataTables();
   return runAction(async () => {
     const session = await assertAdmin();
     const v = parsed(reopenSchema, input);
@@ -525,7 +538,7 @@ export async function reopenCash(input: unknown): Promise<ActionResult> {
           target: [cashReopenings.userId, cashReopenings.businessDate],
           set: { until, grantedBy: session.userId, updatedAt: new Date() },
         }),
-      auditStatement({
+      auditInto(await auditTable(), {
         userId: session.userId,
         action: "CASH_REOPENED",
         entityType: "cash_declaration",

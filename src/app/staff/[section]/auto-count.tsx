@@ -30,6 +30,8 @@ import {
 import { WhoCounted, type CountMode, type CountRow } from "./count-form";
 import { useLive } from "./live-provider";
 
+export type AutoView = "count" | "review";
+
 type Props = {
   mode: CountMode;
   rows: CountRow[];
@@ -39,6 +41,9 @@ type Props = {
   serverErrors: Record<string, string>;
   cursor: string | null;
   setCursor: (productId: string) => void;
+  /** The full-screen view that is open (kept in the device draft, so a reload returns to it). */
+  open: AutoView | null;
+  setOpen: (view: AutoView | null) => void;
   isCustomOrder: boolean;
   onCustomize: () => void;
   onSubmit: () => void;
@@ -49,9 +54,8 @@ type Props = {
  * built-in keypad, so the phone keyboard never hides anything.
  */
 export function AutoCount(props: Props) {
-  const { rows, values, isCustomOrder, onCustomize, onSubmit } =
+  const { rows, values, isCustomOrder, onCustomize, onSubmit, open, setOpen } =
     props;
-  const [open, setOpen] = useState<null | "count" | "review">(null);
   const entered = rows.filter(
     (r) => (values[r.productId] ?? "").trim() !== "",
   ).length;
@@ -69,7 +73,7 @@ export function AutoCount(props: Props) {
 
   const { meta } = useLive();
 
-  function start(view: "count" | "review") {
+  function start(view: AutoView) {
     if (view === "count") {
       // Begin where nobody has counted yet (others may be counting too).
       const free = rows.find(

@@ -1,7 +1,8 @@
 import "server-only";
 import { and, between, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { stockMovements } from "@/db/schema";
+import { dataTables } from "@/lib/data/mode";
+import type { DataTables } from "@/db/schema";
 import type { CountShift } from "@/lib/count-shift";
 import { toNumber } from "@/lib/quantity";
 
@@ -17,7 +18,8 @@ export type Movement = {
   updatedAt: Date;
 };
 
-const columns = {
+/** The columns read, from either set of tables. */
+const columnsOf = (stockMovements: DataTables["stockMovements"]) => ({
   sectionId: stockMovements.sectionId,
   shift: stockMovements.shift,
   productId: stockMovements.productId,
@@ -26,7 +28,7 @@ const columns = {
   rejection: stockMovements.rejection,
   enteredBy: stockMovements.enteredBy,
   updatedAt: stockMovements.updatedAt,
-};
+});
 
 const map = (r: {
   sectionId: string;
@@ -46,14 +48,16 @@ const map = (r: {
 
 /** Every receipt and rejection entered on a business date (all sections and shifts). */
 export async function getMovementsForDate(businessDate: string): Promise<Movement[]> {
-  const rows = await db.select(columns).from(stockMovements).where(eq(stockMovements.businessDate, businessDate));
+  const { stockMovements } = await dataTables();
+  const rows = await db.select(columnsOf(stockMovements)).from(stockMovements).where(eq(stockMovements.businessDate, businessDate));
   return rows.map(map);
 }
 
 /** Receipts and rejections over a date range (inclusive), with their dates. */
 export async function getMovementsBetween(from: string, to: string): Promise<(Movement & { businessDate: string })[]> {
+  const { stockMovements } = await dataTables();
   const rows = await db
-    .select({ ...columns, businessDate: stockMovements.businessDate })
+    .select({ ...columnsOf(stockMovements), businessDate: stockMovements.businessDate })
     .from(stockMovements)
     .where(between(stockMovements.businessDate, from, to));
   return rows.map((r) => ({ ...map(r), businessDate: r.businessDate }));
@@ -65,8 +69,9 @@ export async function getSectionMovements(
   businessDate: string,
   shift: CountShift,
 ): Promise<Movement[]> {
+  const { stockMovements } = await dataTables();
   const rows = await db
-    .select(columns)
+    .select(columnsOf(stockMovements))
     .from(stockMovements)
     .where(
       and(

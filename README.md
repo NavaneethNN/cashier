@@ -156,6 +156,28 @@ Excel exports and audit history.
     their history (every past day, read-only with a lock icon). They never see
     anyone else's records. A day summary (declared, Vista, net result) and an
     Excel export (reconciliation + notes and coins) are on the admin page.
+- **Test mode** (Admin → Test Mode) lets everyone try the app without touching
+  real records. While it is on, every active staff member can sign in and count
+  any section they choose (Gold, Lobby, Lounge…), declare cash and card, and
+  record receipts, whatever their roster, shift windows or week off. The
+  screens and workflow are exactly those of live mode; an orange bar on every
+  page says test mode is on. Everything entered goes to a separate set of
+  tables (the `test` database schema), so test counts, cash, movements, Vista
+  uploads and their audit log never mix with real days. The admin sees the
+  test data while test mode is on (the audit page has a *Test mode log*
+  switch); turning it off brings back the real data and rules. **Delete all
+  test data** empties the test tables. Turning it on or off and clearing are
+  recorded in the real audit log.
+- **Nothing typed is lost.** Everything entered but not yet submitted or
+  saved stays on the device through a reload, the Back button or closing the
+  browser: staff cash and card, stock counts in both modes (Automatic reopens
+  on the same product), receipts and rejections, staff edits of submitted
+  counts, and in the admin area the Vista figures (saved to the server on
+  return), cash corrections and stock corrections, with any open editor
+  reopened. Unfinished sums such as `10+` are kept as typed. Cancel or a
+  successful save clears the draft; a correction made on an older version of a
+  record is dropped instead of overwriting newer figures. Drafts older than
+  three days are forgotten (`src/lib/drafts.ts`).
 - **Admin** manages staff (add, edit, reset PIN, disable), products and their per-section display order, reviews
   date-wise reports, closes each day's stock (locking it for staff), corrects
   counts (fully audited) and downloads Excel reports. There is exactly one
@@ -293,7 +315,8 @@ use), `cash_reopenings` (admin let someone declare late), `duty_allocations` (on
 document per business date and team) and `section_assignments` (who may count
 which section on which date, rebuilt from each team's sheet on every save so
 access checks are one indexed lookup),
-plus `sessions` and `login_attempts`. A partial unique index allows only one
+plus `sessions`, `login_attempts` and `app_settings` (key/value settings such as
+test mode). A partial unique index allows only one
 admin; staff usernames must be 4 digits.
 
 Cash & card: `cash_declarations` (one per person per business date; status
@@ -308,6 +331,11 @@ never floats; totals and differences are computed on the server. Triggers
 lines, its requests and its reconciliation, allow `LOCKED` only from a pending
 lock with a locked reconciliation, and freeze the figures while a lock waits
 for the staff member's OK (error code `KGL01`).
+
+Test mode: the `test` schema holds a copy of every data table (stock entries
+and items, drafts, movements, Vista uploads, cash tables and `audit_logs`)
+without the locked-record triggers. Code reaches the active set through
+`dataTables()` (`src/lib/data/mode.ts`), never the real tables directly.
 
 - Counted items **snapshot** the product name, unit and display order at
   opening, so renaming, reordering, removing or deactivating products never

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2, PencilLine, Save, X } from "lucide-react";
 import { cn } from "cn";
 import { correctStockEntry } from "@/actions/admin-stock";
@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useAction } from "@/hooks/use-action";
+import { clearDraft, loadDraft, saveDraft, useHasDraft } from "@/lib/drafts";
 import type { StockEntryStatus } from "@/db/schema";
 import { REASON_MAX, STAFF_NAME_MAX } from "@/lib/constants";
 import { formatQuantity, parseAdjustment, parseQuantity, reductionOf, stockReduction } from "@/lib/quantity";
@@ -40,10 +41,32 @@ type Draft = { opening: string; adjustment: string; closing: string };
 
 const toText = (n: number | null) => (n === null ? "" : String(n));
 
+/** The entries of `from` whose keys are in `allowed`. */
+function pick<V>(from: Record<string, V>, allowed: Record<string, unknown>): Record<string, V> {
+  return Object.fromEntries(Object.entries(from).filter(([k]) => k in allowed));
+}
+
+/** Unsaved correction of one entry, kept on this device for the version it was made on. */
+type Correction = {
+  drafts: Record<string, Draft>;
+  openingStaffName: string;
+  closingStaffName: string;
+  reason: string;
+};
+const draftKeyOf = (entry: EntryView) => `correct-entry:${entry.id}`;
+
 export function EntryEditor({ entry }: { entry: EntryView }) {
+  // An unsaved correction reopens after a reload, Back or a closed browser.
+  const hasDraft = useHasDraft(draftKeyOf(entry), String(entry.version));
   const [editing, setEditing] = useState(false);
-  return editing ? (
-    <Editor entry={entry} onDone={() => setEditing(false)} />
+  return editing || hasDraft ? (
+    <Editor
+      entry={entry}
+      onDone={() => {
+        clearDraft(draftKeyOf(entry));
+        setEditing(false);
+      }}
+    />
   ) : (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -99,15 +122,37 @@ export function EntryEditor({ entry }: { entry: EntryView }) {
   );
 }
 
-function Editor({ entry, onDone }: { entry: EntryView; onDone: () => void }) {
-  const [drafts, setDrafts] = useState<Record<string, Draft>>(() =>
-    Object.fromEntries(
+function initialCorrection(entry: EntryView): Correction {
+  return {
+    drafts: Object.fromEntries(
       entry.items.map((i) => [i.id, { opening: toText(i.opening), adjustment: toText(i.adjustment), closing: toText(i.closing) }]),
     ),
-  );
-  const [openingStaffName, setOpeningName] = useState(entry.openingStaffName);
-  const [closingStaffName, setClosingName] = useState(entry.closingStaffName);
-  const [reason, setReason] = useState("");
+    openingStaffName: entry.openingStaffName,
+    closingStaffName: entry.closingStaffName,
+    reason: "",
+  };
+}
+
+function Editor({ entry, onDone }: { entry: EntryView; onDone: () => void }) {
+  const key = draftKeyOf(entry);
+  const base = String(entry.version);
+  const [start] = useState(() => {
+    const initial = initialCorrection(entry);
+    const saved = loadDraft<Correction>(key, base);
+    // Only items that still exist; anything missing falls back to the stored figures.
+    return saved ? { ...initial, ...saved, drafts: { ...initial.drafts, ...pick(saved.drafts, initial.drafts) } } : initial;
+  });
+  const [initialJson] = useState(() => JSON.stringify(initialCorrection(entry)));
+  const [drafts, setDrafts] = useState<Record<string, Draft>>(start.drafts);
+  const [openingStaffName, setOpeningName] = useState(start.openingStaffName);
+  const [closingStaffName, setClosingName] = useState(start.closingStaffName);
+  const [reason, setReason] = useState(start.reason);
+
+  useEffect(() => {
+    const now: Correction = { drafts, openingStaffName, closingStaffName, reason };
+    if (JSON.stringify(now) === initialJson) clearDraft(key);
+    else saveDraft(key, now, base);
+  }, [key, base, initialJson, drafts, openingStaffName, closingStaffName, reason]);
   const [confirming, setConfirming] = useState(false);
   const action = useAction(correctStockEntry);
   const errors = action.fieldErrors;

@@ -1,7 +1,8 @@
 import "server-only";
 import { and, count, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { auditLogs, users } from "@/db/schema";
+import { type DataTables, REAL_TABLES, TEST_TABLES, users } from "@/db/schema";
+import { dataTables } from "./mode";
 import { BUSINESS_DAY_START_HOUR, BUSINESS_TIMEZONE } from "@/lib/dates";
 
 export type AuditRow = {
@@ -15,7 +16,7 @@ export type AuditRow = {
   createdAt: Date;
 };
 
-const columns = {
+const columnsOf = (auditLogs: DataTables["auditLogs"]) => ({
   id: auditLogs.id,
   /** "Name (1234)" for staff, the name alone for the admin. */
   username: sql<string | null>`${users.fullName} || CASE WHEN ${users.role} = 'ADMIN' THEN '' ELSE ' (' || ${users.username} || ')' END`,
@@ -25,7 +26,7 @@ const columns = {
   oldValue: auditLogs.oldValue,
   newValue: auditLogs.newValue,
   createdAt: auditLogs.createdAt,
-};
+});
 
 export const AUDIT_PAGE_SIZE = 50;
 
@@ -39,7 +40,10 @@ export async function getAuditLogs(opts: {
   action?: string;
   entityType?: string;
   page: number;
+  /** The real log (default) or test mode's log. */
+  log?: "real" | "test";
 }): Promise<{ rows: AuditRow[]; total: number }> {
+  const auditLogs = (opts.log === "test" ? TEST_TABLES : REAL_TABLES).auditLogs;
   const where = and(
     // Business days run from BUSINESS_DAY_START_HOUR (IST) to the same hour the next day,
     // so late-night activity shows under the day it belongs to.
@@ -50,7 +54,7 @@ export async function getAuditLogs(opts: {
   );
   const [rows, [{ total }]] = await Promise.all([
     db
-      .select(columns)
+      .select(columnsOf(auditLogs))
       .from(auditLogs)
       .leftJoin(users, eq(users.id, auditLogs.userId))
       .where(where)
@@ -64,8 +68,9 @@ export async function getAuditLogs(opts: {
 
 /** History of a single record, newest first. */
 export async function getEntityHistory(entityType: string, entityId: string): Promise<AuditRow[]> {
+  const { auditLogs } = await dataTables();
   return db
-    .select(columns)
+    .select(columnsOf(auditLogs))
     .from(auditLogs)
     .leftJoin(users, eq(users.id, auditLogs.userId))
     .where(and(eq(auditLogs.entityType, entityType), eq(auditLogs.entityId, entityId)))

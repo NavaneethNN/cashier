@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Check, ChevronDown, Loader2, Lock, LockKeyhole, PencilLine, Send, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -14,6 +14,7 @@ import { applyKey, DOCKED_KEYPAD_SPACE, DockedKeypad, type KeypadKey, revealAbov
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAction } from "@/hooks/use-action";
+import { clearDraft, loadDraft, saveDraft, useHasDraft, useHasDraftWithPrefix } from "@/lib/drafts";
 import {
   amountText,
   type DeclarationInput,
@@ -45,12 +46,26 @@ const sameText = (a: string, b: string) => {
 
 const COLS = "lg:grid-cols-[minmax(10rem,1.5fr)_repeat(4,minmax(6.5rem,1fr))_repeat(3,minmax(6rem,1fr))_6.5rem]";
 
-export function CashBoard({ date, rows }: { date: string; rows: AdminCashRow[] }) {
+const subscribeNoop = () => () => {};
+/** Vista figures typed on this device and not saved yet, by staff member. */
+const vistaDraftKey = (date: string) => `vista:${date}`;
+const fixDraftKey = (declarationId: string) => `cash-fix:${declarationId}`;
+
+export function CashBoard(props: { date: string; rows: AdminCashRow[] }) {
+  // Rendered again after hydration, with this device's unsaved Vista figures.
+  const hydrated = useSyncExternalStore(subscribeNoop, () => true, () => false);
+  return <CashBoardInner key={hydrated ? "client" : "server"} restore={hydrated} {...props} />;
+}
+
+function CashBoardInner({ date, rows, restore }: { date: string; rows: AdminCashRow[]; restore: boolean }) {
   const router = useRouter();
   const coarse = useCoarsePointer();
 
   // Vista figures as typed. Adopts the server's values for rows not being edited here.
-  const [vista, setVista] = useState<Record<string, VistaText>>(() => Object.fromEntries(rows.map((r) => [r.userId, serverText(r)])));
+  const [restored] = useState(() => (restore ? loadDraft<Record<string, VistaText>>(vistaDraftKey(date)) : null) ?? {});
+  const [vista, setVista] = useState<Record<string, VistaText>>(() =>
+    Object.fromEntries(rows.map((r) => [r.userId, vistaEditable(r) && restored[r.userId] ? restored[r.userId] : serverText(r)])),
+  );
   const [base, setBase] = useState(rows);
   if (rows !== base) {
     setVista((mine) =>
@@ -70,7 +85,15 @@ export function CashBoard({ date, rows }: { date: string; rows: AdminCashRow[] }
     vistaRef.current = vista;
   }, [vista]);
 
-  const [saveState, setSaveState] = useState<Record<string, SaveState>>({});
+  const [initialSaveState] = useState<Record<string, SaveState>>(() =>
+    Object.fromEntries(
+      rows
+        .filter((r) => vistaEditable(r) && restored[r.userId])
+        .filter((r) => !sameText(restored[r.userId].cash, serverText(r).cash) || !sameText(restored[r.userId].card, serverText(r).card))
+        .map((r) => [r.userId, "saving" as const]),
+    ),
+  );
+  const [saveState, setSaveState] = useState<Record<string, SaveState>>(initialSaveState);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const [open, setOpen] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -114,6 +137,25 @@ export function CashBoard({ date, rows }: { date: string; rows: AdminCashRow[] }
     return () => t.forEach((x) => clearTimeout(x));
   }, []);
 
+  // Figures not saved to the server yet stay on this device (reload, Back, closed browser).
+  useEffect(() => {
+    if (!restore) return;
+    const unsaved = Object.fromEntries(
+      rows
+        .filter((r) => vistaEditable(r) && vista[r.userId])
+        .filter((r) => !sameText(vista[r.userId].cash, serverText(r).cash) || !sameText(vista[r.userId].card, serverText(r).card))
+        .map((r) => [r.userId, vista[r.userId]]),
+    );
+    if (Object.keys(unsaved).length) saveDraft(vistaDraftKey(date), unsaved);
+    else clearDraft(vistaDraftKey(date));
+  }, [restore, rows, vista, date]);
+
+  // Save the figures restored from a previous visit (as if just typed).
+  useEffect(() => {
+    for (const userId of Object.keys(initialSaveState)) timers.current.set(userId, setTimeout(() => void flush(userId), 0));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for what was restored on load
+  }, []);
+
   // Phones: one keypad for the Vista fields (the correction editor has its own).
   const fields = rows.filter((r) => vistaEditable(r)).flatMap((r) => (["cash", "card"] as const).map((field) => ({ userId: r.userId, field })));
   const activeIndex = active ? fields.findIndex((f) => f.userId === active.userId && f.field === active.field) : -1;
@@ -128,7 +170,8 @@ export function CashBoard({ date, rows }: { date: string; rows: AdminCashRow[] }
   };
   const focusField = (i: number) => document.getElementById(inputId(fields[i].userId, fields[i].field))?.focus({ preventScroll: true });
 
-  const busy = Object.values(saveState).includes("saving") || editing !== null || active !== null;
+  const fixing = useHasDraftWithPrefix("cash-fix:");
+  const busy = Object.values(saveState).includes("saving") || editing !== null || fixing || active !== null;
 
   // Day summary from saved figures.
   const declared = rows.filter((r) => r.declaration);
@@ -203,6 +246,7 @@ export function CashBoard({ date, rows }: { date: string; rows: AdminCashRow[] }
                 date={date}
                 vista={vista[r.userId] ?? { cash: "", card: "" }}
                 saveState={saveState[r.userId]}
+                ready={restore}
                 coarse={coarse}
                 inputId={inputId}
                 active={active}
@@ -256,6 +300,7 @@ function Person({
   date,
   vista,
   saveState,
+  ready,
   coarse,
   inputId,
   active,
@@ -271,6 +316,8 @@ function Person({
   date: string;
   vista: VistaText;
   saveState?: SaveState;
+  /** False until this device's unsaved figures are loaded. */
+  ready: boolean;
   coarse: boolean;
   inputId: (userId: string, field: Field) => string;
   active: { userId: string; field: Field } | null;
@@ -283,6 +330,8 @@ function Person({
   onChange: (field: Field, text: string) => void;
 }) {
   const d = row.declaration;
+  // An unsaved correction reopens after a reload, Back or a closed browser.
+  const hasFix = useHasDraft(d?.status === "SUBMITTED" ? fixDraftKey(d.id) : null, d ? String(d.version) : null);
   const cash = parseOptionalAmount(vista.cash);
   const card = parseOptionalAmount(vista.card);
   const vCash = cash.ok ? cash.value : null;
@@ -303,7 +352,7 @@ function Person({
           inputMode={coarse ? "none" : "decimal"}
           autoComplete="off"
           placeholder="—"
-          disabled={!editable}
+          disabled={!editable || !ready}
           aria-label={`Vista ${field} for ${row.fullName}`}
           aria-invalid={p.ok ? undefined : true}
           data-testid={`vista-${field}-${slug}`}
@@ -364,8 +413,19 @@ function Person({
           )}
         </p>
       </div>
-      {open && d && (
-        <Details row={row} date={date} vistaCash={vCash} vistaCard={vCard} vistaSaved={saveState !== "saving" && saveState !== "invalid"} editing={editing} onEditing={onEditing} />
+      {(open || hasFix) && d && (
+        <Details
+          row={row}
+          date={date}
+          vistaCash={vCash}
+          vistaCard={vCard}
+          vistaSaved={saveState !== "saving" && saveState !== "invalid"}
+          editing={editing || hasFix}
+          onEditing={(on) => {
+            if (!on) clearDraft(fixDraftKey(d.id));
+            onEditing(on);
+          }}
+        />
       )}
     </li>
   );
@@ -601,7 +661,8 @@ function Correction({
 }) {
   const router = useRouter();
   const d = row.declaration!;
-  const [value, setValue] = useState<DeclarationInput>(() => declarationText(d));
+  const draftKey = fixDraftKey(d.id);
+  const [value, setValue] = useState<DeclarationInput>(() => loadDraft<DeclarationInput>(draftKey, String(d.version)) ?? declarationText(d));
   const [version] = useState(d.version);
   const [keypad, setKeypad] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -613,11 +674,21 @@ function Correction({
   const both = vistaCash !== null && vistaCard !== null;
   const result = parsed.ok && both ? reconcile(parsed.figures, { cash: vistaCash, card: vistaCard }) : null;
   const stale = d.version !== version;
+  const [initialText] = useState(() => JSON.stringify(declarationText(d)));
+
+  // Keep the correction on this device until it is sent or cancelled.
+  useEffect(() => {
+    if (JSON.stringify(value) === initialText) clearDraft(draftKey);
+    else saveDraft(draftKey, value, String(version));
+  }, [draftKey, value, version, initialText]);
 
   async function send() {
     const ok = await action.run({ declarationId: d.id, version, figures: value });
     setConfirm(false);
-    if (ok) onClose();
+    if (ok) {
+      clearDraft(draftKey);
+      onClose();
+    }
     router.refresh();
   }
 

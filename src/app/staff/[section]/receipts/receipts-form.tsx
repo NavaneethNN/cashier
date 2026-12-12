@@ -196,7 +196,7 @@ function ReceiptsFormInner({
                         inputMode="decimal"
                         autoComplete="off"
                         placeholder="—"
-                        disabled={locked || action.pending}
+                        disabled={locked || action.pending || !restore}
                         aria-invalid={error ? true : undefined}
                         data-testid={`${field}-${r.productName}`}
                         className="h-11 text-base tabular-nums"
