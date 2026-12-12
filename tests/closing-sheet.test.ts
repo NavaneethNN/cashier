@@ -18,6 +18,9 @@ const row = (name: string, vistaClosing: number | null, physical: number | null,
   inReport: vistaClosing !== null,
   opening: vistaClosing === null ? null : 10,
   received: vistaClosing === null ? null : 2,
+  receipt: vistaClosing === null ? null : 1.5,
+  transfers: vistaClosing === null ? null : 0.5,
+  adjustments: vistaClosing === null ? null : 0,
   sales: vistaClosing === null ? null : 1,
   wastage: vistaClosing === null ? null : 0,
   vistaClosing,
@@ -123,4 +126,28 @@ test("readSnapshot accepts a stored snapshot and rejects malformed ones", () => 
   assert.equal(readSnapshot(stored, 2), null);
   assert.equal(readSnapshot({ rows: [{ ...stored.rows[0], physical: "9" }] }, 1), null);
   assert.equal(readSnapshot(null, 1), null);
+});
+
+test("staff Receipt & Rejection ride along and add up across locations", () => {
+  const gold = applyAdjustments([row("VEG PUFF", 10, 8)], {}, true, new Map([["veg puff", { receipt: 2, rejection: null }]]));
+  const lobby = applyAdjustments([row("VEG PUFF", 4, 4)], {}, true, new Map([["veg puff", { receipt: 1.25, rejection: 0.5 }]]));
+  assert.equal(gold[0].staffReceipt, 2);
+  assert.equal(gold[0].staffRejection, null);
+  const [both] = combineLocations([gold, lobby], { withVista: true, ready: true });
+  assert.equal(both.staffReceipt, 3.25);
+  assert.equal(both.staffRejection, 0.5);
+  assert.equal(both.receipt, 3);
+  assert.equal(both.transfers, 1);
+  assert.equal(both.adjustments, 0);
+});
+
+test("readSnapshot reads figures missing from an older snapshot as blank", () => {
+  const [r] = applyAdjustments([row("VEG PUFF", 10, 8)], {}, true);
+  const older: Record<string, unknown> = { ...r };
+  delete older.receipt;
+  delete older.staffReceipt;
+  const snap = readSnapshot({ rows: [older], staffNames: [], counted: [] }, 1);
+  assert.ok(snap);
+  assert.equal(snap.rows[0].receipt, null);
+  assert.equal(snap.rows[0].staffReceipt, null);
 });

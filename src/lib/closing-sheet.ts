@@ -20,7 +20,13 @@ export type ClosingRow = StockRow & {
   staff: number | null;
   /** The admin changed Physical Closing for this product. */
   adjusted: boolean;
+  /** The staff's Receipt and Rejection for the period (null when none entered), checked against Vista's Received and Wastage. */
+  staffReceipt: number | null;
+  staffRejection: number | null;
 };
+
+/** The staff's Receipt & Rejection totals, by vistaKey. */
+export type StaffFigures = Map<string, { receipt: number | null; rejection: number | null }>;
 
 export type Tone = "short" | "even" | "excess" | "none";
 
@@ -48,15 +54,23 @@ function variance(physical: number | null, row: Pick<StockRow, "inReport" | "vis
  * Variance recalculated. `ready`: every section of the sheet has submitted (a product
  * nobody counted while Vista has stock is then flagged as not counted).
  */
-export function applyAdjustments(rows: StockRow[], adjustments: Adjustments, ready: boolean): ClosingRow[] {
+export function applyAdjustments(
+  rows: StockRow[],
+  adjustments: Adjustments,
+  ready: boolean,
+  staff: StaffFigures = new Map(),
+): ClosingRow[] {
   return rows.map((row) => {
     const key = vistaKey(row.name);
+    const mine = staff.get(key);
     const adjusted = Object.hasOwn(adjustments, key);
     const physical = adjusted ? adjustments[key] : row.physical;
     return {
       ...row,
       staff: row.physical,
       adjusted,
+      staffReceipt: mine?.receipt ?? null,
+      staffRejection: mine?.rejection ?? null,
       physical,
       variance: variance(physical, row),
       notCounted: ready && physical === null && (row.vistaClosing ?? 0) !== 0,
@@ -79,7 +93,7 @@ export function combineLocations(locations: ClosingRow[][], opts: { withVista: b
     const all = locations.map((rows) => rows[i]);
     if (all.some((r) => !r || vistaKey(r.name) !== vistaKey(row.name))) throw new Error(`Row ${i + 1} does not match across locations`);
     const inReport = opts.withVista && all.some((r) => r.inReport);
-    const field = (f: "opening" | "received" | "sales" | "wastage" | "vistaClosing") =>
+    const field = (f: "opening" | "received" | "receipt" | "transfers" | "adjustments" | "sales" | "wastage" | "vistaClosing") =>
       inReport ? sum(all.map((r) => (r.inReport ? r[f] : null))) : null;
     const physical = sum(all.map((r) => r.physical));
     const vistaClosing = field("vistaClosing");
@@ -90,12 +104,17 @@ export function combineLocations(locations: ClosingRow[][], opts: { withVista: b
       inReport,
       opening: field("opening"),
       received: field("received"),
+      receipt: field("receipt"),
+      transfers: field("transfers"),
+      adjustments: field("adjustments"),
       sales: field("sales"),
       wastage: field("wastage"),
       vistaClosing,
       physical,
       staff: sum(all.map((r) => r.staff)),
       adjusted: all.some((r) => r.adjusted),
+      staffReceipt: sum(all.map((r) => r.staffReceipt)),
+      staffRejection: sum(all.map((r) => r.staffRejection)),
       variance: null,
       remark: opts.withVista && !inReport ? "Not in Vista report" : null,
       notCounted: false,
@@ -153,6 +172,8 @@ export type ClosingSnapshot = {
 };
 
 const isNum = (v: unknown) => v === null || (typeof v === "number" && Number.isFinite(v));
+/** A figure added after a snapshot may have been kept: missing or malformed reads as blank. */
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 /** A stored snapshot, or null when it is missing or malformed. */
 export function readSnapshot(value: unknown, productCount: number): ClosingSnapshot | null {
@@ -169,7 +190,17 @@ export function readSnapshot(value: unknown, productCount: number): ClosingSnaps
   if (!ok) return null;
   const strings = (a: unknown) => (Array.isArray(a) ? a.filter((s): s is string => typeof s === "string") : []);
   return {
-    rows: v.rows.map((r) => ({ ...r, flags: strings(r.flags), adjusted: r.adjusted === true, inReport: r.inReport === true })),
+    rows: v.rows.map((r) => ({
+      ...r,
+      receipt: num(r.receipt),
+      transfers: num(r.transfers),
+      adjustments: num(r.adjustments),
+      staffReceipt: num(r.staffReceipt),
+      staffRejection: num(r.staffRejection),
+      flags: strings(r.flags),
+      adjusted: r.adjusted === true,
+      inReport: r.inReport === true,
+    })),
     staffNames: strings(v.staffNames),
     counted: strings(v.counted),
   };

@@ -129,8 +129,12 @@ Excel exports and audit history.
 - **Stock closing.** In **Admin → Stock Closing** the admin picks a date, a period
   (morning 9 AM–6 PM, evening 6 PM–2 AM, full day) and a sheet (Gold, Lobby +
   Lounge, Overall). Each sheet shows its staff counts, an upload button for its
-  Vista Cost of Sales report and one table of all 43 products: Opening,
-  Received, Wastage, Sales, Vista closing, Physical closing and Variance. Physical
+  Vista Cost of Sales report and one table of all 43 products with every column
+  of the closing sheet (Opening, Received, Complimentary, Wastage, Total, Sales,
+  Vista closing, Physical closing, Variance, Return to store, Remarks), plus
+  Vista's Receipt, Transfers and Adjustments (which make up Received; kept from
+  uploads made after this change) and the staff's Receipt and Rejection, marked
+  where they differ from Vista's Received and Wastage. Physical
   closing is filled from the staff closing counts. Each row is coloured by its
   variance: red for a shortage, white when it balances, green for an excess, with
   summary tiles that filter the table. The admin can tap a Physical closing value

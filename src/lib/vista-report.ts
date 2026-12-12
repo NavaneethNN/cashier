@@ -80,6 +80,10 @@ export type StockFigures = {
   sales: number | null;
   wastage: number | null;
   vistaClosing: number | null;
+  /** Received split as in the report: (B) Receipt, (C) Transfers, (D) Adjustments. */
+  receipt?: number | null;
+  transfers?: number | null;
+  adjustments?: number | null;
 };
 
 export type ReportMatch = {
@@ -295,6 +299,9 @@ export function matchReport(report: CostOfSalesReport, products: string[] = VIST
       ...(flags.length ? { flags } : {}),
       opening: n(s.opening),
       received: n(received),
+      receipt: n(s.receipt),
+      transfers: n(s.transfers),
+      adjustments: n(s.adjustments),
       sales: n(sales),
       wastage: n(s.wastage),
       vistaClosing: n(s.closing),

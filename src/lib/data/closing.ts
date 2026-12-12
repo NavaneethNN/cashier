@@ -102,7 +102,7 @@ export async function getClosingPeriod(date: string, period: VistaPeriod): Promi
     const record = records.get(loc.key);
     const adjustments = record?.adjustments ?? {};
     const snapshot = record?.lock ? readSnapshot(record.snapshot, VISTA_PRODUCTS.length) : null;
-    const live = applyAdjustments(loc.rows, adjustments, loc.sheet.ready);
+    const live = applyAdjustments(loc.rows, adjustments, loc.sheet.ready, loc.staff);
     const counted = snapshot ? snapshot.counted : loc.sheet.counted;
     return {
       key: loc.key,

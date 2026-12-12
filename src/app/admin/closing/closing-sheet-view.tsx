@@ -17,7 +17,6 @@ import {
   LockOpen,
   RotateCcw,
   Search,
-  Table2,
 } from "lucide-react";
 import { cn } from "cn";
 import { adjustPhysical, lockClosingSheet, unlockClosingSheet } from "@/actions/closing";
@@ -90,7 +89,6 @@ const BAR_TONE: Record<Tone, string> = {
  */
 export function ClosingSheetView({ data }: { data: SheetViewData }) {
   const [filter, setFilter] = useState<Filter>("all");
-  const [details, setDetails] = useState(false);
   const [search, setSearch] = useState("");
   const summary = useMemo(() => summarize(data.rows), [data.rows]);
   const editable = data.kind === "location" && !data.lock;
@@ -125,14 +123,6 @@ export function ClosingSheetView({ data }: { data: SheetViewData }) {
               className="h-8 w-full rounded-lg border border-input bg-background pr-2 pl-8 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
             />
           </label>
-          <Button
-            variant={details ? "secondary" : "outline"}
-            onClick={() => setDetails((d) => !d)}
-            aria-pressed={details}
-            className="md:hidden"
-          >
-            <Table2 /> {details ? "Fewer columns" : "All columns"}
-          </Button>
           <Legend className="hidden lg:flex" />
           <div className="ml-auto flex flex-wrap gap-2">
             <a href={data.downloadHref} className={buttonVariants({ variant: "outline" })} data-testid="closing-download">
@@ -151,36 +141,34 @@ export function ClosingSheetView({ data }: { data: SheetViewData }) {
 
         {/* The table: the header and the product column stay in view while scrolling. */}
         <div className="max-h-[70dvh] overflow-auto overscroll-contain">
-          <table className="w-full border-separate border-spacing-0 text-sm tabular-nums">
+          <table className="w-full min-w-max border-separate border-spacing-0 text-sm tabular-nums">
             <thead className="sticky top-0 z-20 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
               <tr>
-                <Th className="sticky left-0 z-30 hidden w-10 text-center sm:table-cell">#</Th>
-                <Th className="sticky left-0 z-30 min-w-36 text-left sm:left-10">Product</Th>
-                <Th detail={details}>Opening</Th>
-                <Th detail={details}>Received</Th>
-                <Th detail={details}>Wastage</Th>
-                <Th detail={details}>Sales</Th>
-                <Th>Vista closing</Th>
-                <Th className="min-w-24">Physical closing</Th>
-                <Th className="min-w-28">Variance</Th>
+                <Th className="sticky left-0 z-30 hidden w-10 text-center sm:table-cell">Sl.</Th>
+                <Th className="sticky left-0 z-30 min-w-32 text-left sm:left-10 sm:min-w-44">Item description</Th>
+                {COLUMNS.map((c) => (
+                  <Th key={c.key} sub={c.sub} className={cn(c.staff && "bg-sky-100/95 text-sky-900", c.className)}>
+                    {c.label}
+                  </Th>
+                ))}
               </tr>
             </thead>
             <tbody>
               {groupRows(visible).map(({ group, rows }) => (
                 <Fragment key={group}>
                   <tr>
-                    <td colSpan={9} className="sticky left-0 border-b bg-muted px-3 py-1 text-xs font-semibold text-muted-foreground">
+                    <td colSpan={COLUMNS.length + 2} className="sticky left-0 border-b bg-muted px-3 py-1 text-xs font-semibold text-muted-foreground">
                       {group}
                     </td>
                   </tr>
                   {rows.map((row) => (
-                    <Row key={row.name} row={row} data={data} editable={editable} details={details} maxAbs={maxAbs} />
+                    <Row key={row.name} row={row} data={data} editable={editable} maxAbs={maxAbs} />
                   ))}
                 </Fragment>
               ))}
               {visible.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="px-3 py-10 text-center text-sm text-muted-foreground">
+                  <td colSpan={COLUMNS.length + 2} className="px-3 py-10 text-center text-sm text-muted-foreground">
                     No products match.
                   </td>
                 </tr>
@@ -227,68 +215,85 @@ function groupRows(rows: ClosingRow[]) {
   return out;
 }
 
-function Th({ children, className, detail }: { children: ReactNode; className?: string; detail?: boolean }) {
+/**
+ * The table's columns after Sl. No and Item description: every column of the
+ * downloaded Stock Closing Sheet, in its order, with Vista's Receipt, Transfers and
+ * Adjustments (which add up to Received) and the staff's Receipt and Rejection beside
+ * the figures they are checked against.
+ */
+const COLUMNS: { key: string; label: string; sub?: string; staff?: boolean; className?: string }[] = [
+  { key: "opening", label: "Opening", sub: "stock" },
+  { key: "receipt", label: "Receipt", sub: "Vista" },
+  { key: "transfers", label: "Transfers", sub: "Vista" },
+  { key: "adjustments", label: "Adjustments", sub: "Vista" },
+  { key: "received", label: "Received", sub: "total" },
+  { key: "staffReceipt", label: "Receipt", sub: "staff", staff: true },
+  { key: "complimentary", label: "Compli-", sub: "mentary" },
+  { key: "wastage", label: "Wastage" },
+  { key: "staffRejection", label: "Rejection", sub: "staff", staff: true },
+  { key: "total", label: "Total" },
+  { key: "sales", label: "Sales" },
+  { key: "vistaClosing", label: "Vista", sub: "closing" },
+  { key: "physical", label: "Physical", sub: "closing", className: "min-w-24" },
+  { key: "variance", label: "Variance", className: "min-w-28" },
+  { key: "returnToStore", label: "Return", sub: "to store" },
+  { key: "remarks", label: "Remarks", className: "min-w-44 text-left" },
+];
+
+function Th({ children, className, sub }: { children: ReactNode; className?: string; sub?: string }) {
   return (
-    <th
-      className={cn(
-        "border-b bg-muted/95 px-2 py-2 text-right whitespace-nowrap backdrop-blur sm:px-3",
-        detail !== undefined && (detail ? "table-cell" : "hidden md:table-cell"),
-        className,
-      )}
-    >
-      {children}
+    <th className={cn("border-b bg-muted/95 px-2 py-1.5 text-right align-bottom whitespace-nowrap backdrop-blur sm:px-3", className)}>
+      <span className="block leading-tight">{children}</span>
+      {sub && <span className="block text-[10px] leading-tight font-normal normal-case opacity-80">{sub}</span>}
     </th>
   );
 }
 
-function Row({
-  row,
-  data,
-  editable,
-  details,
-  maxAbs,
-}: {
-  row: ClosingRow;
-  data: SheetViewData;
-  editable: boolean;
-  details: boolean;
-  maxAbs: number;
-}) {
+const milli = (n: number | null) => Math.round((n ?? 0) * 1000);
+/** The sheet's Total (H = Opening + Received): blank when the row has no Vista figures. */
+const totalOf = (r: ClosingRow) =>
+  [r.opening, r.received, r.wastage, r.sales].every((v) => v === null) ? null : (milli(r.opening) + milli(r.received)) / 1000;
+
+function Row({ row, data, editable, maxAbs }: { row: ClosingRow; data: SheetViewData; editable: boolean; maxAbs: number }) {
   const tone = toneOf(row);
   const cell = "border-b px-2 py-1.5 text-right sm:px-3";
-  const detail = details ? "table-cell" : "hidden md:table-cell";
   const vista = (n: number | null) => (row.inReport ? q(n) : "");
+  const staffCell = "bg-sky-500/[0.06] text-sky-950";
+  // The staff's Receipt and Rejection are checked against Vista's Received and Wastage (blank counts as 0).
+  const hasUpload = data.kind === "overall" ? data.withVista : data.upload !== null;
+  const receiptOff = hasUpload && (row.inReport || row.staffReceipt !== null) && milli(row.staffReceipt) !== milli(row.received);
+  const rejectionOff = hasUpload && (row.inReport || row.staffRejection !== null) && milli(row.staffRejection) !== milli(row.wastage);
+  const off = "font-semibold text-amber-700 underline decoration-amber-400 decoration-dotted underline-offset-2";
   return (
     <tr className={cn(ROW_TONE[tone], "group/row")} data-tone={tone} data-testid={`closing-row-${vistaKey(row.name)}`}>
       <td className={cn(cell, ROW_TONE[tone], "sticky left-0 z-10 hidden text-center text-xs text-muted-foreground sm:table-cell")}>{row.slNo}</td>
-      <td className={cn(cell, ROW_TONE[tone], "sticky left-0 z-10 max-w-44 text-left sm:left-10 sm:max-w-none")}>
+      <td className={cn(cell, ROW_TONE[tone], "sticky left-0 z-10 max-w-32 text-left sm:left-10 sm:max-w-60")}>
         <span className="flex items-center gap-1.5">
           <span className={cn("h-5 w-1 shrink-0 rounded-full", BAR_TONE[tone])} aria-hidden />
-          <span className="min-w-0">
-            <span className="block truncate text-xs font-medium sm:text-sm" title={row.name}>
-              {row.name}
-            </span>
-            {(row.flags.length > 0 || row.notCounted || row.remark) && (
-              <span className="block truncate text-[11px] leading-tight text-muted-foreground">
-                {row.notCounted ? (
-                  <span className="text-warning">Not counted</span>
-                ) : row.remark ? (
-                  row.remark
-                ) : (
-                  <span className="text-warning" title={row.flags.join("; ")}>
-                    <CircleAlert className="mr-0.5 inline size-3" />
-                    {row.flags.length} Vista warning{row.flags.length === 1 ? "" : "s"}
-                  </span>
-                )}
-              </span>
-            )}
+          <span className="block truncate text-xs font-medium sm:text-sm" title={row.name}>
+            {row.name}
           </span>
         </span>
       </td>
-      <td className={cn(cell, detail)}>{vista(row.opening)}</td>
-      <td className={cn(cell, detail)}>{vista(row.received)}</td>
-      <td className={cn(cell, detail)}>{vista(row.wastage)}</td>
-      <td className={cn(cell, detail)}>{vista(row.sales)}</td>
+      <td className={cell}>{vista(row.opening)}</td>
+      <td className={cell}>{vista(row.receipt)}</td>
+      <td className={cell}>{vista(row.transfers)}</td>
+      <td className={cell}>{vista(row.adjustments)}</td>
+      <td className={cn(cell, "font-medium")}>{vista(row.received)}</td>
+      <td className={cn(cell, staffCell)}>
+        <span className={cn(receiptOff && off)} title={receiptOff ? `Vista received ${q(row.received ?? 0)}` : undefined}>
+          {q(row.staffReceipt)}
+        </span>
+      </td>
+      <td className={cell} />
+      <td className={cell}>{vista(row.wastage)}</td>
+      <td className={cn(cell, staffCell)}>
+        <span className={cn(rejectionOff && off)} title={rejectionOff ? `Vista wastage ${q(row.wastage ?? 0)}` : undefined}>
+          {q(row.staffRejection)}
+        </span>
+      </td>
+      <td className={cell}>{q(totalOf(row))}</td>
+      <td className={cell}>{vista(row.sales)}</td>
       <td className={cn(cell, "font-medium")}>{row.inReport ? q(row.vistaClosing) : <span className="text-muted-foreground">—</span>}</td>
       <td className={cn(cell, CELL_TONE[tone], "p-0 sm:p-0")}>
         {editable && data.kind === "location" ? (
@@ -299,6 +304,21 @@ function Row({
       </td>
       <td className={cn(cell, CELL_TONE[tone])}>
         <VarianceCell row={row} tone={tone} maxAbs={maxAbs} />
+      </td>
+      <td className={cell} />
+      <td className={cn(cell, "max-w-72 text-left text-xs whitespace-normal")}>
+        {row.notCounted && <span className="block font-medium text-warning">Not counted</span>}
+        {row.remark && <span className="block text-muted-foreground">{row.remark}</span>}
+        {row.flags.map((f) => (
+          <span key={f} className="flex items-start gap-1 text-warning">
+            <CircleAlert className="mt-0.5 size-3 shrink-0" /> {f}
+          </span>
+        ))}
+        {(receiptOff || rejectionOff) && (
+          <span className="block text-amber-700">
+            {[receiptOff && "Receipt", rejectionOff && "Rejection"].filter(Boolean).join(" and ")} differ from Vista
+          </span>
+        )}
       </td>
     </tr>
   );

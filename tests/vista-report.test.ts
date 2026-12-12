@@ -126,7 +126,7 @@ test("xls reader: the synthetic report parses", async () => {
   assert.equal(report.items.length, 1);
   const m = matchReport(report);
   const row = m.rows.find((r) => r.name === "COFFEE CUP 250 ML")!;
-  assert.deepEqual(row, { name: "COFFEE CUP 250 ML", inReport: true, opening: 37, received: 80, sales: 24, wastage: 0, vistaClosing: 93 });
+  assert.deepEqual(row, { name: "COFFEE CUP 250 ML", inReport: true, opening: 37, received: 80, receipt: 0, transfers: 80, adjustments: 0, sales: 24, wastage: 0, vistaClosing: 93 });
   assert.deepEqual(m.mismatched, []);
 });
 

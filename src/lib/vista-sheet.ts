@@ -214,6 +214,10 @@ export type StoredFigures = {
   sales?: number | null;
   wastage?: number | null;
   vistaClosing: number | null;
+  /** Received split as in the report (uploads before Dec 2026 do not have it). */
+  receipt?: number | null;
+  transfers?: number | null;
+  adjustments?: number | null;
 };
 
 export type StockRow = {
@@ -224,6 +228,10 @@ export type StockRow = {
   inReport: boolean;
   opening: number | null;
   received: number | null;
+  /** Received split as in the report: Receipt, Transfers, Adjustments (null when not kept). */
+  receipt: number | null;
+  transfers: number | null;
+  adjustments: number | null;
   sales: number | null;
   wastage: number | null;
   vistaClosing: number | null;
@@ -257,6 +265,9 @@ export function stockRows(sheet: FilledVistaSheet, figures: StoredFigures[] | nu
       inReport,
       opening: inReport ? (f!.opening ?? null) : null,
       received: inReport ? (f!.received ?? null) : null,
+      receipt: inReport ? (f!.receipt ?? null) : null,
+      transfers: inReport ? (f!.transfers ?? null) : null,
+      adjustments: inReport ? (f!.adjustments ?? null) : null,
       sales: inReport ? (f!.sales ?? null) : null,
       wastage: inReport ? (f!.wastage ?? null) : null,
       vistaClosing,

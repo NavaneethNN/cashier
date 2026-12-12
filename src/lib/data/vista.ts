@@ -11,6 +11,7 @@ import {
   combineFigures,
   PERIOD_SLUGS,
   type ReceiptDiff,
+  type StaffMovements,
   receiptCheck,
   sumMovements,
   type PeriodInfo,
@@ -63,6 +64,8 @@ export type LocationSheet = {
   receiptDiffs: ReceiptDiff[];
   /** Staff of these sections entered Receipt & Rejection for the period. */
   receiptsEntered: number;
+  /** The staff's Receipt & Rejection totals, by vistaKey. */
+  staff: StaffMovements;
 };
 
 export type PeriodSheet = {
@@ -141,6 +144,7 @@ export async function getPeriodSheets(
         rows,
         receiptDiffs: upload ? receiptCheck(rows, staff) : [],
         receiptsEntered: periodMovements.filter((m) => ids.includes(m.sectionId)).length,
+        staff,
       };
     });
     return {
