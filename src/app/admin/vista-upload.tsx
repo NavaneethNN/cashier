@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { CheckCircle2, CircleAlert, Loader2, Upload } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import type { VistaUploadResult } from "@/lib/vista-report";
+import type { UploadSheet } from "@/lib/vista-sheet";
 
 /**
  * The last upload's result per date and sheet, kept for this browser tab so the report
@@ -14,7 +15,7 @@ import type { VistaUploadResult } from "@/lib/vista-report";
 const lastResults = new Map<string, VistaUploadResult>();
 
 /**
- * Upload Vista's Cost of Sales Report of one location (Gold, or Lobby + Lounge) for a
+ * Upload Vista's Cost of Sales Report of one location (Gold, Lobby + Lounge or Kitchen) for a
  * period (morning, evening or full day). The server keeps the report's Opening,
  * Received, Sales and Vista Closing for the sheet's products.
  */
@@ -27,7 +28,7 @@ export function VistaUpload({
 }: {
   date: string;
   period: "morning" | "evening" | "day";
-  sheet: "gold" | "lobby-lounge";
+  sheet: UploadSheet;
   /** Button text, e.g. "Gold". */
   label: string;
   /** Already uploaded: the button offers to replace it. */

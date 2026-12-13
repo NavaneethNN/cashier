@@ -26,8 +26,18 @@ export const VISTA_SHEETS: {
   { key: "lobby-lounge", title: "Lobby + Lounge", slugs: ["lobby", "lounge"] },
 ];
 
-/** The sheets filled from an uploaded Vista file (Gold, and Lobby + Lounge). */
-export const UPLOAD_SHEETS = ["gold", "lobby-lounge"] as const satisfies readonly VistaSheetKey[];
+/**
+ * The Stock Closing sheets, each with its own Vista upload: Gold, Lobby + Lounge and
+ * Kitchen (the Kitchen's report is optional: without it, its products come from the
+ * Lobby report).
+ */
+export const UPLOAD_SHEETS = ["gold", "lobby-lounge", "kitchen"] as const satisfies readonly VistaSheetKey[];
+export type UploadSheet = (typeof UPLOAD_SHEETS)[number];
+
+export const isUploadSheet = (v: unknown): v is UploadSheet => (UPLOAD_SHEETS as readonly unknown[]).includes(v);
+
+/** How the admin pages name each sheet ("Gold", "Lobby + Lounge", "Kitchen"). */
+export const sheetTitle = (key: VistaSheetKey) => VISTA_SHEETS.find((s) => s.key === key)!.title;
 
 export const isVistaSheetKey = (v: unknown): v is VistaSheetKey =>
   VISTA_SHEETS.some((s) => s.key === v);

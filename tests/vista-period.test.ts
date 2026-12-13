@@ -82,7 +82,7 @@ test("combine: the Gold and Lobby + Lounge reports add up exactly", () => {
   assert.equal(combined.length, 3);
 });
 
-test("combined sheet: physical is Gold + Lobby + Lounge, Kitchen left out", async () => {
+test("combined sheet: physical adds only the given sections (Gold + Lobby + Lounge here)", async () => {
   const sections = [
     { id: "g", name: "Gold", slug: "gold" },
     { id: "lb", name: "Lobby", slug: "lobby" },
@@ -165,7 +165,7 @@ test("receipts: staff entries add up by section and shift", async () => {
     m("g", "MORNING", "VEG PUFF", 10, 1),
     m("lb", "MORNING", "VEG PUFF", 2.5, null),
     m("lb", "EVENING", "VEG PUFF", 4, 0.5),
-    m("k", "MORNING", "VEG PUFF", 100, 100), // Kitchen: not on the sheet
+    m("k", "MORNING", "VEG PUFF", 100, 100), // Kitchen: not among the sections asked for
     m("ln", "MORNING", "MONSTER", null, 2),
   ];
   const productNames = new Map([["p-VEG PUFF", "VEG PUFF"]]);

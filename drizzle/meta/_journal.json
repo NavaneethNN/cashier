@@ -127,6 +127,13 @@
       "when": 1797125139539,
       "tag": "0017_section_staff",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797140938698,
+      "tag": "0018_kitchen_closing",
+      "breakpoints": true
     }
   ]
 }

@@ -45,6 +45,7 @@ import { clearDraft, loadDraft, saveDraft, useHasDraft } from "@/lib/drafts";
 import { formatQuantity } from "@/lib/quantity";
 import { type EditMode, editKeyMove, type GridBounds, type GridMove, keyMove, moveCell, typesCharacter } from "@/lib/sheet-grid";
 import type { ReceiptDiff, VistaPeriod } from "@/lib/vista-period";
+import type { UploadSheet } from "@/lib/vista-sheet";
 import { vistaKey } from "@/lib/vista-products";
 import { VarianceChart } from "../stock-charts";
 import { VistaUpload } from "../vista-upload";
@@ -54,14 +55,21 @@ type Base = { date: string; period: VistaPeriod; periodTitle: string; rows: Clos
 export type SheetViewData =
   | (Base & {
       kind: "location";
-      sheet: "gold" | "lobby-lounge";
+      sheet: UploadSheet;
       title: string;
       ready: boolean;
       waitingFor: string[];
       notClosed: string[];
       staffNames: string[];
       sections: { name: string; slug: string; status: DayStatus; entryId: string | null }[];
+      /** The sheet's own Vista report (the Kitchen's is optional). */
       upload: { fileName: string; at: string; by: string | null } | null;
+      /** The Vista columns are filled (Kitchen: from its own report and/or the Lobby report). */
+      vistaIn: boolean;
+      /** The report still needed before locking ("Gold", "Lobby"), or null. */
+      missingReport: string | null;
+      /** Where the figures come from, when the Lobby report is shared with the Kitchen. */
+      vistaNote: string | null;
       lock: { at: string; by: string | null } | null;
       receiptDiffs: ReceiptDiff[];
       receiptsEntered: number;
@@ -71,7 +79,7 @@ export type SheetViewData =
       locked: boolean;
       withVista: boolean;
       ready: boolean;
-      locations: { key: string; title: string; uploaded: boolean; ready: boolean; locked: boolean; href: string }[];
+      locations: { key: string; title: string; vistaIn: boolean; vista: string; ready: boolean; locked: boolean; href: string }[];
     });
 
 type LocationData = Extract<SheetViewData, { kind: "location" }>;
@@ -711,7 +719,7 @@ function Row({
   const vista = (n: number | null) => (row.inReport ? q(n) : "");
   const staffCell = "bg-sky-500/[0.06] text-sky-950";
   // The staff's Receipt and Rejection are checked against Vista's Received and Wastage (blank counts as 0).
-  const hasUpload = data.kind === "overall" ? data.withVista : data.upload !== null;
+  const hasUpload = data.kind === "overall" ? data.withVista : data.vistaIn;
   const receiptOff = hasUpload && (row.inReport || row.staffReceipt !== null) && milli(row.staffReceipt) !== milli(row.received);
   const rejectionOff = hasUpload && (row.inReport || row.staffRejection !== null) && milli(row.staffRejection) !== milli(row.wastage);
   const off = "font-semibold text-amber-700 underline decoration-amber-400 decoration-dotted underline-offset-2";
@@ -1167,21 +1175,20 @@ function LocationHeader({ data }: { data: Extract<SheetViewData, { kind: "locati
           <p className="text-xs font-medium text-muted-foreground">Vista Cost of Sales report</p>
           {data.lock ? (
             <p className="flex items-center gap-1.5 text-sm">
-              <CheckCircle2 className="size-4 text-success" /> {data.upload?.fileName ?? "Uploaded"}
+              <CheckCircle2 className="size-4 text-success" /> {data.upload?.fileName ?? (data.vistaIn ? "From the Lobby report" : "Uploaded")}
             </p>
           ) : (
-            <VistaUpload
-              date={data.date}
-              period={data.period}
-              sheet={data.sheet}
-              label={data.sheet === "gold" ? "Gold" : "Lobby + Lounge"}
-              uploaded={Boolean(data.upload)}
-            />
+            <VistaUpload date={data.date} period={data.period} sheet={data.sheet} label={data.title} uploaded={Boolean(data.upload)} />
           )}
           {data.upload && (
             <p className="truncate text-xs text-muted-foreground" title={data.upload.fileName}>
               {data.upload.fileName} · {data.upload.at}
               {data.upload.by && ` · ${data.upload.by}`}
+            </p>
+          )}
+          {data.vistaNote && (
+            <p className="text-xs text-muted-foreground" data-testid="closing-vista-note">
+              {data.vistaNote}
             </p>
           )}
         </div>
@@ -1194,7 +1201,7 @@ function LocationHeader({ data }: { data: Extract<SheetViewData, { kind: "locati
 
 /** Staff Receipt & Rejection against Vista, and the report's own warnings. */
 function Checks({ data }: { data: Extract<SheetViewData, { kind: "location" }> }) {
-  if (!data.upload) return null;
+  if (!data.vistaIn) return null;
   const flagged = data.rows.filter((r) => r.flags.length > 0);
   const diffs = data.receiptDiffs;
   if (flagged.length === 0 && diffs.length === 0)
@@ -1261,22 +1268,22 @@ function OverallHeader({ data }: { data: Extract<SheetViewData, { kind: "overall
         <div>
           <h3 className="text-base font-semibold">Overall · {data.periodTitle}</h3>
           <p className="text-xs text-muted-foreground">
-            Gold and Lobby + Lounge added together. Change values in their own tabs.
+            Gold, Lobby + Lounge and Kitchen added together. Change values in their own tabs.
           </p>
         </div>
         {data.locked && (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/10 px-2.5 py-1 text-xs font-medium text-success">
-            <Lock className="size-3.5" /> Both locked
+            <Lock className="size-3.5" /> All locked
           </span>
         )}
       </div>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid gap-2 sm:grid-cols-3">
         {data.locations.map((l) => (
           <a key={l.key} href={l.href} className="flex items-center justify-between gap-2 rounded-xl bg-muted/50 p-3 text-sm hover:bg-muted">
             <span className="font-medium">{l.title}</span>
             <span className="flex flex-wrap justify-end gap-1.5 text-xs">
               <Pill ok={l.ready}>{l.ready ? "Counts in" : "Counting"}</Pill>
-              <Pill ok={l.uploaded}>{l.uploaded ? "Vista in" : "No Vista"}</Pill>
+              <Pill ok={l.vistaIn}>{l.vista}</Pill>
               {l.locked && (
                 <Pill ok>
                   <Lock className="size-3" /> Locked
@@ -1287,7 +1294,9 @@ function OverallHeader({ data }: { data: Extract<SheetViewData, { kind: "overall
         ))}
       </div>
       {!data.withVista && (
-        <p className="text-xs text-muted-foreground">Vista columns fill in once both Vista reports are uploaded.</p>
+        <p className="text-xs text-muted-foreground">
+          Vista columns fill in once the Gold and Lobby Vista reports are uploaded (the Kitchen report is optional).
+        </p>
       )}
     </div>
   );
@@ -1334,8 +1343,8 @@ function LockButton({ data }: { data: Extract<SheetViewData, { kind: "location" 
     );
   }
 
-  const blocked = !data.upload
-    ? "Upload the Vista report first"
+  const blocked = data.missingReport
+    ? `Upload the ${data.missingReport} Vista report first`
     : !data.ready
       ? `Waiting for ${data.waitingFor.join(" and ")}`
       : null;
@@ -1353,7 +1362,7 @@ function LockButton({ data }: { data: Extract<SheetViewData, { kind: "location" 
           <>
             {summary.short} shortage{summary.short === 1 ? "" : "s"}, {summary.excess} excess, {summary.even} balanced
             {summary.adjusted > 0 && `, ${summary.adjusted} product${summary.adjusted === 1 ? "" : "s"} changed by you`}. The sheet is kept exactly as
-            shown, the Vista report can no longer be replaced, and the staff counts of {data.sections.map((s) => s.name).join(" and ")} are closed so
+            shown, {data.sheet === "kitchen" ? "the Vista reports it uses" : "the Vista report"} can no longer be replaced, and the staff counts of {data.sections.map((s) => s.name).join(" and ")} are closed so
             staff can no longer edit them. You can unlock it later.
           </>
         }

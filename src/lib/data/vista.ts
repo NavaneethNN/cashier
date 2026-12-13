@@ -1,16 +1,17 @@
 import "server-only";
 import { db } from "@/db";
 import { dataTables } from "@/lib/data/mode";
-import { eq } from "drizzle-orm";
-import { products, users } from "@/db/schema";
+import { and, eq, inArray } from "drizzle-orm";
+import { products, sectionProducts, sections as sectionsTable, users } from "@/db/schema";
 import { type DayStatus, dayStatus } from "@/lib/constants";
 import { getSections } from "@/lib/data/sections";
 import { getMovementsForDate } from "@/lib/data/movements";
 import { getEntriesWithItems } from "@/lib/data/stock";
 import {
   combineFigures,
-  PERIOD_SLUGS,
+  kitchenFromLobby,
   type StaffMovements,
+  splitReport,
   sumMovements,
   type PeriodInfo,
   VISTA_PERIODS,
@@ -23,10 +24,10 @@ import {
   type StockRow,
   stockRows,
   type StoredFigures,
-  UPLOAD_SHEETS,
+  type UploadSheet,
 } from "@/lib/vista-sheet";
 
-export type UploadSheet = (typeof UPLOAD_SHEETS)[number];
+export type { UploadSheet } from "@/lib/vista-sheet";
 
 /** Product id → name, for products whose name is on the Stock Closing Sheet. */
 async function vistaProductNames(): Promise<Map<string, string>> {
@@ -41,6 +42,21 @@ async function vistaProductNames(): Promise<Map<string, string>> {
   );
 }
 
+/**
+ * The Kitchen's own products (by vistaKey): ticked for the Kitchen and not for Lobby or
+ * Lounge. Their figures in the Lobby report go on the Kitchen sheet.
+ */
+async function kitchenOnlyProducts(): Promise<Set<string>> {
+  const rows = await db
+    .select({ slug: sectionsTable.slug, name: products.productName })
+    .from(sectionProducts)
+    .innerJoin(sectionsTable, eq(sectionsTable.id, sectionProducts.sectionId))
+    .innerJoin(products, eq(products.id, sectionProducts.productId))
+    .where(and(eq(sectionProducts.isActive, true), inArray(sectionsTable.slug, ["kitchen", "lobby", "lounge"])));
+  const lobby = new Set(rows.filter((r) => r.slug !== "kitchen").map((r) => vistaKey(r.name)));
+  return new Set(rows.filter((r) => r.slug === "kitchen" && !lobby.has(vistaKey(r.name))).map((r) => vistaKey(r.name)));
+}
+
 export type VistaUploadInfo = {
   sheet: UploadSheet;
   period: VistaPeriod;
@@ -50,13 +66,23 @@ export type VistaUploadInfo = {
   rows: StoredFigures[];
 };
 
-/** One location's Stock Closing Sheet in a period: its own Vista report and counts. */
+/** One location's Stock Closing Sheet in a period: its Vista figures and counts. */
 export type LocationSheet = {
   key: UploadSheet;
-  /** "Gold" or "Lobby" (Lobby + Lounge counted together). */
+  /** "Gold", "Lobby" (Lobby + Lounge counted together) or "Kitchen". */
   title: string;
   sheet: FilledVistaSheet;
+  /** The location's own uploaded report (the Kitchen's is optional). */
   upload: VistaUploadInfo | null;
+  /** The Vista columns are filled: its report is in (Kitchen: its own report or the Lobby report). */
+  vistaIn: boolean;
+  /** The report still needed before the sheet can be locked ("Gold", "Lobby"), or null. */
+  missingReport: string | null;
+  /**
+   * Kitchen: the products whose figures come from the Lobby report. Lobby: the products
+   * of its report shown on the Kitchen sheet instead. Empty for Gold.
+   */
+  lobbyKitchen: string[];
   rows: StockRow[];
   /** Staff of these sections entered Receipt & Rejection for the period. */
   receiptsEntered: number;
@@ -66,100 +92,107 @@ export type LocationSheet = {
 
 export type PeriodSheet = {
   period: PeriodInfo;
-  /** Physical closing of Gold + Lobby + Lounge (the period's shift), added together. */
-  sheet: FilledVistaSheet;
-  /** The uploaded Vista reports of the period. */
-  uploads: Record<UploadSheet, VistaUploadInfo | null>;
-  /** Both Vista reports are uploaded. */
-  vistaReady: boolean;
-  /** Overall: both reports added, with the physical closing; Vista columns blank until both are uploaded. */
-  rows: StockRow[];
-  /** Per location: Gold, and Lobby (Lobby + Lounge). */
+  /** Gold, Lobby (Lobby + Lounge) and Kitchen. */
   locations: LocationSheet[];
-  /** Staff receipts and rejections of the sheet's sections, for the period's shifts. */
-  receipts: { name: string; slug: string; products: number; by: string | null }[];
-  /** Count status of every section for the period's shift (Kitchen included), and its count (null if none yet). */
+  /** Count status of every active section for the period's shift, and its count (null if none yet). */
   sections: { name: string; slug: string; status: DayStatus; entryId: string | null }[];
+};
+
+/** Locked sheets of the period that settle which Lobby report figures are on the Kitchen sheet. */
+export type KitchenSplitLocks = {
+  lobby: { rows: { name: string; inReport: boolean }[] } | null;
+  kitchen: { fromLobby?: string[] } | null;
 };
 
 const LOCATIONS: { key: UploadSheet; title: string; slugs: string[] }[] = [
   { key: "gold", title: "Gold", slugs: ["gold"] },
   { key: "lobby-lounge", title: "Lobby", slugs: ["lobby", "lounge"] },
+  { key: "kitchen", title: "Kitchen", slugs: ["kitchen"] },
 ];
 
+/** In a sheet's Remarks: a Lobby report product shown on the Kitchen sheet instead. */
+export const ON_KITCHEN_SHEET = "On the Kitchen sheet";
+
 /**
- * The day's Stock Closing Sheets: Morning shift, Evening shift and Full day. Each has a
- * sheet per location (its Vista report against its counts) and an overall sheet adding
- * the Gold and Lobby + Lounge reports and the Gold, Lobby and Lounge counts of its
- * shift. Opening, Received, Wastage, Sales and Vista Closing come from Vista; the staff's
- * Receipt & Rejection are checked against Received and Wastage. Uses the counts as they are now.
+ * A period's Stock Closing Sheets (Morning shift, Evening shift or Full day), one per
+ * location: Gold (its report and counts), Lobby (its report and the Lobby + Lounge
+ * counts) and Kitchen (its own report, when there is one, plus the Lobby report's
+ * figures for the Kitchen's products, against the Kitchen counts). Opening, Received,
+ * Wastage, Sales and Vista Closing come from Vista; the staff's Receipt & Rejection are
+ * checked against Received and Wastage. Uses the counts as they are now. `locks`: the
+ * period's locked Lobby and Kitchen sheets (see kitchenFromLobby).
  */
-export async function getPeriodSheets(
+export async function getPeriodSheet(
   date: string,
-  periods: VistaPeriod[] = VISTA_PERIODS.map((p) => p.key),
-): Promise<PeriodSheet[]> {
-  const [sections, entries, productNames, uploads, movements] = await Promise.all([
+  key: VistaPeriod,
+  locks: KitchenSplitLocks | Promise<KitchenSplitLocks>,
+): Promise<PeriodSheet> {
+  const [sections, entries, productNames, uploads, movements, kitchenOnly, locked] = await Promise.all([
     getSections(),
     getEntriesWithItems(date, date),
     vistaProductNames(),
     getVistaUploads(date),
     getMovementsForDate(date),
+    kitchenOnlyProducts(),
+    locks,
   ]);
-  const sheetSections = PERIOD_SLUGS.map((slug) => sections.find((s) => s.slug === slug)).filter(
-    (s): s is (typeof sections)[number] => Boolean(s),
-  );
   const idsOf = (slugs: string[]) => sections.filter((s) => slugs.includes(s.slug)).map((s) => s.id);
-  const active = sections.filter((s) => s.isActive);
-  return periods.map((key) => {
-    const period = VISTA_PERIODS.find((p) => p.key === key)!;
-    const shiftEntries = entries.filter((e) => e.shift === period.shift);
-    const periodMovements = movements.filter((m) => period.movementShifts.includes(m.shift));
-    const sheet = fillVistaSheet({
-      key: "gold",
-      slugs: PERIOD_SLUGS,
-      title: period.title,
-      date,
-      sections,
-      entries: shiftEntries,
-      productNames,
-    });
-    const gold = uploads.get(`${key}:gold`) ?? null;
-    const lobby = uploads.get(`${key}:lobby-lounge`) ?? null;
-    const vistaReady = Boolean(gold && lobby);
-    const locations = LOCATIONS.map((loc): LocationSheet => {
-      const upload = uploads.get(`${key}:${loc.key}`) ?? null;
-      const locSheet = fillVistaSheet({ key: loc.key, title: loc.title, date, sections, entries: shiftEntries, productNames });
-      const rows = stockRows(locSheet, upload?.rows ?? null);
-      const ids = idsOf(loc.slugs);
-      const staff = sumMovements({ movements, sectionIds: ids, shifts: period.movementShifts, productNames });
-      return {
-        key: loc.key,
-        title: loc.title,
-        sheet: locSheet,
-        upload,
-        rows,
-        receiptsEntered: periodMovements.filter((m) => ids.includes(m.sectionId)).length,
-        staff,
-      };
-    });
+  const period = VISTA_PERIODS.find((p) => p.key === key)!;
+  const shiftEntries = entries.filter((e) => e.shift === period.shift);
+  const periodMovements = movements.filter((m) => period.movementShifts.includes(m.shift));
+  const upload = (sheet: UploadSheet) => uploads.get(`${key}:${sheet}`) ?? null;
+
+  // The Lobby report's figures for the Kitchen's products go on the Kitchen sheet.
+  const lobbyUpload = upload("lobby-lounge");
+  const kitchenUpload = upload("kitchen");
+  const toKitchen = kitchenFromLobby({
+    lobbyReport: lobbyUpload?.rows ?? null,
+    lobbyLocked: locked.lobby,
+    kitchenLocked: locked.kitchen,
+    kitchenOnly,
+  });
+  const split = lobbyUpload ? splitReport(lobbyUpload.rows, toKitchen) : null;
+  const movedNames = VISTA_PRODUCTS.filter((n) => toKitchen.has(vistaKey(n)));
+  const figures: Record<UploadSheet, StoredFigures[] | null> = {
+    gold: upload("gold")?.rows ?? null,
+    "lobby-lounge": split?.lobby ?? null,
+    kitchen:
+      kitchenUpload || split
+        ? combineFigures([kitchenUpload?.rows ?? [], split?.kitchen ?? []], ["Kitchen", "Lobby"])
+        : null,
+  };
+
+  const locations = LOCATIONS.map((loc): LocationSheet => {
+    const own = upload(loc.key);
+    const locSheet = fillVistaSheet({ key: loc.key, title: loc.title, date, sections, entries: shiftEntries, productNames });
+    let rows = stockRows(locSheet, figures[loc.key]);
+    if (loc.key === "lobby-lounge")
+      rows = rows.map((r) => (toKitchen.has(vistaKey(r.name)) && !r.inReport ? { ...r, remark: ON_KITCHEN_SHEET } : r));
+    const ids = idsOf(loc.slugs);
+    const kitchen = loc.key === "kitchen";
     return {
-      period,
-      sheet,
-      uploads: { gold, "lobby-lounge": lobby },
-      vistaReady,
-      rows: stockRows(sheet, vistaReady ? combineFigures([gold!.rows, lobby!.rows], ["Gold", "Lobby"]) : null),
-      locations,
-      receipts: sheetSections.map((s) => {
-        const mine = periodMovements.filter((m) => m.sectionId === s.id);
-        const last = mine.reduce<(typeof mine)[number] | null>((a, m) => (!a || m.updatedAt > a.updatedAt ? m : a), null);
-        return { name: s.name, slug: s.slug, products: mine.length, by: last?.enteredBy ?? null };
-      }),
-      sections: active.map((s) => {
+      key: loc.key,
+      title: loc.title,
+      sheet: locSheet,
+      upload: own,
+      vistaIn: figures[loc.key] !== null,
+      missingReport: kitchen ? (lobbyUpload ? null : "Lobby") : own ? null : loc.title,
+      lobbyKitchen: loc.key === "gold" ? [] : movedNames,
+      rows,
+      receiptsEntered: periodMovements.filter((m) => ids.includes(m.sectionId)).length,
+      staff: sumMovements({ movements, sectionIds: ids, shifts: period.movementShifts, productNames }),
+    };
+  });
+  return {
+    period,
+    locations,
+    sections: sections
+      .filter((s) => s.isActive)
+      .map((s) => {
         const entry = shiftEntries.find((e) => e.sectionId === s.id);
         return { name: s.name, slug: s.slug, status: dayStatus(entry), entryId: entry?.id ?? null };
       }),
-    };
-  });
+  };
 }
 
 /** Saves (or replaces) the figures of an uploaded Vista report for a period. */

@@ -480,9 +480,9 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
 
   /**
    * The latest Vista Cost of Sales Report uploaded for a business date, location
-   * (gold | lobby-lounge) and period (morning 9 AM–6 PM | evening 6 PM–2 AM |
-   * day 9 AM–2 AM): each sheet product's Opening, Received, Sales, Wastage and
-   * Vista Closing. Re-uploading replaces it.
+   * (gold | lobby-lounge | kitchen; the Kitchen's is optional) and period (morning |
+   * evening | day): each sheet product's Opening, Received, Sales, Wastage and Vista
+   * Closing. Re-uploading replaces it.
    */
   const vistaUploads = pgTable(
     "vista_uploads",
@@ -499,14 +499,14 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     },
     (t) => [
       uniqueIndex("vista_uploads_date_sheet_period_unique").on(t.businessDate, t.sheet, t.period),
-      check("vista_uploads_sheet_check", sql`${t.sheet} IN ('gold', 'lobby-lounge')`),
+      check("vista_uploads_sheet_check", sql`${t.sheet} IN ('gold', 'lobby-lounge', 'kitchen')`),
       check("vista_uploads_period_check", sql`${t.period} IN ('morning', 'evening', 'day')`),
     ],
   );
 
   /**
    * The admin's Stock Closing work on one sheet: a business date, period
-   * (morning | evening | day) and location (gold | lobby-lounge). `adjustments`
+   * (morning | evening | day) and location (gold | lobby-lounge | kitchen). `adjustments`
    * holds the values the admin changed on the closing table (quantity, or null for
    * blank): Physical Closing by product (vistaKey of the sheet name), the staff
    * Receipt and Rejection by "receipt:" / "rejection:" + vistaKey (adjustmentKey in
@@ -523,13 +523,13 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
       adjustments: jsonb("adjustments").notNull().default(sql`'{}'::jsonb`),
       lockedAt: timestamp("locked_at", { withTimezone: true }),
       lockedBy: uuid("locked_by").references(() => users.id, { onDelete: "set null" }),
-      /** The final sheet when locked: { rows, staffNames, location }. */
+      /** The final sheet when locked: { rows, staffNames, counted, fromLobby (Kitchen) }. */
       snapshot: jsonb("snapshot"),
       ...timestamps,
     },
     (t) => [
       uniqueIndex("closing_sheets_date_period_sheet_unique").on(t.businessDate, t.period, t.sheet),
-      check("closing_sheets_sheet_check", sql`${t.sheet} IN ('gold', 'lobby-lounge')`),
+      check("closing_sheets_sheet_check", sql`${t.sheet} IN ('gold', 'lobby-lounge', 'kitchen')`),
       check("closing_sheets_period_check", sql`${t.period} IN ('morning', 'evening', 'day')`),
       check("closing_sheets_locked_snapshot", sql`${t.lockedAt} IS NULL OR ${t.snapshot} IS NOT NULL`),
     ],

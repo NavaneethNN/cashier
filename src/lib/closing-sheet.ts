@@ -3,8 +3,8 @@ import { MILLI, type StockRow } from "./vista-sheet";
 
 /**
  * The admin's Stock Closing table (Admin → Stock Closing): one sheet per period
- * (morning, evening, full day) and location (Gold, Lobby + Lounge), plus the overall
- * sheet adding both. Physical Closing comes from the staff counts, and Receipt and
+ * (morning, evening, full day) and location (Gold, Lobby + Lounge, Kitchen), plus the
+ * overall sheet adding them. Physical Closing comes from the staff counts, and Receipt and
  * Rejection (staff) from the staff's entries; the admin can change all three on the
  * table. The changes are kept apart (closing_sheets), so the staff's own counts and
  * entries are never rewritten. Each row is coloured by its variance
@@ -235,6 +235,8 @@ export type ClosingSnapshot = {
   staffNames: string[];
   /** Sections counted into the sheet. */
   counted: string[];
+  /** Kitchen sheet: the products whose figures it took from the Lobby report. */
+  fromLobby?: string[];
 };
 
 const isNum = (v: unknown) => v === null || (typeof v === "number" && Number.isFinite(v));
@@ -274,5 +276,6 @@ export function readSnapshot(value: unknown, productCount: number): ClosingSnaps
     })),
     staffNames: strings(v.staffNames),
     counted: strings(v.counted),
+    fromLobby: strings(v.fromLobby),
   };
 }

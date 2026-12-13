@@ -11,6 +11,7 @@ import { type AdjustField, adjustmentKey, type ClosingSnapshot, isAdjustField } 
 import { getClosingPeriod, LOCATION_SLUGS } from "@/lib/data/closing";
 import { dataTables } from "@/lib/data/mode";
 import type { UploadSheet } from "@/lib/data/vista";
+import { isUploadSheet } from "@/lib/vista-sheet";
 import { parseOptionalQuantity } from "@/lib/quantity";
 import { isoDateSchema } from "@/lib/validation";
 import { isVistaPeriod, periodInfo, type VistaPeriod } from "@/lib/vista-period";
@@ -18,13 +19,13 @@ import { VISTA_PRODUCTS } from "@/lib/vista-products";
 
 export type ClosingTarget = { date: string; period: VistaPeriod; sheet: UploadSheet };
 
-const SHEET_TITLE: Record<UploadSheet, string> = { gold: "Gold", "lobby-lounge": "Lobby + Lounge" };
+const SHEET_TITLE: Record<UploadSheet, string> = { gold: "Gold", "lobby-lounge": "Lobby + Lounge", kitchen: "Kitchen" };
 
 function target(input: unknown): ClosingTarget {
   const t = (input ?? {}) as Partial<ClosingTarget>;
-  if (!isoDateSchema.safeParse(t.date).success || !isVistaPeriod(t.period) || (t.sheet !== "gold" && t.sheet !== "lobby-lounge"))
+  if (!isoDateSchema.safeParse(t.date).success || !isVistaPeriod(t.period) || !isUploadSheet(t.sheet))
     throw new UserError("Invalid request. Reload the page and try again.");
-  return { date: t.date!, period: t.period, sheet: t.sheet };
+  return { date: t.date!, period: t.period, sheet: t.sheet! };
 }
 
 const lockedError = (t: ClosingTarget) =>
@@ -107,7 +108,8 @@ export async function adjustClosing(
  * Locks a closing sheet: its rows are kept exactly as shown (and downloaded) from now
  * on, its adjustments and Vista report can no longer change, and the staff counts of
  * its sections for the period's shift are closed, so staff can no longer edit them.
- * Needs the Vista report and every section's closing count.
+ * Needs the Vista report (the Kitchen: the Lobby report; its own is optional) and every
+ * section's closing count.
  */
 export async function lockClosingSheet(input: ClosingTarget): Promise<ActionResult> {
   return runAction(async () => {
@@ -118,10 +120,16 @@ export async function lockClosingSheet(input: ClosingTarget): Promise<ActionResu
     const loc = data.locations.find((l) => l.key === t.sheet)!;
     const name = `${SHEET_TITLE[t.sheet]} ${info.title.toLowerCase()}`;
     if (loc.lock) throw new UserError(`${name} closing is already locked.`);
-    if (!loc.upload) throw new UserError(`Upload the ${SHEET_TITLE[t.sheet]} Vista report before locking.`);
+    if (loc.missingReport) throw new UserError(`Upload the ${loc.missingReport} Vista report before locking.`);
     if (!loc.ready) throw new UserError(`Waiting for the ${loc.waitingFor.join(" and ")} closing count. Lock once it is submitted.`);
 
-    const snapshot: ClosingSnapshot = { rows: loc.rows, staffNames: loc.staffNames, counted: loc.counted };
+    const snapshot: ClosingSnapshot = {
+      rows: loc.rows,
+      staffNames: loc.staffNames,
+      counted: loc.counted,
+      // The Lobby report's figures the Kitchen sheet took (they stay off the Lobby sheet).
+      ...(t.sheet === "kitchen" ? { fromLobby: loc.lobbyKitchen } : {}),
+    };
     const sectionIds = (await db.select({ id: sections.id }).from(sections).where(inArray(sections.slug, LOCATION_SLUGS[t.sheet]))).map(
       (s) => s.id,
     );

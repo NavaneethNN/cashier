@@ -137,7 +137,7 @@ Excel exports and audit history.
   but not placed.
 - **Stock closing.** In **Admin → Stock Closing** the admin picks a date, a period
   (morning, evening, full day; no clock times are shown) and a sheet (Gold, Lobby +
-  Lounge, Overall). Each sheet shows its staff counts, an upload button for its
+  Lounge, Kitchen, Overall). Each sheet shows its staff counts, an upload button for its
   Vista Cost of Sales report and one table of all 43 products with every column
   of the closing sheet (Opening, Received, Complimentary, Wastage, Total, Sales,
   Vista closing, Physical closing, Variance, Return to store, Remarks). On screen,
@@ -159,7 +159,17 @@ Excel exports and audit history.
   audited and can be reset to the staff's figure. Then
   **Download sheet** and **Lock closing**. Locking keeps the sheet exactly as shown,
   stops further changes and Vista re-uploads, and closes the sections' staff
-  counts. It can be unlocked. The Overall tab adds both locations and is read-only.
+  counts. It can be unlocked. The Overall tab adds every location (all the Vista
+  reports and the Gold, Lobby, Lounge and Kitchen counts) and is read-only; its
+  Vista columns fill in once the Gold and Lobby reports are in.
+  **Kitchen:** its own Vista report is optional. The Kitchen's products (ticked for
+  the Kitchen and not for Lobby or Lounge) are taken from the Lobby report onto the
+  Kitchen sheet, added to the Kitchen report when there is one (the Lobby report may
+  hold their opening, for example); the Lobby sheet leaves them out (*On the Kitchen
+  sheet*), so each Vista figure is on exactly one sheet and the Overall adds it once.
+  Locking the Kitchen needs the Lobby report; a locked sheet keeps that split (a
+  locked Lobby sheet keeps what it showed, a locked Kitchen sheet what it took), and
+  the Lobby report cannot be replaced while a locked Kitchen sheet uses it.
   The **Staff counts** tab (which replaced the old Stock Reports page; its links
   redirect there) lists every section's closing count for the period's shift(s),
   Kitchen included, with who submitted it, its Receipt & Rejection, the counts as
@@ -384,11 +394,13 @@ lines, its requests and its reconciliation, allow `LOCKED` only from a pending
 lock with a locked reconciliation, and freeze the figures while a lock waits
 for the staff member's OK (error code `KGL01`).
 
-Stock closing: `closing_sheets` (one per business date, period and sheet) holds
+Stock closing: `closing_sheets` (one per business date, period and sheet: `gold`,
+`lobby-lounge` or `kitchen`, as for `vista_uploads`) holds
 the admin's changes as JSON (quantity or blank, keyed by product for Physical
 closing and by `receipt:` / `rejection:` + product for the staff Receipt and
 Rejection), and,
-once locked, who locked it and a snapshot of the rows as they were shown.
+once locked, who locked it and a snapshot of the rows as they were shown (the
+Kitchen's also lists the products it took from the Lobby report).
 
 Test mode: the `test` schema holds a copy of every data table (stock entries
 and items, drafts, movements, Vista uploads, closing sheets, cash tables and `audit_logs`)

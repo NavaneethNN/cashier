@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { getSession } from "@/lib/auth/dal";
-import { isClosingLocked } from "@/lib/data/closing";
+import { isClosingLocked, kitchenHoldsLobbyReport } from "@/lib/data/closing";
 import { saveVistaUpload } from "@/lib/data/vista";
 import { isIsoDate } from "@/lib/dates";
 import {
@@ -10,7 +10,7 @@ import {
   type VistaUploadResult,
 } from "@/lib/vista-report";
 import { isVistaPeriod, periodInfo } from "@/lib/vista-period";
-import { UPLOAD_SHEETS, VISTA_SHEETS } from "@/lib/vista-sheet";
+import { isUploadSheet, sheetTitle, type UploadSheet } from "@/lib/vista-sheet";
 import { readSpreadsheet, SpreadsheetError } from "@/lib/xlsx-read";
 
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -21,16 +21,23 @@ const error = (message: string, status: number) =>
     { status, headers: { "Cache-Control": "private, no-store" } },
   );
 
-/** The report's stock location must not be the other sheet's. */
-function wrongLocation(sheet: (typeof UPLOAD_SHEETS)[number], location: string | null) {
+/** Words of each sheet's Vista stock location. */
+const LOCATION_WORDS: Record<UploadSheet, RegExp> = {
+  gold: /GOLD/,
+  "lobby-lounge": /LOBBY|LOUNGE/,
+  kitchen: /KITCHEN/,
+};
+
+/** The report's stock location names another sheet's location and not this one's. */
+function wrongLocation(sheet: UploadSheet, location: string | null) {
   if (!location) return false;
   const loc = location.toUpperCase();
-  return sheet === "gold" ? /LOBBY|LOUNGE/.test(loc) && !/GOLD/.test(loc) : /GOLD/.test(loc) && !/LOBBY|LOUNGE/.test(loc);
+  return !LOCATION_WORDS[sheet].test(loc) && Object.values(LOCATION_WORDS).some((words) => words.test(loc));
 }
 
 /**
  * POST /api/admin/vista/upload
- *   (multipart: date, period = morning | evening | day, sheet = gold | lobby-lounge, file)
+ *   (multipart: date, period = morning | evening | day, sheet = gold | lobby-lounge | kitchen, file)
  * Admin-only. Reads Vista's "Cost of Sales Report - Detail" (.xls or .xlsx) for the
  * location and keeps, for each Stock Closing Sheet product, its Opening, Received,
  * Sales, Wastage and Vista Closing (latest upload per date, period and sheet). The
@@ -53,8 +60,7 @@ export async function POST(request: NextRequest) {
   const file = form.get("file");
   if (typeof date !== "string" || !isIsoDate(date))
     return error("Choose a valid business date.", 400);
-  if (typeof sheet !== "string" || !(UPLOAD_SHEETS as readonly string[]).includes(sheet))
-    return error("Unknown sheet.", 400);
+  if (!isUploadSheet(sheet)) return error("Unknown sheet.", 400);
   if (!isVistaPeriod(period)) return error("Choose morning, evening or full day.", 400);
   if (!(file instanceof File) || file.size === 0)
     return error("Choose the Vista report file to upload.", 400);
@@ -62,11 +68,16 @@ export async function POST(request: NextRequest) {
   if (!/\.(xls|xlsx|xlsm)$/i.test(file.name))
     return error("Upload the Vista report as an Excel file (.xls or .xlsx).", 400);
 
-  const key = sheet as (typeof UPLOAD_SHEETS)[number];
-  const location = VISTA_SHEETS.find((s) => s.key === key)!.title;
+  const key = sheet;
+  const location = sheetTitle(key);
   const title = `${periodInfo(period).title}: ${location}`;
   if (await isClosingLocked(date, period, key))
     return error(`${title} closing is locked. Unlock it to replace the Vista report.`, 409);
+  if (key === "lobby-lounge" && (await kitchenHoldsLobbyReport(date, period)))
+    return error(
+      `${periodInfo(period).title}: Kitchen closing is locked with Kitchen product figures from this Lobby report. Unlock it to replace the report.`,
+      409,
+    );
 
   try {
     const report = parseCostOfSalesReport(

@@ -12,15 +12,17 @@ import { getClosingPeriod, type ClosingLocation } from "@/lib/data/closing";
 import { addDays, formatDateLong, formatDateTime, getBusinessDate } from "@/lib/dates";
 import { one, parseDate, toQuery } from "@/lib/search-params";
 import { isVistaPeriod, periodInfo, VISTA_PERIODS, type VistaPeriod } from "@/lib/vista-period";
+import { sheetTitle, type UploadSheet } from "@/lib/vista-sheet";
 import { ClosingSheetView, type SheetViewData } from "./closing-sheet-view";
 import { StaffCounts } from "./staff-counts";
 
 export const metadata: Metadata = { title: "Stock closing" };
 
-type SheetTab = "gold" | "lobby-lounge" | "overall" | "counts";
+type SheetTab = UploadSheet | "overall" | "counts";
 const SHEET_TABS: { key: SheetTab; label: string }[] = [
   { key: "gold", label: "Gold" },
   { key: "lobby-lounge", label: "Lobby + Lounge" },
+  { key: "kitchen", label: "Kitchen" },
   { key: "overall", label: "Overall" },
   { key: "counts", label: "Staff counts" },
 ];
@@ -67,8 +69,9 @@ async function Closing({ searchParams }: Pick<PageProps<"/admin/closing">, "sear
             ready: data.overall.ready,
             locations: data.locations.map((l) => ({
               key: l.key,
-              title: l.key === "gold" ? "Gold" : "Lobby + Lounge",
-              uploaded: Boolean(l.upload),
+              title: sheetTitle(l.key),
+              vistaIn: l.vistaIn,
+              vista: l.upload ? "Vista in" : l.vistaIn ? "Vista from Lobby" : "No Vista",
               ready: l.ready,
               locked: l.lock !== null,
               href: href({ sheet: l.key }),
@@ -150,7 +153,7 @@ async function Closing({ searchParams }: Pick<PageProps<"/admin/closing">, "sear
               {t.label}
               {locked ? (
                 <Lock className="size-3.5 text-success" aria-label="Locked" />
-              ) : loc && !loc.upload ? (
+              ) : loc && !loc.vistaIn ? (
                 <CircleDashed className="size-3.5" aria-label="Vista report not uploaded" />
               ) : null}
             </Link>
@@ -175,7 +178,7 @@ function sheetView(
     kind: "location",
     ...base,
     sheet: loc.key,
-    title: loc.key === "gold" ? "Gold" : "Lobby + Lounge",
+    title: sheetTitle(loc.key),
     rows: loc.rows,
     ready: loc.ready,
     waitingFor: loc.waitingFor,
@@ -185,9 +188,32 @@ function sheetView(
     upload: loc.upload
       ? { fileName: loc.upload.fileName, at: formatDateTime(loc.upload.uploadedAt), by: loc.upload.uploadedBy }
       : null,
+    vistaIn: loc.vistaIn,
+    missingReport: loc.missingReport,
+    vistaNote: vistaNote(loc),
     lock: loc.lock ? { at: formatDateTime(loc.lock.at), by: loc.lock.by } : null,
     receiptDiffs: loc.receiptDiffs,
     receiptsEntered: loc.receiptsEntered,
     downloadHref: `/api/admin/vista${toQuery({ date: base.date, period: base.period, sheet: loc.key })}`,
   };
+}
+
+const list = (names: string[]) => (names.length <= 3 ? names.join(", ") : `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`);
+
+/** Where a sheet's Vista figures come from, when the Lobby report is shared with the Kitchen. */
+function vistaNote(loc: ClosingLocation): string | null {
+  const n = loc.lobbyKitchen.length;
+  const products = `${n} product${n === 1 ? "" : "s"}`;
+  if (loc.key === "lobby-lounge")
+    return n > 0 ? `The Kitchen's products in this report (${list(loc.lobbyKitchen)}) are on the Kitchen sheet.` : null;
+  if (loc.key !== "kitchen") return null;
+  if (loc.missingReport)
+    return loc.upload
+      ? "Upload the Lobby report too: it may hold figures for the Kitchen's products."
+      : "Optional. Without it, the Kitchen's figures come from the Lobby report (not uploaded yet).";
+  if (!loc.upload)
+    return n > 0
+      ? `No Kitchen report: the Kitchen's figures come from the Lobby report (${products}: ${list(loc.lobbyKitchen)}).`
+      : "No Kitchen report, and the Lobby report has none of the Kitchen's products.";
+  return n > 0 ? `Also from the Lobby report: ${products} (${list(loc.lobbyKitchen)}), added to this report.` : null;
 }
