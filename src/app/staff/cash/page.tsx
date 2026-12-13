@@ -13,7 +13,7 @@ import { getCashDay, getMyCash, type StaffCashDay } from "@/lib/data/cash";
 import { formatDate, formatDateLong, formatDateTime, formatTime, getBusinessDate } from "@/lib/dates";
 import { closeRule, formatClock, shiftHours } from "@/lib/shifts";
 import { CashForm } from "./cash-form";
-import { EditRequest, LockRequest } from "./requests";
+import { EditRequest, LockedNotice, LockRequest } from "./requests";
 
 export const metadata: Metadata = { title: "Cash & card" };
 
@@ -52,7 +52,10 @@ async function StaffCash() {
   const current = days.find((d) => d.businessDate === date) ?? null;
   // A request from the admin about another day (e.g. yesterday's, reconciled this morning) is answered here too.
   const otherRequests = days.filter((d) => d.businessDate !== date && d.pending && (d.status === "EDIT_PENDING" || d.status === "LOCK_PENDING"));
-  const history = days.filter((d) => d.businessDate !== date && !otherRequests.includes(d));
+  // Days the admin locked without asking, until the staff member presses OK on the notice.
+  const unseen = (d: StaffCashDay) => d.status === "LOCKED" && d.notice !== null && d.notice.seenAt === null;
+  const otherNotices = days.filter((d) => d.businessDate !== date && unseen(d));
+  const history = days.filter((d) => d.businessDate !== date && !otherRequests.includes(d) && !otherNotices.includes(d));
   const waiting = (current !== null && current.status !== "LOCKED") || otherRequests.length > 0;
   const shift = window.shift;
   const isToday = date === today;
@@ -87,8 +90,14 @@ async function StaffCash() {
         </div>
       ))}
 
+      {otherNotices.map((d) => (
+        <LockedNotice key={d.id} day={d} today={d.businessDate === today} />
+      ))}
+
       {current ? (
-        current.status === "EDIT_PENDING" && current.pending ? (
+        unseen(current) ? (
+          <LockedNotice day={current} today={isToday} />
+        ) : current.status === "EDIT_PENDING" && current.pending ? (
           <EditRequest request={current.pending} />
         ) : current.status === "LOCK_PENDING" && current.pending ? (
           <LockRequest request={current.pending} />

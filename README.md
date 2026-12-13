@@ -197,11 +197,23 @@ Excel exports and audit history.
     approve this?* — with what changed, the Vista figures and the result, and
     a single **Approve** button (*By clicking Approve you agree that this is the
     total you submitted today*). Nothing changes until they approve.
-  - **Locking:** **Lock** (or **Lock all ready**) sends the final figures and
-    the Vista figures to the staff member, who checks them and presses **OK**;
-    only then is the record locked. The admin can withdraw a request before it
-    is answered. Locked records can never change — not by the admin, a script
-    or a bug: database triggers refuse it.
+  - **Locking** depends on **Admin → Settings → Staff OK before locking**
+    (on by default; the cash page says which is in force):
+    - *On:* **Lock** (or **Lock all ready**) sends the final figures and the
+      Vista figures to the staff member, who checks them and presses **OK**;
+      only then is the record locked. The admin can withdraw a request before
+      it is answered.
+    - *Off:* **Lock** locks straight away (after a confirmation), as long as no
+      correction is waiting for the staff member's approval; a lock request
+      sent while the setting was on can be locked with **Lock now**. The staff
+      member is told: their home card and Cash & card page show *The admin
+      locked your cash* with the result until they press **OK**, and the
+      admin sees whether they have seen it.
+    - Corrections always need the staff member's approval. If the setting
+      changes while the cash page is open, Lock is refused and the page
+      refreshes, so a lock never does something other than what it said.
+    - Locked records can never change — not by the admin, a script or a bug:
+      database triggers refuse it.
   - Staff see the Vista figures only inside a request and, once locked, in
     their history (every past day, read-only with a lock icon). They never see
     anyone else's records. A day summary (declared, Vista, net result) and an
@@ -390,7 +402,7 @@ which section on which date, rebuilt from each team's sheet on every save so
 access checks are one indexed lookup), `section_staff` (the admin's every-day
 Kitchen staff; migration 0017 started it from the latest sheet with Kitchen people),
 plus `sessions`, `login_attempts` and `app_settings` (key/value settings such as
-test mode). A partial unique index allows only one
+test mode and `cash_lock_approval`, staff OK before locking). A partial unique index allows only one
 admin; staff usernames must be 4 digits.
 
 Cash & card: `cash_declarations` (one per person per business date; status
@@ -398,13 +410,16 @@ Submitted → Edit pending → Submitted → Lock pending → Locked, a `version
 bumped on every change), `cash_declaration_denominations` (note counts; the
 coins line is denomination 1 with the amount in paise), `cash_reconciliations`
 (the admin's Vista figures per person and date, plus the differences written
-when locked) and `cash_requests` (each edit and lock request with a snapshot of
-exactly what the staff member was shown). **Money is integer paise (`bigint`)**,
+when locked), `cash_requests` (each edit and lock request with a snapshot of
+exactly what the staff member was shown) and `cash_lock_notices` (records the
+admin locked without the staff member's OK, and when they saw the notice). **Money is integer paise (`bigint`)**,
 never floats; totals and differences are computed on the server. Triggers
 (migration 0013) refuse any change or deletion of a locked declaration, its
 lines, its requests and its reconciliation, allow `LOCKED` only from a pending
 lock with a locked reconciliation, and freeze the figures while a lock waits
-for the staff member's OK (error code `KGL01`).
+for the staff member's OK (error code `KGL01`). A lock without the staff
+member's OK takes the same path within one transaction (Submitted → Lock
+pending → result locked → Locked), so the triggers are unchanged.
 
 Stock closing: `closing_sheets` (one per business date, period and sheet: `gold`,
 `lobby-lounge` or `kitchen`, as for `vista_uploads`) holds

@@ -651,6 +651,28 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
   );
 
   /**
+   * The admin locked a record without asking the staff member (Admin →
+   * Settings: staff OK before locking is off): they are told, and the notice
+   * stays on their phone until they press OK (`seen_at`). Kept apart from the
+   * locked record, which can never change.
+   */
+  const cashLockNotices = pgTable(
+    "cash_lock_notices",
+    {
+      declarationId: uuid("declaration_id")
+        .primaryKey()
+        .references(() => cashDeclarations.id, { onDelete: "cascade" }),
+      userId: uuid("user_id")
+        .notNull()
+        .references(() => users.id, { onDelete: "restrict" }),
+      lockedBy: uuid("locked_by").references(() => users.id, { onDelete: "restrict" }),
+      createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+      seenAt: timestamp("seen_at", { withTimezone: true }),
+    },
+    (t) => [index("cash_lock_notices_user_idx").on(t.userId)],
+  );
+
+  /**
    * The admin lets someone declare cash after their shift's window closed
    * (until `until`).
    */
@@ -680,6 +702,7 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     cashDeclarationDenominations,
     cashReconciliations,
     cashRequests,
+    cashLockNotices,
     cashReopenings,
   };
 }
@@ -697,6 +720,7 @@ export const {
   cashDeclarationDenominations,
   cashReconciliations,
   cashRequests,
+  cashLockNotices,
   cashReopenings,
 } = realTables;
 
@@ -715,6 +739,7 @@ export const {
   cashDeclarationDenominations: testCashDeclarationDenominations,
   cashReconciliations: testCashReconciliations,
   cashRequests: testCashRequests,
+  cashLockNotices: testCashLockNotices,
   cashReopenings: testCashReopenings,
 } = testTables;
 

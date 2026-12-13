@@ -1,11 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { KeyRound, Loader2 } from "lucide-react";
+import { setCashLockApproval } from "@/actions/cash";
 import { changeOwnPassword } from "@/actions/settings";
 import { Field } from "@/components/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { useAction } from "@/hooks/use-action";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/auth/password-policy";
 
@@ -42,5 +45,36 @@ export function OwnPasswordForm() {
         </Button>
       </div>
     </form>
+  );
+}
+
+/** Staff OK before locking (Admin → Settings). Saved as soon as it is switched. */
+export function CashLockApprovalSwitch({ enabled }: { enabled: boolean }) {
+  const router = useRouter();
+  const action = useAction(setCashLockApproval);
+  return (
+    <label className="flex cursor-pointer items-start gap-3 rounded-xl border p-3 has-[:disabled]:cursor-default">
+      <Switch
+        className="mt-1"
+        checked={enabled}
+        disabled={action.pending}
+        aria-label="Staff OK before locking"
+        data-testid="cash-lock-approval"
+        onCheckedChange={async (on) => {
+          if (await action.run({ enabled: on })) router.refresh();
+        }}
+      />
+      <span className="min-w-0 text-sm">
+        <span className="flex items-center gap-2 font-medium">
+          Staff OK before locking: {enabled ? "on" : "off"}
+          {action.pending && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
+        </span>
+        <span className="block text-muted-foreground">
+          {enabled
+            ? "Lock sends the final figures to the staff member. It locks only when they press OK."
+            : "Lock locks straight away, as long as no correction is waiting for the staff member. They are told on their phone."}
+        </span>
+      </span>
+    </label>
   );
 }

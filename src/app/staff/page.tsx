@@ -52,7 +52,7 @@ async function StaffHome() {
   ]);
   const testMode = mode.enabled;
   const cashStatus = cash.status;
-  const cashAction = cash.waiting !== null;
+  const cashAction = cash.waiting !== null || cash.lockedNotice !== null;
   const cashDay = cash.day;
   const cashDayLabel = cashDay.businessDate === today ? "today's" : `${formatDate(cashDay.businessDate)}'s`;
   const sheetName = (id: string) => sections.find((s) => s.id === id)?.name ?? "";
@@ -156,7 +156,9 @@ async function StaffHome() {
                 ? "The admin corrected your cash: please check and approve."
                 : cash.waiting === "LOCK_PENDING"
                   ? "The admin is locking your cash: please check and press OK."
-                  : cashStatus
+                  : cash.lockedNotice
+                    ? `The admin locked your cash for ${cash.lockedNotice === today ? "today" : formatDate(cash.lockedNotice)}. See the result.`
+                    : cashStatus
                     ? cashDay.businessDate === today
                       ? "Today's cash is submitted. See your history."
                       : `Your cash for ${formatDate(cashDay.businessDate)} is submitted. See your history.`
@@ -168,7 +170,7 @@ async function StaffHome() {
                           ? `Closed at ${formatTime(cashDay.closesAt)}. Ask the admin to reopen it if you have not declared.`
                           : `Declare ${cashDayLabel} cash and card by ${formatTime(cashDay.closesAt)}.`}
             </p>
-            <CashStatusBadge status={cash.waiting ?? cashStatus} className="mt-1.5" />
+            <CashStatusBadge status={cash.waiting ?? (cash.lockedNotice ? "LOCKED" : cashStatus)} className="mt-1.5" />
           </div>
           <ChevronRight className="size-5 text-muted-foreground" />
         </Link>

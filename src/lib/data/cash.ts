@@ -1,14 +1,35 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
+import { cache } from "react";
+import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
 import { dataTables, isTestMode } from "@/lib/data/mode";
-import { cashReconciliations, users } from "@/db/schema";
+import { appSettings, cashReconciliations, users } from "@/db/schema";
 import { type CashStatus, fullCounts } from "@/lib/cash";
 import { addDays, getBusinessDate } from "@/lib/dates";
 import { type CashWindow, cashWindow } from "@/lib/cash-window";
 import { businessDayEnd, WEEK_OFF, type WorkShift } from "@/lib/shifts";
 import { getRoster } from "./allocation";
 import { getMyShift, getShiftMap } from "./shifts";
+
+/* ------------------------------------------------------------------ */
+/* Admin → Settings: staff OK before locking                           */
+/* ------------------------------------------------------------------ */
+
+export const CASH_LOCK_APPROVAL_KEY = "cash_lock_approval";
+
+export type CashLockApproval = { enabled: boolean; since: string | null; byName: string | null };
+
+/**
+ * On (the default): Lock sends the final figures to the staff member, and the
+ * record locks when they press OK. Off: the admin locks straight away and the
+ * staff member is told. A correction always needs the staff member's approval.
+ * Read once per request.
+ */
+export const getCashLockApproval = cache(async (): Promise<CashLockApproval> => {
+  const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, CASH_LOCK_APPROVAL_KEY));
+  const v = (row?.value ?? {}) as Partial<CashLockApproval>;
+  return { enabled: v.enabled !== false, since: v.since ?? null, byName: v.byName ?? null };
+});
 
 export type Figures = { counts: Record<number, number>; card: number };
 export type EditChanges = { before: Figures; after: Figures };
@@ -36,6 +57,8 @@ export type DeclarationView = {
   submittedAt: Date;
   version: number;
   pending: CashRequestView | null;
+  /** Locked by the admin without the staff member's OK: when they were told, and when they pressed OK. */
+  notice: { createdAt: Date; seenAt: Date | null } | null;
 };
 
 export type ReconView = {
@@ -64,7 +87,7 @@ function changesOf(raw: unknown): EditChanges | null {
 }
 
 async function load(where: ReturnType<typeof and>, order: "asc" | "desc" = "desc"): Promise<DeclarationView[]> {
-  const { cashDeclarations, cashDeclarationDenominations, cashRequests } = await dataTables();
+  const { cashDeclarations, cashDeclarationDenominations, cashRequests, cashLockNotices } = await dataTables();
   const rows = await db
     .select()
     .from(cashDeclarations)
@@ -72,15 +95,17 @@ async function load(where: ReturnType<typeof and>, order: "asc" | "desc" = "desc
     .orderBy(order === "desc" ? desc(cashDeclarations.businessDate) : asc(cashDeclarations.businessDate));
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
-  const [lines, pending] = await Promise.all([
+  const [lines, pending, notices] = await Promise.all([
     db.select().from(cashDeclarationDenominations).where(inArray(cashDeclarationDenominations.declarationId, ids)),
     db
       .select()
       .from(cashRequests)
       .where(and(inArray(cashRequests.declarationId, ids), eq(cashRequests.status, "PENDING"))),
+    db.select().from(cashLockNotices).where(inArray(cashLockNotices.declarationId, ids)),
   ]);
   return rows.map((r) => {
     const req = pending.find((p) => p.declarationId === r.id);
+    const notice = notices.find((n) => n.declarationId === r.id);
     return {
       id: r.id,
       userId: r.userId,
@@ -105,6 +130,7 @@ async function load(where: ReturnType<typeof and>, order: "asc" | "desc" = "desc
             requestedAt: req.requestedAt,
           }
         : null,
+      notice: notice ? { createdAt: notice.createdAt, seenAt: notice.seenAt } : null,
     };
   });
 }
@@ -239,27 +265,40 @@ export async function getCashDay(userId: string, now: Date = new Date()): Promis
 }
 
 /**
- * For the staff home card: the day they declare for now and its status, and
- * any request from the admin waiting for them (on any day).
+ * For the staff home card: the day they declare for now and its status, any
+ * request from the admin waiting for them (on any day), and the latest day the
+ * admin locked without their OK that they have not seen yet.
  */
-export async function getCashHome(userId: string): Promise<{ day: CashWindow; status: CashStatus | null; waiting: CashStatus | null }> {
-  const { cashDeclarations } = await dataTables();
+export async function getCashHome(
+  userId: string,
+): Promise<{ day: CashWindow; status: CashStatus | null; waiting: CashStatus | null; lockedNotice: string | null }> {
+  const { cashDeclarations, cashLockNotices } = await dataTables();
   const day = await getCashDay(userId);
-  const rows = await db
-    .select({ businessDate: cashDeclarations.businessDate, status: cashDeclarations.status })
-    .from(cashDeclarations)
-    .where(
-      and(
-        eq(cashDeclarations.userId, userId),
-        or(
-          eq(cashDeclarations.businessDate, day.businessDate),
-          inArray(cashDeclarations.status, ["EDIT_PENDING", "LOCK_PENDING"]),
+  const [rows, [notice]] = await Promise.all([
+    db
+      .select({ businessDate: cashDeclarations.businessDate, status: cashDeclarations.status })
+      .from(cashDeclarations)
+      .where(
+        and(
+          eq(cashDeclarations.userId, userId),
+          or(
+            eq(cashDeclarations.businessDate, day.businessDate),
+            inArray(cashDeclarations.status, ["EDIT_PENDING", "LOCK_PENDING"]),
+          ),
         ),
       ),
-    );
+    db
+      .select({ businessDate: cashDeclarations.businessDate })
+      .from(cashLockNotices)
+      .innerJoin(cashDeclarations, eq(cashDeclarations.id, cashLockNotices.declarationId))
+      .where(and(eq(cashLockNotices.userId, userId), isNull(cashLockNotices.seenAt)))
+      .orderBy(desc(cashDeclarations.businessDate))
+      .limit(1),
+  ]);
   return {
     day,
     status: rows.find((r) => r.businessDate === day.businessDate)?.status ?? null,
     waiting: rows.find((r) => r.status === "EDIT_PENDING" || r.status === "LOCK_PENDING")?.status ?? null,
+    lockedNotice: notice?.businessDate ?? null,
   };
 }

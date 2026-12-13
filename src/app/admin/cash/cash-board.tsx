@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Check, ChevronDown, Loader2, Lock, LockKeyhole, PencilLine, Send, Undo2, X } from "lucide-react";
+import { AlertTriangle, BellRing, Check, ChevronDown, Loader2, Lock, LockKeyhole, PencilLine, Send, ShieldCheck, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 import { cancelCashRequest, reopenCash, requestCashEdit, requestCashLock, requestCashLockAll, saveVistaFigures } from "@/actions/cash";
@@ -51,13 +52,14 @@ const subscribeNoop = () => () => {};
 const vistaDraftKey = (date: string) => `vista:${date}`;
 const fixDraftKey = (declarationId: string) => `cash-fix:${declarationId}`;
 
-export function CashBoard(props: { date: string; rows: AdminCashRow[] }) {
+/** `approval`: Settings → staff OK before locking (on: Lock sends a request; off: Lock locks now and tells the staff member). */
+export function CashBoard(props: { date: string; rows: AdminCashRow[]; approval: boolean }) {
   // Rendered again after hydration, with this device's unsaved Vista figures.
   const hydrated = useSyncExternalStore(subscribeNoop, () => true, () => false);
   return <CashBoardInner key={hydrated ? "client" : "server"} restore={hydrated} {...props} />;
 }
 
-function CashBoardInner({ date, rows, restore }: { date: string; rows: AdminCashRow[]; restore: boolean }) {
+function CashBoardInner({ date, rows, restore, approval }: { date: string; rows: AdminCashRow[]; restore: boolean; approval: boolean }) {
   const router = useRouter();
   const coarse = useCoarsePointer();
 
@@ -184,9 +186,10 @@ function CashBoardInner({ date, rows, restore }: { date: string; rows: AdminCash
   const net = compared.reduce((s, r) => s + reconcile(r.declaration!, { cash: r.recon!.expectedCash!, card: r.recon!.expectedCard! }).overall, 0);
   const missing = rows.filter((r) => !r.declaration);
   const locked = rows.filter((r) => r.declaration?.status === "LOCKED").length;
+  // With staff OK off, a lock request sent earlier (still waiting) can be locked now too.
   const ready = rows.filter(
     (r) =>
-      r.declaration?.status === "SUBMITTED" &&
+      (r.declaration?.status === "SUBMITTED" || (!approval && r.declaration?.status === "LOCK_PENDING")) &&
       r.recon?.expectedCash != null &&
       r.recon.expectedCard != null &&
       sameText(vista[r.userId]?.cash ?? "", serverText(r).cash) &&
@@ -218,7 +221,17 @@ function CashBoardInner({ date, rows, restore }: { date: string; rows: AdminCash
         </p>
       )}
 
-      {ready.length > 0 && <LockAll date={date} ready={ready} onDone={() => router.refresh()} />}
+      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground" data-testid="cash-lock-mode">
+        {approval ? <ShieldCheck className="size-4 shrink-0" /> : <BellRing className="size-4 shrink-0" />}
+        {approval
+          ? "Staff OK before locking is on: Lock sends the final figures to the staff member, and it locks when they press OK."
+          : "Staff OK before locking is off: Lock locks straight away and the staff member is told. Corrections still need their approval."}
+        <Link href="/admin/settings" className="text-primary hover:underline">
+          Change in Settings
+        </Link>
+      </p>
+
+      {ready.length > 0 && <LockAll date={date} ready={ready} approval={approval} onDone={() => router.refresh()} />}
 
       {rows.length === 0 ? (
         <p className="rounded-2xl border border-dashed p-8 text-center text-muted-foreground">
@@ -252,6 +265,7 @@ function CashBoardInner({ date, rows, restore }: { date: string; rows: AdminCash
                 active={active}
                 open={open === r.userId}
                 editing={editing === r.userId}
+                approval={approval}
                 onToggle={() => setOpen((o) => (o === r.userId ? null : r.userId))}
                 onEditing={(on) => setEditing(on ? r.userId : null)}
                 onFocusField={(field) => setActive({ userId: r.userId, field })}
@@ -306,6 +320,7 @@ function Person({
   active,
   open,
   editing,
+  approval,
   onToggle,
   onEditing,
   onFocusField,
@@ -323,6 +338,7 @@ function Person({
   active: { userId: string; field: Field } | null;
   open: boolean;
   editing: boolean;
+  approval: boolean;
   onToggle: () => void;
   onEditing: (on: boolean) => void;
   onFocusField: (field: Field) => void;
@@ -421,6 +437,7 @@ function Person({
           vistaCard={vCard}
           vistaSaved={saveState !== "saving" && saveState !== "invalid"}
           editing={editing || hasFix}
+          approval={approval}
           onEditing={(on) => {
             if (!on) clearDraft(fixDraftKey(d.id));
             onEditing(on);
@@ -529,6 +546,7 @@ function Details({
   vistaCard,
   vistaSaved,
   editing,
+  approval,
   onEditing,
 }: {
   row: AdminCashRow;
@@ -537,6 +555,7 @@ function Details({
   vistaCard: number | null;
   vistaSaved: boolean;
   editing: boolean;
+  approval: boolean;
   onEditing: (on: boolean) => void;
 }) {
   const router = useRouter();
@@ -548,7 +567,7 @@ function Details({
   const slug = row.username;
 
   async function sendLock() {
-    const ok = await lock.run({ declarationId: d.id, version: d.version });
+    const ok = await lock.run({ declarationId: d.id, version: d.version, approval });
     setConfirmLock(false);
     router.refresh();
     return ok;
@@ -557,9 +576,18 @@ function Details({
   return (
     <div className="space-y-4 border-t bg-muted/30 px-4 py-4" data-testid={`cash-details-${slug}`}>
       {d.status === "LOCKED" ? (
-        <p className="flex items-center gap-2 text-sm font-medium text-success">
-          <LockKeyhole className="size-4" /> Locked{row.recon?.lockedAt ? ` · ${formatDateTime(row.recon.lockedAt)}` : ""}. Nobody can change it.
-        </p>
+        <div className="space-y-1 text-sm">
+          <p className="flex items-center gap-2 font-medium text-success">
+            <LockKeyhole className="size-4" /> Locked{row.recon?.lockedAt ? ` · ${formatDateTime(row.recon.lockedAt)}` : ""}. Nobody can change it.
+          </p>
+          {d.notice && (
+            <p className="flex items-center gap-2 text-muted-foreground" data-testid={`lock-notice-${slug}`}>
+              <BellRing className="size-4 shrink-0" />
+              Locked without {row.fullName}&apos;s OK.{" "}
+              {d.notice.seenAt ? `They saw it ${formatDateTime(d.notice.seenAt)}.` : "They have not seen it yet."}
+            </p>
+          )}
+        </div>
       ) : d.pending ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
           <span className="flex items-center gap-2 font-medium text-warning">
@@ -568,17 +596,24 @@ function Details({
               ? `Waiting for ${row.fullName} to approve the correction.`
               : `Waiting for ${row.fullName} to press OK. It locks then.`}
           </span>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={cancel.pending}
-            data-testid={`cancel-request-${slug}`}
-            onClick={async () => {
-              if (await cancel.run({ requestId: d.pending!.id })) router.refresh();
-            }}
-          >
-            {cancel.pending ? <Loader2 className="animate-spin" /> : <Undo2 />} Withdraw request
-          </Button>
+          <span className="flex flex-wrap gap-2">
+            {!approval && d.pending.kind === "LOCK" && savedVista && (
+              <Button size="sm" onClick={() => setConfirmLock(true)} data-testid={`lock-now-${slug}`}>
+                <Lock /> Lock now
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={cancel.pending}
+              data-testid={`cancel-request-${slug}`}
+              onClick={async () => {
+                if (await cancel.run({ requestId: d.pending!.id })) router.refresh();
+              }}
+            >
+              {cancel.pending ? <Loader2 className="animate-spin" /> : <Undo2 />} Withdraw request
+            </Button>
+          </span>
         </div>
       ) : null}
 
@@ -633,8 +668,12 @@ function Details({
           open={confirmLock}
           onOpenChange={setConfirmLock}
           title={`Lock ${row.fullName}'s cash for ${date.split("-").reverse().join("-")}?`}
-          description={`${row.fullName} is sent these figures and must press OK. Then they are locked for good: nobody can change them, not even you.`}
-          confirmLabel="Send lock request"
+          description={
+            approval
+              ? `${row.fullName} is sent these figures and must press OK. Then they are locked for good: nobody can change them, not even you.`
+              : `These figures are locked now, for good: nobody can change them, not even you. ${row.fullName} is told.`
+          }
+          confirmLabel={approval ? "Send lock request" : "Lock now"}
           pending={lock.pending}
           onConfirm={sendLock}
         >
@@ -748,15 +787,15 @@ function Correction({
   );
 }
 
-/** "Lock all ready": a lock request to everyone submitted with saved Vista figures. */
-function LockAll({ date, ready, onDone }: { date: string; ready: AdminCashRow[]; onDone: () => void }) {
+/** "Lock all ready": everyone submitted with saved Vista figures, as lock requests (staff OK on) or locked now (off). */
+function LockAll({ date, ready, approval, onDone }: { date: string; ready: AdminCashRow[]; approval: boolean; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const action = useAction(requestCashLockAll);
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
         <p className="text-sm">
-          <span className="font-medium">{ready.length}</span> ready to lock (submitted, Vista figures saved).
+          <span className="font-medium">{ready.length}</span> ready to lock ({approval ? "submitted" : "submitted or waiting for OK"}, Vista figures saved).
         </p>
         <Button onClick={() => setOpen(true)} data-testid="lock-all">
           <Lock /> Lock all ready
@@ -765,12 +804,16 @@ function LockAll({ date, ready, onDone }: { date: string; ready: AdminCashRow[];
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}
-        title={`Send lock requests for ${date.split("-").reverse().join("-")}?`}
-        description="Each person gets their final figures and must press OK. Then each record is locked for good."
-        confirmLabel={`Send ${ready.length} lock request${ready.length === 1 ? "" : "s"}`}
+        title={approval ? `Send lock requests for ${date.split("-").reverse().join("-")}?` : `Lock everyone ready for ${date.split("-").reverse().join("-")}?`}
+        description={
+          approval
+            ? "Each person gets their final figures and must press OK. Then each record is locked for good."
+            : "Each record is locked now, for good: nobody can change them, not even you. Each person is told."
+        }
+        confirmLabel={approval ? `Send ${ready.length} lock request${ready.length === 1 ? "" : "s"}` : `Lock ${ready.length} now`}
         pending={action.pending}
         onConfirm={async () => {
-          await action.run({ items: ready.map((r) => ({ declarationId: r.declaration!.id, version: r.declaration!.version })) });
+          await action.run({ approval, items: ready.map((r) => ({ declarationId: r.declaration!.id, version: r.declaration!.version })) });
           setOpen(false);
           onDone();
         }}

@@ -20,7 +20,7 @@ export const ADMIN_NAV = [
   { href: "/admin/activity", segment: "activity", label: "Staff Activity", icon: Activity },
   { href: "/admin/audit", segment: "audit", label: "Audit Logs", icon: ScrollText },
   { href: "/admin/test-mode", segment: "test-mode", label: "Test Mode", icon: FlaskConical },
-  { href: "/admin/settings", segment: "settings", label: "Account Settings", icon: Settings },
+  { href: "/admin/settings", segment: "settings", label: "Settings", icon: Settings },
 ] as const;
 
 type Current = string | null | undefined;

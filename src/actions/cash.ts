@@ -1,14 +1,14 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { atomic, db, type Tx, withTransaction } from "@/db";
 import { dataTables, isTestMode } from "@/lib/data/mode";
-import { users } from "@/db/schema";
+import { appSettings, users } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
-import { auditInto, auditTable, dataAudit } from "@/lib/audit";
+import { auditInto, auditStatement, auditTable, dataAudit } from "@/lib/audit";
 import { assertAdmin, assertStaff } from "@/lib/auth/dal";
 import {
   cashTotal,
@@ -20,7 +20,7 @@ import {
   reconcile,
 } from "@/lib/cash";
 import { getRoster } from "@/lib/data/allocation";
-import { getCashDay } from "@/lib/data/cash";
+import { CASH_LOCK_APPROVAL_KEY, getCashDay, getCashLockApproval } from "@/lib/data/cash";
 import { getMyShift } from "@/lib/data/shifts";
 import { addDays, formatDate, formatTime, getBusinessDate, isIsoDate } from "@/lib/dates";
 import { formatClock, formatDuration, WEEK_OFF } from "@/lib/shifts";
@@ -255,6 +255,21 @@ export async function confirmCashLock(input: { requestId: string }): Promise<Act
   });
 }
 
+/** The staff member has seen that the admin locked their cash (without asking them): the notice goes away. */
+export async function dismissCashLockNotice(input: { declarationId: string }): Promise<ActionResult> {
+  return runAction(async () => {
+    const { cashLockNotices } = await dataTables();
+    const session = await assertStaff();
+    const declarationId = parsed(uuidSchema, input?.declarationId);
+    await db
+      .update(cashLockNotices)
+      .set({ seenAt: new Date() })
+      .where(and(eq(cashLockNotices.declarationId, declarationId), eq(cashLockNotices.userId, session.userId), isNull(cashLockNotices.seenAt)));
+    refresh();
+    return { ok: true };
+  });
+}
+
 /* ------------------------------------------------------------------ */
 /* Admin                                                               */
 /* ------------------------------------------------------------------ */
@@ -385,7 +400,9 @@ export async function requestCashEdit(input: unknown): Promise<ActionResult> {
   });
 }
 
+/** `approval`: whether the admin's page asked the staff member's OK (Settings), so the lock does what they were shown. */
 const lockSchema = z.object({ declarationId: uuidSchema, version: versionSchema });
+const lockOneSchema = lockSchema.extend({ approval: z.boolean() });
 
 async function sendLock(tx: Tx, adminId: string, declarationId: string, version: number) {
   const { cashDeclarations, cashRequests } = await dataTables();
@@ -430,31 +447,143 @@ async function sendLock(tx: Tx, adminId: string, declarationId: string, version:
   return d.fullName;
 }
 
-/** Lock: sends the final figures to the staff member, whose OK locks the record. */
+/**
+ * Staff OK before locking is off: the admin locks the record now and the staff
+ * member is told. Only from Submitted (a correction waiting for the staff
+ * member's approval blocks it), or from a lock request sent while the setting
+ * was on (the request is withdrawn).
+ */
+async function lockNow(tx: Tx, adminId: string, declarationId: string, version: number) {
+  const { cashDeclarations, cashReconciliations, cashRequests, cashLockNotices } = await dataTables();
+  const d = await lockDeclaration(tx, declarationId);
+  if (d.version !== version) throw new UserError(STALE);
+  if (d.status === "EDIT_PENDING") throw new UserError(`${d.fullName}: a correction is waiting for their approval. It can be locked after they approve.`);
+  if (d.status === "LOCKED") throw new UserError(`${d.fullName}: this record is already locked.`);
+  const r = await lockRecon(tx, d.userId, d.businessDate);
+  if (r?.expectedCashPaise == null || r.expectedCardPaise == null)
+    throw new UserError(`${d.fullName}: enter the Vista cash and card figures first.`);
+  const result = reconcile({ cash: d.cash, card: d.card }, { cash: r.expectedCashPaise, card: r.expectedCardPaise });
+  const now = new Date();
+  if (d.status === "LOCK_PENDING")
+    await tx
+      .update(cashRequests)
+      .set({ status: "CANCELLED", respondedAt: now })
+      .where(and(eq(cashRequests.declarationId, d.id), eq(cashRequests.status, "PENDING")));
+  // The database locks a record only from Lock pending with its result written (see the KGL01 triggers),
+  // so it passes through that state inside this transaction.
+  else await tx.update(cashDeclarations).set({ status: "LOCK_PENDING", updatedAt: now }).where(eq(cashDeclarations.id, d.id));
+  await tx
+    .update(cashReconciliations)
+    .set({
+      cashDiffPaise: result.cashDiff,
+      cardDiffPaise: result.cardDiff,
+      overallDiffPaise: result.overall,
+      lockedBy: adminId,
+      lockedAt: now,
+      updatedAt: now,
+    })
+    .where(and(eq(cashReconciliations.userId, d.userId), eq(cashReconciliations.businessDate, d.businessDate)));
+  await tx.update(cashDeclarations).set({ status: "LOCKED", version: d.version + 1, updatedAt: now }).where(eq(cashDeclarations.id, d.id));
+  await tx.insert(cashLockNotices).values({ declarationId: d.id, userId: d.userId, lockedBy: adminId, createdAt: now });
+  await dataAudit(
+    {
+      userId: adminId,
+      action: "CASH_LOCKED_BY_ADMIN",
+      entityType: "cash_declaration",
+      entityId: d.id,
+      newValue: {
+        staff: d.fullName,
+        businessDate: d.businessDate,
+        cash: d.cash,
+        card: d.card,
+        vistaCash: r.expectedCashPaise,
+        vistaCard: r.expectedCardPaise,
+        summary: result.summary,
+      },
+    },
+    tx,
+  );
+  return d.fullName;
+}
+
+const SETTING_CHANGED = "The lock setting was just changed in Settings. The page has been refreshed: check and lock again.";
+
+/** The setting the admin's page was showing must still hold, so Lock does what the confirmation said. */
+async function assertApproval(shown: boolean) {
+  if ((await getCashLockApproval()).enabled !== shown) {
+    refresh();
+    throw new UserError(SETTING_CHANGED);
+  }
+}
+
+/** Lock: with staff OK on, sends the final figures to the staff member, whose OK locks the record; with it off, locks now. */
 export async function requestCashLock(input: unknown): Promise<ActionResult> {
   return runAction(async () => {
     const session = await assertAdmin();
-    const v = parsed(lockSchema, input);
-    const name = await withTransaction((tx) => sendLock(tx, session.userId, v.declarationId, v.version));
+    const v = parsed(lockOneSchema, input);
+    await assertApproval(v.approval);
+    const name = await withTransaction((tx) =>
+      v.approval ? sendLock(tx, session.userId, v.declarationId, v.version) : lockNow(tx, session.userId, v.declarationId, v.version),
+    );
     refresh();
-    return { ok: true, message: `Lock request sent to ${name}. It locks when they press OK.` };
+    return {
+      ok: true,
+      message: v.approval ? `Lock request sent to ${name}. It locks when they press OK.` : `${name}'s cash is locked. They have been told.`,
+    };
   });
 }
 
-const lockAllSchema = z.object({ items: z.array(lockSchema).min(1).max(200) });
+const lockAllSchema = z.object({ items: z.array(lockSchema).min(1).max(200), approval: z.boolean() });
 
-/** "Lock all ready": a lock request to everyone listed (each must still match the version the admin saw). */
+/** "Lock all ready": everyone listed (each must still match the version the admin saw), as requests or locked now. */
 export async function requestCashLockAll(input: unknown): Promise<ActionResult> {
   return runAction(async () => {
     const session = await assertAdmin();
     const v = parsed(lockAllSchema, input);
+    await assertApproval(v.approval);
     const names = await withTransaction(async (tx) => {
       const out: string[] = [];
-      for (const item of v.items) out.push(await sendLock(tx, session.userId, item.declarationId, item.version));
+      for (const item of v.items)
+        out.push(
+          await (v.approval
+            ? sendLock(tx, session.userId, item.declarationId, item.version)
+            : lockNow(tx, session.userId, item.declarationId, item.version)),
+        );
       return out;
     });
     refresh();
-    return { ok: true, message: `Lock requests sent to ${names.length} staff member${names.length === 1 ? "" : "s"}.` };
+    const n = `${names.length} staff member${names.length === 1 ? "" : "s"}`;
+    return { ok: true, message: v.approval ? `Lock requests sent to ${n}.` : `Locked the cash of ${n}. Each has been told.` };
+  });
+}
+
+/** Admin → Settings: must the staff member OK the lock? Logged in the real audit log (it is not test data). */
+export async function setCashLockApproval(input: { enabled: boolean }): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertAdmin();
+    const enabled = parsed(z.object({ enabled: z.boolean() }), input).enabled;
+    if ((await getCashLockApproval()).enabled === enabled) return { ok: true };
+    const value = { enabled, since: new Date().toISOString(), byName: session.fullName };
+    await atomic([
+      db
+        .insert(appSettings)
+        .values({ key: CASH_LOCK_APPROVAL_KEY, value, updatedBy: session.userId })
+        .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedBy: session.userId, updatedAt: new Date() } }),
+      auditStatement({
+        userId: session.userId,
+        action: "CASH_LOCK_SETTING",
+        entityType: "settings",
+        entityId: CASH_LOCK_APPROVAL_KEY,
+        newValue: { enabled },
+      }),
+    ]);
+    refresh();
+    return {
+      ok: true,
+      message: enabled
+        ? "Staff OK is on: Lock sends the final figures to the staff member, and it locks when they press OK."
+        : "Staff OK is off: Lock locks straight away and the staff member is told. Corrections still need their approval.",
+    };
   });
 }
 
