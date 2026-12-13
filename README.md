@@ -10,14 +10,19 @@ Excel exports and audit history.
   **opening** count is optional and can be made first when needed. When both
   are counted, sale / stock reduction is calculated automatically. Staff can edit their submitted counts until the
   admin closes that day's stock.
-- **Two counting modes.** *Automatic* shows one product at a time full-screen
-  (Previous / Skip / Next, then a review list that highlights skipped items);
-  *Manual* is a spreadsheet-style list. Staff can set the order products pop
+- **Two counting modes.** *Manual* (the default) is a spreadsheet-style list;
+  *Automatic* shows one product at a time full-screen (Previous / Skip / Next,
+  then a review list that highlights skipped items). A mode a staff member
+  picks is remembered on their phone. Staff can set the order products pop
   up in (saved per section, for every device; resettable to the admin order).
   Quantities can be typed as sums, e.g. `10+2` → 12 or `10-2` → 8. On phones a
   built-in keypad replaces the system keyboard so buttons are never covered.
   Counts are saved as a draft on the device, so switching modes or reloading
   loses nothing.
+- **Practice counting.** A *Practice counting* button at the bottom of My
+  duties opens its own page with every active section. Practice works like the
+  real count but stays on the phone and is never sent to the admin; the page
+  reminds staff that the real count is *Closing count* on My duties.
 - **Counting together.** Several staff can sign in to the same section on
   different phones and count at once. Every count is saved to the server as
   it is entered and appears on the other devices within a few seconds (each

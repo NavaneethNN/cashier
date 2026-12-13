@@ -236,29 +236,6 @@ async function StaffHome() {
           )}
         </section>
 
-        <section className="space-y-2" data-testid="practice">
-          <h2 className="text-sm font-medium text-muted-foreground">Practice counting</h2>
-          <div className="rounded-2xl border bg-card p-4">
-            <p className="flex items-start gap-2 text-sm text-muted-foreground">
-              <FlaskConical className="mt-0.5 size-4 shrink-0 text-warning" />
-              Try a count exactly like the real one. Practice counts stay on your phone and are never sent to the admin.
-            </p>
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {sections
-                .filter((s) => s.isActive)
-                .map((s) => (
-                  <Link
-                    key={s.id}
-                    href={`/staff/practice/${s.slug}`}
-                    className="flex h-11 items-center justify-center rounded-xl border bg-background text-sm font-medium transition-colors hover:bg-muted"
-                  >
-                    {s.name}
-                  </Link>
-                ))}
-            </div>
-          </div>
-        </section>
-
         {duties.length > 0 && (
           <section className="space-y-2">
             <h2 className="text-sm font-medium text-muted-foreground">Your duties today</h2>
@@ -272,6 +249,19 @@ async function StaffHome() {
             </ul>
           </section>
         )}
+
+        <Link
+          href="/staff/practice"
+          data-testid="practice"
+          className="flex items-center gap-3 rounded-2xl border border-dashed bg-card p-4 transition-colors hover:bg-muted/50"
+        >
+          <FlaskConical className="size-5 shrink-0 text-muted-foreground" />
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">Practice counting</p>
+            <p className="text-sm text-muted-foreground">For learning only. Practice counts are never sent to the admin.</p>
+          </div>
+          <ChevronRight className="size-5 text-muted-foreground" />
+        </Link>
       </main>
     </div>
   );

@@ -203,9 +203,9 @@ export function PracticeSession({
             <div className="mx-auto flex h-16 max-w-3xl items-center justify-between gap-3 px-4">
               <div className="flex min-w-0 items-center gap-1">
                 <Link
-                  href="/staff"
+                  href="/staff/practice"
                   className="-ml-2 flex size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
-                  aria-label="Back to my duties"
+                  aria-label="Back to practice counting"
                 >
                   <ChevronLeft className="size-5" />
                 </Link>

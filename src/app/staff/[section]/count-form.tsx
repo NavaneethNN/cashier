@@ -67,7 +67,9 @@ const NOTHING_COUNTED = "Enter the quantity of at least one product. Products th
 /** Per-device state; the counts themselves are shared live (see LiveProvider). */
 type Draft = { cursor?: string | null; view?: AutoView | null };
 
-const STYLE_KEY = "kgc:count-style";
+// Manual is the default. The key was renamed when the default changed, so every phone starts
+// on Manual again; a mode a staff member picks after that is remembered on their phone.
+const STYLE_KEY = "kgc:count-style:v2";
 const subscribeNoop = () => () => {};
 
 function without(
@@ -144,11 +146,11 @@ function CountFormInner({
     return { cursor: null };
   });
   const [style, setStyle] = useState<EntryStyle>(() => {
-    if (!restore) return "auto";
+    if (!restore) return "manual";
     try {
-      return localStorage.getItem(STYLE_KEY) === "manual" ? "manual" : "auto";
+      return localStorage.getItem(STYLE_KEY) === "auto" ? "auto" : "manual";
     } catch {
-      return "auto";
+      return "manual";
     }
   });
   const [clientErrors, setClientErrors] = useState<Record<string, string>>({});
@@ -263,8 +265,8 @@ function CountFormInner({
         >
           {(
             [
-              ["auto", "Automatic", ListOrdered],
               ["manual", "Manual", Sheet],
+              ["auto", "Automatic", ListOrdered],
             ] as const
           ).map(([value, label, Icon]) => (
             <button

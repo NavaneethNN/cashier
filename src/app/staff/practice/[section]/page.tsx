@@ -33,7 +33,7 @@ async function Practice({
   const section = (await getSections()).find(
     (s) => s.slug === slug && s.isActive,
   );
-  if (!section) redirect("/staff");
+  if (!section) redirect("/staff/practice");
   const [products, countOrder] = await Promise.all([
     getCountableProducts(section.id),
     getCountOrder(section.id),
