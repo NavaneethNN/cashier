@@ -4,26 +4,65 @@ import { MILLI, type StockRow } from "./vista-sheet";
 /**
  * The admin's Stock Closing table (Admin → Stock Closing): one sheet per period
  * (morning, evening, full day) and location (Gold, Lobby + Lounge), plus the overall
- * sheet adding both. Physical Closing comes from the staff counts and can be adjusted
- * by the admin on the table; the adjustments are kept apart (closing_sheets), so the
- * staff counts are never rewritten. Each row is coloured by its variance
+ * sheet adding both. Physical Closing comes from the staff counts, and Receipt and
+ * Rejection (staff) from the staff's entries; the admin can change all three on the
+ * table. The changes are kept apart (closing_sheets), so the staff's own counts and
+ * entries are never rewritten. Each row is coloured by its variance
  * (Physical − Vista Closing): red for a shortage, white when it balances, green for an excess.
  *
  * Pure (client-safe), so it is unit-tested; sums are exact in thousandths.
  */
 
-/** vistaKey(product) → the admin's Physical Closing (null: left blank). */
+/**
+ * The admin's changes, by adjustmentKey: vistaKey(product) for Physical Closing,
+ * "receipt:" / "rejection:" + vistaKey(product) for the staff Receipt and Rejection
+ * (null: left blank).
+ */
 export type Adjustments = Record<string, number | null>;
+
+/** The columns the admin can change: Physical Closing and the staff's Receipt and Rejection. */
+export const ADJUST_FIELDS = ["physical", "receipt", "rejection"] as const;
+export type AdjustField = (typeof ADJUST_FIELDS)[number];
+export const isAdjustField = (v: unknown): v is AdjustField => ADJUST_FIELDS.includes(v as AdjustField);
+
+/** Where a change to a product's figure is kept in Adjustments. */
+export const adjustmentKey = (field: AdjustField, name: string): string =>
+  field === "physical" ? vistaKey(name) : `${field}:${vistaKey(name)}`;
 
 export type ClosingRow = StockRow & {
   /** The staff's physical closing (sections added), before any adjustment. */
   staff: number | null;
   /** The admin changed Physical Closing for this product. */
   adjusted: boolean;
-  /** The staff's Receipt and Rejection for the period (null when none entered), checked against Vista's Received and Wastage. */
+  /**
+   * The staff's Receipt and Rejection for the period as shown (null: blank), checked
+   * against Vista's Received and Wastage: what the staff entered unless the admin changed it.
+   */
   staffReceipt: number | null;
   staffRejection: number | null;
+  /** The staff's Receipt and Rejection as they entered them (null when none entered). */
+  enteredReceipt: number | null;
+  enteredRejection: number | null;
+  /** The admin changed the staff Receipt / Rejection for this product. */
+  receiptAdjusted: boolean;
+  rejectionAdjusted: boolean;
 };
+
+/** A row's figure in a column the admin can change: as shown, as the staff left it, and whether the admin changed it. */
+export function rowField(row: ClosingRow, field: AdjustField): { value: number | null; staff: number | null; adjusted: boolean } {
+  switch (field) {
+    case "physical":
+      return { value: row.physical, staff: row.staff, adjusted: row.adjusted };
+    case "receipt":
+      return { value: row.staffReceipt, staff: row.enteredReceipt, adjusted: row.receiptAdjusted };
+    case "rejection":
+      return { value: row.staffRejection, staff: row.enteredRejection, adjusted: row.rejectionAdjusted };
+  }
+}
+
+/** The admin changed any of the row's figures (Physical Closing, Receipt or Rejection). */
+export const changedByAdmin = (row: Pick<ClosingRow, "adjusted" | "receiptAdjusted" | "rejectionAdjusted">) =>
+  row.adjusted || row.receiptAdjusted || row.rejectionAdjusted;
 
 /** The staff's Receipt & Rejection totals, by vistaKey. */
 export type StaffFigures = Map<string, { receipt: number | null; rejection: number | null }>;
@@ -50,8 +89,8 @@ function variance(physical: number | null, row: Pick<StockRow, "inReport" | "vis
 }
 
 /**
- * The sheet's rows with the admin's adjustments applied: Physical Closing replaced,
- * Variance recalculated. `ready`: every section of the sheet has submitted (a product
+ * The sheet's rows with the admin's adjustments applied: Physical Closing replaced and
+ * Variance recalculated; the staff Receipt and Rejection replaced. `ready`: every section of the sheet has submitted (a product
  * nobody counted while Vista has stock is then flagged as not counted).
  */
 export function applyAdjustments(
@@ -65,17 +104,39 @@ export function applyAdjustments(
     const mine = staff.get(key);
     const adjusted = Object.hasOwn(adjustments, key);
     const physical = adjusted ? adjustments[key] : row.physical;
+    const receiptKey = adjustmentKey("receipt", row.name);
+    const rejectionKey = adjustmentKey("rejection", row.name);
+    const receiptAdjusted = Object.hasOwn(adjustments, receiptKey);
+    const rejectionAdjusted = Object.hasOwn(adjustments, rejectionKey);
+    const enteredReceipt = mine?.receipt ?? null;
+    const enteredRejection = mine?.rejection ?? null;
     return {
       ...row,
       staff: row.physical,
       adjusted,
-      staffReceipt: mine?.receipt ?? null,
-      staffRejection: mine?.rejection ?? null,
+      staffReceipt: receiptAdjusted ? adjustments[receiptKey] : enteredReceipt,
+      staffRejection: rejectionAdjusted ? adjustments[rejectionKey] : enteredRejection,
+      enteredReceipt,
+      enteredRejection,
+      receiptAdjusted,
+      rejectionAdjusted,
       physical,
       variance: variance(physical, row),
       notCounted: ready && physical === null && (row.vistaClosing ?? 0) !== 0,
     };
   });
+}
+
+/**
+ * The staff Receipt and Rejection as the sheet shows them (the admin's changes
+ * included), for checking against Vista's Received and Wastage.
+ */
+export function shownStaffFigures(rows: ClosingRow[]): StaffFigures {
+  return new Map(
+    rows
+      .filter((r) => r.staffReceipt !== null || r.staffRejection !== null)
+      .map((r) => [vistaKey(r.name), { receipt: r.staffReceipt, rejection: r.staffRejection }]),
+  );
 }
 
 const sum = (values: (number | null)[]): number | null =>
@@ -115,6 +176,10 @@ export function combineLocations(locations: ClosingRow[][], opts: { withVista: b
       adjusted: all.some((r) => r.adjusted),
       staffReceipt: sum(all.map((r) => r.staffReceipt)),
       staffRejection: sum(all.map((r) => r.staffRejection)),
+      enteredReceipt: sum(all.map((r) => r.enteredReceipt)),
+      enteredRejection: sum(all.map((r) => r.enteredRejection)),
+      receiptAdjusted: all.some((r) => r.receiptAdjusted),
+      rejectionAdjusted: all.some((r) => r.rejectionAdjusted),
       variance: null,
       remark: opts.withVista && !inReport ? "Not in Vista report" : null,
       notCounted: false,
@@ -138,6 +203,7 @@ export type ClosingSummary = {
   excess: number;
   /** Products without both a physical closing and a Vista closing. */
   open: number;
+  /** Products with any figure changed by the admin. */
   adjusted: number;
   notCounted: number;
   /** Sum of the shortages (positive) and of the excesses, across products. */
@@ -155,7 +221,7 @@ export function summarize(rows: ClosingRow[]): ClosingSummary {
     else s[tone]++;
     if (tone === "short") shortMilli -= toMilli(row.variance!);
     if (tone === "excess") excessMilli += toMilli(row.variance!);
-    if (row.adjusted) s.adjusted++;
+    if (changedByAdmin(row)) s.adjusted++;
     if (row.notCounted) s.notCounted++;
   }
   s.shortQty = fromMilli(shortMilli);
@@ -197,6 +263,11 @@ export function readSnapshot(value: unknown, productCount: number): ClosingSnaps
       adjustments: num(r.adjustments),
       staffReceipt: num(r.staffReceipt),
       staffRejection: num(r.staffRejection),
+      // Snapshots from before Receipt and Rejection could be changed show them as entered.
+      enteredReceipt: num(r.enteredReceipt === undefined ? r.staffReceipt : r.enteredReceipt),
+      enteredRejection: num(r.enteredRejection === undefined ? r.staffRejection : r.enteredRejection),
+      receiptAdjusted: r.receiptAdjusted === true,
+      rejectionAdjusted: r.rejectionAdjusted === true,
       flags: strings(r.flags),
       adjusted: r.adjusted === true,
       inReport: r.inReport === true,

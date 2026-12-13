@@ -12,10 +12,11 @@ import { countersBySection, dutiesOf } from "@/lib/allocation";
 import { getCountingSections, requireStaff } from "@/lib/auth/dal";
 import { DAY_STATUS_LABEL, dayStatus } from "@/lib/constants";
 import { COUNT_SHIFTS, type CountShift } from "@/lib/count-shift";
-import { getDayAllocations, getNames, getTeamsOf } from "@/lib/data/allocation";
+import { getDayAllocations, getNames, getRoster, getTeamsOf } from "@/lib/data/allocation";
 import { getTestMode } from "@/lib/data/mode";
 import { getMyShift } from "@/lib/data/shifts";
 import { getSections } from "@/lib/data/sections";
+import { getFixedTeams } from "@/lib/data/section-staff";
 import { closesAt, formatClock, shiftHours, WEEK_OFF } from "@/lib/shifts";
 import { getEntrySummaries } from "@/lib/data/stock";
 import { addDays, formatDate, formatDateLong, formatTime, getBusinessDate } from "@/lib/dates";
@@ -59,6 +60,12 @@ async function StaffHome() {
   const duties = sheets.flatMap((a) => dutiesOf(a.data, session.userId, many ? sheetName(a.sheetId) : undefined));
   const teams = new Map<string, Set<string>>();
   for (const a of sheets) for (const [sid, ids] of countersBySection(a.data)) teams.set(sid, new Set([...(teams.get(sid) ?? []), ...ids]));
+  // The Kitchen's team-mates: the admin's every-day staff, less anyone on week off today.
+  if (counting.length > 0) {
+    const refs = sections.filter((s) => s.isActive).map(({ id, slug, name }) => ({ id, slug, name }));
+    const [fixed, roster] = await Promise.all([getFixedTeams(refs), getRoster(today)]);
+    for (const t of fixed) teams.set(t.section.id, new Set(t.members.filter((m) => roster[m.id] !== WEEK_OFF).map((m) => m.id)));
+  }
   const weekOff = mine === WEEK_OFF;
   const shift = mine && mine !== WEEK_OFF ? mine : null;
   const stockCloses = shift && !testMode ? closesAt(shift, today, "stock") : null;

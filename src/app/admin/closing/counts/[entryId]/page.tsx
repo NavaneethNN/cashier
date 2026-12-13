@@ -21,7 +21,7 @@ import { EntryEditor } from "./entry-editor";
 
 export const metadata: Metadata = { title: "Stock count" };
 
-export default function EntryPage({ params }: PageProps<"/admin/reports/[entryId]">) {
+export default function EntryPage({ params }: PageProps<"/admin/closing/counts/[entryId]">) {
   return (
     <Suspense fallback={<Skeleton className="h-[480px] rounded-2xl" />}>
       <EntryDetail params={params} />
@@ -29,7 +29,7 @@ export default function EntryPage({ params }: PageProps<"/admin/reports/[entryId
   );
 }
 
-async function EntryDetail({ params }: Pick<PageProps<"/admin/reports/[entryId]">, "params">) {
+async function EntryDetail({ params }: Pick<PageProps<"/admin/closing/counts/[entryId]">, "params">) {
   await requireAdmin();
   const { entryId } = await params;
   if (!uuidSchema.safeParse(entryId).success) notFound();
@@ -47,10 +47,10 @@ async function EntryDetail({ params }: Pick<PageProps<"/admin/reports/[entryId]"
     <>
       <div className="space-y-3">
         <Link
-          href={`/admin/reports${toQuery({ date: entry.businessDate })}`}
+          href={`/admin/closing${toQuery({ date: entry.businessDate, period: entry.shift === "MORNING" ? "morning" : "evening", sheet: "counts" })}`}
           className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
-          <ArrowLeft className="size-4" /> Back to reports
+          <ArrowLeft className="size-4" /> Back to staff counts
         </Link>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>

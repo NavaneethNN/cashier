@@ -7,14 +7,14 @@ import { sections } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { dataAudit } from "@/lib/audit";
 import { assertAdmin } from "@/lib/auth/dal";
-import type { ClosingSnapshot } from "@/lib/closing-sheet";
+import { type AdjustField, adjustmentKey, type ClosingSnapshot, isAdjustField } from "@/lib/closing-sheet";
 import { getClosingPeriod, LOCATION_SLUGS } from "@/lib/data/closing";
 import { dataTables } from "@/lib/data/mode";
 import type { UploadSheet } from "@/lib/data/vista";
 import { parseOptionalQuantity } from "@/lib/quantity";
 import { isoDateSchema } from "@/lib/validation";
 import { isVistaPeriod, periodInfo, type VistaPeriod } from "@/lib/vista-period";
-import { VISTA_PRODUCTS, vistaKey } from "@/lib/vista-products";
+import { VISTA_PRODUCTS } from "@/lib/vista-products";
 
 export type ClosingTarget = { date: string; period: VistaPeriod; sheet: UploadSheet };
 
@@ -30,17 +30,25 @@ function target(input: unknown): ClosingTarget {
 const lockedError = (t: ClosingTarget) =>
   new UserError(`${SHEET_TITLE[t.sheet]} ${periodInfo(t.period).title.toLowerCase()} closing is locked. Unlock it to make changes.`);
 
+/** How the audit log names what the staff left in each column. */
+const STAFF_FIGURE: Record<AdjustField, string> = { physical: "staff count", receipt: "staff entry", rejection: "staff entry" };
+
 /**
- * Sets the Physical Closing of one product on a closing sheet. `value`: the quantity
- * as typed (sums such as 10+2 allowed), "" to leave it blank, or null to go back to
- * the staff count. Staff counts are not changed. Refused once the sheet is locked.
+ * Sets one product's Physical Closing, or its staff Receipt or Rejection, on a closing
+ * sheet. `value`: the quantity as typed (sums such as 10+2 allowed), "" to leave it
+ * blank, or null to go back to what the staff counted or entered. The staff's own
+ * counts and entries are not changed. Refused once the sheet is locked.
  */
-export async function adjustPhysical(input: ClosingTarget & { product: string; value: string | null }): Promise<ActionResult> {
+export async function adjustClosing(
+  input: ClosingTarget & { product: string; field: AdjustField; value: string | null },
+): Promise<ActionResult> {
   return runAction(async () => {
     const session = await assertAdmin();
     const t = target(input);
     const product = VISTA_PRODUCTS.find((p) => p === input?.product);
     if (!product) throw new UserError("This product is not on the Stock Closing Sheet.");
+    if (!isAdjustField(input.field)) throw new UserError("Invalid request. Reload the page and try again.");
+    const field = input.field;
     const reset = input.value === null;
     let value: number | null = null;
     if (!reset) {
@@ -48,7 +56,7 @@ export async function adjustPhysical(input: ClosingTarget & { product: string; v
       if (!parsed.ok) throw new UserError(parsed.error, { value: parsed.error });
       value = parsed.value;
     }
-    const key = vistaKey(product);
+    const key = adjustmentKey(field, product);
     const { closingSheets } = await dataTables();
 
     const [before] = await db
@@ -81,13 +89,13 @@ export async function adjustPhysical(input: ClosingTarget & { product: string; v
       action: "CLOSING_ADJUSTED",
       entityType: "closing_sheet",
       entityId: rows[0].id,
-      oldValue: { physical: hadAdjustment ? old[key] : "staff count" },
+      oldValue: { [field]: hadAdjustment ? old[key] : STAFF_FIGURE[field] },
       newValue: {
         businessDate: t.date,
         period: periodInfo(t.period).title,
         sheet: SHEET_TITLE[t.sheet],
         product,
-        physical: reset ? "staff count" : value,
+        [field]: reset ? STAFF_FIGURE[field] : value,
       },
     });
     refresh();

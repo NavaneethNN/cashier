@@ -12,8 +12,9 @@ import {
   combineLocations,
   readAdjustments,
   readSnapshot,
+  shownStaffFigures,
 } from "@/lib/closing-sheet";
-import type { PeriodInfo, ReceiptDiff, VistaPeriod } from "@/lib/vista-period";
+import { type PeriodInfo, receiptCheck, type ReceiptDiff, type VistaPeriod } from "@/lib/vista-period";
 import { VISTA_PRODUCTS } from "@/lib/vista-products";
 import { sheetLocation } from "@/lib/vista-sheet";
 
@@ -40,7 +41,7 @@ export type ClosingLocation = {
   /** Submitted but not closed, so staff can still edit. */
   notClosed: string[];
   staffNames: string[];
-  sections: { name: string; slug: string; status: DayStatus }[];
+  sections: { name: string; slug: string; status: DayStatus; entryId: string | null }[];
   upload: { fileName: string; uploadedAt: Date; uploadedBy: string | null } | null;
   lock: ClosingLock | null;
   /** The adjustments saved for the sheet (also while locked, for reference). */
@@ -103,12 +104,13 @@ export async function getClosingPeriod(date: string, period: VistaPeriod): Promi
     const adjustments = record?.adjustments ?? {};
     const snapshot = record?.lock ? readSnapshot(record.snapshot, VISTA_PRODUCTS.length) : null;
     const live = applyAdjustments(loc.rows, adjustments, loc.sheet.ready, loc.staff);
+    const rows = snapshot ? snapshot.rows : live;
     const counted = snapshot ? snapshot.counted : loc.sheet.counted;
     return {
       key: loc.key,
       title: loc.title,
       location: snapshot ? loc.title.toUpperCase() : sheetLocation(loc.title.toUpperCase(), loc.sheet),
-      rows: snapshot ? snapshot.rows : live,
+      rows,
       ready: snapshot ? true : loc.sheet.ready,
       counted,
       waitingFor: snapshot ? [] : loc.sheet.waitingFor,
@@ -120,7 +122,8 @@ export async function getClosingPeriod(date: string, period: VistaPeriod): Promi
         : null,
       lock: record?.lock ?? null,
       adjustments,
-      receiptDiffs: loc.receiptDiffs,
+      // Checked as the sheet shows them, with the admin's changes to Receipt and Rejection.
+      receiptDiffs: loc.upload ? receiptCheck(rows, shownStaffFigures(rows)) : [],
       receiptsEntered: loc.receiptsEntered,
     };
   });

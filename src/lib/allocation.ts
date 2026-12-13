@@ -13,6 +13,7 @@
  *
  * Whoever appears in a section's team or in its grid may count that section.
  * The Lobby sheet also covers the Lounge; the Gold sheet covers the Box Office.
+ * The Kitchen is not on the sheets: the admin keeps its staff for every day.
  */
 import { isShift, type Shift, SHIFT_IDS } from "./shifts";
 
@@ -79,14 +80,39 @@ export function sheetKindOf(sheetId: string, sections: SectionRef[]): SheetKind 
 }
 
 /**
+ * Sections the admin staffs for every day instead of the daily sheets: every
+ * counting section other than the teams (Lobby, Gold) and the Lounge, i.e. the
+ * Kitchen. Its people (section_staff) count it every day except their week off,
+ * until the admin changes the list; TLs do not allocate it.
+ */
+export function fixedSections(sections: SectionRef[]): SectionRef[] {
+  const teams = new Set(teamSections(sections).map((t) => t.section.id));
+  const lounge = findLounge(sections);
+  return sections.filter((s) => !teams.has(s.id) && s.id !== lounge?.id);
+}
+
+/**
+ * The sections a person may count on a day, by id: a fixed section (the Kitchen)
+ * when the admin keeps them in it and the day is not their week off; any other
+ * section when the day's sheets place them there (Kitchen places left on older
+ * sheets no longer count).
+ */
+export function countableSectionIds(
+  sections: (SectionRef & { onSheet: boolean; fixedMember: boolean })[],
+  weekOff: boolean,
+): Set<string> {
+  const fixed = new Set(fixedSections(sections).map((s) => s.id));
+  return new Set(sections.filter((s) => (fixed.has(s.id) ? s.fixedMember && !weekOff : s.onSheet)).map((s) => s.id));
+}
+
+/**
  * Sections a sheet's people may be placed in, besides its own table: the
- * Lobby sheet has the Lounge; any other counting section (e.g. Kitchen) is
- * offered on every sheet.
+ * Lobby sheet has the Lounge. (The Kitchen is not on the daily sheets: see fixedSections.)
  */
 export function sheetSideSections(kind: SheetKind, sections: SectionRef[]): SectionRef[] {
   const teams = new Set(teamSections(sections).map((t) => t.section.id));
   const lounge = findLounge(sections);
-  return sections.filter((s) => !teams.has(s.id) && (kind === "lobby" || s.id !== lounge?.id));
+  return kind === "lobby" && lounge && !teams.has(lounge.id) ? [lounge] : [];
 }
 
 /** All sections a sheet writes teams for: its own and its side sections. */

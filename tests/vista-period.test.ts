@@ -41,11 +41,11 @@ test("count shift: URL values", () => {
 
 test("periods: morning uses the morning closing; evening and full day the evening closing", () => {
   assert.deepEqual(
-    VISTA_PERIODS.map((p) => [p.key, p.shift, p.hours]),
+    VISTA_PERIODS.map((p) => [p.key, p.shift, p.title]),
     [
-      ["morning", "MORNING", "9 AM – 6 PM"],
-      ["evening", "EVENING", "6 PM – 2 AM"],
-      ["day", "EVENING", "9 AM – 2 AM"],
+      ["morning", "MORNING", "Morning shift"],
+      ["evening", "EVENING", "Evening shift"],
+      ["day", "EVENING", "Full day (overall)"],
     ],
   );
   assert.equal(periodInfo("day").label, "Full Day");

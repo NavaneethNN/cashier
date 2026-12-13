@@ -88,7 +88,7 @@ async function Activity({ searchParams }: Pick<PageProps<"/admin/activity">, "se
                 </td>
                 <td className="px-4 py-2.5">{row.sectionName}</td>
                 <td className="px-4 py-2.5">
-                  <Link href={`/admin/reports/${row.entryId}`} className="text-primary hover:underline">
+                  <Link href={`/admin/closing/counts/${row.entryId}`} className="text-primary hover:underline">
                     {formatDate(row.businessDate)}
                   </Link>
                 </td>

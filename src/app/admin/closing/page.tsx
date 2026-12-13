@@ -11,16 +11,18 @@ import { requireAdmin } from "@/lib/auth/dal";
 import { getClosingPeriod, type ClosingLocation } from "@/lib/data/closing";
 import { addDays, formatDateLong, formatDateTime, getBusinessDate } from "@/lib/dates";
 import { one, parseDate, toQuery } from "@/lib/search-params";
-import { isVistaPeriod, VISTA_PERIODS, type VistaPeriod } from "@/lib/vista-period";
+import { isVistaPeriod, periodInfo, VISTA_PERIODS, type VistaPeriod } from "@/lib/vista-period";
 import { ClosingSheetView, type SheetViewData } from "./closing-sheet-view";
+import { StaffCounts } from "./staff-counts";
 
 export const metadata: Metadata = { title: "Stock closing" };
 
-type SheetTab = "gold" | "lobby-lounge" | "overall";
+type SheetTab = "gold" | "lobby-lounge" | "overall" | "counts";
 const SHEET_TABS: { key: SheetTab; label: string }[] = [
   { key: "gold", label: "Gold" },
   { key: "lobby-lounge", label: "Lobby + Lounge" },
   { key: "overall", label: "Overall" },
+  { key: "counts", label: "Staff counts" },
 ];
 
 export default function ClosingPage({ searchParams }: PageProps<"/admin/closing">) {
@@ -28,7 +30,7 @@ export default function ClosingPage({ searchParams }: PageProps<"/admin/closing"
     <>
       <PageHeader
         title="Stock Closing"
-        description="Upload the Vista report, check each product, adjust where needed, then download the sheet and lock the closing."
+        description="Upload the Vista report, check each product, adjust where needed, then download the sheet and lock the closing. Staff counts shows every section's count, to view, correct, close or reopen it."
       />
       <Suspense fallback={<Skeleton className="h-[560px] rounded-2xl" />}>
         <Closing searchParams={searchParams} />
@@ -50,34 +52,34 @@ async function Closing({ searchParams }: Pick<PageProps<"/admin/closing">, "sear
   const href = (p: Partial<{ date: string; period: VistaPeriod; sheet: SheetTab }>) =>
     `/admin/closing${toQuery({ date, period, sheet, ...p })}`;
 
-  const view: SheetViewData =
-    sheet === "overall"
-      ? {
-          kind: "overall",
-          date,
-          period,
-          periodTitle: data.period.title,
-          hours: data.period.hours,
-          rows: data.overall.rows,
-          locked: data.overall.locked,
-          withVista: data.overall.withVista,
-          ready: data.overall.ready,
-          locations: data.locations.map((l) => ({
-            key: l.key,
-            title: l.key === "gold" ? "Gold" : "Lobby + Lounge",
-            uploaded: Boolean(l.upload),
-            ready: l.ready,
-            locked: l.lock !== null,
-            href: href({ sheet: l.key }),
-          })),
-          downloadHref: `/api/admin/vista${toQuery({ date, period })}`,
-        }
-      : sheetView(data.locations.find((l) => l.key === sheet)!, {
-          date,
-          period,
-          periodTitle: data.period.title,
-          hours: data.period.hours,
-        });
+  const view: SheetViewData | null =
+    sheet === "counts"
+      ? null
+      : sheet === "overall"
+        ? {
+            kind: "overall",
+            date,
+            period,
+            periodTitle: data.period.title,
+            rows: data.overall.rows,
+            locked: data.overall.locked,
+            withVista: data.overall.withVista,
+            ready: data.overall.ready,
+            locations: data.locations.map((l) => ({
+              key: l.key,
+              title: l.key === "gold" ? "Gold" : "Lobby + Lounge",
+              uploaded: Boolean(l.upload),
+              ready: l.ready,
+              locked: l.lock !== null,
+              href: href({ sheet: l.key }),
+            })),
+            downloadHref: `/api/admin/vista${toQuery({ date, period })}`,
+          }
+        : sheetView(data.locations.find((l) => l.key === sheet)!, {
+            date,
+            period,
+            periodTitle: data.period.title,
+          });
 
   return (
     <div className="space-y-4">
@@ -124,7 +126,6 @@ async function Closing({ searchParams }: Pick<PageProps<"/admin/closing">, "sear
               <span className={cn("truncate text-sm font-medium", active && "text-foreground")}>
                 {p.key === "day" ? "Full day" : p.title}
               </span>
-              <span className="hidden text-[11px] text-muted-foreground sm:block">Vista {p.hours}</span>
             </Link>
           );
         })}
@@ -135,7 +136,7 @@ async function Closing({ searchParams }: Pick<PageProps<"/admin/closing">, "sear
         {SHEET_TABS.map((t) => {
           const active = t.key === sheet;
           const loc = data.locations.find((l) => l.key === t.key);
-          const locked = loc ? loc.lock !== null : data.overall.locked;
+          const locked = loc ? loc.lock !== null : t.key === "overall" && data.overall.locked;
           return (
             <Link
               key={t.key}
@@ -157,14 +158,18 @@ async function Closing({ searchParams }: Pick<PageProps<"/admin/closing">, "sear
         })}
       </nav>
 
-      <ClosingSheetView key={`${date}:${period}:${sheet}`} data={view} />
+      {view ? (
+        <ClosingSheetView key={`${date}:${period}:${sheet}`} data={view} />
+      ) : (
+        <StaffCounts date={date} shifts={periodInfo(period).movementShifts} />
+      )}
     </div>
   );
 }
 
 function sheetView(
   loc: ClosingLocation,
-  base: { date: string; period: VistaPeriod; periodTitle: string; hours: string },
+  base: { date: string; period: VistaPeriod; periodTitle: string },
 ): SheetViewData {
   return {
     kind: "location",

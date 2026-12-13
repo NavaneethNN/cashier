@@ -4,7 +4,7 @@ import { and, eq, ne, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { atomic, db } from "@/db";
-import { auditLogs, sections, staffDayTeams, staffShifts, users, workShifts } from "@/db/schema";
+import { auditLogs, sections, sectionStaff, staffDayTeams, staffShifts, users, workShifts } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { teamSections } from "@/lib/allocation";
 import { assertAdmin } from "@/lib/auth/dal";
@@ -108,6 +108,15 @@ export async function setTeams(input: z.input<typeof setTeamsSchema>): Promise<A
     if (role === "ASSOCIATE" && teams.length > 1) throw new UserError("An associate works in one team.");
     const valid = new Set(teamSections(await db.select({ id: sections.id, slug: sections.slug, name: sections.name }).from(sections)).map((t) => t.section.id));
     if (teams.some((id) => !valid.has(id))) throw new UserError("Unknown team.");
+    if (teams.length > 0) {
+      const [fixed] = await db
+        .select({ name: sections.name })
+        .from(sectionStaff)
+        .innerJoin(sections, eq(sections.id, sectionStaff.sectionId))
+        .where(eq(sectionStaff.userId, userId))
+        .limit(1);
+      if (fixed) throw new UserError(`This person works in the ${fixed.name} every day. Take them off the ${fixed.name} staff first.`);
+    }
     await atomic([
       db.delete(staffDayTeams).where(and(eq(staffDayTeams.businessDate, businessDate), eq(staffDayTeams.userId, userId))),
       ...(teams.length
@@ -163,6 +172,8 @@ export async function copyRoster(input: z.input<typeof copySchema>): Promise<Act
         INSERT INTO ${staffDayTeams} (business_date, user_id, section_id)
         SELECT ${businessDate}::date, t.user_id, t.section_id
         FROM ${staffDayTeams} t JOIN src ON src.user_id = t.user_id AND t.business_date = src.day
+        -- Kitchen staff (the admin's every-day list) get only their shift, never a Lobby / Gold team.
+        WHERE NOT EXISTS (SELECT 1 FROM ${sectionStaff} k WHERE k.user_id = t.user_id)
         ON CONFLICT DO NOTHING
         RETURNING user_id
       ),

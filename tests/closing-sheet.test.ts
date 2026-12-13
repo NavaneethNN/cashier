@@ -1,14 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  adjustmentKey,
   applyAdjustments,
+  changedByAdmin,
   combineLocations,
+  isAdjustField,
   readAdjustments,
   readSnapshot,
+  rowField,
+  shownStaffFigures,
   summarize,
   toneOf,
   type ClosingRow,
 } from "../src/lib/closing-sheet";
+import { receiptCheck } from "../src/lib/vista-period";
 import type { StockRow } from "../src/lib/vista-sheet";
 
 const row = (name: string, vistaClosing: number | null, physical: number | null, extra: Partial<StockRow> = {}): StockRow => ({
@@ -150,4 +156,90 @@ test("readSnapshot reads figures missing from an older snapshot as blank", () =>
   assert.ok(snap);
   assert.equal(snap.rows[0].receipt, null);
   assert.equal(snap.rows[0].staffReceipt, null);
+});
+
+test("adjustmentKey keeps Physical closing on the product key and prefixes Receipt / Rejection", () => {
+  assert.equal(adjustmentKey("physical", " VEG  Puff "), "veg puff");
+  assert.equal(adjustmentKey("receipt", "VEG PUFF"), "receipt:veg puff");
+  assert.equal(adjustmentKey("rejection", "VEG PUFF"), "rejection:veg puff");
+  assert.ok(isAdjustField("receipt"));
+  assert.ok(!isAdjustField("sales"));
+  assert.deepEqual(readAdjustments({ "receipt:veg puff": 3, "rejection:veg puff": null }), {
+    "receipt:veg puff": 3,
+    "rejection:veg puff": null,
+  });
+});
+
+test("the admin's Receipt and Rejection replace the staff's, which stay for reference", () => {
+  const staff = new Map([["veg puff", { receipt: 2, rejection: 1 }]]);
+  const [r] = applyAdjustments([row("VEG PUFF", 10, 8)], { "receipt:veg puff": 2.5, "rejection:veg puff": null }, true, staff);
+  assert.deepEqual(rowField(r, "receipt"), { value: 2.5, staff: 2, adjusted: true });
+  assert.deepEqual(rowField(r, "rejection"), { value: null, staff: 1, adjusted: true });
+  assert.deepEqual(rowField(r, "physical"), { value: 8, staff: 8, adjusted: false });
+  // Physical closing and the variance are not touched.
+  assert.equal(r.variance, -2);
+  assert.ok(changedByAdmin(r));
+
+  const [plain] = applyAdjustments([row("VEG PUFF", 10, 8)], {}, true, staff);
+  assert.deepEqual(rowField(plain, "receipt"), { value: 2, staff: 2, adjusted: false });
+  assert.ok(!changedByAdmin(plain));
+});
+
+test("a Receipt entered by the admin where staff entered none", () => {
+  const [r] = applyAdjustments([row("VEG PUFF", 10, 8)], { "receipt:veg puff": 2 }, true);
+  assert.deepEqual(rowField(r, "receipt"), { value: 2, staff: null, adjusted: true });
+  assert.equal(r.staffRejection, null);
+  assert.equal(r.rejectionAdjusted, false);
+});
+
+test("summarize counts a product once however many of its figures were changed", () => {
+  const staff = new Map([["a", { receipt: 1, rejection: 0 }]]);
+  const rows = applyAdjustments([row("A", 10, 8), row("B", 5, 5), row("C", 3, 3)], { a: 9, "receipt:a": 2, "rejection:b": 1 }, true, staff);
+  assert.equal(summarize(rows).adjusted, 2);
+});
+
+test("the Receipt & Rejection check uses the figures as the sheet shows them", () => {
+  // Vista: Received 2, Wastage 0 (see row()).
+  const staff = new Map([["veg puff", { receipt: 1, rejection: null }]]);
+  const before = applyAdjustments([row("VEG PUFF", 10, 8)], {}, true, staff);
+  assert.equal(receiptCheck(before, shownStaffFigures(before)).length, 1);
+  const after = applyAdjustments([row("VEG PUFF", 10, 8)], { "receipt:veg puff": 2 }, true, staff);
+  assert.deepEqual(receiptCheck(after, shownStaffFigures(after)), []);
+  const blanked = applyAdjustments([row("VEG PUFF", 10, 8), row("Coke", null, null)], { "receipt:coke": 1 }, true);
+  assert.deepEqual(
+    receiptCheck(blanked, shownStaffFigures(blanked)).map((d) => [d.name, d.staffReceipt, d.vistaReceived]),
+    [
+      ["VEG PUFF", 0, 2],
+      ["Coke", 1, 0],
+    ],
+  );
+});
+
+test("combineLocations adds the shown and the entered Receipt / Rejection", () => {
+  const gold = applyAdjustments([row("VEG PUFF", 10, 8)], { "receipt:veg puff": 3 }, true, new Map([["veg puff", { receipt: 2, rejection: null }]]));
+  const lobby = applyAdjustments([row("VEG PUFF", 4, 4)], {}, true, new Map([["veg puff", { receipt: 1, rejection: 0.5 }]]));
+  const [both] = combineLocations([gold, lobby], { withVista: true, ready: true });
+  assert.equal(both.staffReceipt, 4);
+  assert.equal(both.enteredReceipt, 3);
+  assert.equal(both.receiptAdjusted, true);
+  assert.equal(both.staffRejection, 0.5);
+  assert.equal(both.enteredRejection, 0.5);
+  assert.equal(both.rejectionAdjusted, false);
+  assert.equal(both.adjusted, false);
+});
+
+test("readSnapshot keeps changed Receipt / Rejection; older snapshots read them as entered", () => {
+  const staff = new Map([["veg puff", { receipt: 2, rejection: 1 }]]);
+  const rows = applyAdjustments([row("VEG PUFF", 10, 8)], { "receipt:veg puff": 5 }, true, staff);
+  const snap = readSnapshot(JSON.parse(JSON.stringify({ rows, staffNames: [], counted: [] })), 1);
+  assert.ok(snap);
+  assert.deepEqual(rowField(snap.rows[0], "receipt"), { value: 5, staff: 2, adjusted: true });
+  assert.deepEqual(rowField(snap.rows[0], "rejection"), { value: 1, staff: 1, adjusted: false });
+
+  const older: Record<string, unknown> = { ...applyAdjustments([row("VEG PUFF", 10, 8)], {}, true, staff)[0] };
+  for (const k of ["enteredReceipt", "enteredRejection", "receiptAdjusted", "rejectionAdjusted"]) delete older[k];
+  const old = readSnapshot({ rows: [older], staffNames: [], counted: [] }, 1);
+  assert.ok(old);
+  assert.deepEqual(rowField(old.rows[0], "receipt"), { value: 2, staff: 2, adjusted: false });
+  assert.deepEqual(rowField(old.rows[0], "rejection"), { value: 1, staff: 1, adjusted: false });
 });

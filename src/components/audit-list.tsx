@@ -20,6 +20,7 @@ const LABELS: Record<string, string> = {
   STOCK_REOPENED: "Stock reopened",
   COUNT_ORDER_CHANGED: "Counting order changed",
   SECTION_UPDATED: "Section updated",
+  SECTION_STAFF_UPDATED: "Every-day staff changed",
   PASSWORD_CHANGED: "Password changed",
   PASSWORD_RESET: "Password reset",
   ACCOUNT_ACTIVATED: "Account enabled",
@@ -129,10 +130,19 @@ function summarize(row: AuditRow): string {
       return `${o.name} · ${o.hours}`
     case "SHIFT_UPDATED":
       return o.summary === n.summary ? `${n.name}` : `${o.summary} → ${n.summary}`
+    case "SECTION_STAFF_UPDATED": {
+      const list = (v: unknown) => (Array.isArray(v) && v.length ? v.join(", ") : "")
+      const changes = [list(n.added) && `added ${list(n.added)}`, list(n.removed) && `removed ${list(n.removed)}`].filter(Boolean)
+      return `${n.section} · ${changes.join(" · ") || "no change"}`
+    }
     case "TEST_DATA_CLEARED":
       return `${o.rows ?? 0} test record(s) deleted`
-    case "CLOSING_ADJUSTED":
-      return `${n.sheet} · ${n.period} · ${day(n.businessDate)} · ${n.product}: ${qty(o.physical)} → ${qty(n.physical)}`
+    case "CLOSING_ADJUSTED": {
+      // Physical closing (older rows only have this), or the staff Receipt / Rejection.
+      const field = "receipt" in n ? "receipt" : "rejection" in n ? "rejection" : "physical"
+      const what = field === "physical" ? "" : ` ${field} (staff)`
+      return `${n.sheet} · ${n.period} · ${day(n.businessDate)} · ${n.product}${what}: ${qty(o[field])} → ${qty(n[field])}`
+    }
     case "CLOSING_LOCKED":
       return `${n.sheet} · ${n.period} · ${day(n.businessDate)} · ${n.short ?? 0} short, ${n.excess ?? 0} excess, ${n.adjusted ?? 0} adjusted`
     case "CLOSING_UNLOCKED":

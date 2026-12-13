@@ -19,6 +19,7 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import {
+  ChefHat,
   Check,
   CircleSlash,
   Cloud,
@@ -101,6 +102,8 @@ type Props = {
   /** Everyone's shift as configured (name, tag, hours), for the tags. */
   shiftNames: Record<string, ShiftName>;
   sections: SectionRef[];
+  /** Sections the admin staffs for every day (the Kitchen), shown read-only: who works there today (not on week off). */
+  fixed: { id: string; name: string; people: string[] }[];
   /** Slots this person may fill: a Morning TL up to the Special Show Interval, an Evening TL from the Special Show Finishing. */
   rowScope: RowScope;
 };
@@ -139,9 +142,12 @@ function withActiveOnly(data: AllocationData, active: Set<string>, keepPeople: b
   };
 }
 
-/** A sheet with every section and post the team's sheet should have (sections added later get an empty list). */
+/**
+ * A sheet with every section and post the team's sheet should have (sections added later get an
+ * empty list), and only those (the Kitchen left on an older sheet is dropped, as the server does).
+ */
 function complete(data: AllocationData, sheet: Props["sheet"], sections: SectionRef[]): AllocationData {
-  const teams = { ...Object.fromEntries(sheetSectionIds(sheet.id, sheet.kind, sections).map((id) => [id, [] as string[]])), ...data.teams };
+  const teams = Object.fromEntries(sheetSectionIds(sheet.id, sheet.kind, sections).map((id) => [id, data.teams[id] ?? []]));
   const posts = data.posts ?? [];
   const needed = sheet.kind === "gold" && !posts.some((p) => p.id === BOX_OFFICE.id) ? [...posts, { ...BOX_OFFICE, userIds: [] }] : posts;
   return { ...data, teams, posts: needed, grid: { ...data.grid, sectionId: sheet.id } };
@@ -324,6 +330,7 @@ function Editor({
   shifts,
   sheet,
   sections,
+  fixed,
   rowScope,
   data,
   setData,
@@ -531,6 +538,15 @@ function Editor({
             ))}
             {sideSections.map((s) => (
               <ZoneBox key={s.id} zone={`team:${s.id}`} ctx={ctx} title={s.name} subtitle="Counts this section" />
+            ))}
+            {fixed.map((f) => (
+              <div key={f.id} className="rounded-2xl border border-dashed bg-muted/30 p-3" data-testid="fixed-team">
+                <p className="flex items-center gap-1.5 text-sm font-medium">
+                  <ChefHat className="size-4 text-primary" aria-hidden /> {f.name}
+                </p>
+                <p className="text-xs text-muted-foreground">Every day, set by the admin</p>
+                <p className="mt-1.5 text-sm">{f.people.length > 0 ? f.people.join(", ") : <span className="text-muted-foreground">No one today</span>}</p>
+              </div>
             ))}
           </section>
 

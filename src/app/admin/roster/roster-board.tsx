@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { CopyPlus, Loader2, Search } from "lucide-react";
+import { ChefHat, CopyPlus, Loader2, Search } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 import { copyRoster, setShift, setTeams } from "@/actions/roster";
@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import type { StaffMember } from "@/lib/allocation";
 import { addDays, formatDateLong } from "@/lib/dates";
 import { colorOf, type RosterEntry, shiftHours, WEEK_OFF, type WorkShift } from "@/lib/shifts";
+import { FixedStaffCard, type FixedTeamView } from "./fixed-staff";
 
 type Props = {
   today: string;
@@ -18,6 +19,8 @@ type Props = {
   minDate: string;
   maxDate: string;
   teams: { id: string; name: string }[];
+  /** Sections the admin staffs for every day (the Kitchen): their people have no team, only a shift. */
+  fixed: FixedTeamView[];
   /** Shifts in use, plus archived ones already on this day. */
   shifts: WorkShift[];
   staff: StaffMember[];
@@ -28,7 +31,7 @@ type Props = {
 type Filter = "all" | "unset" | string;
 
 /** One row per person: tap a team and a shift. Each tap saves on its own. */
-export function RosterBoard({ today, date, minDate, maxDate, teams, shifts, staff, initialTeams, initialShifts }: Props) {
+export function RosterBoard({ today, date, minDate, maxDate, teams, fixed, shifts, staff, initialTeams, initialShifts }: Props) {
   const router = useRouter();
   const [teamOf, setTeamOf] = useState<Record<string, string[]>>(initialTeams);
   const [shiftOf, setShiftOf] = useState<Record<string, RosterEntry | undefined>>(initialShifts);
@@ -111,17 +114,30 @@ export function RosterBoard({ today, date, minDate, maxDate, teams, shifts, staf
   };
 
   const off = (p: StaffMember) => shiftOf[p.id] === WEEK_OFF;
-  const unset = (p: StaffMember) => !off(p) && !(teamOf[p.id]?.length && shiftOf[p.id]);
+  /** The every-day section (Kitchen) a person works in, if any: they need only a shift. */
+  const fixedOf = new Map(fixed.flatMap((f) => f.members.map((id) => [id, f] as const)));
+  const inTeam = (p: StaffMember, teamId: string) => !fixedOf.has(p.id) && (teamOf[p.id] ?? []).includes(teamId);
+  const unset = (p: StaffMember) => !off(p) && !((fixedOf.has(p.id) || teamOf[p.id]?.length) && shiftOf[p.id]);
   const unsetCount = staff.filter(unset).length;
   const emptyDay = staff.every((p) => !teamOf[p.id]?.length && !shiftOf[p.id]);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     return staff
       .filter((p) => !q || p.fullName.toLowerCase().includes(q) || p.code.includes(q))
-      .filter((p) => (filter === "all" ? true : filter === "unset" ? unset(p) : filter === WEEK_OFF ? off(p) : (teamOf[p.id] ?? []).includes(filter)))
+      .filter((p) =>
+        filter === "all"
+          ? true
+          : filter === "unset"
+            ? unset(p)
+            : filter === WEEK_OFF
+              ? off(p)
+              : filter.startsWith("fixed:")
+                ? fixedOf.get(p.id)?.id === filter.slice(6)
+                : inTeam(p, filter),
+      )
       .sort((a, b) => (a.role === b.role ? a.fullName.localeCompare(b.fullName) : a.role === "TL" ? -1 : 1));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `unset` reads teamOf/shiftOf
-  }, [staff, query, filter, teamOf, shiftOf]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `unset` and `inTeam` read teamOf/shiftOf/fixed
+  }, [staff, query, filter, teamOf, shiftOf, fixed]);
 
   const copy = () =>
     startCopy(async () => {
@@ -166,6 +182,10 @@ export function RosterBoard({ today, date, minDate, maxDate, teams, shifts, staf
         </Button>
       </div>
 
+      {fixed.map((f) => (
+        <FixedStaffCard key={f.id} team={f} staff={staff} />
+      ))}
+
       {emptyDay && staff.length > 0 && (
         <p className="rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-sm">
           Nothing set for this day yet. <b>Copy previous day</b> fills everyone in one tap (each person&apos;s last working day) — then mark
@@ -178,9 +198,14 @@ export function RosterBoard({ today, date, minDate, maxDate, teams, shifts, staf
         {[
           { key: "all", label: `Everyone · ${staff.length}` },
           ...teams.map((t) => {
-            const people = staff.filter((p) => (teamOf[p.id] ?? []).includes(t.id));
+            const people = staff.filter((p) => inTeam(p, t.id));
             const by = shifts.map((s) => `${s.shortName} ${people.filter((p) => shiftOf[p.id] === s.id).length}`).join(" · ");
             return { key: t.id, label: `${t.name} · ${people.length} (${by})` };
+          }),
+          ...fixed.map((f) => {
+            const people = staff.filter((p) => fixedOf.get(p.id)?.id === f.id && !off(p));
+            const by = shifts.map((s) => `${s.shortName} ${people.filter((p) => shiftOf[p.id] === s.id).length}`).join(" · ");
+            return { key: `fixed:${f.id}`, label: `${f.name} · ${people.length} (${by})` };
           }),
           { key: WEEK_OFF, label: `Week off · ${staff.filter(off).length}` },
           { key: "unset", label: `Not set · ${unsetCount}` },
@@ -217,27 +242,40 @@ export function RosterBoard({ today, date, minDate, maxDate, teams, shifts, staf
                 {p.role === "TL" && <span className="rounded bg-primary/20 px-1 text-[10px] font-bold text-primary">TL</span>}
                 {(saving[p.id] ?? 0) > 0 && <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />}
               </span>
-              <div role="group" aria-label={`${p.fullName} team`} className="flex gap-1">
-                {teams.map((t) => {
-                  const on = (teamOf[p.id] ?? []).includes(t.id);
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      role={p.role === "TL" ? "checkbox" : "radio"}
-                      aria-checked={on}
-                      onClick={() => tapTeam(p, t.id)}
-                      className={cn(
-                        "h-9 min-w-16 rounded-lg border px-3 text-sm",
-                        on ? "border-primary bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted",
-                        off(p) && "opacity-40",
-                      )}
-                    >
-                      {t.name}
-                    </button>
-                  );
-                })}
-              </div>
+              {fixedOf.has(p.id) ? (
+                <span
+                  className={cn(
+                    "flex h-9 items-center gap-1.5 rounded-lg border border-dashed border-primary/40 px-3 text-sm text-primary",
+                    off(p) && "opacity-40",
+                  )}
+                  title={`Works in the ${fixedOf.get(p.id)!.name} every day (change it in ${fixedOf.get(p.id)!.name} staff above)`}
+                  data-testid="roster-fixed"
+                >
+                  <ChefHat className="size-4" aria-hidden /> {fixedOf.get(p.id)!.name} · every day
+                </span>
+              ) : (
+                <div role="group" aria-label={`${p.fullName} team`} className="flex gap-1">
+                  {teams.map((t) => {
+                    const on = (teamOf[p.id] ?? []).includes(t.id);
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        role={p.role === "TL" ? "checkbox" : "radio"}
+                        aria-checked={on}
+                        onClick={() => tapTeam(p, t.id)}
+                        className={cn(
+                          "h-9 min-w-16 rounded-lg border px-3 text-sm",
+                          on ? "border-primary bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted",
+                          off(p) && "opacity-40",
+                        )}
+                      >
+                        {t.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               <div role="radiogroup" aria-label={`${p.fullName} shift`} className="flex flex-wrap gap-1">
                 {shifts.map((s) => {
                   const on = shiftOf[p.id] === s.id;

@@ -65,7 +65,7 @@ async function Sections() {
       <p className="border-t px-4 py-3 text-xs text-muted-foreground">
         Staff can only count the sections they are allocated to in{" "}
         <Link href="/allocation" className="text-primary hover:underline">Duty Allocation</Link>. Deactivating a section
-        stops all counting in it; its history stays available in reports.
+        stops all counting in it; its history stays available in Stock Closing → Staff counts.
       </p>
     </div>
   );

@@ -2,11 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   addToZone,
+  countableSectionIds,
   countersBySection,
   defaultAllocation,
   dutiesOf,
+  fixedSections,
   removeFromZone,
   sanitizeAllocation,
+  sheetSectionIds,
+  sheetSideSections,
   zonesOf,
   type ZoneId,
 } from "../src/lib/allocation.ts";
@@ -72,4 +76,33 @@ test("sanitize drops unknown people/sections and trims labels", () => {
   assert.deepEqual(d.grid.rows[0], { id: "x", label: "Slot", cells: { r: ["a"] } });
   assert.equal(d.duties.length, 1);
   assert.equal(d.duties[0].label.length, 60);
+});
+
+const four = [
+  { id: "gold", slug: "gold", name: "Gold" },
+  { id: "lobby", slug: "lobby", name: "Lobby" },
+  { id: "kitchen", slug: "kitchen", name: "Kitchen" },
+  { id: "lounge", slug: "lounge", name: "Lounge" },
+];
+
+test("the Kitchen is staffed by the admin for every day, not on the daily sheets", () => {
+  assert.deepEqual(fixedSections(four).map((s) => s.id), ["kitchen"]);
+  assert.deepEqual(sheetSideSections("lobby", four).map((s) => s.id), ["lounge"]);
+  assert.deepEqual(sheetSideSections("gold", four), []);
+  assert.deepEqual(sheetSectionIds("lobby", "lobby", four), ["lobby", "lounge"]);
+  assert.deepEqual(sheetSectionIds("gold", "gold", four), ["gold"]);
+  // A sheet saved with a Kitchen list keeps only its own sections.
+  const data = sanitizeAllocation({ teams: { lounge: ["a"], kitchen: ["b"] } }, new Set(["a", "b"]), new Set(sheetSectionIds("lobby", "lobby", four)));
+  assert.deepEqual(data.teams, { lobby: [], lounge: ["a"] });
+});
+
+test("who may count: the Kitchen from the admin's list (not on a week off), the rest from the day's sheets", () => {
+  const rows = (onSheet: string[], fixedMember: string[]) => four.map((s) => ({ ...s, onSheet: onSheet.includes(s.id), fixedMember: fixedMember.includes(s.id) }));
+  const ids = (set: Set<string>) => [...set].sort();
+  // In the admin's Kitchen list: the Kitchen every day, plus what the sheets give.
+  assert.deepEqual(ids(countableSectionIds(rows(["lobby"], ["kitchen"]), false)), ["kitchen", "lobby"]);
+  // Week off: not the Kitchen.
+  assert.deepEqual(ids(countableSectionIds(rows([], ["kitchen"]), true)), []);
+  // A Kitchen place left on an older sheet no longer counts.
+  assert.deepEqual(ids(countableSectionIds(rows(["kitchen", "lounge"], []), false)), ["lounge"]);
 });

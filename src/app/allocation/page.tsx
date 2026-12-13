@@ -7,10 +7,11 @@ import { LogoutButton } from "@/components/logout-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireAllocator, sessionHome } from "@/lib/auth/dal";
 import { rowScopeFor, teamSections } from "@/lib/allocation";
-import { getActiveStaff, getDayAllocations, getRecentAllocations, getShifts, getStaffTeams } from "@/lib/data/allocation";
+import { getActiveStaff, getDayAllocations, getRecentAllocations, getRoster, getShifts, getStaffTeams } from "@/lib/data/allocation";
 import { getSections } from "@/lib/data/sections";
+import { fixedSectionsOf, getFixedTeams } from "@/lib/data/section-staff";
 import { getRosterShifts } from "@/lib/data/shifts";
-import { shiftHours } from "@/lib/shifts";
+import { shiftHours, WEEK_OFF } from "@/lib/shifts";
 import { addDays, formatDate, getBusinessDate, isIsoDate } from "@/lib/dates";
 import { Board } from "./board";
 
@@ -35,16 +36,20 @@ async function Allocation({ searchParams }: Pick<PageProps<"/allocation">, "sear
   const asked = typeof raw === "string" && isIsoDate(raw) ? raw : today;
   const date = asked < addDays(today, -PAST_DAYS) || asked > addDays(today, FUTURE_DAYS) ? today : asked;
 
-  const [allSections, teams, day, staff, shifts, rosterShifts] = await Promise.all([
+  const [allSections, teams, day, staff, shifts, rosterShifts, roster] = await Promise.all([
     getSections(),
     getStaffTeams(date),
     getDayAllocations(date),
     getActiveStaff(),
     getShifts(date),
     getRosterShifts(date),
+    getRoster(date),
   ]);
   const shiftNames = Object.fromEntries(Object.entries(rosterShifts).map(([id, s]) => [id, { name: s.name, short: s.shortName, hours: shiftHours(s) }]));
   const sections = allSections.filter((s) => s.isActive).map(({ id, slug, name }) => ({ id, slug, name }));
+  // The Kitchen's staff are kept by the admin for every day: not on the team sheets.
+  const fixedTeams = await getFixedTeams(sections);
+  const inFixed = fixedSectionsOf(fixedTeams);
   // The admin sees every team's sheet; a TL only their own team(s).
   const mine = session.role === "ADMIN" ? null : new Set(teams.get(session.userId) ?? []);
   const sheets = teamSections(sections).filter((t) => !mine || mine.has(t.section.id));
@@ -102,7 +107,7 @@ async function Allocation({ searchParams }: Pick<PageProps<"/allocation">, "sear
   const history = await getRecentAllocations(date, sheet.section.id);
   const stored = day.find((a) => a.sheetId === sheet.section.id) ?? null;
   const other = day.find((a) => a.sheetId !== sheet.section.id) ?? null;
-  const members = staff.filter((s) => (teams.get(s.id) ?? []).includes(sheet.section.id));
+  const members = staff.filter((s) => !inFixed.has(s.id) && (teams.get(s.id) ?? []).includes(sheet.section.id));
   const shared = members.filter((s) => (teams.get(s.id) ?? []).length > 1).map((s) => s.id);
 
   return (
@@ -125,6 +130,11 @@ async function Allocation({ searchParams }: Pick<PageProps<"/allocation">, "sear
         shifts={shifts}
         shiftNames={shiftNames}
         sections={sections}
+        fixed={fixedTeams.map((t) => ({
+          id: t.section.id,
+          name: t.section.name,
+          people: t.members.filter((m) => roster[m.id] !== WEEK_OFF).map((m) => m.fullName),
+        }))}
         rowScope={rowScopeFor(session.role, shifts[session.userId])}
       />
     </div>

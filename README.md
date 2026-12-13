@@ -37,6 +37,15 @@ Excel exports and audit history.
   off is never copied), so only week offs and the people who move need a tap.
   Totals per team and shift (and *Week off*, *Not set*) filter the list. Associates work in one team a day; when there is no second
   TL, one TL can lead both (a *common TL*).
+- **Kitchen staff (every day).** The Kitchen is not allocated daily. The admin
+  alone keeps its staff on the Daily Roster (**Kitchen · every day** → *Edit
+  Kitchen staff*: tick who works there); the list stays until the admin changes
+  it, and every change is audited. The people on it count the Kitchen every day
+  except their week off, have no Lobby / Gold team (adding someone takes them out
+  of those teams from today on; their rows show *Kitchen · every day* and only
+  need a shift) and are not on the TLs' duty sheets, which show the day's Kitchen
+  staff read-only. The first list was taken from the latest sheet that had
+  people in the Kitchen.
 - **Shifts (Admin → Shifts).** The admin sets up the shifts the roster
   offers: name, a short tag for duty sheets, start and end time (an end at or
   before the start is the next day), a colour and what the shift **works as**:
@@ -65,7 +74,7 @@ Excel exports and audit history.
   - **Gold sheet** — the Gold show/slot table and the **Box Office** (a duty
     place only: no stock counting). No Lounge, no counters.
 
-  Other counting sections (e.g. Kitchen) can be staffed from either sheet.
+  The Kitchen is not on the sheets: the admin keeps its staff for every day (above).
   On the board, drag a name onto a place (or tap a name, then tap places; or
   tap a place and tick names). Every name shows its shift. It saves
   automatically, and **PDF** produces the team's sheet in the familiar layout
@@ -85,11 +94,11 @@ Excel exports and audit history.
      assumed; allocation stays locked until everyone is marked; *Save
      availability* keeps the marks without allocating);
   2. chooses each available member's area: the team's table, the Lounge /
-     Box Office (or Kitchen), or — for a common TL — *Other team*.
+     Box Office, or — for a common TL — *Other team*.
      *Suggest by the rules* pre-fills this: the Lounge gets two people who
      were not there yesterday (with two TLs: one TL, swapping daily, plus
      someone who was in the Lobby yesterday), chosen so no show is left short
-     of people on its shifts; the Box Office and Kitchen keep yesterday's
+     of people on its shifts; the Box Office keeps yesterday's
      people; everyone else works the table;
   3. presses **Allocate**. The chosen areas are used as given; the table is
      filled by the rules:
@@ -127,22 +136,36 @@ Excel exports and audit history.
   met, including anyone whose availability is not marked or who is available
   but not placed.
 - **Stock closing.** In **Admin → Stock Closing** the admin picks a date, a period
-  (morning 9 AM–6 PM, evening 6 PM–2 AM, full day) and a sheet (Gold, Lobby +
+  (morning, evening, full day; no clock times are shown) and a sheet (Gold, Lobby +
   Lounge, Overall). Each sheet shows its staff counts, an upload button for its
   Vista Cost of Sales report and one table of all 43 products with every column
   of the closing sheet (Opening, Received, Complimentary, Wastage, Total, Sales,
-  Vista closing, Physical closing, Variance, Return to store, Remarks), plus
-  Vista's Receipt, Transfers and Adjustments (which make up Received; kept from
-  uploads made after this change) and the staff's Receipt and Rejection, marked
-  where they differ from Vista's Received and Wastage. Physical
+  Vista closing, Physical closing, Variance, Return to store, Remarks). On screen,
+  Received is shown as Vista's **Receipt** (the report's Receipt + Transfers +
+  Adjustments, so older uploads show it too), followed by Vista's Transfers and
+  Adjustments (kept from uploads made after Dec 2026) and the staff's Receipt and
+  Rejection, marked where they differ from Vista's Receipt and Wastage. Physical
   closing is filled from the staff closing counts. Each row is coloured by its
   variance: red for a shortage, white when it balances, green for an excess, with
-  summary tiles that filter the table. The admin can tap a Physical closing value
-  to change it (kept apart in `closing_sheets`, so staff counts are never
-  rewritten; each change is audited and can be reset to the staff count), then
+  summary tiles that filter the table. The table works like a spreadsheet: click
+  (or tap) a cell to select it; arrow keys, Enter, Tab, Home / End, Page Up / Down
+  and Ctrl / ⌘ + arrow move; typing a number, F2 or a second click edits a value in
+  the three columns the admin can change, the staff's Receipt and Rejection and
+  Physical closing; Enter saves and moves down, Esc cancels. **Full screen** opens the
+  table over the whole window (with search and a filter); Esc or **Exit** leaves it.
+  Changes are kept apart in `closing_sheets`, so the staff's own counts and entries
+  are never rewritten; a changed value shows a blue dot with the staff's figure under
+  it, the Receipt & Rejection check uses the changed figures, and each change is
+  audited and can be reset to the staff's figure. Then
   **Download sheet** and **Lock closing**. Locking keeps the sheet exactly as shown,
   stops further changes and Vista re-uploads, and closes the sections' staff
   counts. It can be unlocked. The Overall tab adds both locations and is read-only.
+  The **Staff counts** tab (which replaced the old Stock Reports page; its links
+  redirect there) lists every section's closing count for the period's shift(s),
+  Kitchen included, with who submitted it, its Receipt & Rejection, the counts as
+  Excel (one day or several) and a **View** link to the count page
+  (`/admin/closing/counts/<id>`): every product as counted, corrections, close /
+  reopen for staff, and its history. Each sheet's section chips open the same page.
 - **Cash & card declaration.** At the end of the shift everyone on duty (a
   roster shift that is not a week off; staff on week off cannot declare — the
   server refuses it — and are not listed for the admin) opens **Cash & card** from `/staff` and
@@ -207,7 +230,7 @@ Excel exports and audit history.
   A section's tab sets its display order and can still add or
   remove products one at a time.
 - **Admin** manages staff (add, edit, reset PIN, disable), products and their per-section display order, reviews
-  date-wise reports, closes each day's stock (locking it for staff), corrects
+  each day's staff counts in Stock Closing, closes each day's stock (locking it for staff), corrects
   counts (fully audited) and downloads Excel reports. There is exactly one
   admin account; the admin does not count stock.
 
@@ -230,7 +253,7 @@ digit signs in); the admin taps **Admin sign-in** for username and password.
 
 `/staff` shows the person's team and shift for today, today's sections (with
 status and team-mates) and their slots and duties. `/staff/<section>` only opens for people allocated to that
-section today; the check is repeated on every page, action and live update.
+section today (the Kitchen: the admin's Kitchen staff, except on their week off); the check is repeated on every page, action and live update.
 The admin creates staff in **Admin → Staff** (a free Staff ID is suggested and
 a random PIN is shown once); staff can change their PIN from `/staff`.
 
@@ -322,7 +345,7 @@ src/
   app/staff/[section]      one reusable counting page for all four sections
   app/staff/cash           cash & card declaration, approval / lock requests, history
   app/allocation           drag-and-drop board, one sheet per team (admin and the team's TLs)
-  app/admin/*              dashboard, daily roster, staff, products, sections, reports, cash & card, activity, audit, settings
+  app/admin/*              dashboard, daily roster, staff, products, sections, stock closing (+ staff counts), cash & card, activity, audit, settings
   app/api/admin/export     Excel download (admin only)
   app/api/admin/cash/export a day's cash & card reconciliation as Excel (admin only)
   app/api/allocation/pdf   a team's duty sheet PDF (admin and the team's TLs)
@@ -342,7 +365,8 @@ per business date; a trigger refuses unknown shifts and deleting a shift in
 use), `cash_reopenings` (admin let someone declare late), `duty_allocations` (one JSON
 document per business date and team) and `section_assignments` (who may count
 which section on which date, rebuilt from each team's sheet on every save so
-access checks are one indexed lookup),
+access checks are one indexed lookup), `section_staff` (the admin's every-day
+Kitchen staff; migration 0017 started it from the latest sheet with Kitchen people),
 plus `sessions`, `login_attempts` and `app_settings` (key/value settings such as
 test mode). A partial unique index allows only one
 admin; staff usernames must be 4 digits.
@@ -361,7 +385,9 @@ lock with a locked reconciliation, and freeze the figures while a lock waits
 for the staff member's OK (error code `KGL01`).
 
 Stock closing: `closing_sheets` (one per business date, period and sheet) holds
-the admin's Physical closing changes as JSON (product → quantity or blank), and,
+the admin's changes as JSON (quantity or blank, keyed by product for Physical
+closing and by `receipt:` / `rejection:` + product for the staff Receipt and
+Rejection), and,
 once locked, who locked it and a snapshot of the rows as they were shown.
 
 Test mode: the `test` schema holds a copy of every data table (stock entries

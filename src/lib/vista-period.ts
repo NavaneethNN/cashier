@@ -6,9 +6,10 @@ import { MILLI, type StoredFigures } from "./vista-sheet";
  * The three Stock Closing Sheets of a business day. Each compares Vista's Cost of
  * Sales Reports (Gold, and Lobby + Lounge, uploaded separately and added together)
  * with the physical closing counts of Gold + Lobby + Lounge added together:
- *  - morning: Vista 9 AM – 6 PM against the morning shift closing (done in the evening);
- *  - evening: Vista 6 PM – 2 AM against the evening shift closing (done at night);
- *  - day:     Vista 9 AM – 2 AM against the evening shift closing (overall for the day).
+ *  - morning: Vista's morning report against the morning shift closing (done in the evening);
+ *  - evening: Vista's evening report against the evening shift closing (done at night);
+ *  - day:     Vista's full-day report against the evening shift closing (overall for the day).
+ * No clock times are shown for the periods (the owner's choice).
  * The evening shift carries on with the stock the morning shift left, so its closing is
  * also the day's closing.
  */
@@ -17,8 +18,6 @@ export type VistaPeriod = "morning" | "evening" | "day";
 export type PeriodInfo = {
   key: VistaPeriod;
   title: string;
-  /** Vista report time range to export. */
-  hours: string;
   /** Whose physical closing count is compared. */
   shift: CountShift;
   /** Shifts whose receipts and rejections are added into Received and Wastage. */
@@ -28,9 +27,9 @@ export type PeriodInfo = {
 };
 
 export const VISTA_PERIODS: PeriodInfo[] = [
-  { key: "morning", title: "Morning shift", hours: "9 AM – 6 PM", shift: "MORNING", movementShifts: ["MORNING"], label: "Morning" },
-  { key: "evening", title: "Evening shift", hours: "6 PM – 2 AM", shift: "EVENING", movementShifts: ["EVENING"], label: "Evening" },
-  { key: "day", title: "Full day (overall)", hours: "9 AM – 2 AM", shift: "EVENING", movementShifts: ["MORNING", "EVENING"], label: "Full Day" },
+  { key: "morning", title: "Morning shift", shift: "MORNING", movementShifts: ["MORNING"], label: "Morning" },
+  { key: "evening", title: "Evening shift", shift: "EVENING", movementShifts: ["EVENING"], label: "Evening" },
+  { key: "day", title: "Full day (overall)", shift: "EVENING", movementShifts: ["MORNING", "EVENING"], label: "Full Day" },
 ];
 
 export const isVistaPeriod = (v: unknown): v is VistaPeriod =>

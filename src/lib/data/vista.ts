@@ -10,9 +10,7 @@ import { getEntriesWithItems } from "@/lib/data/stock";
 import {
   combineFigures,
   PERIOD_SLUGS,
-  type ReceiptDiff,
   type StaffMovements,
-  receiptCheck,
   sumMovements,
   type PeriodInfo,
   VISTA_PERIODS,
@@ -60,8 +58,6 @@ export type LocationSheet = {
   sheet: FilledVistaSheet;
   upload: VistaUploadInfo | null;
   rows: StockRow[];
-  /** Staff Receipt & Rejection vs Vista's Received and Wastage: products that differ (with an upload). */
-  receiptDiffs: ReceiptDiff[];
   /** Staff of these sections entered Receipt & Rejection for the period. */
   receiptsEntered: number;
   /** The staff's Receipt & Rejection totals, by vistaKey. */
@@ -82,8 +78,8 @@ export type PeriodSheet = {
   locations: LocationSheet[];
   /** Staff receipts and rejections of the sheet's sections, for the period's shifts. */
   receipts: { name: string; slug: string; products: number; by: string | null }[];
-  /** Count status of every section for the period's shift (Kitchen included). */
-  sections: { name: string; slug: string; status: DayStatus }[];
+  /** Count status of every section for the period's shift (Kitchen included), and its count (null if none yet). */
+  sections: { name: string; slug: string; status: DayStatus; entryId: string | null }[];
 };
 
 const LOCATIONS: { key: UploadSheet; title: string; slugs: string[] }[] = [
@@ -142,7 +138,6 @@ export async function getPeriodSheets(
         sheet: locSheet,
         upload,
         rows,
-        receiptDiffs: upload ? receiptCheck(rows, staff) : [],
         receiptsEntered: periodMovements.filter((m) => ids.includes(m.sectionId)).length,
         staff,
       };
@@ -159,11 +154,10 @@ export async function getPeriodSheets(
         const last = mine.reduce<(typeof mine)[number] | null>((a, m) => (!a || m.updatedAt > a.updatedAt ? m : a), null);
         return { name: s.name, slug: s.slug, products: mine.length, by: last?.enteredBy ?? null };
       }),
-      sections: active.map((s) => ({
-        name: s.name,
-        slug: s.slug,
-        status: dayStatus(shiftEntries.find((e) => e.sectionId === s.id)),
-      })),
+      sections: active.map((s) => {
+        const entry = shiftEntries.find((e) => e.sectionId === s.id);
+        return { name: s.name, slug: s.slug, status: dayStatus(entry), entryId: entry?.id ?? null };
+      }),
     };
   });
 }

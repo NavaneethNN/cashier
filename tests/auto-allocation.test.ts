@@ -176,13 +176,23 @@ test("a common TL is kept out of slots they hold on the other team's sheet", () 
 test("not available: never placed; areas chosen by the TL are used as given", () => {
   const day: Day = { leave: ["Navaneeth"] };
   const input = base(day);
-  const areas: Areas = { lobby: ids(lobbyTeam).filter((id) => !["Navaneeth", "Aron", "Kavin", "Meena"].includes(id)), lounge: ["Aron", "Kavin"], kitchen: ["Meena"] };
+  const areas: Areas = { lobby: ids(lobbyTeam).filter((id) => !["Navaneeth", "Aron", "Kavin"].includes(id)), lounge: ["Aron", "Kavin"] };
   const d = ok(autoAllocate({ ...input, areas }));
   assert.deepEqual(d.teams.lounge, ["Aron", "Kavin"]);
-  assert.deepEqual(d.teams.kitchen, ["Meena"]);
   assert.ok(!JSON.stringify({ ...d, leave: [], available: [] }).includes("Navaneeth"));
-  const missing = autoAllocate({ ...input, areas: { ...areas, kitchen: [] } });
+  const missing = autoAllocate({ ...input, areas: { ...areas, lobby: areas.lobby.filter((id) => id !== "Meena") } });
   assert.match((missing as { errors: string[] }).errors[0], /Choose an area for: Meena/);
+});
+
+test("the Kitchen is not an area on the daily sheets (the admin keeps its staff)", () => {
+  const input = base({ leave: ["Navaneeth"] });
+  const areas: Areas = { lobby: ids(lobbyTeam).filter((id) => !["Navaneeth", "Aron", "Kavin", "Meena"].includes(id)), lounge: ["Aron", "Kavin"], kitchen: ["Meena"] };
+  const result = autoAllocate({ ...input, areas });
+  assert.match((result as { errors: string[] }).errors[0], /Choose an area for: Meena/);
+  const suggested = suggestAreas(input);
+  assert.ok(!("kitchen" in suggested));
+  const d = ok(autoAllocate({ ...input, areas: suggested }));
+  assert.ok(!("kitchen" in d.teams));
 });
 
 test("60 days, shifts and days off varying: every rule holds (repeats only when unavoidable)", () => {

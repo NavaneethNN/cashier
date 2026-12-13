@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { countersBySection, teamSections } from "@/lib/allocation";
+import { countersBySection, sheetSectionIds, teamSections } from "@/lib/allocation";
 import { renderAllocationPdf } from "@/lib/allocation-pdf";
 import { canEditSheet, getSession } from "@/lib/auth/dal";
 import { canAllocate } from "@/lib/auth/token";
@@ -35,7 +35,8 @@ export async function GET(request: NextRequest) {
   const bytes = await renderAllocationPdf({
     businessDate: date,
     data: allocation.data,
-    sections: sections.map(({ id, slug, name }) => ({ id, slug, name })),
+    // Only the sheet's own sections: a Kitchen list left on an older sheet is not printed (the admin keeps the Kitchen's staff).
+    sections: sections.filter((s) => sheetSectionIds(team.section.id, team.kind, sections).includes(s.id)).map(({ id, slug, name }) => ({ id, slug, name })),
     names,
     tls,
     shifts,

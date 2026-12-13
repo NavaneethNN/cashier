@@ -1,12 +1,14 @@
 import "server-only";
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { db } from "@/db";
-import { sectionAssignments, sections, sessions, staffDayTeams, users } from "@/db/schema";
+import { sectionAssignments, sections, sectionStaff, sessions, staffDayTeams, staffShifts, users } from "@/db/schema";
+import { countableSectionIds } from "@/lib/allocation";
 import { isTestMode } from "@/lib/data/mode";
 import { getBusinessDate } from "@/lib/dates";
+import { WEEK_OFF } from "@/lib/shifts";
 import { SESSION_COOKIE, canAllocate, homePath, verifyToken } from "./token";
 
 type Base = { sessionId: string; userId: string; username: string; fullName: string };
@@ -45,7 +47,9 @@ export const getSession = cache(async (): Promise<Session | null> => {
 
 /**
  * Sections the staff member is allocated to on a business date (active
- * sections only). In test mode: every active section (staff pick one).
+ * sections only): from the day's duty sheets, and the Kitchen from the admin's
+ * every-day list (not on their week off). In test mode: every active section
+ * (staff pick one).
  */
 export const getCountingSections = cache(async (userId: string, businessDate: string): Promise<CountingSection[]> => {
   if (await isTestMode()) {
@@ -55,18 +59,23 @@ export const getCountingSections = cache(async (userId: string, businessDate: st
       .where(eq(sections.isActive, true))
       .orderBy(asc(sections.name));
   }
-  return db
-    .select({ id: sections.id, slug: sections.slug, name: sections.name, countOrder: sections.countOrder })
-    .from(sectionAssignments)
-    .innerJoin(sections, eq(sections.id, sectionAssignments.sectionId))
-    .where(
-      and(
-        eq(sectionAssignments.userId, userId),
-        eq(sectionAssignments.businessDate, businessDate),
-        eq(sections.isActive, true),
-      ),
-    )
+  // One query: every active section, with whether the day's sheets place this person there,
+  // whether the admin keeps them in it for every day, and whether the day is their week off.
+  const rows = await db
+    .select({
+      id: sections.id,
+      slug: sections.slug,
+      name: sections.name,
+      countOrder: sections.countOrder,
+      onSheet: sql<boolean>`exists (select 1 from ${sectionAssignments} a where a.section_id = ${sections.id} and a.user_id = ${userId} and a.business_date = ${businessDate})`,
+      fixedMember: sql<boolean>`exists (select 1 from ${sectionStaff} f where f.section_id = ${sections.id} and f.user_id = ${userId})`,
+      weekOff: sql<boolean>`exists (select 1 from ${staffShifts} o where o.user_id = ${userId} and o.business_date = ${businessDate} and o.shift = ${WEEK_OFF})`,
+    })
+    .from(sections)
+    .where(eq(sections.isActive, true))
     .orderBy(asc(sections.name));
+  const allowed = countableSectionIds(rows, rows[0]?.weekOff === true);
+  return rows.filter((r) => allowed.has(r.id)).map(({ id, slug, name, countOrder }) => ({ id, slug, name, countOrder }));
 });
 
 /** Clears a stale/revoked cookie and returns to the login page. */
@@ -165,7 +174,7 @@ export async function assertCounter(sectionId: unknown): Promise<{ session: Staf
   const allowed = await getCountingSections(session.userId, getBusinessDate());
   const section = allowed.find((s) => s.id === sectionId);
   if (!section) {
-    throw new AuthorizationError("You are not allocated to this section today. Ask your TL to update the duty allocation.");
+    throw new AuthorizationError("You are not allocated to this section today. Ask your TL to update the duty allocation (the admin, for the Kitchen).");
   }
   return { session, section };
 }

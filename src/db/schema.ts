@@ -278,6 +278,26 @@ export const sectionAssignments = pgTable(
   ],
 );
 
+/**
+ * People the admin keeps in a section for every day instead of the daily sheets:
+ * the Kitchen (`fixedSections` in src/lib/allocation.ts). Each may count the section
+ * every day except their week off, until the admin takes them off the list.
+ */
+export const sectionStaff = pgTable(
+  "section_staff",
+  {
+    sectionId: uuid("section_id")
+      .notNull()
+      .references(() => sections.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    addedBy: uuid("added_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.sectionId, t.userId] }), index("section_staff_user_idx").on(t.userId)],
+);
+
 /** App-wide switches set by the admin, e.g. `test_mode` → { enabled, since, by }. */
 export const appSettings = pgTable("app_settings", {
   key: varchar("key", { length: 40 }).primaryKey(),
@@ -487,9 +507,10 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
   /**
    * The admin's Stock Closing work on one sheet: a business date, period
    * (morning | evening | day) and location (gold | lobby-lounge). `adjustments`
-   * holds the Physical Closing values the admin changed on the closing table, by
-   * product (vistaKey of the sheet name → quantity, or null for blank); staff counts
-   * are never rewritten. Locking freezes the sheet: `snapshot` keeps the final rows
+   * holds the values the admin changed on the closing table (quantity, or null for
+   * blank): Physical Closing by product (vistaKey of the sheet name), the staff
+   * Receipt and Rejection by "receipt:" / "rejection:" + vistaKey (adjustmentKey in
+   * src/lib/closing-sheet.ts); the staff's own counts and entries are never rewritten. Locking freezes the sheet: `snapshot` keeps the final rows
    * exactly as shown and downloaded, and adjustments and Vista uploads are refused.
    */
   const closingSheets = pgTable(

@@ -12,6 +12,13 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
+  // Stock Reports became the Staff counts tab of Stock Closing: old links and bookmarks still open.
+  async redirects() {
+    return [
+      { source: "/admin/reports", destination: "/admin/closing?sheet=counts", permanent: false },
+      { source: "/admin/reports/:entryId", destination: "/admin/closing/counts/:entryId", permanent: false },
+    ];
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

@@ -158,7 +158,7 @@ function SectionCard({
                 )}
                 {summary && (
                   <Link
-                    href={`/admin/reports/${summary.id}`}
+                    href={`/admin/closing/counts/${summary.id}`}
                     className={buttonVariants({ variant: "outline", size: "sm", className: "flex-1" })}
                   >
                     View count <ArrowRight />
@@ -172,10 +172,10 @@ function SectionCard({
       <div className="mt-auto" />
       {!entries.MORNING && !entries.EVENING && (
         <Link
-          href={`/admin/reports${toQuery({ date })}`}
+          href={`/admin/closing${toQuery({ date, sheet: "counts" })}`}
           className={buttonVariants({ variant: "ghost", size: "sm", className: "mt-3 w-full" })}
         >
-          View report <ArrowRight />
+          View counts <ArrowRight />
         </Link>
       )}
     </article>
