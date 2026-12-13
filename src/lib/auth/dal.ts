@@ -6,6 +6,7 @@ import { cache } from "react";
 import { db } from "@/db";
 import { sectionAssignments, sections, sectionStaff, sessions, staffDayTeams, staffShifts, users } from "@/db/schema";
 import { countableSectionIds } from "@/lib/allocation";
+import { canCountOnRoster, rosterOnly } from "@/lib/roster";
 import { isTestMode } from "@/lib/data/mode";
 import { getBusinessDate } from "@/lib/dates";
 import { WEEK_OFF } from "@/lib/shifts";
@@ -47,9 +48,10 @@ export const getSession = cache(async (): Promise<Session | null> => {
 
 /**
  * Sections the staff member is allocated to on a business date (active
- * sections only): from the day's duty sheets, and the Kitchen from the admin's
- * every-day list (not on their week off). In test mode: every active section
- * (staff pick one).
+ * sections only): the sections the Daily Roster puts them in that day, unless
+ * it is their week off. Days before the roster took over (ROSTER_ONLY_FROM)
+ * keep what the old duty sheets and the Kitchen's every-day list gave.
+ * In test mode: every active section (staff pick one).
  */
 export const getCountingSections = cache(async (userId: string, businessDate: string): Promise<CountingSection[]> => {
   if (await isTestMode()) {
@@ -59,14 +61,15 @@ export const getCountingSections = cache(async (userId: string, businessDate: st
       .where(eq(sections.isActive, true))
       .orderBy(asc(sections.name));
   }
-  // One query: every active section, with whether the day's sheets place this person there,
-  // whether the admin keeps them in it for every day, and whether the day is their week off.
+  // One query: every active section, with whether the roster (or, before it took over, the day's
+  // sheets / the Kitchen's every-day list) places this person there, and whether the day is their week off.
   const rows = await db
     .select({
       id: sections.id,
       slug: sections.slug,
       name: sections.name,
       countOrder: sections.countOrder,
+      onRoster: sql<boolean>`exists (select 1 from ${staffDayTeams} t where t.section_id = ${sections.id} and t.user_id = ${userId} and t.business_date = ${businessDate})`,
       onSheet: sql<boolean>`exists (select 1 from ${sectionAssignments} a where a.section_id = ${sections.id} and a.user_id = ${userId} and a.business_date = ${businessDate})`,
       fixedMember: sql<boolean>`exists (select 1 from ${sectionStaff} f where f.section_id = ${sections.id} and f.user_id = ${userId})`,
       weekOff: sql<boolean>`exists (select 1 from ${staffShifts} o where o.user_id = ${userId} and o.business_date = ${businessDate} and o.shift = ${WEEK_OFF})`,
@@ -74,7 +77,10 @@ export const getCountingSections = cache(async (userId: string, businessDate: st
     .from(sections)
     .where(eq(sections.isActive, true))
     .orderBy(asc(sections.name));
-  const allowed = countableSectionIds(rows, rows[0]?.weekOff === true);
+  const weekOff = rows[0]?.weekOff === true;
+  const allowed = rosterOnly(businessDate)
+    ? new Set(rows.filter((r) => canCountOnRoster(r.onRoster, weekOff)).map((r) => r.id))
+    : countableSectionIds(rows, weekOff);
   return rows.filter((r) => allowed.has(r.id)).map(({ id, slug, name, countOrder }) => ({ id, slug, name, countOrder }));
 });
 
@@ -174,7 +180,7 @@ export async function assertCounter(sectionId: unknown): Promise<{ session: Staf
   const allowed = await getCountingSections(session.userId, getBusinessDate());
   const section = allowed.find((s) => s.id === sectionId);
   if (!section) {
-    throw new AuthorizationError("You are not allocated to this section today. Ask your TL to update the duty allocation (the admin, for the Kitchen).");
+    throw new AuthorizationError("You are not on this section today. Ask the admin to set your section on the Daily Roster.");
   }
   return { session, section };
 }

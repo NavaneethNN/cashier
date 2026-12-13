@@ -209,7 +209,7 @@ function StaffItem({ staff }: { staff: StaffRow }) {
 function RolePicker({ value, onChange }: { value: Role; onChange: (role: Role) => void }) {
   const options: { role: Role; label: string; hint: string }[] = [
     { role: "ASSOCIATE", label: "Associate", hint: "Counts stock" },
-    { role: "TL", label: "TL", hint: "Counts stock and does the allocation" },
+    { role: "TL", label: "TL", hint: "Team leader; counts stock" },
   ];
   return (
     <div role="radiogroup" aria-label="Role" className="grid grid-cols-2 gap-2">

@@ -42,14 +42,14 @@ export function TestModePanel({ mode, summary }: { mode: TestMode; summary: { la
         </div>
 
         <ul className="mt-4 list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
-          <li>Every staff member can count <b className="text-foreground">any section</b> (Lobby, Gold, Lounge, Kitchen…) at any time: they choose it on their home page. Duty allocation and shift times do not limit them.</li>
+          <li>Every staff member can count <b className="text-foreground">any section</b> (Lobby, Gold, Lounge, Kitchen…) at any time: they choose it on their home page. The roster and shift times do not limit them.</li>
           <li>Cash &amp; card can be declared at any time, whatever the roster says.</li>
           <li>The screens and steps are exactly the same as live: live counting, receipts and rejections, your Stock Reports, Vista sheets, Cash &amp; Card, corrections and locking.</li>
           <li>
             Everything entered while test mode is on is <b className="text-foreground">kept apart from real records</b>. While it is on, your reports show only
             test data; turn it off to see real data again.
           </li>
-          <li>Staff, products, sections, shifts, the roster and duty sheets are shared: changes to them are real.</li>
+          <li>Staff, products, sections, shifts and the roster are shared: changes to them are real.</li>
           <li>Every page shows an orange TEST MODE bar while it is on.</li>
         </ul>
       </section>

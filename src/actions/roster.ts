@@ -6,16 +6,17 @@ import { z } from "zod";
 import { atomic, db } from "@/db";
 import { auditLogs, sections, sectionStaff, staffDayTeams, staffShifts, users, workShifts } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
-import { teamSections } from "@/lib/allocation";
 import { assertAdmin } from "@/lib/auth/dal";
 import { addDays, getBusinessDate } from "@/lib/dates";
+import { ROSTER_ONLY_FROM, rosterSections } from "@/lib/roster";
 import { WEEK_OFF } from "@/lib/shifts";
 import { isoDateSchema, uuidSchema } from "@/lib/validation";
 
 /*
- * The daily roster: the admin (duty officer) sets, per day, which team
- * (Lobby / Gold) each person works in and their shift — or marks them on
- * week off (no team that day). Each tap saves.
+ * The daily roster: the admin (duty officer) sets, per day, which section
+ * (Lobby, Lounge, Gold, Kitchen) each person works in and their shift, or
+ * marks them on week off (no section that day). Each tap saves. Who may count
+ * a section on a day comes from here (src/lib/roster.ts).
  */
 
 /** Same window as the duty sheets. */
@@ -95,28 +96,26 @@ export async function setShift(input: z.input<typeof setShiftSchema>): Promise<A
 
 const setTeamsSchema = z.object({ businessDate: isoDateSchema, userId: uuidSchema, teams: z.array(uuidSchema).max(4) });
 
-/** Sets one person's team(s) for a day (which ends a week off). Associates work in one team; a TL may lead both (a common TL). */
+/**
+ * Sets one person's section(s) for a day (which ends a week off). Associates work in one
+ * section; a TL may lead more than one (e.g. Lobby and Gold as a common TL).
+ */
 export async function setTeams(input: z.input<typeof setTeamsSchema>): Promise<ActionResult> {
   return runAction(async () => {
     const session = await assertAdmin();
     const parsed = setTeamsSchema.safeParse(input);
-    if (!parsed.success) throw new UserError("Invalid team.");
+    if (!parsed.success) throw new UserError("Invalid section.");
     const { businessDate, userId } = parsed.data;
     const teams = [...new Set(parsed.data.teams)];
     checkDate(businessDate);
     const role = await staffRole(userId);
-    if (role === "ASSOCIATE" && teams.length > 1) throw new UserError("An associate works in one team.");
-    const valid = new Set(teamSections(await db.select({ id: sections.id, slug: sections.slug, name: sections.name }).from(sections)).map((t) => t.section.id));
-    if (teams.some((id) => !valid.has(id))) throw new UserError("Unknown team.");
-    if (teams.length > 0) {
-      const [fixed] = await db
-        .select({ name: sections.name })
-        .from(sectionStaff)
-        .innerJoin(sections, eq(sections.id, sectionStaff.sectionId))
-        .where(eq(sectionStaff.userId, userId))
-        .limit(1);
-      if (fixed) throw new UserError(`This person works in the ${fixed.name} every day. Take them off the ${fixed.name} staff first.`);
-    }
+    if (role === "ASSOCIATE" && teams.length > 1) throw new UserError("An associate works in one section a day.");
+    const valid = new Set(
+      rosterSections(await db.select({ id: sections.id, slug: sections.slug, name: sections.name, isActive: sections.isActive }).from(sections)).map(
+        (s) => s.id,
+      ),
+    );
+    if (teams.some((id) => !valid.has(id))) throw new UserError("This section is not in use. Reload the page.");
     await atomic([
       db.delete(staffDayTeams).where(and(eq(staffDayTeams.businessDate, businessDate), eq(staffDayTeams.userId, userId))),
       ...(teams.length
@@ -139,7 +138,7 @@ const COPY_DAYS = 14;
 
 /**
  * Fills the day for active staff with nothing set yet: each person gets the
- * shift and team(s) of their own last working day in the past two weeks.
+ * shift and section(s) of their own last working day in the past two weeks.
  * Week offs are never copied (they move), so someone who was off yesterday
  * gets the day before. Anything already set on this day stays.
  */
@@ -172,8 +171,15 @@ export async function copyRoster(input: z.input<typeof copySchema>): Promise<Act
         INSERT INTO ${staffDayTeams} (business_date, user_id, section_id)
         SELECT ${businessDate}::date, t.user_id, t.section_id
         FROM ${staffDayTeams} t JOIN src ON src.user_id = t.user_id AND t.business_date = src.day
-        -- Kitchen staff (the admin's every-day list) get only their shift, never a Lobby / Gold team.
-        WHERE NOT EXISTS (SELECT 1 FROM ${sectionStaff} k WHERE k.user_id = t.user_id)
+        WHERE EXISTS (SELECT 1 FROM ${sections} s WHERE s.id = t.section_id AND s.is_active)
+        UNION
+        -- Before the roster took over, the Kitchen's people came from its every-day list (no roster
+        -- section): copying such a day puts them in the Kitchen on the roster.
+        SELECT ${businessDate}::date, k.user_id, k.section_id
+        FROM ${sectionStaff} k JOIN src ON src.user_id = k.user_id
+        WHERE src.day < ${ROSTER_ONLY_FROM}::date
+          AND NOT EXISTS (SELECT 1 FROM ${staffDayTeams} t WHERE t.user_id = k.user_id AND t.business_date = src.day)
+          AND EXISTS (SELECT 1 FROM ${sections} s WHERE s.id = k.section_id AND s.is_active)
         ON CONFLICT DO NOTHING
         RETURNING user_id
       ),

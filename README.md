@@ -32,25 +32,29 @@ Excel exports and audit history.
   product records who counted it; anyone can submit once everything is
   counted, and the other devices move on automatically. Edits made on another
   phone while you edit are merged in, keeping your own changes.
-- **Daily roster (teams and shifts).** Teams change daily, so the admin, as
-  duty officer, sets them per day in **Admin → Daily Roster**: one row per
-  person, one tap for the team (**Lobby** / **Gold**) and one for the shift
-  (the shifts set up in **Admin → Shifts**), or
-  **Week off**, which takes the person out of their team for that day (their
-  home page says *Week off today*); each tap saves. **Copy previous day** fills
-  everyone not yet set in one tap from each person's last working day (a week
-  off is never copied), so only week offs and the people who move need a tap.
-  Totals per team and shift (and *Week off*, *Not set*) filter the list. Associates work in one team a day; when there is no second
-  TL, one TL can lead both (a *common TL*).
-- **Kitchen staff (every day).** The Kitchen is not allocated daily. The admin
-  alone keeps its staff on the Daily Roster (**Kitchen · every day** → *Edit
-  Kitchen staff*: tick who works there); the list stays until the admin changes
-  it, and every change is audited. The people on it count the Kitchen every day
-  except their week off, have no Lobby / Gold team (adding someone takes them out
-  of those teams from today on; their rows show *Kitchen · every day* and only
-  need a shift) and are not on the TLs' duty sheets, which show the day's Kitchen
-  staff read-only. The first list was taken from the latest sheet that had
-  people in the Kitchen.
+- **Daily roster: all allocation is done here.** The admin, as duty officer,
+  sets everyone's day in **Admin → Daily Roster**: one row per person, one tap
+  for the section (**Lobby**, **Lounge**, **Gold** or **Kitchen**) and one for
+  the shift (the shifts set up in **Admin → Shifts**), or **Week off**, which
+  clears the person's section for that day (their home page says *Week off
+  today*). Each tap saves at once. Associates work in one section a day; a TL
+  can be in more than one (a *common TL*). Rows always show the Staff ID, so two
+  people with the same name cannot be mixed up.
+  - **Who's where** sits beside the list (on a phone, its own tab): a table of
+    sections against shifts with every name in its cell, plus who is on a shift
+    with no section, who is not set and who is on week off. Tap a name to jump to
+    their row; tap a section to filter the list. Names shared by two people show
+    their Staff ID.
+  - Filter chips (each section, *Week off*, *Not complete*), a search by name or
+    Staff ID, a progress bar (*X of N set*), and day arrows with *Today* /
+    *Tomorrow*.
+  - **Copy previous day** fills everyone not yet set from the day before (a week
+    off is never copied), so only the people who move need a tap.
+  - From **14 Dec 2026** the roster alone decides who counts which section: a
+    person counts the sections they are in that day, unless on week off. Days
+    before that keep the old rule (the duty sheets and the every-day Kitchen
+    list), so their history is unchanged. People who were on the old Kitchen
+    list show a *Usually Kitchen* hint until they are put in a section.
 - **Shifts (Admin → Shifts).** The admin sets up the shifts the roster
   offers: name, a short tag for duty sheets, start and end time (an end at or
   before the start is the next day), a colour and what the shift **works as**:
@@ -69,7 +73,9 @@ Excel exports and audit history.
   5 PM – 3 AM. A shift on any roster day can only be archived (it stays on
   those days; the database refuses deleting it); an unused one can be deleted.
   Changes apply to every day the shift is on, today included, and are audited.
-- **Daily duty sheets, one per team.** A TL only opens their own team's sheet
+- **Daily duty sheets, one per team (hidden since 14 Dec 2026).** The
+  screen is no longer in the menu and `/allocation` opens the Daily Roster;
+  the code and saved sheets are kept for later. What follows describes it. A TL only opens their own team's sheet
   (a common TL gets Lobby / Gold tabs; the admin sees both). As soon as the
   admin puts a TL in a team for tomorrow, their home page shows a
   *Duty allocation · Tomorrow* card next to today's, so tomorrow's sheet can be
@@ -79,7 +85,7 @@ Excel exports and audit history.
   - **Gold sheet** — the Gold show/slot table and the **Box Office** (a duty
     place only: no stock counting). No Lounge, no counters.
 
-  The Kitchen is not on the sheets: the admin keeps its staff for every day (above).
+  The Kitchen was not on the sheets: it had its own every-day list (now the Daily Roster).
   On the board, drag a name onto a place (or tap a name, then tap places; or
   tap a place and tick names). Every name shows its shift. It saves
   automatically, and **PDF** produces the team's sheet in the familiar layout
@@ -282,13 +288,14 @@ digit signs in); the admin taps **Admin sign-in** for username and password.
 
 | Role      | Can                                           | Lands on  |
 | --------- | --------------------------------------------- | --------- |
-| Admin     | Admin area, staff, daily roster, every team's duty sheet     | `/admin`  |
-| TL        | Their team's duty sheet for the day, counting allocated sections | `/staff`  |
-| Associate | Counting allocated sections                   | `/staff`  |
+| Admin     | Admin area, staff, daily roster                               | `/admin`  |
+| TL        | Counting their sections for the day               | `/staff`  |
+| Associate | Counting their section for the day            | `/staff`  |
 
-`/staff` shows the person's team and shift for today, today's sections (with
-status and team-mates) and their slots and duties. `/staff/<section>` only opens for people allocated to that
-section today (the Kitchen: the admin's Kitchen staff, except on their week off); the check is repeated on every page, action and live update.
+`/staff` shows the person's section(s) and shift for today from the Daily Roster,
+with each section's status and team-mates. `/staff/<section>` only opens for
+people on that section on today's roster, except on their week off; the check is
+repeated on every page, action and live update.
 The admin adds staff in **Admin → Staff → Add staff**: any number at once (one
 row per person: name, Staff ID, Associate or TL; pasting a list of names makes a
 row for each, Enter goes to the next row, unsaved rows stay on the device). Each
@@ -380,6 +387,7 @@ src/
   lib/quantity.ts          parsing and exact (thousandths) arithmetic
   lib/cash.ts              money in integer paise: parsing, totals, differences, summary sentences
   lib/excel.ts             ExcelJS workbook builder
+  lib/roster.ts            Daily Roster rules: roster-only date, section order and colours, who-is-where table (pure)
   lib/allocation.ts        duty sheet document: teams, standard show table, zones, validation
   lib/auto-allocation.ts   rule-based auto allocation and the rule check (pure, client-safe)
   lib/shifts.ts            shift types (Morning / Mid / Evening), shift hours and close times (pure)
@@ -391,7 +399,7 @@ src/
   app/staff                staff home: shift, today's sections and duties
   app/staff/[section]      one reusable counting page for all four sections
   app/staff/cash           cash & card declaration, approval / lock requests, history
-  app/allocation           drag-and-drop board, one sheet per team (admin and the team's TLs)
+  app/allocation           hidden duty sheet board (the route redirects to the Daily Roster)
   app/admin/*              dashboard, daily roster, staff, products, sections, stock closing (+ staff counts), cash & card, activity, audit, settings
   app/api/admin/export     Excel download (admin only)
   app/api/admin/cash/export a day's cash & card reconciliation as Excel (admin only)
@@ -407,14 +415,13 @@ tests/                     unit tests
 always has one), `sections`, `products`, `section_products` (per-section
 `display_order`, unique per section/product), `stock_entries` (unique per
 section + business date), `stock_entry_items`, `audit_logs`, `count_drafts`
-(live counting), `staff_day_teams` (each person's team(s) per business date), `work_shifts`
+(live counting), `staff_day_teams` (each person's section(s) per business date on the Daily Roster; from 14 Dec 2026 this alone gives counting access), `work_shifts`
 (the configured shifts), `staff_shifts` (each person's shift id or `WEEK_OFF`
 per business date; a trigger refuses unknown shifts and deleting a shift in
 use), `cash_reopenings` (admin let someone declare late), `duty_allocations` (one JSON
-document per business date and team) and `section_assignments` (who may count
-which section on which date, rebuilt from each team's sheet on every save so
-access checks are one indexed lookup), `section_staff` (the admin's every-day
-Kitchen staff; migration 0017 started it from the latest sheet with Kitchen people),
+document per business date and team; the hidden duty sheets) and `section_assignments` (who could count
+which section, rebuilt from each team's sheet; used only for days before 14 Dec 2026), `section_staff` (the old every-day
+Kitchen list, no longer edited; still read for days before 14 Dec 2026 and as the *Usually Kitchen* hint),
 plus `sessions`, `login_attempts` and `app_settings` (key/value settings such as
 test mode and `cash_lock_approval`, staff OK before locking). A partial unique index allows only one
 admin; staff usernames must be 4 digits.

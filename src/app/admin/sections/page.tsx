@@ -16,7 +16,7 @@ export default function SectionsPage() {
     <>
       <PageHeader
         title="Section Management"
-        description="The counting sections and their product counts. Who counts each section is set daily in Duty Allocation."
+        description="The counting sections and their product counts. Who counts each section is set daily on the Daily Roster."
       />
       <Suspense fallback={<Skeleton className="h-80 rounded-2xl" />}>
         <Sections />
@@ -63,8 +63,8 @@ async function Sections() {
         </tbody>
       </table>
       <p className="border-t px-4 py-3 text-xs text-muted-foreground">
-        Staff can only count the sections they are allocated to in{" "}
-        <Link href="/allocation" className="text-primary hover:underline">Duty Allocation</Link>. Deactivating a section
+        Staff can only count the sections they are in on the{" "}
+        <Link href="/admin/roster" className="text-primary hover:underline">Daily Roster</Link> that day. Deactivating a section
         stops all counting in it; its history stays available in Stock Closing → Staff counts.
       </p>
     </div>

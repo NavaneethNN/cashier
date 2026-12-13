@@ -14,7 +14,7 @@ export default function StaffAdminPage() {
     <>
       <PageHeader
         title="Staff"
-        description="Every TL and associate signs in with their own 4-digit Staff ID and a PIN they choose themselves the first time they sign in. TLs also do the duty allocation for their team; teams and shifts are set daily on the Daily roster."
+        description="Every TL and associate signs in with their own 4-digit Staff ID and a PIN they choose themselves the first time they sign in. Everyone's section and shift are set daily on the Daily Roster."
       />
       <Suspense fallback={<Skeleton className="h-96 rounded-2xl" />}>
         <Staff />

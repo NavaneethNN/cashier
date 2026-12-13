@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSelectedLayoutSegment } from "next/navigation";
 import { Suspense } from "react";
-import { Activity, Boxes, CalendarClock, ClipboardList, Clock, FileSpreadsheet, FlaskConical, LayoutDashboard, LayoutGrid, ScrollText, Settings, Users, Wallet } from "lucide-react";
+import { Activity, Boxes, CalendarClock, Clock, FileSpreadsheet, FlaskConical, LayoutDashboard, LayoutGrid, ScrollText, Settings, Users, Wallet } from "lucide-react";
 import { cn } from "cn";
 
 /** `segment` is the first path segment under /admin (null for the dashboard). */
@@ -11,7 +11,6 @@ export const ADMIN_NAV = [
   { href: "/admin", segment: null, label: "Dashboard", icon: LayoutDashboard },
   { href: "/admin/roster", segment: "roster", label: "Daily Roster", icon: CalendarClock },
   { href: "/admin/shifts", segment: "shifts", label: "Shifts", icon: Clock },
-  { href: "/allocation", segment: "-allocation", label: "Duty Allocation", icon: ClipboardList },
   { href: "/admin/staff", segment: "staff", label: "Staff", icon: Users },
   { href: "/admin/products", segment: "products", label: "Products", icon: Boxes },
   { href: "/admin/sections", segment: "sections", label: "Sections", icon: LayoutGrid },

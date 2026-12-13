@@ -1,25 +1,25 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { CalendarClock, ChevronRight, ClipboardCheck, ClipboardList, Info, FlaskConical, PackagePlus, Wallet } from "lucide-react";
+import { CalendarClock, ChevronRight, ClipboardCheck, Info, FlaskConical, PackagePlus, Wallet } from "lucide-react";
 import { CashStatusBadge } from "@/components/cash";
 import { getCashHome } from "@/lib/data/cash";
 import { Brand } from "@/components/brand";
 import { LogoutButton } from "@/components/logout-button";
 import { StatusBadge } from "@/components/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { countersBySection, dutiesOf } from "@/lib/allocation";
 import { getCountingSections, requireStaff } from "@/lib/auth/dal";
 import { DAY_STATUS_LABEL, dayStatus } from "@/lib/constants";
 import { COUNT_SHIFTS, type CountShift } from "@/lib/count-shift";
-import { getDayAllocations, getNames, getRoster, getTeamsOf } from "@/lib/data/allocation";
+import { getNames, getTeamsOf } from "@/lib/data/allocation";
 import { getTestMode } from "@/lib/data/mode";
-import { getMyShift } from "@/lib/data/shifts";
+import { getMyShift, getRosterShifts } from "@/lib/data/shifts";
 import { getSections } from "@/lib/data/sections";
-import { getFixedTeams } from "@/lib/data/section-staff";
+import { getSectionPeople } from "@/lib/data/roster";
+import { rosterSections } from "@/lib/roster";
 import { closesAt, formatClock, shiftHours, WEEK_OFF } from "@/lib/shifts";
 import { getEntrySummaries } from "@/lib/data/stock";
-import { addDays, formatDate, formatDateLong, formatTime, getBusinessDate } from "@/lib/dates";
+import { formatDate, formatDateLong, formatTime, getBusinessDate } from "@/lib/dates";
 import { ChangePinButton } from "./change-pin";
 
 export const metadata: Metadata = { title: "My duties" };
@@ -35,18 +35,15 @@ export default function StaffHomePage() {
 async function StaffHome() {
   const session = await requireStaff();
   const today = getBusinessDate();
-  const tomorrow = addDays(today, 1);
   const isTL = session.role === "TL";
-  const [counting, sheets, entries, mine, myTeams, sections, teamsTomorrow, sheetsTomorrow, cash, mode] = await Promise.all([
+  const [counting, entries, mine, myTeams, sections, people, dayShifts, cash, mode] = await Promise.all([
     getCountingSections(session.userId, today),
-    getDayAllocations(today),
     getEntrySummaries(today, today),
     getMyShift(session.userId, today),
     getTeamsOf(session.userId, today),
     getSections(),
-    // A TL can allocate tomorrow as soon as the admin puts them in a team for it.
-    isTL ? getTeamsOf(session.userId, tomorrow) : Promise.resolve([] as string[]),
-    isTL ? getDayAllocations(tomorrow) : Promise.resolve([]),
+    getSectionPeople(today),
+    getRosterShifts(today),
     getCashHome(session.userId),
     getTestMode(),
   ]);
@@ -55,26 +52,18 @@ async function StaffHome() {
   const cashAction = cash.waiting !== null || cash.lockedNotice !== null;
   const cashDay = cash.day;
   const cashDayLabel = cashDay.businessDate === today ? "today's" : `${formatDate(cashDay.businessDate)}'s`;
-  const sheetName = (id: string) => sections.find((s) => s.id === id)?.name ?? "";
-  const many = sheets.length > 1;
-  const duties = sheets.flatMap((a) => dutiesOf(a.data, session.userId, many ? sheetName(a.sheetId) : undefined));
-  const teams = new Map<string, Set<string>>();
-  for (const a of sheets) for (const [sid, ids] of countersBySection(a.data)) teams.set(sid, new Set([...(teams.get(sid) ?? []), ...ids]));
-  // The Kitchen's team-mates: the admin's every-day staff, less anyone on week off today.
-  if (counting.length > 0) {
-    const refs = sections.filter((s) => s.isActive).map(({ id, slug, name }) => ({ id, slug, name }));
-    const [fixed, roster] = await Promise.all([getFixedTeams(refs), getRoster(today)]);
-    for (const t of fixed) teams.set(t.section.id, new Set(t.members.filter((m) => roster[m.id] !== WEEK_OFF).map((m) => m.id)));
-  }
+  const mySections = rosterSections(sections.filter((s) => myTeams.includes(s.id))).map((s) => s.name);
   const weekOff = mine === WEEK_OFF;
   const shift = mine && mine !== WEEK_OFF ? mine : null;
   const stockCloses = shift && !testMode ? closesAt(shift, today, "stock") : null;
-  const allocationDays = [
-    { date: today, label: "Today", teams: myTeams, done: sheets.filter((a) => myTeams.includes(a.sheetId)).length },
-    { date: tomorrow, label: "Tomorrow", teams: teamsTomorrow, done: sheetsTomorrow.filter((a) => teamsTomorrow.includes(a.sheetId)).length },
-  ].filter((d) => isTL && d.teams.length > 0);
-  const mateIds = counting.flatMap((s) => [...(teams.get(s.id) ?? [])]).filter((id) => id !== session.userId);
+  const mateIds = counting.flatMap((s) => people.get(s.id) ?? []).filter((id) => id !== session.userId);
   const names = await getNames([...new Set(mateIds)]);
+  /** "Aron (M)": a team-mate with the short tag of their shift. */
+  const mate = (id: string) => {
+    const n = names.get(id);
+    const tag = dayShifts[id]?.shortName;
+    return n ? (tag ? `${n} (${tag})` : n) : null;
+  };
 
   return (
     <div className="flex flex-1 flex-col">
@@ -94,7 +83,7 @@ async function StaffHome() {
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">Hi, {session.fullName.split(" ")[0]}</h1>
           <p className="text-sm text-muted-foreground">
             {isTL ? "Team Leader" : "Associate"}
-            {myTeams.length > 0 && ` · ${myTeams.map(sheetName).filter(Boolean).join(" & ")} team`} · Staff ID{" "}
+            {mySections.length > 0 && ` · ${mySections.join(" & ")}`} · Staff ID{" "}
             <span className="font-mono">{session.username}</span>
           </p>
           <p className="mt-2 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm" data-testid="my-shift">
@@ -115,29 +104,6 @@ async function StaffHome() {
             </p>
           )}
         </div>
-
-        {allocationDays.map((d) => (
-          <Link
-            key={d.date}
-            href={d.date === today ? "/allocation" : `/allocation?date=${d.date}`}
-            data-testid={`allocate-${d.label.toLowerCase()}`}
-            className="flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/10 p-4 transition-colors hover:bg-primary/15"
-          >
-            <ClipboardList className="size-7 shrink-0 text-primary" />
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold">
-                Duty allocation · {d.label}
-                <span className="font-normal text-muted-foreground"> · {d.teams.map(sheetName).filter(Boolean).join(" & ")}</span>
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {d.done === d.teams.length
-                  ? `${d.label}'s allocation is ready — edit or download the PDF.`
-                  : `${d.label}'s allocation is not done yet.`}
-              </p>
-            </div>
-            <ChevronRight className="size-5 text-muted-foreground" />
-          </Link>
-        ))}
 
         <Link
           href="/staff/cash"
@@ -186,9 +152,9 @@ async function StaffHome() {
             <div className="flex items-start gap-3 rounded-2xl border border-dashed p-5">
               <Info className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
               <div>
-                <p className="font-medium">You are not allocated to a counting section today.</p>
+                <p className="font-medium">{weekOff ? "Week off today: no section to count." : "You are not in a counting section today."}</p>
                 <p className="text-sm text-muted-foreground">
-                  {isTL ? "Add yourself to a section in the duty allocation to count it." : "Ask your TL to add you to today's duty allocation."}
+                  {weekOff ? "Enjoy your day off." : "The admin sets everyone's section and shift on the Daily Roster. Ask the admin to put you in a section."}
                 </p>
               </div>
             </div>
@@ -196,7 +162,7 @@ async function StaffHome() {
             <ul className="grid gap-2">
               {counting.map((s) => {
                 const entryOf = (shift: CountShift) => entries.find((e) => e.sectionId === s.id && e.shift === shift);
-                const mates = [...(teams.get(s.id) ?? [])].filter((id) => id !== session.userId).map((id) => names.get(id)).filter(Boolean);
+                const mates = (people.get(s.id) ?? []).filter((id) => id !== session.userId).map(mate).filter(Boolean);
                 return (
                   <li key={s.id} className="overflow-hidden rounded-2xl border bg-card">
                     <div className="px-4 pt-4 pb-3">
@@ -235,20 +201,6 @@ async function StaffHome() {
             </ul>
           )}
         </section>
-
-        {duties.length > 0 && (
-          <section className="space-y-2">
-            <h2 className="text-sm font-medium text-muted-foreground">Your duties today</h2>
-            <ul className="divide-y rounded-2xl border bg-card">
-              {duties.map((d) => (
-                <li key={d} className="flex items-center gap-3 px-4 py-3 text-sm">
-                  <CalendarClock className="size-4 shrink-0 text-primary" />
-                  {d}
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
 
         <Link
           href="/staff/practice"
