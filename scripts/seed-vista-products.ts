@@ -3,12 +3,13 @@ import { neon } from "@neondatabase/serverless";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-http";
 import * as schema from "../src/db/schema";
-import { VISTA_PRODUCTS } from "../src/lib/vista-products";
+import { KITCHEN_ONLY_PRODUCTS, VISTA_PRODUCTS } from "../src/lib/vista-products";
 
 /**
- * Idempotent: adds any missing Vista product and assigns every one of them to every section,
- * after the section's existing products, in sheet order. Existing products, units and
- * assignments are left as they are.
+ * Idempotent: adds any missing Vista product and assigns them to the sections, after each
+ * section's existing products, in sheet order: the Kitchen-only products to the Kitchen alone,
+ * every other product to every section. Existing products, units and assignments are left as
+ * they are.
  */
 async function main() {
   const db = drizzle({ client: neon(requireEnv("DATABASE_URL")), schema });
@@ -40,7 +41,10 @@ async function main() {
       .where(eq(schema.sectionProducts.sectionId, section.id));
     const have = new Set(assigned.map((a) => a.productId));
     let order = assigned.reduce((max, a) => Math.max(max, a.order), 0);
-    const values = VISTA_PRODUCTS.map((name) => idOf.get(name.toLowerCase())!)
+    const forSection = VISTA_PRODUCTS.filter(
+      (name) => section.slug === "kitchen" || !KITCHEN_ONLY_PRODUCTS.includes(name),
+    );
+    const values = forSection.map((name) => idOf.get(name.toLowerCase())!)
       .filter((id) => !have.has(id))
       .map((productId) => ({
         sectionId: section.id,
@@ -53,7 +57,7 @@ async function main() {
         .values(values)
         .onConflictDoNothing();
     console.log(
-      `${section.slug}: ${values.length} added, ${VISTA_PRODUCTS.length - values.length} already there`,
+      `${section.slug}: ${values.length} added, ${forSection.length - values.length} already there`,
     );
   }
   console.log(`Vista products ready: ${VISTA_PRODUCTS.length}`);

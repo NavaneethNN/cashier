@@ -1,4 +1,5 @@
-import { vistaKey } from "./vista-products";
+import { VISTA_GROUPS, vistaKey } from "./vista-products";
+import { normalizeExpression, parseAdjustment, parseQuantity } from "./quantity";
 import { MILLI, type StockRow } from "./vista-sheet";
 
 /**
@@ -14,22 +15,124 @@ import { MILLI, type StockRow } from "./vista-sheet";
  */
 
 /**
- * The admin's changes, by adjustmentKey: vistaKey(product) for Physical Closing,
- * "receipt:" / "rejection:" + vistaKey(product) for the staff Receipt and Rejection
- * (null: left blank).
+ * The admin's changes, by adjustmentKey (see below). A number replaces the figure, null
+ * leaves it blank; the note (Remarks) is text.
  */
-export type Adjustments = Record<string, number | null>;
+export type Adjustments = Record<string, number | string | null>;
 
-/** The columns the admin can change: Physical Closing and the staff's Receipt and Rejection. */
-export const ADJUST_FIELDS = ["physical", "receipt", "rejection"] as const;
+/**
+ * The columns the admin can change, in the table's order. Total (Opening + Received)
+ * and Variance (Physical − Vista closing) are the sheet's formulas, so they are never
+ * typed: they follow the figures they are made of.
+ */
+export const ADJUST_FIELDS = [
+  "opening",
+  "transfers",
+  "adjustments",
+  "receipt",
+  "complimentary",
+  "wastage",
+  "rejection",
+  "sales",
+  "vistaClosing",
+  "physical",
+  "returnToStore",
+  "note",
+] as const;
 export type AdjustField = (typeof ADJUST_FIELDS)[number];
-export const isAdjustField = (v: unknown): v is AdjustField => ADJUST_FIELDS.includes(v as AdjustField);
+export const isAdjustField = (v: unknown): v is AdjustField =>
+  ADJUST_FIELDS.includes(v as AdjustField);
 
-/** Where a change to a product's figure is kept in Adjustments. */
+/** The quantity columns (every field but the note). */
+export type QuantityField = Exclude<AdjustField, "note">;
+
+/**
+ * Figures that may be below zero, as in Vista (an adjustment, a sales return, a stock
+ * that ran negative). Counts and entries cannot.
+ */
+export const NEGATIVE_FIELDS: readonly AdjustField[] = [
+  "opening",
+  "transfers",
+  "adjustments",
+  "sales",
+  "vistaClosing",
+];
+
+/** The longest note kept in Remarks. */
+export const NOTE_MAX = 200;
+
+/**
+ * Where a change to a product's figure is kept in Adjustments: vistaKey(product) for
+ * Physical Closing (as before), field + ":" + vistaKey(product) for the rest
+ * ("receipt:" and "rejection:" are the staff's Receipt and Rejection).
+ */
 export const adjustmentKey = (field: AdjustField, name: string): string =>
   field === "physical" ? vistaKey(name) : `${field}:${vistaKey(name)}`;
 
+/**
+ * A typed figure for a column: blank (null), a quantity (sums and differences such as
+ * 1+1 or 10-2.5 are worked out, exact to 3 decimals; below zero only where Vista allows
+ * it), or the note's text. Used on the device and again on the server.
+ */
+export function readFigure(field: AdjustField, raw: string): { ok: true; value: number | string | null } | { ok: false; error: string } {
+  if (field === "note") {
+    const note = raw.trim().replace(/\s+/g, " ");
+    if (note.length > NOTE_MAX) return { ok: false, error: `Keep the note under ${NOTE_MAX} characters` };
+    return { ok: true, value: note === "" ? null : note };
+  }
+  // A leading "=" (as typed in Excel: =1+1) is allowed.
+  const text = normalizeExpression(raw).replace(/^=/, "");
+  if (text === "") return { ok: true, value: null };
+  const parsed = NEGATIVE_FIELDS.includes(field) ? parseAdjustment(text) : parseQuantity(text);
+  return parsed.ok ? { ok: true, value: parsed.value } : parsed;
+}
+
+/** The field a stored key belongs to (a key without a known prefix is Physical Closing). */
+function fieldOfKey(key: string): AdjustField {
+  const i = key.indexOf(":");
+  const prefix = i < 0 ? "" : key.slice(0, i);
+  return i >= 0 && isAdjustField(prefix) && prefix !== "physical"
+    ? prefix
+    : "physical";
+}
+
+/**
+ * What a row is worked out from before the admin's changes: the Vista figures as
+ * uploaded and the staff's counts and entries. Sent with an open sheet, so the table
+ * recalculates a row on the device the moment a figure is changed, with the same
+ * arithmetic as the server.
+ */
+export type RowSource = {
+  slNo: number;
+  group: string;
+  name: string;
+  inReport: boolean;
+  /** Vista: Opening, the report's Receipt (B; in Received, not shown), Transfers, Adjustments, Sales, Wastage, Closing. */
+  opening: number | null;
+  receipt: number | null;
+  transfers: number | null;
+  adjustments: number | null;
+  sales: number | null;
+  wastage: number | null;
+  vistaClosing: number | null;
+  /** The staff's physical closing (sections added) and their Receipt and Rejection. */
+  physical: number | null;
+  staffReceipt: number | null;
+  staffRejection: number | null;
+  /** Every section of the sheet has submitted (a product nobody counted is then flagged). */
+  ready: boolean;
+  remark: string | null;
+  flags: string[];
+};
+
 export type ClosingRow = StockRow & {
+  /** Total (H) = Opening + Received; blank when the row has none of the sheet's figures. */
+  total: number | null;
+  /** Complimentary (F) and Return to store (M): blank unless the admin fills them. */
+  complimentary: number | null;
+  returnToStore: number | null;
+  /** The admin's note, written into Remarks (N) after the sheet's own remarks. */
+  note: string | null;
   /** The staff's physical closing (sections added), before any adjustment. */
   staff: number | null;
   /** The admin changed Physical Closing for this product. */
@@ -46,52 +149,291 @@ export type ClosingRow = StockRow & {
   /** The admin changed the staff Receipt / Rejection for this product. */
   receiptAdjusted: boolean;
   rejectionAdjusted: boolean;
+  /** Every column the admin changed on this row. */
+  changed: AdjustField[];
+  /** What the row is worked out from (an open location sheet); null on a locked or overall sheet. */
+  source: RowSource | null;
 };
 
-/** A row's figure in a column the admin can change: as shown, as the staff left it, and whether the admin changed it. */
-export function rowField(row: ClosingRow, field: AdjustField): { value: number | null; staff: number | null; adjusted: boolean } {
+type FieldValue = number | string | null;
+
+/** A row's figure in a column: as shown. */
+export function fieldValue(row: ClosingRow, field: AdjustField): FieldValue {
   switch (field) {
-    case "physical":
-      return { value: row.physical, staff: row.staff, adjusted: row.adjusted };
     case "receipt":
-      return { value: row.staffReceipt, staff: row.enteredReceipt, adjusted: row.receiptAdjusted };
+      return row.staffReceipt;
     case "rejection":
-      return { value: row.staffRejection, staff: row.enteredRejection, adjusted: row.rejectionAdjusted };
+      return row.staffRejection;
+    default:
+      return row[field];
   }
 }
 
-/** The admin changed any of the row's figures (Physical Closing, Receipt or Rejection). */
-export const changedByAdmin = (row: Pick<ClosingRow, "adjusted" | "receiptAdjusted" | "rejectionAdjusted">) =>
-  row.adjusted || row.receiptAdjusted || row.rejectionAdjusted;
+/** A row's figure before the admin's changes: the staff's or Vista's (null for the blank columns). */
+function originalValue(row: ClosingRow, field: AdjustField): FieldValue {
+  const s = row.source;
+  switch (field) {
+    case "physical":
+      return row.staff;
+    case "receipt":
+      return row.enteredReceipt;
+    case "rejection":
+      return row.enteredRejection;
+    case "complimentary":
+    case "returnToStore":
+    case "note":
+      return null;
+    default:
+      return s ? s[field] : fieldValue(row, field);
+  }
+}
+
+/** The admin changed this column of the row. */
+export function isChanged(
+  row: Pick<
+    ClosingRow,
+    "changed" | "adjusted" | "receiptAdjusted" | "rejectionAdjusted"
+  >,
+  field: AdjustField,
+): boolean {
+  if (row.changed.includes(field)) return true;
+  return field === "physical"
+    ? row.adjusted
+    : field === "receipt"
+      ? row.receiptAdjusted
+      : field === "rejection"
+        ? row.rejectionAdjusted
+        : false;
+}
+
+/** A row's figure in a column the admin can change: as shown, as it was before (the staff's or Vista's), and whether the admin changed it. */
+export function rowField(
+  row: ClosingRow,
+  field: AdjustField,
+): { value: FieldValue; original: FieldValue; adjusted: boolean } {
+  const adjusted = isChanged(row, field);
+  return {
+    value: fieldValue(row, field),
+    original: adjusted ? originalValue(row, field) : fieldValue(row, field),
+    adjusted,
+  };
+}
+
+/** The admin changed any of the row's figures. */
+export const changedByAdmin = (
+  row: Pick<
+    ClosingRow,
+    "changed" | "adjusted" | "receiptAdjusted" | "rejectionAdjusted"
+  >,
+) =>
+  row.changed.length > 0 ||
+  row.adjusted ||
+  row.receiptAdjusted ||
+  row.rejectionAdjusted;
 
 /** The staff's Receipt & Rejection totals, by vistaKey. */
-export type StaffFigures = Map<string, { receipt: number | null; rejection: number | null }>;
+export type StaffFigures = Map<
+  string,
+  { receipt: number | null; rejection: number | null }
+>;
 
 export type Tone = "short" | "even" | "excess" | "none";
 
 const toMilli = (n: number) => Math.round(n * MILLI);
 const fromMilli = (n: number) => n / MILLI;
+/** Exact in thousandths; -0 reads as 0. */
+const exact = (milli: number) => (milli === 0 ? 0 : fromMilli(milli));
 
 /** A stored adjustments object, keeping only well-formed entries. */
 export function readAdjustments(value: unknown): Adjustments {
   const out: Adjustments = {};
   if (!value || typeof value !== "object" || Array.isArray(value)) return out;
   for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
+    const field = fieldOfKey(key);
     if (v === null) out[key] = null;
-    else if (typeof v === "number" && Number.isFinite(v) && v >= 0) out[key] = fromMilli(toMilli(v));
+    else if (field === "note") {
+      if (typeof v === "string" && v.trim())
+        out[key] = v.trim().slice(0, NOTE_MAX);
+    } else if (
+      typeof v === "number" &&
+      Number.isFinite(v) &&
+      (v >= 0 || NEGATIVE_FIELDS.includes(field))
+    )
+      out[key] = exact(toMilli(v));
   }
   return out;
 }
 
-function variance(physical: number | null, row: Pick<StockRow, "inReport" | "vistaClosing">): number | null {
-  if (physical === null || !row.inReport || row.vistaClosing === null) return null;
-  return fromMilli(toMilli(physical) - toMilli(row.vistaClosing));
+/** Older uploads did not keep Received's split: Transfers then shows the whole Received. */
+const hasSplit = (r: Pick<StockRow, "receipt" | "transfers" | "adjustments">) =>
+  r.receipt !== null || r.transfers !== null || r.adjustments !== null;
+
+/** Nullable sum, exact in thousandths: blank only when every figure is blank. */
+const sum = (values: (number | null)[]): number | null =>
+  values.some((v) => v !== null)
+    ? exact(
+        values.reduce<number>((a, v) => a + (v === null ? 0 : toMilli(v)), 0),
+      )
+    : null;
+const m = (n: number | null) => (n === null ? 0 : toMilli(n));
+
+/** What a row is worked out from: the sheet's row (Vista and staff counts) and the staff's entries. */
+export function rowSource(
+  row: StockRow,
+  ready: boolean,
+  staff?: { receipt: number | null; rejection: number | null },
+): RowSource {
+  const split = hasSplit(row);
+  const older =
+    row.inReport && !split && row.received !== null && row.received !== 0;
+  return {
+    slNo: row.slNo,
+    group: row.group,
+    name: row.name,
+    inReport: row.inReport,
+    opening: row.opening,
+    // Without the split, all of Received shows as Transfers.
+    receipt: split ? row.receipt : null,
+    transfers: split ? row.transfers : row.received,
+    adjustments: split ? row.adjustments : null,
+    sales: row.sales,
+    wastage: row.wastage,
+    vistaClosing: row.vistaClosing,
+    physical: row.physical,
+    staffReceipt: staff?.receipt ?? null,
+    staffRejection: staff?.rejection ?? null,
+    ready,
+    remark: row.remark,
+    flags: [
+      ...row.flags,
+      ...(split && row.receipt !== null && row.receipt !== 0
+        ? [
+            `Vista Receipt ${fromMilli(toMilli(row.receipt))} is in Received and Total`,
+          ]
+        : []),
+      ...(older ? ["Older Vista upload: Transfers shows all of Received"] : []),
+    ],
+  };
+}
+
+/** The sheet's Total (H = Opening + Received): blank when none of Opening, Received, Complimentary, Wastage and Sales is filled. */
+export function totalOf(
+  r: Pick<
+    ClosingRow,
+    "opening" | "received" | "complimentary" | "wastage" | "sales"
+  >,
+): number | null {
+  if (
+    [r.opening, r.received, r.complimentary, r.wastage, r.sales].every(
+      (v) => v === null,
+    )
+  )
+    return null;
+  return exact(m(r.opening) + m(r.received));
+}
+
+const variance = (physical: number | null, closing: number | null) =>
+  physical === null || closing === null
+    ? null
+    : exact(toMilli(physical) - toMilli(closing));
+
+/**
+ * One row as the sheet shows it, with the admin's changes. Every column follows the
+ * figures it is made of, exact in thousandths:
+ *
+ *   Received      = Vista Receipt + Transfers + Adjustments
+ *   Total         = Opening + Received                      (the sheet's H)
+ *   Vista closing = Vista's closing, moved by every change to Opening, Received, Sales
+ *                   and Wastage (Vista: Closing = Opening + Received − Sales − Wastage),
+ *                   unless the admin typed the closing itself
+ *   Variance      = Physical closing − Vista closing        (the sheet's L)
+ *
+ * Complimentary and Return to store are kept as typed (they are in no formula, as on the sheet).
+ */
+export function computeRow(s: RowSource, adjustments: Adjustments): ClosingRow {
+  const changed: AdjustField[] = [];
+  const pick = (field: QuantityField, base: number | null): number | null => {
+    const key = adjustmentKey(field, s.name);
+    if (!Object.hasOwn(adjustments, key)) return base;
+    const v = adjustments[key];
+    if (v !== null && typeof v !== "number") return base;
+    changed.push(field);
+    return v;
+  };
+  const opening = pick("opening", s.opening);
+  const transfers = pick("transfers", s.transfers);
+  const adjustmentsQty = pick("adjustments", s.adjustments);
+  const staffReceipt = pick("receipt", s.staffReceipt);
+  const complimentary = pick("complimentary", null);
+  const wastage = pick("wastage", s.wastage);
+  const staffRejection = pick("rejection", s.staffRejection);
+  const sales = pick("sales", s.sales);
+  const typedClosing = pick("vistaClosing", s.vistaClosing);
+  const physical = pick("physical", s.physical);
+  const returnToStore = pick("returnToStore", null);
+  const noteKey = adjustmentKey("note", s.name);
+  const noteValue = adjustments[noteKey];
+  const note =
+    typeof noteValue === "string" && noteValue.trim() ? noteValue.trim() : null;
+  if (note !== null) changed.push("note");
+
+  const received = sum([s.receipt, transfers, adjustmentsQty]);
+  const baseReceived = sum([s.receipt, s.transfers, s.adjustments]);
+  const moved = (
+    ["opening", "transfers", "adjustments", "sales", "wastage"] as const
+  ).some((f) => changed.includes(f));
+  let vistaClosing = typedClosing;
+  if (!changed.includes("vistaClosing") && moved) {
+    vistaClosing = exact(
+      m(s.vistaClosing) +
+        (m(opening) - m(s.opening)) +
+        (m(received) - m(baseReceived)) -
+        (m(sales) - m(s.sales)) -
+        (m(wastage) - m(s.wastage)),
+    );
+  }
+
+  const row: ClosingRow = {
+    slNo: s.slNo,
+    group: s.group,
+    name: s.name,
+    inReport: s.inReport,
+    opening,
+    received,
+    receipt: s.receipt,
+    transfers,
+    adjustments: adjustmentsQty,
+    sales,
+    wastage,
+    vistaClosing,
+    physical,
+    variance: variance(physical, vistaClosing),
+    remark: s.remark,
+    notCounted: s.ready && physical === null && (vistaClosing ?? 0) !== 0,
+    flags: s.flags,
+    total: null,
+    complimentary,
+    returnToStore,
+    note,
+    staff: s.physical,
+    adjusted: changed.includes("physical"),
+    staffReceipt,
+    staffRejection,
+    enteredReceipt: s.staffReceipt,
+    enteredRejection: s.staffRejection,
+    receiptAdjusted: changed.includes("receipt"),
+    rejectionAdjusted: changed.includes("rejection"),
+    changed,
+    source: s,
+  };
+  row.total = totalOf(row);
+  return row;
 }
 
 /**
- * The sheet's rows with the admin's adjustments applied: Physical Closing replaced and
- * Variance recalculated; the staff Receipt and Rejection replaced. `ready`: every section of the sheet has submitted (a product
- * nobody counted while Vista has stock is then flagged as not counted).
+ * The sheet's rows with the admin's adjustments applied (see computeRow). `ready`: every
+ * section of the sheet has submitted (a product nobody counted while Vista has stock is
+ * then flagged as not counted).
  */
 export function applyAdjustments(
   rows: StockRow[],
@@ -99,32 +441,12 @@ export function applyAdjustments(
   ready: boolean,
   staff: StaffFigures = new Map(),
 ): ClosingRow[] {
-  return rows.map((row) => {
-    const key = vistaKey(row.name);
-    const mine = staff.get(key);
-    const adjusted = Object.hasOwn(adjustments, key);
-    const physical = adjusted ? adjustments[key] : row.physical;
-    const receiptKey = adjustmentKey("receipt", row.name);
-    const rejectionKey = adjustmentKey("rejection", row.name);
-    const receiptAdjusted = Object.hasOwn(adjustments, receiptKey);
-    const rejectionAdjusted = Object.hasOwn(adjustments, rejectionKey);
-    const enteredReceipt = mine?.receipt ?? null;
-    const enteredRejection = mine?.rejection ?? null;
-    return {
-      ...row,
-      staff: row.physical,
-      adjusted,
-      staffReceipt: receiptAdjusted ? adjustments[receiptKey] : enteredReceipt,
-      staffRejection: rejectionAdjusted ? adjustments[rejectionKey] : enteredRejection,
-      enteredReceipt,
-      enteredRejection,
-      receiptAdjusted,
-      rejectionAdjusted,
-      physical,
-      variance: variance(physical, row),
-      notCounted: ready && physical === null && (row.vistaClosing ?? 0) !== 0,
-    };
-  });
+  return rows.map((row) =>
+    computeRow(
+      rowSource(row, ready, staff.get(vistaKey(row.name))),
+      adjustments,
+    ),
+  );
 }
 
 /**
@@ -135,43 +457,67 @@ export function shownStaffFigures(rows: ClosingRow[]): StaffFigures {
   return new Map(
     rows
       .filter((r) => r.staffReceipt !== null || r.staffRejection !== null)
-      .map((r) => [vistaKey(r.name), { receipt: r.staffReceipt, rejection: r.staffRejection }]),
+      .map((r) => [
+        vistaKey(r.name),
+        { receipt: r.staffReceipt, rejection: r.staffRejection },
+      ]),
   );
 }
 
-const sum = (values: (number | null)[]): number | null =>
-  values.some((v) => v !== null) ? fromMilli(values.reduce<number>((a, v) => a + (v === null ? 0 : toMilli(v)), 0)) : null;
-
 /**
- * The overall sheet: the locations' rows added product by product. Physical Closing
- * is the sum of the locations' (adjusted) physical closing; the Vista figures are added
- * only when every location has its report (`withVista`), else left blank.
+ * The overall sheet: the locations' rows (as shown, the admin's changes included) added
+ * product by product. The Vista figures are added only when every location has its
+ * report (`withVista`), else left blank; Total and Variance are worked out from the sums.
  */
-export function combineLocations(locations: ClosingRow[][], opts: { withVista: boolean; ready: boolean }): ClosingRow[] {
+export function combineLocations(
+  locations: ClosingRow[][],
+  opts: { withVista: boolean; ready: boolean },
+): ClosingRow[] {
   const [first] = locations;
   if (!first) return [];
   return first.map((row, i) => {
     const all = locations.map((rows) => rows[i]);
-    if (all.some((r) => !r || vistaKey(r.name) !== vistaKey(row.name))) throw new Error(`Row ${i + 1} does not match across locations`);
+    if (all.some((r) => !r || vistaKey(r.name) !== vistaKey(row.name)))
+      throw new Error(`Row ${i + 1} does not match across locations`);
     const inReport = opts.withVista && all.some((r) => r.inReport);
-    const field = (f: "opening" | "received" | "receipt" | "transfers" | "adjustments" | "sales" | "wastage" | "vistaClosing") =>
-      inReport ? sum(all.map((r) => (r.inReport ? r[f] : null))) : null;
+    const vistaField = (
+      f:
+        | "opening"
+        | "received"
+        | "receipt"
+        | "transfers"
+        | "adjustments"
+        | "sales"
+        | "wastage"
+        | "vistaClosing",
+    ) => (opts.withVista ? sum(all.map((r) => r[f])) : null);
     const physical = sum(all.map((r) => r.physical));
-    const vistaClosing = field("vistaClosing");
+    const vistaClosing = vistaField("vistaClosing");
+    const changed = ADJUST_FIELDS.filter((f) =>
+      all.some((r) => isChanged(r, f)),
+    );
     const out: ClosingRow = {
       slNo: row.slNo,
       group: row.group,
       name: row.name,
       inReport,
-      opening: field("opening"),
-      received: field("received"),
-      receipt: field("receipt"),
-      transfers: field("transfers"),
-      adjustments: field("adjustments"),
-      sales: field("sales"),
-      wastage: field("wastage"),
+      opening: vistaField("opening"),
+      received: vistaField("received"),
+      receipt: vistaField("receipt"),
+      transfers: vistaField("transfers"),
+      adjustments: vistaField("adjustments"),
+      sales: vistaField("sales"),
+      wastage: vistaField("wastage"),
       vistaClosing,
       physical,
+      variance: variance(physical, vistaClosing),
+      remark: opts.withVista && !inReport ? "Not in Vista report" : null,
+      notCounted: opts.ready && physical === null && (vistaClosing ?? 0) !== 0,
+      flags: inReport ? [...new Set(all.flatMap((r) => r.flags))] : [],
+      total: null,
+      complimentary: sum(all.map((r) => r.complimentary)),
+      returnToStore: sum(all.map((r) => r.returnToStore)),
+      note: null,
       staff: sum(all.map((r) => r.staff)),
       adjusted: all.some((r) => r.adjusted),
       staffReceipt: sum(all.map((r) => r.staffReceipt)),
@@ -180,13 +526,10 @@ export function combineLocations(locations: ClosingRow[][], opts: { withVista: b
       enteredRejection: sum(all.map((r) => r.enteredRejection)),
       receiptAdjusted: all.some((r) => r.receiptAdjusted),
       rejectionAdjusted: all.some((r) => r.rejectionAdjusted),
-      variance: null,
-      remark: opts.withVista && !inReport ? "Not in Vista report" : null,
-      notCounted: false,
-      flags: inReport ? all.flatMap((r) => r.flags) : [],
+      changed,
+      source: null,
     };
-    out.variance = variance(physical, out);
-    out.notCounted = opts.ready && physical === null && (vistaClosing ?? 0) !== 0;
+    out.total = totalOf(out);
     return out;
   });
 }
@@ -212,7 +555,16 @@ export type ClosingSummary = {
 };
 
 export function summarize(rows: ClosingRow[]): ClosingSummary {
-  const s: ClosingSummary = { short: 0, even: 0, excess: 0, open: 0, adjusted: 0, notCounted: 0, shortQty: 0, excessQty: 0 };
+  const s: ClosingSummary = {
+    short: 0,
+    even: 0,
+    excess: 0,
+    open: 0,
+    adjusted: 0,
+    notCounted: 0,
+    shortQty: 0,
+    excessQty: 0,
+  };
   let shortMilli = 0;
   let excessMilli = 0;
   for (const row of rows) {
@@ -239,51 +591,166 @@ export type ClosingSnapshot = {
   fromLobby?: string[];
 };
 
-const isNum = (v: unknown) => v === null || (typeof v === "number" && Number.isFinite(v));
+const isNum = (v: unknown) =>
+  v === null || (typeof v === "number" && Number.isFinite(v));
 /** A figure added after a snapshot may have been kept: missing or malformed reads as blank. */
-const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const num = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) ? v : null;
 
 /** A stored snapshot, or null when it is missing or malformed. */
-export function readSnapshot(value: unknown, products: number | readonly string[]): ClosingSnapshot | null {
+/** A product added to the sheet after a snapshot was taken: blank on that locked sheet. */
+function blankSnapshotRow(name: string): ClosingRow {
+  const group = VISTA_GROUPS.find((g) => g.products.some((p) => vistaKey(p) === vistaKey(name)))?.title ?? "";
+  const slNo = VISTA_GROUPS.flatMap((g) => g.products).findIndex((p) => vistaKey(p) === vistaKey(name)) + 1;
+  return {
+    ...computeRow(
+      {
+        slNo,
+        group,
+        name,
+        inReport: false,
+        opening: null,
+        receipt: null,
+        transfers: null,
+        adjustments: null,
+        sales: null,
+        wastage: null,
+        vistaClosing: null,
+        physical: null,
+        staffReceipt: null,
+        staffRejection: null,
+        ready: false,
+        remark: null,
+        flags: [],
+      },
+      {},
+    ),
+    source: null,
+  };
+}
+
+/** The row holds something worth showing: a Vista figure, a count, a staff entry or a change. */
+const hasFigures = (r: ClosingRow) =>
+  r.inReport ||
+  r.physical !== null ||
+  r.staffReceipt !== null ||
+  r.staffRejection !== null ||
+  r.complimentary !== null ||
+  r.returnToStore !== null ||
+  r.note !== null ||
+  changedByAdmin(r);
+
+/**
+ * A sheet's rows as that sheet lists them (vista-products SHEET_GROUPS): its products
+ * under its groups, numbered 1, 2, 3… Any other product that holds a figure on this
+ * sheet (a Vista figure, a count, a staff entry or a change) is added at the end of its
+ * group, so nothing on the sheet is ever hidden.
+ */
+export function sheetRows(groups: { title: string; products: string[] }[], rows: ClosingRow[]): ClosingRow[] {
+  const byKey = new Map(rows.map((r) => [vistaKey(r.name), r]));
+  const listed = new Set<string>();
+  const out = groups.map((g) => ({
+    title: g.title,
+    rows: g.products.flatMap((name) => {
+      const key = vistaKey(name);
+      const row = byKey.get(key);
+      if (!row || listed.has(key)) return [];
+      listed.add(key);
+      return [row];
+    }),
+  }));
+  for (const row of rows) {
+    if (listed.has(vistaKey(row.name)) || !hasFigures(row)) continue;
+    let group = out.find((g) => g.title === row.group);
+    if (!group) out.push((group = { title: row.group, rows: [] }));
+    group.rows.push(row);
+  }
+  let slNo = 0;
+  return out.flatMap((g) => g.rows.map((r) => ({ ...r, group: g.title, slNo: ++slNo })));
+}
+
+export function readSnapshot(
+  value: unknown,
+  products: number | readonly string[],
+): ClosingSnapshot | null {
   if (!value || typeof value !== "object") return null;
   const v = value as Partial<ClosingSnapshot>;
-  const productCount = typeof products === "number" ? products : products.length;
-  if (!Array.isArray(v.rows) || v.rows.length !== productCount) return null;
+  if (!Array.isArray(v.rows)) return null;
+  // Given the product list, a snapshot may lack products added to the sheet later (they read as blank).
+  if (typeof products === "number" ? v.rows.length !== products : v.rows.length > products.length) return null;
   const ok = v.rows.every(
     (r) =>
       r &&
       typeof r.name === "string" &&
       typeof r.slNo === "number" &&
-      (["opening", "received", "sales", "wastage", "vistaClosing", "physical", "staff", "variance"] as const).every((f) => isNum(r[f])),
+      (
+        [
+          "opening",
+          "received",
+          "sales",
+          "wastage",
+          "vistaClosing",
+          "physical",
+          "staff",
+          "variance",
+        ] as const
+      ).every((f) => isNum(r[f])),
   );
   if (!ok) return null;
-  const strings = (a: unknown) => (Array.isArray(a) ? a.filter((s): s is string => typeof s === "string") : []);
+  const strings = (a: unknown) =>
+    Array.isArray(a) ? a.filter((s): s is string => typeof s === "string") : [];
   // Given the product list, the rows are put in its order (by product), so a snapshot taken before the
   // list was reordered still lines up with the other sheets; one that names other products cannot be read.
   let rows = v.rows;
   if (typeof products !== "number") {
     const byKey = new Map(rows.map((r) => [vistaKey(r.name), r]));
-    const ordered = products.map((name) => byKey.get(vistaKey(name)));
-    if (byKey.size !== rows.length || ordered.some((r) => !r)) return null;
-    rows = ordered as typeof rows;
+    const known = new Set(products.map(vistaKey));
+    if (byKey.size !== rows.length || rows.some((r) => !known.has(vistaKey(r.name)))) return null;
+    rows = products.map((name) => byKey.get(vistaKey(name)) ?? blankSnapshotRow(name)) as typeof rows;
   }
   return {
-    rows: rows.map((r) => ({
-      ...r,
-      receipt: num(r.receipt),
-      transfers: num(r.transfers),
-      adjustments: num(r.adjustments),
-      staffReceipt: num(r.staffReceipt),
-      staffRejection: num(r.staffRejection),
-      // Snapshots from before Receipt and Rejection could be changed show them as entered.
-      enteredReceipt: num(r.enteredReceipt === undefined ? r.staffReceipt : r.enteredReceipt),
-      enteredRejection: num(r.enteredRejection === undefined ? r.staffRejection : r.enteredRejection),
-      receiptAdjusted: r.receiptAdjusted === true,
-      rejectionAdjusted: r.rejectionAdjusted === true,
-      flags: strings(r.flags),
-      adjusted: r.adjusted === true,
-      inReport: r.inReport === true,
-    })),
+    rows: rows.map((r) => {
+      const out: ClosingRow = {
+        ...r,
+        receipt: num(r.receipt),
+        transfers: num(r.transfers),
+        adjustments: num(r.adjustments),
+        staffReceipt: num(r.staffReceipt),
+        staffRejection: num(r.staffRejection),
+        // Snapshots from before Receipt and Rejection could be changed show them as entered.
+        enteredReceipt: num(
+          r.enteredReceipt === undefined ? r.staffReceipt : r.enteredReceipt,
+        ),
+        enteredRejection: num(
+          r.enteredRejection === undefined
+            ? r.staffRejection
+            : r.enteredRejection,
+        ),
+        receiptAdjusted: r.receiptAdjusted === true,
+        rejectionAdjusted: r.rejectionAdjusted === true,
+        flags: strings(r.flags),
+        adjusted: r.adjusted === true,
+        inReport: r.inReport === true,
+        // Snapshots from before every column could be changed: the blank columns stay blank.
+        complimentary: num(r.complimentary),
+        returnToStore: num(r.returnToStore),
+        note:
+          typeof r.note === "string" && r.note.trim()
+            ? r.note.trim().slice(0, NOTE_MAX)
+            : null,
+        changed: Array.isArray(r.changed)
+          ? ADJUST_FIELDS.filter((f) => (r.changed as unknown[]).includes(f))
+          : [],
+        total: null,
+        // A locked sheet is shown as it was locked, never worked out again.
+        source: null,
+      };
+      out.total =
+        typeof r.total === "number" && Number.isFinite(r.total)
+          ? r.total
+          : totalOf(out);
+      return out;
+    }),
     staffNames: strings(v.staffNames),
     counted: strings(v.counted),
     fromLobby: strings(v.fromLobby),

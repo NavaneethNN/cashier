@@ -163,7 +163,7 @@ test("adjustmentKey keeps Physical closing on the product key and prefixes Recei
   assert.equal(adjustmentKey("receipt", "VEG PUFF"), "receipt:veg puff");
   assert.equal(adjustmentKey("rejection", "VEG PUFF"), "rejection:veg puff");
   assert.ok(isAdjustField("receipt"));
-  assert.ok(!isAdjustField("sales"));
+  assert.ok(isAdjustField("sales"));
   assert.deepEqual(readAdjustments({ "receipt:veg puff": 3, "rejection:veg puff": null }), {
     "receipt:veg puff": 3,
     "rejection:veg puff": null,
@@ -173,21 +173,21 @@ test("adjustmentKey keeps Physical closing on the product key and prefixes Recei
 test("the admin's Receipt and Rejection replace the staff's, which stay for reference", () => {
   const staff = new Map([["veg puff", { receipt: 2, rejection: 1 }]]);
   const [r] = applyAdjustments([row("VEG PUFF", 10, 8)], { "receipt:veg puff": 2.5, "rejection:veg puff": null }, true, staff);
-  assert.deepEqual(rowField(r, "receipt"), { value: 2.5, staff: 2, adjusted: true });
-  assert.deepEqual(rowField(r, "rejection"), { value: null, staff: 1, adjusted: true });
-  assert.deepEqual(rowField(r, "physical"), { value: 8, staff: 8, adjusted: false });
+  assert.deepEqual(rowField(r, "receipt"), { value: 2.5, original: 2, adjusted: true });
+  assert.deepEqual(rowField(r, "rejection"), { value: null, original: 1, adjusted: true });
+  assert.deepEqual(rowField(r, "physical"), { value: 8, original: 8, adjusted: false });
   // Physical closing and the variance are not touched.
   assert.equal(r.variance, -2);
   assert.ok(changedByAdmin(r));
 
   const [plain] = applyAdjustments([row("VEG PUFF", 10, 8)], {}, true, staff);
-  assert.deepEqual(rowField(plain, "receipt"), { value: 2, staff: 2, adjusted: false });
+  assert.deepEqual(rowField(plain, "receipt"), { value: 2, original: 2, adjusted: false });
   assert.ok(!changedByAdmin(plain));
 });
 
 test("a Receipt entered by the admin where staff entered none", () => {
   const [r] = applyAdjustments([row("VEG PUFF", 10, 8)], { "receipt:veg puff": 2 }, true);
-  assert.deepEqual(rowField(r, "receipt"), { value: 2, staff: null, adjusted: true });
+  assert.deepEqual(rowField(r, "receipt"), { value: 2, original: null, adjusted: true });
   assert.equal(r.staffRejection, null);
   assert.equal(r.rejectionAdjusted, false);
 });
@@ -233,15 +233,15 @@ test("readSnapshot keeps changed Receipt / Rejection; older snapshots read them 
   const rows = applyAdjustments([row("VEG PUFF", 10, 8)], { "receipt:veg puff": 5 }, true, staff);
   const snap = readSnapshot(JSON.parse(JSON.stringify({ rows, staffNames: [], counted: [] })), 1);
   assert.ok(snap);
-  assert.deepEqual(rowField(snap.rows[0], "receipt"), { value: 5, staff: 2, adjusted: true });
-  assert.deepEqual(rowField(snap.rows[0], "rejection"), { value: 1, staff: 1, adjusted: false });
+  assert.deepEqual(rowField(snap.rows[0], "receipt"), { value: 5, original: 2, adjusted: true });
+  assert.deepEqual(rowField(snap.rows[0], "rejection"), { value: 1, original: 1, adjusted: false });
 
   const older: Record<string, unknown> = { ...applyAdjustments([row("VEG PUFF", 10, 8)], {}, true, staff)[0] };
   for (const k of ["enteredReceipt", "enteredRejection", "receiptAdjusted", "rejectionAdjusted"]) delete older[k];
   const old = readSnapshot({ rows: [older], staffNames: [], counted: [] }, 1);
   assert.ok(old);
-  assert.deepEqual(rowField(old.rows[0], "receipt"), { value: 2, staff: 2, adjusted: false });
-  assert.deepEqual(rowField(old.rows[0], "rejection"), { value: 1, staff: 1, adjusted: false });
+  assert.deepEqual(rowField(old.rows[0], "receipt"), { value: 2, original: 2, adjusted: false });
+  assert.deepEqual(rowField(old.rows[0], "rejection"), { value: 1, original: 1, adjusted: false });
 });
 
 test("readSnapshot with the product list puts rows in its order and rejects other products", () => {

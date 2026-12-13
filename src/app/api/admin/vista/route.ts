@@ -1,9 +1,11 @@
 import type { NextRequest } from "next/server";
 import { getSession } from "@/lib/auth/dal";
+import { sheetRows } from "@/lib/closing-sheet";
 import { getClosingPeriod } from "@/lib/data/closing";
 import { isIsoDate } from "@/lib/dates";
 import { buildStockSheet, stockSheetFileName } from "@/lib/stock-sheet";
 import { isVistaPeriod } from "@/lib/vista-period";
+import { SHEET_GROUPS } from "@/lib/vista-products";
 import { isUploadSheet } from "@/lib/vista-sheet";
 
 /**
@@ -36,7 +38,8 @@ export async function GET(request: NextRequest) {
   const data = await getClosingPeriod(date, period);
   const info = data.period;
   const loc = which ? data.locations.find((l) => l.key === which)! : null;
-  const rows = loc ? loc.rows : data.overall.rows;
+  // The sheet's own products in its order (the Kitchen's as on the Kitchen sheet); Overall: every product.
+  const rows = loc ? sheetRows(SHEET_GROUPS[loc.key], loc.rows) : sheetRows(SHEET_GROUPS.overall, data.overall.rows);
   const hasVista = loc ? loc.vistaIn : data.overall.withVista;
   const counted = loc ? loc.counted : data.locations.flatMap((l) => l.counted);
   const title = loc ? `${info.title}: ${loc.title}` : `${info.title}: overall`;

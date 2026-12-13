@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import ExcelJS from "exceljs";
 import JSZip from "jszip";
-import { VISTA_GROUPS, VISTA_PRODUCTS } from "../src/lib/vista-products";
+import { KITCHEN_ONLY_PRODUCTS, SHEET_GROUPS, VISTA_GROUPS, VISTA_PRODUCTS } from "../src/lib/vista-products";
 import {
   fillVistaSheet,
   sheetLocation,
@@ -45,20 +45,74 @@ const fill = (key: VistaSheetKey, entries: VistaEntry[]) =>
 const closingOf = (sheet: ReturnType<typeof fill>, name: string) =>
   sheet.rows.find((r) => r.name === name)!.physicalClosing;
 
-test("sheet has the 43 products in Sl. No order", () => {
-  assert.equal(VISTA_PRODUCTS.length, 43);
+/** The rows a sheet's download lists, in that sheet's order, as the app passes them (sheetRows). */
+const layout = <T extends { name: string; group: string; slNo: number }>(key: keyof typeof SHEET_GROUPS, rows: T[]) => {
+  let slNo = 0;
+  return SHEET_GROUPS[key].flatMap((g) =>
+    g.products.map((name) => ({ ...rows.find((r) => r.name === name)!, group: g.title, slNo: ++slNo })),
+  );
+};
+const LOBBY = SHEET_GROUPS["lobby-lounge"].flatMap((g) => g.products);
+
+test("sheet has the 48 products in Sl. No order, 5 of them Kitchen only", () => {
+  assert.equal(VISTA_PRODUCTS.length, 48);
   assert.deepEqual(
     VISTA_GROUPS.map((g) => g.products.length),
-    [6, 13, 19, 5],
+    [6, 13, 24, 5],
   );
-  assert.equal(new Set(VISTA_PRODUCTS.map((n) => n.toLowerCase())).size, 43);
+  assert.equal(new Set(VISTA_PRODUCTS.map((n) => n.toLowerCase())).size, 48);
+  for (const name of KITCHEN_ONLY_PRODUCTS) assert.ok(VISTA_PRODUCTS.includes(name), name);
   const sheet = fill("kitchen", [entry("s-kitchen", [])]);
   assert.deepEqual(
     sheet.rows.map((r) => r.slNo),
-    Array.from({ length: 43 }, (_, i) => i + 1),
+    Array.from({ length: 48 }, (_, i) => i + 1),
   );
   assert.equal(sheet.rows[0].name, "VEG PUFF");
-  assert.equal(sheet.rows[42].name, "MEDIUM COVER");
+  assert.equal(sheet.rows[47].name, "MEDIUM COVER");
+});
+
+test("each sheet's layout: Gold and Lobby keep the 43, Kitchen follows its own paper sheet", () => {
+  const names = (key: keyof typeof SHEET_GROUPS) => SHEET_GROUPS[key].flatMap((g) => g.products);
+  for (const key of ["gold", "lobby-lounge"] as const) {
+    assert.equal(names(key).length, 43);
+    for (const name of KITCHEN_ONLY_PRODUCTS) assert.ok(!names(key).includes(name), `${key}: ${name}`);
+  }
+  assert.deepEqual(names("overall"), VISTA_PRODUCTS);
+  assert.deepEqual(
+    SHEET_GROUPS.kitchen.map((g) => [g.title, g.products]),
+    [
+      [
+        "Packing Items",
+        [
+          "MILKSHAKE CUP",
+          "PRINTED FRIES PLATE",
+          "MOCKTAIL CUP",
+          "PIZZA BOX",
+          "PRINTED BURGER & S/W BOX",
+          "PARATHA",
+          "3 CP PLATE",
+          "CHATPLATE",
+          "PIZZA BASE",
+          "SANDWICH SLICE BREAD",
+          "NEW BUN SPL",
+          "NACHOSPACK",
+        ],
+      ],
+      [
+        "HD",
+        [
+          "SWIGGY CONTAINER 500 ML",
+          "SWIGGY 750 ML CONTAINER",
+          "SWIGGY 100 ML CONTAINER",
+          "SWIGGY 350 ML PET BOTTEL",
+          "MEDIUM COVER",
+        ],
+      ],
+    ],
+  );
+  // Every layout name is a sheet product.
+  for (const key of Object.keys(SHEET_GROUPS) as (keyof typeof SHEET_GROUPS)[])
+    for (const name of names(key)) assert.ok(VISTA_PRODUCTS.includes(name), `${key}: ${name}`);
 });
 
 test("single section: physical closing is the staff closing count", () => {
@@ -75,7 +129,7 @@ test("single section: physical closing is the staff closing count", () => {
   assert.equal(closingOf(sheet, "SAMOSA"), 0, "zero is a count, not blank");
   assert.equal(closingOf(sheet, "MONSTER"), 7.25);
   assert.equal(closingOf(sheet, "EGG PUFF"), null, "not counted stays blank");
-  assert.equal(sheet.notCounted.length, 40);
+  assert.equal(sheet.notCounted.length, 17, "only the Kitchen sheet's own 17 products, none counted here");
   assert.deepEqual(sheet.staffNames, ["s-kitchen-staff"]);
 });
 
@@ -236,14 +290,14 @@ test("stock sheet: expected format, values, formulas and their results", async (
     entry("s-lobby", [["COFFEE CUP 250 ML", 50.1], ["BROWINE", 46]]),
     entry("s-lounge", [["COFFEE CUP 250 ML", 40.2], ["SAMOSA", 3]]),
   ]);
-  const rows = stockRows(
-    sheet,
-    figures({
+  const rows = layout(
+    "lobby-lounge",
+    stockRows(sheet, figures({
       "COFFEE CUP 250 ML": { opening: 37, received: 80, sales: 24, vistaClosing: 93 },
       BROWINE: { opening: 56, received: -10, sales: 0, vistaClosing: 46 },
       "SARAKKU MIX": { opening: 25.84, received: 12, sales: 4.46, vistaClosing: 33.38 },
       "ICE CUP": { opening: 44, sales: 2, wastage: 1, vistaClosing: 41 },
-    }),
+    })),
   );
   const buffer = await buildStockSheet({
     sheetName: "Lobby",
@@ -267,7 +321,7 @@ test("stock sheet: expected format, values, formulas and their results", async (
     ["A3", "C3", "D3", "E3", "F3", "G3", "H3", "I3", "J3", "K3", "L3", "M3", "N3"].map((r) => ws.getCell(r).value),
     ["Sl. No", "Item Description", "Opening Stock", "Received", "Complimentary", "Wastage", "Total", "Sales", "Vista Closing", "Physical Closing", "Variance", "Return to Store", "Remarks"],
   );
-  VISTA_PRODUCTS.forEach((name, i) => {
+  LOBBY.forEach((name, i) => {
     assert.equal(ws.getCell(`B${FIRST_ROW + i}`).value, i + 1);
     assert.equal(ws.getCell(`C${FIRST_ROW + i}`).value, name);
   });
@@ -275,7 +329,7 @@ test("stock sheet: expected format, values, formulas and their results", async (
   assert.equal(ws.getCell("A42").value, "HD");
 
   const { map, workbook } = await cells(buffer);
-  const r = (name: string) => FIRST_ROW + VISTA_PRODUCTS.indexOf(name);
+  const r = (name: string) => FIRST_ROW + LOBBY.indexOf(name);
   const v = (ref: string) => /<v>([^<]*)<\/v>/.exec(map.get(ref) ?? "")?.[1];
   const coffee = r("COFFEE CUP 250 ML");
   assert.equal(v(`D${coffee}`), "37");
@@ -314,17 +368,18 @@ test("stock sheet: expected format, values, formulas and their results", async (
   assert.match(map.get(`H${samosa}`)!, /t="str"/, "Total blank without figures");
 
   // Every product row keeps both formulas.
-  for (let i = 0; i < VISTA_PRODUCTS.length; i++) {
+  for (let i = 0; i < LOBBY.length; i++) {
     assert.match(map.get(`H${FIRST_ROW + i}`)!, /<f>/);
     assert.match(map.get(`L${FIRST_ROW + i}`)!, /<f>/);
   }
+  assert.equal(map.get(`C${FIRST_ROW + LOBBY.length}`), undefined, "no row after the last product");
   assert.match(workbook, /fullCalcOnLoad="1"/);
   assert.match(workbook, /'Lobby'!\$1:\$3/);
 });
 
 test("stock sheet: renames the tab and its print titles", async () => {
   const sheet = fill("gold", [entry("s-gold", [])]);
-  const buffer = await buildStockSheet({ sheetName: "Gold", location: "GOLD", date: "2026-12-09", staffNames: [], rows: stockRows(sheet, null) });
+  const buffer = await buildStockSheet({ sheetName: "Gold", location: "GOLD", date: "2026-12-09", staffNames: [], rows: layout("gold", stockRows(sheet, null)) });
   const { workbook, map } = await cells(buffer);
   assert.match(workbook, /name="Gold"/);
   assert.match(workbook, /'Gold'!\$1:\$3/);
@@ -333,14 +388,45 @@ test("stock sheet: renames the tab and its print titles", async () => {
   assert.match(map.get("K1")!, /^<c r="K1"[^>]*\/>$/, "no names: blank");
 });
 
-test("stock sheet refuses rows out of order", async () => {
-  const sheet = fill("gold", [entry("s-gold", [])]);
-  const rows = stockRows(sheet, null);
-  [rows[0], rows[1]] = [rows[1], rows[0]];
-  await assert.rejects(
-    buildStockSheet({ sheetName: "Gold", location: "GOLD", date: "2026-12-09", staffNames: [], rows }),
-    /expected VEG PUFF/,
+test("stock sheet: the Kitchen download follows the Kitchen paper sheet, with its own groups and formulas", async () => {
+  const sheet = fill("kitchen", [entry("s-kitchen", [["PARATHA", 137], ["MILKSHAKE CUP", 270], ["MEDIUM COVER", 20]])]);
+  const rows = layout(
+    "kitchen",
+    stockRows(sheet, figures({
+      PARATHA: { opening: 79, received: 65, sales: 7, vistaClosing: 137 },
+      "MILKSHAKE CUP": { opening: 280, received: 0, sales: 9, vistaClosing: 271 },
+      "MEDIUM COVER": { opening: 20, sales: 0, vistaClosing: 20 },
+    })),
   );
+  assert.equal(rows.length, 17);
+  const buffer = await buildStockSheet({ sheetName: "Kitchen", location: "KITCHEN", date: "2026-12-13", staffNames: [], rows });
+  const { map, xml } = await cells(buffer);
+  const v = (ref: string) => /<v>([^<]*)<\/v>/.exec(map.get(ref) ?? "")?.[1];
+  const kitchen = SHEET_GROUPS.kitchen.flatMap((g) => g.products);
+  kitchen.forEach((name, i) => {
+    assert.match(map.get(`C${FIRST_ROW + i}`)!, new RegExp(name.replace(/[&]/g, "&amp;").replace(/[/]/g, "\\/")));
+    assert.equal(v(`B${FIRST_ROW + i}`), String(i + 1));
+    assert.match(map.get(`H${FIRST_ROW + i}`)!, new RegExp(`<f>IF\\(COUNTA\\(D${FIRST_ROW + i}:G${FIRST_ROW + i},I${FIRST_ROW + i}\\)=0`));
+    assert.match(map.get(`L${FIRST_ROW + i}`)!, new RegExp(`<f>IF\\(K${FIRST_ROW + i}="",""`));
+  });
+  assert.equal(map.get(`C${FIRST_ROW + 17}`), undefined, "nothing after the 17 Kitchen rows");
+  assert.match(map.get("A4")!, /Packing Items/);
+  assert.match(map.get("A16")!, /HD/);
+  assert.match(xml, /<mergeCell ref="A4:A15"\/>/);
+  assert.match(xml, /<mergeCell ref="A16:A20"\/>/);
+  assert.match(xml, /<dimension ref="A1:N20"\/>/);
+  assert.doesNotMatch(xml, /<rowBreaks/);
+
+  const paratha = FIRST_ROW + kitchen.indexOf("PARATHA");
+  assert.equal(v(`D${paratha}`), "79");
+  assert.equal(v(`E${paratha}`), "65");
+  assert.equal(v(`H${paratha}`), "144", "79 + 65");
+  assert.equal(v(`I${paratha}`), "7");
+  assert.equal(v(`J${paratha}`), "137");
+  assert.equal(v(`K${paratha}`), "137");
+  assert.equal(v(`L${paratha}`), "0");
+  const milkshake = FIRST_ROW + kitchen.indexOf("MILKSHAKE CUP");
+  assert.equal(v(`L${milkshake}`), "-1");
 });
 
 test("file name", () => {

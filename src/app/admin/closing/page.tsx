@@ -8,10 +8,12 @@ import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireAdmin } from "@/lib/auth/dal";
+import { sheetRows } from "@/lib/closing-sheet";
 import { getClosingPeriod, type ClosingLocation } from "@/lib/data/closing";
 import { addDays, formatDateLong, formatDateTime, getBusinessDate } from "@/lib/dates";
 import { one, parseDate, toQuery } from "@/lib/search-params";
 import { isVistaPeriod, periodInfo, VISTA_PERIODS, type VistaPeriod } from "@/lib/vista-period";
+import { SHEET_GROUPS } from "@/lib/vista-products";
 import { sheetTitle, type UploadSheet } from "@/lib/vista-sheet";
 import { ClosingSheetView, type SheetViewData } from "./closing-sheet-view";
 import { StaffCounts } from "./staff-counts";
@@ -63,7 +65,7 @@ async function Closing({ searchParams }: Pick<PageProps<"/admin/closing">, "sear
             date,
             period,
             periodTitle: data.period.title,
-            rows: data.overall.rows,
+            rows: sheetRows(SHEET_GROUPS.overall, data.overall.rows),
             locked: data.overall.locked,
             withVista: data.overall.withVista,
             ready: data.overall.ready,
@@ -179,7 +181,9 @@ function sheetView(
     ...base,
     sheet: loc.key,
     title: sheetTitle(loc.key),
-    rows: loc.rows,
+    // The sheet's own products, in its order (the Kitchen: as on the Kitchen sheet).
+    rows: sheetRows(SHEET_GROUPS[loc.key], loc.rows),
+    adjustments: loc.adjustments,
     ready: loc.ready,
     waitingFor: loc.waitingFor,
     notClosed: loc.notClosed,

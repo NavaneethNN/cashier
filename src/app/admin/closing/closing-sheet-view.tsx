@@ -3,7 +3,10 @@
 import {
   Fragment,
   useEffect,
+  createContext,
+  useContext,
   useMemo,
+  useOptimistic,
   useRef,
   useState,
   useTransition,
@@ -38,11 +41,24 @@ import { adjustClosing, lockClosingSheet, unlockClosingSheet } from "@/actions/c
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useAction } from "@/hooks/use-action";
-import { type AdjustField, changedByAdmin, type ClosingRow, rowField, summarize, type Tone, toneOf } from "@/lib/closing-sheet";
+import {
+  type AdjustField,
+  type Adjustments,
+  adjustmentKey,
+  NOTE_MAX,
+  changedByAdmin,
+  type ClosingRow,
+  computeRow,
+  readFigure,
+  rowField,
+  summarize,
+  type Tone,
+  toneOf,
+} from "@/lib/closing-sheet";
 import type { DayStatus } from "@/lib/constants";
 import { formatDateLong } from "@/lib/dates";
 import { clearDraft, loadDraft, saveDraft, useHasDraft } from "@/lib/drafts";
-import { formatQuantity, parseOptionalQuantity } from "@/lib/quantity";
+import { formatQuantity } from "@/lib/quantity";
 import { type EditMode, editKeyMove, type GridBounds, type GridMove, keyMove, moveCell, typesCharacter } from "@/lib/sheet-grid";
 import type { ReceiptDiff, VistaPeriod } from "@/lib/vista-period";
 import type { UploadSheet } from "@/lib/vista-sheet";
@@ -57,6 +73,8 @@ export type SheetViewData =
       kind: "location";
       sheet: UploadSheet;
       title: string;
+      /** The admin's saved changes, from which the rows are worked out again on every edit. */
+      adjustments: Adjustments;
       ready: boolean;
       waitingFor: string[];
       notClosed: string[];
@@ -125,27 +143,27 @@ const BAR_TONE: Record<Tone, string> = {
 
 /**
  * The table's columns after Sl. No and Item description: the columns of the
- * downloaded Stock Closing Sheet, in its order, with the staff's Receipt and Rejection
- * beside the figures they are checked against. Vista's Receipt shows the sheet's
- * Received (the report's Receipt + Transfers + Adjustments, so older uploads that did
- * not keep that split show it too), followed by Transfers and Adjustments.
+ * downloaded Stock Closing Sheet, in its order, with Vista's Transfers and Adjustments
+ * (which make up Received with the report's Receipt) and the staff's Receipt and
+ * Rejection beside the figures they are checked against. Every column can be changed
+ * (`field`) but Total and Variance, the sheet's formulas, which follow the figures they
+ * are made of.
  */
-const COLUMNS: { key: string; label: string; sub?: string; staff?: boolean; className?: string }[] = [
-  { key: "opening", label: "Opening", sub: "stock" },
-  { key: "receipt", label: "Receipt", sub: "Vista" },
-  { key: "transfers", label: "Transfers", sub: "Vista" },
-  { key: "adjustments", label: "Adjustments", sub: "Vista" },
-  { key: "staffReceipt", label: "Receipt", sub: "staff", staff: true },
-  { key: "complimentary", label: "Compli-", sub: "mentary" },
-  { key: "wastage", label: "Wastage" },
-  { key: "staffRejection", label: "Rejection", sub: "staff", staff: true },
-  { key: "total", label: "Total" },
-  { key: "sales", label: "Sales" },
-  { key: "vistaClosing", label: "Vista", sub: "closing" },
-  { key: "physical", label: "Physical", sub: "closing", className: "min-w-24" },
-  { key: "variance", label: "Variance", className: "min-w-28" },
-  { key: "returnToStore", label: "Return", sub: "to store" },
-  { key: "remarks", label: "Remarks", className: "min-w-44 text-left" },
+const COLUMNS: { key: string; label: string; sub?: string; staff?: boolean; className?: string; field?: AdjustField; formula?: string }[] = [
+  { key: "opening", label: "Opening", sub: "stock", field: "opening" },
+  { key: "transfers", label: "Transfers", sub: "Vista", field: "transfers" },
+  { key: "adjustments", label: "Adjustments", sub: "Vista", field: "adjustments" },
+  { key: "staffReceipt", label: "Receipt", sub: "staff", staff: true, field: "receipt" },
+  { key: "complimentary", label: "Compli-", sub: "mentary", field: "complimentary" },
+  { key: "wastage", label: "Wastage", field: "wastage" },
+  { key: "staffRejection", label: "Rejection", sub: "staff", staff: true, field: "rejection" },
+  { key: "total", label: "Total", sub: "= Opening + Received", formula: "Opening + Received (Transfers + Adjustments)" },
+  { key: "sales", label: "Sales", field: "sales" },
+  { key: "vistaClosing", label: "Vista", sub: "closing", field: "vistaClosing" },
+  { key: "physical", label: "Physical", sub: "closing", className: "min-w-24", field: "physical" },
+  { key: "variance", label: "Variance", sub: "= Physical − Vista", className: "min-w-28", formula: "Physical closing − Vista closing" },
+  { key: "returnToStore", label: "Return", sub: "to store", field: "returnToStore" },
+  { key: "remarks", label: "Remarks", className: "min-w-44 text-left", field: "note" },
 ];
 
 /** Column index of each key in COLUMNS (after Sl. and Item description). */
@@ -154,28 +172,63 @@ const COL: Record<string, number> = Object.fromEntries(COLUMNS.map((c, i) => [c.
 const FIRST_COL = 1;
 const LAST_COL = COLUMNS.length + 1;
 const PHYSICAL_COL = COL.physical;
-/** The columns the admin can change, by column index: the staff Receipt and Rejection, and Physical closing. */
-const EDIT_FIELDS: Partial<Record<number, AdjustField>> = {
-  [COL.staffReceipt]: "receipt",
-  [COL.staffRejection]: "rejection",
-  [PHYSICAL_COL]: "physical",
-};
+/** The columns the admin can change, by column index. */
+const EDIT_FIELDS: Partial<Record<number, AdjustField>> = Object.fromEntries(
+  COLUMNS.flatMap((c, i) => (c.field ? [[i + 2, c.field]] : [])),
+);
 
 /** Typed text that means the value already shown (12.50 for 12.5, 10+2 for 12) changes nothing. */
-function sameQuantity(typed: string, shown: string): boolean {
+function sameFigure(field: AdjustField, typed: string, shown: string): boolean {
   if (typed.trim() === shown) return true;
-  const a = parseOptionalQuantity(typed);
-  const b = parseOptionalQuantity(shown);
+  const a = readFigure(field, typed);
+  const b = readFigure(field, shown);
   return a.ok && b.ok && a.value === b.value;
 }
 
 const FIELD_LABEL: Record<AdjustField, string> = {
-  physical: "Physical closing",
+  opening: "Opening stock",
+  transfers: "Transfers (Vista)",
+  adjustments: "Adjustments (Vista)",
   receipt: "Receipt (staff)",
+  complimentary: "Complimentary",
+  wastage: "Wastage",
   rejection: "Rejection (staff)",
+  sales: "Sales",
+  vistaClosing: "Vista closing",
+  physical: "Physical closing",
+  returnToStore: "Return to store",
+  note: "Note",
 };
-/** The reset button under a changed value: back to what the staff counted or entered. */
-const STAFF_LABEL: Record<AdjustField, string> = { physical: "Staff count", receipt: "Staff entry", rejection: "Staff entry" };
+/** Where a column's figure comes from before the admin changes it, for the reset button and the line under a changed figure. */
+const ORIGIN: Record<AdjustField, "staff" | "Vista" | null> = {
+  opening: "Vista",
+  transfers: "Vista",
+  adjustments: "Vista",
+  receipt: "staff",
+  complimentary: null,
+  wastage: "Vista",
+  rejection: "staff",
+  sales: "Vista",
+  vistaClosing: "Vista",
+  physical: "staff",
+  returnToStore: null,
+  note: null,
+};
+/** The reset button under a changed value: back to what the staff counted or entered, or to Vista's figure. */
+const RESET_LABEL: Record<AdjustField, string> = {
+  opening: "Vista",
+  transfers: "Vista",
+  adjustments: "Vista",
+  receipt: "Staff entry",
+  complimentary: "Clear",
+  wastage: "Vista",
+  rejection: "Staff entry",
+  sales: "Vista",
+  vistaClosing: "Vista",
+  physical: "Staff count",
+  returnToStore: "Clear",
+  note: "Clear note",
+};
 /** The selected cell's frame, Excel's green. */
 const ACTIVE_CELL = "outline-2 -outline-offset-2 outline-emerald-600";
 
@@ -187,7 +240,26 @@ const sheetTitle = (data: SheetViewData) => `${data.kind === "location" ? data.t
  * green. Above it: staff counts, the Vista upload, the summary and the actions. The
  * table works like a spreadsheet and can fill the window (Full screen; Esc leaves it).
  */
-export function ClosingSheetView({ data }: { data: SheetViewData }) {
+export function ClosingSheetView({ data: served }: { data: SheetViewData }) {
+  // Each edit is applied here at once, and every figure that follows from it (Received,
+  // Total, Vista closing, Variance, the colours, the tiles and the chart) is worked out
+  // again with the same formulas the server uses, while the change saves.
+  const [adjustments, applyEdit] = useOptimistic(
+    served.kind === "location" ? served.adjustments : NO_ADJUSTMENTS,
+    (current: Adjustments, edit: Edit) => {
+      const next = { ...current };
+      if (edit.reset) delete next[edit.key];
+      else next[edit.key] = edit.value;
+      return next;
+    },
+  );
+  const data = useMemo<SheetViewData>(
+    () =>
+      served.kind === "location" && !served.lock && adjustments !== served.adjustments
+        ? { ...served, rows: served.rows.map((r) => (r.source ? computeRow(r.source, adjustments) : r)) }
+        : served,
+    [served, adjustments],
+  );
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   const [fullScreen, setFullScreen] = useState(false);
@@ -224,6 +296,7 @@ export function ClosingSheetView({ data }: { data: SheetViewData }) {
   );
 
   return (
+    <ApplyEdit.Provider value={applyEdit}>
     <section className="space-y-4" data-testid="closing-sheet">
       {data.kind === "location" ? <LocationHeader data={data} /> : <OverallHeader data={data} />}
 
@@ -257,8 +330,14 @@ export function ClosingSheetView({ data }: { data: SheetViewData }) {
         </details>
       )}
     </section>
+    </ApplyEdit.Provider>
   );
 }
+
+type Edit = { key: string; value: number | string | null; reset: boolean };
+const NO_ADJUSTMENTS: Adjustments = {};
+/** Applies an edit to the table at once (inside the transition that saves it). */
+const ApplyEdit = createContext<(edit: Edit) => void>(() => {});
 
 /**
  * Shows the sheet over the whole window. Esc leaves full screen, except when it is
@@ -403,11 +482,11 @@ function SheetTable({
 
       {editable && (
         <p className={cn("border-b bg-primary/5 px-3 py-1.5 text-xs text-muted-foreground", fullScreen && "hidden sm:block")}>
-          Select a <span className="font-medium text-foreground">Receipt</span>,{" "}
-          <span className="font-medium text-foreground">Rejection</span> (staff) or{" "}
-          <span className="font-medium text-foreground">Physical closing</span> cell and type a number, or tap it twice, to change it. Enter
-          saves and moves down, Esc cancels, arrow keys move. The staff&apos;s own counts and entries stay as they were; your changes show a
-          blue dot.
+          Select any cell and type a number or a sum such as <span className="font-medium text-foreground">1+1</span> or{" "}
+          <span className="font-medium text-foreground">=10-2</span>, or tap it twice, to change it. Enter saves and moves down, Esc cancels,
+          arrow keys move. <span className="font-medium text-foreground">Total</span> and{" "}
+          <span className="font-medium text-foreground">Variance</span> are formulas, and they, Vista closing, the colours and the counts
+          above follow every change at once. The staff&apos;s counts and the Vista report stay as they were; your changes show a blue dot.
         </p>
       )}
 
@@ -440,8 +519,8 @@ function SheetTable({
 
 /**
  * The table, as a spreadsheet grid: click a cell to select it; arrow keys, Enter, Tab,
- * Home / End and Page Up / Down move; typing, F2 or a second click edits a Receipt or
- * Rejection (staff) or Physical closing cell. The header and the product column stay in
+ * Home / End and Page Up / Down move; typing, F2 or a second click edits any cell but
+ * Total and Variance (the formulas). The header and the product column stay in
  * view while scrolling.
  */
 function Grid({
@@ -563,7 +642,7 @@ function Grid({
     <div
       ref={box}
       tabIndex={0}
-      aria-label="Closing sheet table. Arrow keys move between cells; type a number to change a staff Receipt, staff Rejection or Physical closing value."
+      aria-label="Closing sheet table. Arrow keys move between cells; type a number or a sum to change a value. Total and Variance are formulas."
       onKeyDown={onKeyDown}
       onClick={onClick}
       onMouseDown={(e) => {
@@ -585,7 +664,13 @@ function Grid({
               Item description
             </Th>
             {COLUMNS.map((c) => (
-              <Th key={c.key} sub={c.sub} active={atCol === COL[c.key]} className={cn(c.staff && "bg-sky-100/95 text-sky-900", c.className)}>
+              <Th
+                key={c.key}
+                sub={c.sub}
+                title={c.formula ? `Formula: ${c.formula}` : undefined}
+                active={atCol === COL[c.key]}
+                className={cn(c.staff && "bg-sky-100/95 text-sky-900", c.formula && "italic", c.className)}
+              >
                 {c.label}
               </Th>
             ))}
@@ -670,16 +755,19 @@ function Th({
   sub,
   active,
   stickyEnd,
+  title,
 }: {
   children: ReactNode;
   className?: string;
   sub?: string;
+  title?: string;
   active?: boolean;
   stickyEnd?: boolean;
 }) {
   return (
     <th
       data-sticky-end={stickyEnd || undefined}
+      title={title}
       className={cn(
         "border-r border-b bg-muted/95 px-2 py-1.5 text-right align-bottom whitespace-nowrap backdrop-blur sm:px-3",
         className,
@@ -693,9 +781,6 @@ function Th({
 }
 
 const milli = (n: number | null) => Math.round((n ?? 0) * 1000);
-/** The sheet's Total (H = Opening + Received): blank when the row has no Vista figures. */
-const totalOf = (r: ClosingRow) =>
-  [r.opening, r.received, r.wastage, r.sales].every((v) => v === null) ? null : (milli(r.opening) + milli(r.received)) / 1000;
 
 function Row({
   row,
@@ -725,7 +810,6 @@ function Row({
       {children}
     </td>
   );
-  const vista = (n: number | null) => (row.inReport ? q(n) : "");
   const staffCell = "bg-sky-500/[0.06] text-sky-950";
   // The staff's Receipt and Rejection are checked against Vista's Received and Wastage (blank counts as 0).
   const hasUpload = data.kind === "overall" ? data.withVista : data.vistaIn;
@@ -733,24 +817,34 @@ function Row({
   const rejectionOff = hasUpload && (row.inReport || row.staffRejection !== null) && milli(row.staffRejection) !== milli(row.wastage);
   const off = "font-semibold text-amber-700 underline decoration-amber-400 decoration-dotted underline-offset-2";
   /** A cell the admin can change: edited in place on an open location sheet, else shown as it is. */
-  const field = (c: number, f: AdjustField, className: string | undefined, valueClassName?: string, title?: string) =>
+  const field = (
+    c: number,
+    f: AdjustField,
+    className: string | undefined,
+    valueClassName?: string,
+    title?: string,
+    extra?: ReactNode,
+  ) =>
     td(
       c,
       cn(className, canEdit && data.kind === "location" && "p-0 sm:p-0"),
-      canEdit && data.kind === "location" ? (
-        <EditableCell
-          row={row}
-          data={data}
-          field={f}
-          editing={editing?.col === c ? editing : null}
-          onFocusEdit={() => onEdit(row, c, null)}
-          onStop={onStop}
-          valueClassName={valueClassName}
-          title={title}
-        />
-      ) : (
-        <FieldValue row={row} field={f} valueClassName={valueClassName} title={title} />
-      ),
+      <>
+        {canEdit && data.kind === "location" ? (
+          <EditableCell
+            row={row}
+            data={data}
+            field={f}
+            editing={editing?.col === c ? editing : null}
+            onFocusEdit={() => onEdit(row, c, null)}
+            onStop={onStop}
+            valueClassName={valueClassName}
+            title={title}
+          />
+        ) : (
+          <FieldValue row={row} field={f} valueClassName={valueClassName} title={title} />
+        )}
+        {extra && <span className={cn("block", canEdit && data.kind === "location" && "px-2 pb-1.5 sm:px-3")}>{extra}</span>}
+      </>,
     );
   return (
     <tr className={ROW_TONE[tone]} data-tone={tone} data-testid={`closing-row-${vistaKey(row.name)}`}>
@@ -776,23 +870,26 @@ function Row({
           </span>
         </span>,
       )}
-      {td(COL.opening, undefined, vista(row.opening))}
-      {td(COL.receipt, "font-medium", vista(row.received))}
-      {td(COL.transfers, undefined, vista(row.transfers))}
-      {td(COL.adjustments, undefined, vista(row.adjustments))}
-      {field(COL.staffReceipt, "receipt", staffCell, cn(receiptOff && off), receiptOff ? `Vista receipt ${q(row.received ?? 0)}` : undefined)}
-      {td(COL.complimentary, undefined)}
-      {td(COL.wastage, undefined, vista(row.wastage))}
+      {field(COL.opening, "opening", undefined)}
+      {field(COL.transfers, "transfers", undefined, undefined, `Received ${q(row.received ?? 0)}`)}
+      {field(COL.adjustments, "adjustments", undefined)}
+      {field(COL.staffReceipt, "receipt", staffCell, cn(receiptOff && off), receiptOff ? `Vista received ${q(row.received ?? 0)}` : undefined)}
+      {field(COL.complimentary, "complimentary", undefined)}
+      {field(COL.wastage, "wastage", undefined)}
       {field(COL.staffRejection, "rejection", staffCell, cn(rejectionOff && off), rejectionOff ? `Vista wastage ${q(row.wastage ?? 0)}` : undefined)}
-      {td(COL.total, undefined, q(totalOf(row)))}
-      {td(COL.sales, undefined, vista(row.sales))}
-      {td(COL.vistaClosing, "font-medium", row.inReport ? q(row.vistaClosing) : <span className="text-muted-foreground">—</span>)}
+      {td(COL.total, "bg-muted/40 font-medium", <span title="Opening + Received">{q(row.total)}</span>)}
+      {field(COL.sales, "sales", undefined)}
+      {field(COL.vistaClosing, "vistaClosing", undefined, "font-medium")}
       {field(PHYSICAL_COL, "physical", CELL_TONE[tone], "font-semibold")}
       {td(COL.variance, CELL_TONE[tone], <VarianceCell row={row} tone={tone} maxAbs={maxAbs} />)}
-      {td(COL.returnToStore, undefined)}
-      {td(
+      {field(COL.returnToStore, "returnToStore", undefined)}
+      {field(
         COL.remarks,
+        "note",
         "max-w-72 text-left text-xs whitespace-normal",
+        "text-foreground",
+        undefined,
+        (row.notCounted || row.remark || row.flags.length > 0 || receiptOff || rejectionOff) && (
         <>
           {row.notCounted && <span className="block font-medium text-warning">Not counted</span>}
           {row.remark && <span className="block text-muted-foreground">{row.remark}</span>}
@@ -806,13 +903,17 @@ function Row({
               {[receiptOff && "Receipt", rejectionOff && "Rejection"].filter(Boolean).join(" and ")} differ from Vista
             </span>
           )}
-        </>,
+        </>
+        ),
       )}
     </tr>
   );
 }
 
-/** A figure the admin can change: once changed, a blue dot and the staff's own figure under it. */
+/** Shows a figure or the note as text (a note as typed, a figure in the table's format). */
+const show = (v: number | string | null) => (v === null ? "" : typeof v === "string" ? v : q(v));
+
+/** A figure the admin can change: once changed, a blue dot and the figure it replaced (the staff's or Vista's) under it. */
 function FieldValue({
   row,
   field,
@@ -831,9 +932,13 @@ function FieldValue({
     <span className={cn("block", className)}>
       <span className={cn("inline-flex items-center gap-1", valueClassName)} title={title}>
         {f.adjusted && <span className="size-1.5 shrink-0 rounded-full bg-primary" title="Changed by you" />}
-        {f.value === null ? <span className="font-normal text-muted-foreground">—</span> : q(f.value)}
+        {f.value === null ? <span className="font-normal text-muted-foreground">{field === "note" ? "" : "—"}</span> : show(f.value)}
       </span>
-      {f.adjusted && <span className="block text-[10px] leading-tight font-normal text-muted-foreground">staff {q(f.staff)}</span>}
+      {f.adjusted && ORIGIN[field] && (
+        <span className="block text-[10px] leading-tight font-normal text-muted-foreground">
+          {ORIGIN[field]} {f.original === null ? "blank" : show(f.original)}
+        </span>
+      )}
     </span>
   );
 }
@@ -872,13 +977,21 @@ const fieldText = (row: ClosingRow, field: AdjustField) => {
   const { value } = rowField(row, field);
   return value === null ? "" : String(value);
 };
+/** The admin's change, as it is kept: null resets the figure to the staff's or Vista's. */
+const toEdit = (row: ClosingRow, field: AdjustField, next: string | null): Edit | null => {
+  const key = adjustmentKey(field, row.name);
+  if (next === null) return { key, value: null, reset: true };
+  const parsed = readFigure(field, next);
+  return parsed.ok ? { key, value: parsed.value, reset: false } : null;
+};
 /** The figure a draft was typed over (the staff's or the admin's value); a draft for another figure is dropped. */
 const draftBase = (row: ClosingRow, field: AdjustField) => `${rowField(row, field).adjusted ? "a" : "s"}:${fieldText(row, field)}`;
 
 /**
- * A Receipt or Rejection (staff) or Physical closing cell, edited in place like a
- * spreadsheet cell. Typed values stay on the device until saved, and the table moves on
- * while one saves.
+ * A cell the admin can change, edited in place like a spreadsheet cell: a figure (sums
+ * such as 1+1 or =10+2 are worked out) or, in Remarks, a note. Typed values stay on the
+ * device until saved; the table shows the change and everything that follows from it at
+ * once, while it saves.
  */
 function EditableCell({
   row,
@@ -903,6 +1016,8 @@ function EditableCell({
   const current = fieldText(row, field);
   const base = draftBase(row, field);
   const shown = rowField(row, field);
+  const apply = useContext(ApplyEdit);
+  const isNote = field === "note";
   const hasDraft = useHasDraft(key, base);
   const [text, setText] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -936,13 +1051,23 @@ function EditableCell({
     if (done.current) return;
     done.current = true;
     onStop(move, refocus);
-    if (next !== null && sameQuantity(next, current)) {
+    if (next !== null && sameFigure(field, next, current)) {
       clearDraft(key);
       setText(null);
       setError(null);
       return;
     }
+    const edit = toEdit(row, field, next);
+    if (!edit && next !== null) {
+      // Caught here at once (a letter in a figure, a sum that does not work out); the typed text stays.
+      const parsed = readFigure(field, next);
+      const message = parsed.ok ? "Check the value" : parsed.error;
+      setError(message);
+      toast.error(`${row.name}, ${FIELD_LABEL[field]}: ${message}`);
+      return;
+    }
     start(async () => {
+      if (edit) apply(edit);
       try {
         const res = await adjustClosing({ date: data.date, period: data.period, sheet: data.sheet, product: row.name, field, value: next });
         setText(null);
@@ -974,8 +1099,9 @@ function EditableCell({
       <div className="relative">
         <input
           ref={input}
-          inputMode="decimal"
+          inputMode={isNote ? "text" : "decimal"}
           enterKeyHint="next"
+          maxLength={isNote ? NOTE_MAX : undefined}
           autoComplete="off"
           // The input fills the cell; size 1 stops its default width (20 characters) from widening the column.
           size={1}
@@ -1007,7 +1133,10 @@ function EditableCell({
               commit(value, move, true);
             }
           }}
-          className="h-8 w-full min-w-20 rounded-md border border-primary bg-white px-2 text-right text-sm font-semibold text-foreground ring-3 ring-primary/20 outline-none aria-invalid:border-destructive"
+          className={cn(
+            "h-8 w-full rounded-md border border-primary bg-white px-2 text-sm font-semibold text-foreground ring-3 ring-primary/20 outline-none aria-invalid:border-destructive",
+            isNote ? "min-w-40 text-left font-normal" : "min-w-20 text-right",
+          )}
         />
         {pending && <Loader2 className="absolute top-2 left-1.5 size-4 animate-spin text-primary" />}
       </div>
@@ -1020,7 +1149,8 @@ function EditableCell({
           onClick={() => commit(null, null, true)}
           disabled={pending}
         >
-          <RotateCcw className="size-3" /> {STAFF_LABEL[field]} {q(shown.staff)}
+          <RotateCcw className="size-3" /> {RESET_LABEL[field]}
+          {ORIGIN[field] && ` ${shown.original === null ? "blank" : show(shown.original)}`}
         </button>
       )}
     </div>

@@ -143,25 +143,33 @@ Excel exports and audit history.
 - **Stock closing.** In **Admin → Stock Closing** the admin picks a date, a period
   (morning, evening, full day; no clock times are shown) and a sheet (Gold, Lobby +
   Lounge, Kitchen, Overall). Each sheet shows its staff counts, an upload button for its
-  Vista Cost of Sales report and one table of all 43 products with every column
-  of the closing sheet (Opening, Received, Complimentary, Wastage, Total, Sales,
-  Vista closing, Physical closing, Variance, Return to store, Remarks). On screen,
-  Received is shown as Vista's **Receipt** (the report's Receipt + Transfers +
-  Adjustments, so older uploads show it too), followed by Vista's Transfers and
-  Adjustments (kept from uploads made after Dec 2026) and the staff's Receipt and
-  Rejection, marked where they differ from Vista's Receipt and Wastage. Physical
-  closing is filled from the staff closing counts. Each row is coloured by its
+  Vista Cost of Sales report and one table of the sheet's products in the sheet's own
+  order (Gold and Lobby + Lounge: the 43 products; Kitchen: its own 17, as on the
+  Kitchen paper sheet, including the 5 Kitchen-only products PARATHA, PIZZA BASE,
+  SANDWICH SLICE BREAD, NEW BUN SPL and NACHOSPACK; Overall: all 48), with every
+  column of the closing sheet (Opening, Transfers, Adjustments, Receipt, Complimentary,
+  Wastage, Rejection, Total, Sales, Vista closing, Physical closing, Variance, Return
+  to store, Remarks). Transfers is Vista's Received (the report's Receipt + Transfers +
+  Adjustments, so older uploads show it too; Vista's Receipt column is always 0 in the
+  reports, so it has no column of its own). Receipt and Rejection are the staff's,
+  marked where they differ from Vista's figures. Physical closing is filled from the
+  staff closing counts. A product off a sheet's list still shows there if it has a
+  figure. Each row is coloured by its
   variance: red for a shortage, white when it balances, green for an excess, with
   summary tiles that filter the table. The table works like a spreadsheet: click
   (or tap) a cell to select it; arrow keys, Enter, Tab, Home / End, Page Up / Down
-  and Ctrl / ⌘ + arrow move; typing a number, F2 or a second click edits a value in
-  the three columns the admin can change, the staff's Receipt and Rejection and
-  Physical closing; Enter saves and moves down, Esc cancels. **Full screen** opens the
+  and Ctrl / ⌘ + arrow move; typing a number or a sum (`1+1`, `=10+2.5`), F2 or a
+  second click edits any figure column and the note in Remarks; Total (Opening +
+  Transfers) and Variance (Physical − Vista closing) are formulas, and Vista closing
+  moves with Opening, Transfers, Adjustments, Sales and Wastage unless a value is
+  typed in it. Every figure is exact to 3 decimals, and the dependent cells change
+  as soon as a value is entered, before it is saved. Enter saves and moves down, Esc
+  cancels. **Full screen** opens the
   table over the whole window (with search and a filter); Esc or **Exit** leaves it.
   Changes are kept apart in `closing_sheets`, so the staff's own counts and entries
-  are never rewritten; a changed value shows a blue dot with the staff's figure under
+  are never rewritten; a changed value shows a blue dot with the original figure under
   it, the Receipt & Rejection check uses the changed figures, and each change is
-  audited and can be reset to the staff's figure. Then
+  audited and can be reset to the original figure. Then
   **Download sheet** and **Lock closing**. Locking keeps the sheet exactly as shown,
   stops further changes and Vista re-uploads, and closes the sections' staff
   counts. It can be unlocked. The Overall tab adds every location (all the Vista

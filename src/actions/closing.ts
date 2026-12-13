@@ -7,12 +7,19 @@ import { sections } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { dataAudit } from "@/lib/audit";
 import { assertAdmin } from "@/lib/auth/dal";
-import { type AdjustField, adjustmentKey, changedByAdmin, type ClosingSnapshot, isAdjustField } from "@/lib/closing-sheet";
+import {
+  type AdjustField,
+  type Adjustments,
+  adjustmentKey,
+  changedByAdmin,
+  type ClosingSnapshot,
+  isAdjustField,
+  readFigure,
+} from "@/lib/closing-sheet";
 import { closingStamp, getClosingPeriod, LOCATION_SLUGS, serializeClosingPeriod } from "@/lib/data/closing";
 import { dataTables } from "@/lib/data/mode";
 import type { UploadSheet } from "@/lib/data/vista";
 import { isUploadSheet } from "@/lib/vista-sheet";
-import { parseOptionalQuantity } from "@/lib/quantity";
 import { isoDateSchema } from "@/lib/validation";
 import { isVistaPeriod, periodInfo, type VistaPeriod } from "@/lib/vista-period";
 import { VISTA_PRODUCTS } from "@/lib/vista-products";
@@ -31,14 +38,28 @@ function target(input: unknown): ClosingTarget {
 const lockedError = (t: ClosingTarget) =>
   new UserError(`${SHEET_TITLE[t.sheet]} ${periodInfo(t.period).title.toLowerCase()} closing is locked. Unlock it to make changes.`);
 
-/** How the audit log names what the staff left in each column. */
-const STAFF_FIGURE: Record<AdjustField, string> = { physical: "staff count", receipt: "staff entry", rejection: "staff entry" };
+/** How the audit log names what a column held before the admin's change. */
+const ORIGINAL_FIGURE: Record<AdjustField, string> = {
+  opening: "Vista figure",
+  transfers: "Vista figure",
+  adjustments: "Vista figure",
+  receipt: "staff entry",
+  complimentary: "blank",
+  wastage: "Vista figure",
+  rejection: "staff entry",
+  sales: "Vista figure",
+  vistaClosing: "Vista figure",
+  physical: "staff count",
+  returnToStore: "blank",
+  note: "no note",
+};
 
 /**
- * Sets one product's Physical Closing, or its staff Receipt or Rejection, on a closing
- * sheet. `value`: the quantity as typed (sums such as 10+2 allowed), "" to leave it
- * blank, or null to go back to what the staff counted or entered. The staff's own
- * counts and entries are not changed. Refused once the sheet is locked.
+ * Sets one product's figure in one column of a closing sheet (any column but Total and
+ * Variance, which are worked out). `value`: as typed (sums such as 10+2 allowed), "" to
+ * leave it blank, or null to go back to the staff's or Vista's figure. The staff's own
+ * counts and entries and the uploaded Vista report are not changed. Refused once the
+ * sheet is locked.
  */
 export async function adjustClosing(
   input: ClosingTarget & { product: string; field: AdjustField; value: string | null },
@@ -51,9 +72,9 @@ export async function adjustClosing(
     if (!isAdjustField(input.field)) throw new UserError("Invalid request. Reload the page and try again.");
     const field = input.field;
     const reset = input.value === null;
-    let value: number | null = null;
+    let value: number | string | null = null;
     if (!reset) {
-      const parsed = parseOptionalQuantity(typeof input.value === "string" ? input.value : "");
+      const parsed = readFigure(field, typeof input.value === "string" ? input.value : "");
       if (!parsed.ok) throw new UserError(parsed.error, { value: parsed.error });
       value = parsed.value;
     }
@@ -65,7 +86,7 @@ export async function adjustClosing(
       .from(closingSheets)
       .where(and(eq(closingSheets.businessDate, t.date), eq(closingSheets.period, t.period), eq(closingSheets.sheet, t.sheet)));
     if (before?.lockedAt) throw lockedError(t);
-    const old = (before?.adjustments ?? {}) as Record<string, number | null>;
+    const old = (before?.adjustments ?? {}) as Adjustments;
     const hadAdjustment = Object.hasOwn(old, key);
     if (reset && !hadAdjustment) return { ok: true };
     if (!reset && hadAdjustment && old[key] === value) return { ok: true };
@@ -90,13 +111,13 @@ export async function adjustClosing(
       action: "CLOSING_ADJUSTED",
       entityType: "closing_sheet",
       entityId: rows[0].id,
-      oldValue: { [field]: hadAdjustment ? old[key] : STAFF_FIGURE[field] },
+      oldValue: { [field]: hadAdjustment ? old[key] : ORIGINAL_FIGURE[field] },
       newValue: {
         businessDate: t.date,
         period: periodInfo(t.period).title,
         sheet: SHEET_TITLE[t.sheet],
         product,
-        [field]: reset ? STAFF_FIGURE[field] : value,
+        [field]: reset ? ORIGINAL_FIGURE[field] : value,
       },
     });
     refresh();
@@ -126,7 +147,8 @@ export async function lockClosingSheet(input: ClosingTarget): Promise<ActionResu
     if (!loc.ready) throw new UserError(`Waiting for the ${loc.waitingFor.join(" and ")} closing count. Lock once it is submitted.`);
 
     const snapshot: ClosingSnapshot = {
-      rows: loc.rows,
+      // Kept as shown; what the rows were worked out from is not needed once locked.
+      rows: loc.rows.map((r) => ({ ...r, source: null })),
       staffNames: loc.staffNames,
       counted: loc.counted,
       // The Lobby report's figures the Kitchen sheet took (they stay off the Lobby sheet).
