@@ -1,10 +1,10 @@
 import "server-only";
-import { and, eq, isNotNull } from "drizzle-orm";
-import { db } from "@/db";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { db, type Tx, withTransaction } from "@/db";
 import { users } from "@/db/schema";
 import { type DayStatus } from "@/lib/constants";
 import { dataTables } from "@/lib/data/mode";
-import { getPeriodSheet, type UploadSheet } from "@/lib/data/vista";
+import { getPeriodSheet, saveVistaUpload, type UploadSheet, type VistaUploadInput } from "@/lib/data/vista";
 import {
   type Adjustments,
   applyAdjustments,
@@ -104,7 +104,7 @@ async function getClosingRecords(date: string, period: VistaPeriod): Promise<Map
 
 /** A locked sheet's snapshot, or null while it is open. */
 const lockedSnapshot = (record: SheetRecord | undefined): ClosingSnapshot | null =>
-  record?.lock ? readSnapshot(record.snapshot, VISTA_PRODUCTS.length) : null;
+  record?.lock ? readSnapshot(record.snapshot, VISTA_PRODUCTS) : null;
 
 /**
  * A period's Stock Closing: each location's sheet with the admin's adjustments applied
@@ -206,7 +206,66 @@ export async function kitchenHoldsLobbyReport(date: string, period: VistaPeriod)
         isNotNull(closingSheets.lockedAt),
       ),
     );
-  const snapshot = row ? readSnapshot(row.snapshot, VISTA_PRODUCTS.length) : null;
+  const snapshot = row ? readSnapshot(row.snapshot, VISTA_PRODUCTS) : null;
   // A locked sheet whose snapshot cannot be read is treated as holding the report.
   return row ? (snapshot ? (snapshot.fromLobby ?? []).length > 0 : true) : false;
+}
+
+/**
+ * Locking a period's sheets and replacing its Vista reports wait for each other (a lock
+ * held until the transaction ends), so a report cannot change under a sheet being locked.
+ */
+export async function serializeClosingPeriod(tx: Tx, date: string, period: VistaPeriod): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`closing:${date}:${period}`}))`);
+}
+
+/**
+ * What a sheet's lock snapshot is built from that can change meanwhile: the sheet's
+ * adjustments and the period's Vista uploads. Compared before and inside the lock, so a
+ * change made in between (another tab, a report replaced) is never left out of the locked
+ * sheet. Inside a transaction the sheet's row is locked, so adjustments wait for the lock.
+ */
+export async function closingStamp(date: string, period: VistaPeriod, sheet: UploadSheet, tx?: Tx): Promise<string> {
+  const { closingSheets, vistaUploads } = await dataTables();
+  const where = and(eq(closingSheets.businessDate, date), eq(closingSheets.period, period), eq(closingSheets.sheet, sheet));
+  const sheetQuery = (tx ?? db).select({ adjustments: closingSheets.adjustments }).from(closingSheets).where(where);
+  const [[row], uploads] = await Promise.all([
+    tx ? sheetQuery.for("update") : sheetQuery,
+    (tx ?? db)
+      .select({ sheet: vistaUploads.sheet, uploadedAt: vistaUploads.uploadedAt })
+      .from(vistaUploads)
+      .where(and(eq(vistaUploads.businessDate, date), eq(vistaUploads.period, period))),
+  ]);
+  const adjustments = readAdjustments(row?.adjustments);
+  return JSON.stringify({
+    adjustments: Object.keys(adjustments)
+      .sort()
+      .map((k) => [k, adjustments[k]]),
+    uploads: uploads.map((u) => `${u.sheet}@${u.uploadedAt.toISOString()}`).sort(),
+  });
+}
+
+/**
+ * Saves an uploaded Vista report unless its sheet is locked (or, for the Lobby report, a
+ * locked Kitchen sheet holds figures from it), checked in the same transaction as the save.
+ * Returns why it was refused, or null once saved.
+ */
+export async function saveVistaUploadUnlessLocked(opts: VistaUploadInput): Promise<"locked" | "kitchen-holds-lobby" | null> {
+  const { closingSheets } = await dataTables();
+  return withTransaction(async (tx) => {
+    await serializeClosingPeriod(tx, opts.date, opts.period);
+    const locked = await tx
+      .select({ sheet: closingSheets.sheet, snapshot: closingSheets.snapshot })
+      .from(closingSheets)
+      .where(and(eq(closingSheets.businessDate, opts.date), eq(closingSheets.period, opts.period), isNotNull(closingSheets.lockedAt)));
+    if (locked.some((r) => r.sheet === opts.sheet)) return "locked";
+    if (opts.sheet === "lobby-lounge") {
+      const kitchen = locked.find((r) => r.sheet === "kitchen");
+      const snapshot = kitchen ? readSnapshot(kitchen.snapshot, VISTA_PRODUCTS) : null;
+      // A locked Kitchen sheet whose snapshot cannot be read is treated as holding the report.
+      if (kitchen && (!snapshot || (snapshot.fromLobby ?? []).length > 0)) return "kitchen-holds-lobby";
+    }
+    await saveVistaUpload(opts, tx);
+    return null;
+  });
 }

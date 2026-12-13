@@ -7,8 +7,8 @@ import { sections } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { dataAudit } from "@/lib/audit";
 import { assertAdmin } from "@/lib/auth/dal";
-import { type AdjustField, adjustmentKey, type ClosingSnapshot, isAdjustField } from "@/lib/closing-sheet";
-import { getClosingPeriod, LOCATION_SLUGS } from "@/lib/data/closing";
+import { type AdjustField, adjustmentKey, changedByAdmin, type ClosingSnapshot, isAdjustField } from "@/lib/closing-sheet";
+import { closingStamp, getClosingPeriod, LOCATION_SLUGS, serializeClosingPeriod } from "@/lib/data/closing";
 import { dataTables } from "@/lib/data/mode";
 import type { UploadSheet } from "@/lib/data/vista";
 import { isUploadSheet } from "@/lib/vista-sheet";
@@ -116,6 +116,8 @@ export async function lockClosingSheet(input: ClosingTarget): Promise<ActionResu
     const session = await assertAdmin();
     const t = target(input);
     const info = periodInfo(t.period);
+    // Taken before the sheet is read: if it differs inside the lock, something changed meanwhile.
+    const stamp = await closingStamp(t.date, t.period, t.sheet);
     const data = await getClosingPeriod(t.date, t.period);
     const loc = data.locations.find((l) => l.key === t.sheet)!;
     const name = `${SHEET_TITLE[t.sheet]} ${info.title.toLowerCase()}`;
@@ -136,10 +138,15 @@ export async function lockClosingSheet(input: ClosingTarget): Promise<ActionResu
     const { closingSheets, stockEntries } = await dataTables();
 
     const closed = await withTransaction(async (tx) => {
+      await serializeClosingPeriod(tx, t.date, t.period);
       await tx
         .insert(closingSheets)
         .values({ businessDate: t.date, period: t.period, sheet: t.sheet })
         .onConflictDoNothing({ target: [closingSheets.businessDate, closingSheets.period, closingSheets.sheet] });
+      if ((await closingStamp(t.date, t.period, t.sheet, tx)) !== stamp) {
+        refresh();
+        throw new UserError(`${name} changed while it was being locked (a value or a Vista report). Check it and lock again.`);
+      }
       const locked = await tx
         .update(closingSheets)
         .set({ lockedAt: new Date(), lockedBy: session.userId, snapshot, updatedAt: new Date() })
@@ -191,7 +198,7 @@ export async function lockClosingSheet(input: ClosingTarget): Promise<ActionResu
               businessDate: t.date,
               period: info.title,
               sheet: SHEET_TITLE[t.sheet],
-              adjusted: loc.rows.filter((r) => r.adjusted).length,
+              adjusted: loc.rows.filter(changedByAdmin).length,
               short: loc.rows.filter((r) => r.variance !== null && r.variance < 0).length,
               excess: loc.rows.filter((r) => r.variance !== null && r.variance > 0).length,
             },

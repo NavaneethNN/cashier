@@ -243,3 +243,16 @@ test("readSnapshot keeps changed Receipt / Rejection; older snapshots read them 
   assert.deepEqual(rowField(old.rows[0], "receipt"), { value: 2, staff: 2, adjusted: false });
   assert.deepEqual(rowField(old.rows[0], "rejection"), { value: 1, staff: 1, adjusted: false });
 });
+
+test("readSnapshot with the product list puts rows in its order and rejects other products", () => {
+  const rows: ClosingRow[] = applyAdjustments([row("VEG PUFF", 10, 8), row("Popcorn", 5, 5)], {}, true);
+  const stored = JSON.parse(JSON.stringify({ rows, staffNames: [], counted: [] }));
+  const snap = readSnapshot(stored, ["Popcorn", "VEG PUFF"]);
+  assert.ok(snap);
+  assert.deepEqual(
+    snap.rows.map((r) => r.name),
+    ["Popcorn", "VEG PUFF"],
+  );
+  assert.equal(readSnapshot(stored, ["Popcorn", "Nachos"]), null);
+  assert.equal(readSnapshot({ ...stored, rows: [stored.rows[0], stored.rows[0]] }, ["Popcorn", "VEG PUFF"]), null);
+});

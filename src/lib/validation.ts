@@ -38,9 +38,13 @@ export const pinSchema = z
   .refine((v) => !isWeakPin(v), "Too easy to guess — avoid 1234, 0000 and similar");
 export const staffRoleSchema = z.enum(["TL", "ASSOCIATE"], { error: "Choose TL or Associate" });
 
-/** Repeated digits (1111) and straight runs (1234, 9876). */
+/** Very common PINs that are not runs or repeats (keypad columns, pairs, 1900s/2000s years). */
+const COMMON_PINS = new Set(["1212", "1122", "1010", "2580", "0852", "1313", "6969", "1004", "2000", "2001", "7777", "1998", "1999"]);
+
+/** Repeated digits (1111), straight runs (1234, 9876), repeated pairs (1212) and other very common PINs. */
 export function isWeakPin(pin: string): boolean {
   if (/^(\d)\1{3}$/.test(pin)) return true;
+  if (COMMON_PINS.has(pin) || /^(\d\d)\1$/.test(pin) || /^(19|20)\d\d$/.test(pin)) return true;
   const d = [...pin].map(Number);
   const step = d[1] - d[0];
   return Math.abs(step) === 1 && d.every((v, i) => i === 0 || v - d[i - 1] === step);

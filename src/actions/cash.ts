@@ -204,6 +204,7 @@ export async function confirmCashLock(input: { requestId: string }): Promise<Act
       const req = await lockRequest(tx, requestId);
       const d = await lockDeclaration(tx, req.declarationId);
       if (d.userId !== session.userId) throw new UserError("This request is not yours.");
+      if (d.status === "LOCKED") throw new UserError("The admin has already locked this record. Reload the page.");
       if (req.kind !== "LOCK" || req.status !== "PENDING" || d.status !== "LOCK_PENDING")
         throw new UserError("This request was withdrawn by the admin. Reload the page.");
       const r = await lockRecon(tx, d.userId, d.businessDate);
@@ -400,26 +401,44 @@ export async function requestCashEdit(input: unknown): Promise<ActionResult> {
   });
 }
 
-/** `approval`: whether the admin's page asked the staff member's OK (Settings), so the lock does what they were shown. */
-const lockSchema = z.object({ declarationId: uuidSchema, version: versionSchema });
+/**
+ * `approval`: whether the admin's page asked the staff member's OK (Settings), so the lock does what they were shown.
+ * `vistaCash`/`vistaCard`: the Vista figures the confirmation showed. Saving Vista figures doesn't change the
+ * record's version, so these catch a change made meanwhile on another device (optional for pages opened before).
+ */
+const paiseSchema = z.number().int().nonnegative().max(1_000_000_000_00);
+const lockSchema = z.object({
+  declarationId: uuidSchema,
+  version: versionSchema,
+  vistaCash: paiseSchema.optional(),
+  vistaCard: paiseSchema.optional(),
+});
+type LockItem = z.output<typeof lockSchema>;
 const lockOneSchema = lockSchema.extend({ approval: z.boolean() });
 
-async function sendLock(tx: Tx, adminId: string, declarationId: string, version: number) {
+/** The Vista figures to lock with: both entered, and still the ones the admin's confirmation showed. */
+function vistaFigures(fullName: string, r: { expectedCashPaise: number | null; expectedCardPaise: number | null } | undefined, item: LockItem) {
+  if (r?.expectedCashPaise == null || r.expectedCardPaise == null) throw new UserError(`${fullName}: enter the Vista cash and card figures first.`);
+  if ((item.vistaCash !== undefined && item.vistaCash !== r.expectedCashPaise) || (item.vistaCard !== undefined && item.vistaCard !== r.expectedCardPaise))
+    throw new UserError(STALE);
+  return { cash: r.expectedCashPaise, card: r.expectedCardPaise };
+}
+
+async function sendLock(tx: Tx, adminId: string, item: LockItem) {
   const { cashDeclarations, cashRequests } = await dataTables();
-  const d = await lockDeclaration(tx, declarationId);
-  if (d.version !== version) throw new UserError(STALE);
+  const d = await lockDeclaration(tx, item.declarationId);
+  if (d.version !== item.version) throw new UserError(STALE);
   if (d.status !== "SUBMITTED") throw new UserError(`${d.fullName}: a request is already waiting, or the record is locked.`);
   const r = await lockRecon(tx, d.userId, d.businessDate);
-  if (r?.expectedCashPaise == null || r.expectedCardPaise == null)
-    throw new UserError(`${d.fullName}: enter the Vista cash and card figures first.`);
-  const result = reconcile({ cash: d.cash, card: d.card }, { cash: r.expectedCashPaise, card: r.expectedCardPaise });
+  const vista = vistaFigures(d.fullName, r, item);
+  const result = reconcile({ cash: d.cash, card: d.card }, { cash: vista.cash, card: vista.card });
   await tx.insert(cashRequests).values({
     declarationId: d.id,
     kind: "LOCK",
     cashPaise: d.cash,
     cardPaise: d.card,
-    expectedCashPaise: r.expectedCashPaise,
-    expectedCardPaise: r.expectedCardPaise,
+    expectedCashPaise: vista.cash,
+    expectedCardPaise: vista.card,
     requestedBy: adminId,
   });
   await tx
@@ -437,8 +456,8 @@ async function sendLock(tx: Tx, adminId: string, declarationId: string, version:
         businessDate: d.businessDate,
         cash: d.cash,
         card: d.card,
-        vistaCash: r.expectedCashPaise,
-        vistaCard: r.expectedCardPaise,
+        vistaCash: vista.cash,
+        vistaCard: vista.card,
         summary: result.summary,
       },
     },
@@ -453,16 +472,17 @@ async function sendLock(tx: Tx, adminId: string, declarationId: string, version:
  * member's approval blocks it), or from a lock request sent while the setting
  * was on (the request is withdrawn).
  */
-async function lockNow(tx: Tx, adminId: string, declarationId: string, version: number) {
+async function lockNow(tx: Tx, adminId: string, item: LockItem, { skipLocked = false } = {}): Promise<string | null> {
   const { cashDeclarations, cashReconciliations, cashRequests, cashLockNotices } = await dataTables();
-  const d = await lockDeclaration(tx, declarationId);
-  if (d.version !== version) throw new UserError(STALE);
+  const d = await lockDeclaration(tx, item.declarationId);
+  // "Lock all ready": someone who pressed OK on an earlier lock request a moment ago is already done.
+  if (skipLocked && d.status === "LOCKED") return null;
+  if (d.version !== item.version) throw new UserError(STALE);
   if (d.status === "EDIT_PENDING") throw new UserError(`${d.fullName}: a correction is waiting for their approval. It can be locked after they approve.`);
   if (d.status === "LOCKED") throw new UserError(`${d.fullName}: this record is already locked.`);
   const r = await lockRecon(tx, d.userId, d.businessDate);
-  if (r?.expectedCashPaise == null || r.expectedCardPaise == null)
-    throw new UserError(`${d.fullName}: enter the Vista cash and card figures first.`);
-  const result = reconcile({ cash: d.cash, card: d.card }, { cash: r.expectedCashPaise, card: r.expectedCardPaise });
+  const vista = vistaFigures(d.fullName, r, item);
+  const result = reconcile({ cash: d.cash, card: d.card }, { cash: vista.cash, card: vista.card });
   const now = new Date();
   if (d.status === "LOCK_PENDING")
     await tx
@@ -496,8 +516,8 @@ async function lockNow(tx: Tx, adminId: string, declarationId: string, version: 
         businessDate: d.businessDate,
         cash: d.cash,
         card: d.card,
-        vistaCash: r.expectedCashPaise,
-        vistaCard: r.expectedCardPaise,
+        vistaCash: vista.cash,
+        vistaCard: vista.card,
         summary: result.summary,
       },
     },
@@ -523,12 +543,12 @@ export async function requestCashLock(input: unknown): Promise<ActionResult> {
     const v = parsed(lockOneSchema, input);
     await assertApproval(v.approval);
     const name = await withTransaction((tx) =>
-      v.approval ? sendLock(tx, session.userId, v.declarationId, v.version) : lockNow(tx, session.userId, v.declarationId, v.version),
+      v.approval ? sendLock(tx, session.userId, v) : lockNow(tx, session.userId, v),
     );
     refresh();
     return {
       ok: true,
-      message: v.approval ? `Lock request sent to ${name}. It locks when they press OK.` : `${name}'s cash is locked. They have been told.`,
+      message: v.approval ? `Lock request sent to ${name}. It locks when they press OK.` : `${name ?? "This person"}'s cash is locked. They have been told.`,
     };
   });
 }
@@ -543,12 +563,10 @@ export async function requestCashLockAll(input: unknown): Promise<ActionResult> 
     await assertApproval(v.approval);
     const names = await withTransaction(async (tx) => {
       const out: string[] = [];
-      for (const item of v.items)
-        out.push(
-          await (v.approval
-            ? sendLock(tx, session.userId, item.declarationId, item.version)
-            : lockNow(tx, session.userId, item.declarationId, item.version)),
-        );
+      for (const item of v.items) {
+        const name = v.approval ? await sendLock(tx, session.userId, item) : await lockNow(tx, session.userId, item, { skipLocked: true });
+        if (name !== null) out.push(name);
+      }
       return out;
     });
     refresh();

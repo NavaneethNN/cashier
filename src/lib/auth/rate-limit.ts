@@ -24,6 +24,20 @@ export function loginBuckets(ip: string, username: string): Bucket[] {
   ];
 }
 
+/**
+ * Buckets for choosing a PIN at first sign-in. Every request counts (the PIN is saved
+ * only on the last one), keyed like sign-in for this Staff ID, but with a separate,
+ * larger per-IP bucket: many people choosing their PIN on the shop's one connection
+ * (after "Reset all PINs") must not lock sign-in for everyone else on it.
+ */
+export function pinSetupBuckets(ip: string, username: string): Bucket[] {
+  return [
+    { key: `ip:${ip}|u:${username}`, limit: 5 },
+    { key: `u:${username}`, limit: 20 },
+    { key: `setup-ip:${ip}`, limit: 120 },
+  ];
+}
+
 /** Returns seconds until the caller may retry, or 0 when allowed. */
 export async function retryAfterSeconds(buckets: Bucket[]): Promise<number> {
   const rows = await db

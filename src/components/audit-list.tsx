@@ -54,6 +54,7 @@ const LABELS: Record<string, string> = {
   CLOSING_ADJUSTED: "Closing value adjusted",
   CLOSING_LOCKED: "Closing locked",
   CLOSING_UNLOCKED: "Closing unlocked",
+  VISTA_UPLOADED: "Vista report uploaded",
 }
 
 const rupees = (paise: unknown) =>
@@ -154,6 +155,8 @@ function summarize(row: AuditRow): string {
       return `${n.sheet} · ${n.period} · ${day(n.businessDate)} · ${n.short ?? 0} short, ${n.excess ?? 0} excess, ${n.adjusted ?? 0} adjusted`
     case "CLOSING_UNLOCKED":
       return `${n.sheet} · ${n.period} · ${day(n.businessDate)}`
+    case "VISTA_UPLOADED":
+      return `${n.sheet} · ${n.period} · ${day(n.businessDate)} · ${n.fileName}`
     case "CASH_REQUEST_CANCELLED":
       return `${n.staff} · ${day(n.businessDate)} · ${n.kind === "EDIT" ? "correction" : "lock"} request withdrawn`
     default:

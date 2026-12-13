@@ -313,6 +313,11 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
   const addRow = (after: number = rows.length - 1) => {
     if (rows.length >= MAX_ADD) return;
     const next = insertRows(rows, after, [""]);
+    // No free Staff ID left: nothing was added.
+    if (next.length === rows.length) {
+      toast.error("No free Staff ID is left.");
+      return;
+    }
     setRows(next);
     focusRow(next[after + 1].key);
   };
@@ -451,6 +456,13 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
                   aria-invalid={Boolean(err.username)}
                   autoComplete="off"
                   onChange={(e) => update(row.key, { username: e.target.value.replace(/\D/g, "").slice(0, 4) })}
+                  onKeyDown={(e) => {
+                    // Like the name: Enter moves on instead of saving everyone.
+                    if (e.key !== "Enter") return;
+                    e.preventDefault();
+                    if (i < rows.length - 1) focusRow(rows[i + 1].key);
+                    else if (row.fullName.trim()) addRow(i);
+                  }}
                 />
                 {err.username && <p className="text-xs text-destructive">{err.username}</p>}
               </div>

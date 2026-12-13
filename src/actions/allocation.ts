@@ -3,7 +3,7 @@
 import { and, eq, ne, sql } from "drizzle-orm";
 import { atomic, db } from "@/db";
 import { getShiftMap } from "@/lib/data/shifts";
-import { auditLogs, dutyAllocations, sectionAssignments, sections, staffShifts, users } from "@/db/schema";
+import { auditLogs, dutyAllocations, sectionAssignments, sections, sectionStaff, staffShifts, users } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { type AllocationData, countersBySection, rowScopeFor, rowScopeViolation, sanitizeAllocation, sheetKindOf, sheetSectionIds } from "@/lib/allocation";
 import { assertSheetEditor } from "@/lib/auth/dal";
@@ -39,7 +39,7 @@ export async function saveAllocation(input: SaveAllocationInput): Promise<Action
     const session = await assertSheetEditor(input?.sheetId, date);
     const sheetId = input.sheetId;
 
-    const [staff, allSections, [stored], [mine]] = await Promise.all([
+    const [staff, allSections, [stored], [mine], fixedStaff] = await Promise.all([
       db.select({ id: users.id }).from(users).where(and(eq(users.isActive, true), ne(users.role, "ADMIN"))),
       db.select({ id: sections.id, slug: sections.slug, name: sections.name }).from(sections),
       db
@@ -52,12 +52,19 @@ export async function saveAllocation(input: SaveAllocationInput): Promise<Action
         .from(staffShifts)
         .where(and(eq(staffShifts.businessDate, date), eq(staffShifts.userId, session.userId)))
         .limit(1),
+      // The admin's every-day Kitchen staff are not on the day sheets from today on (earlier days keep who was there).
+      date >= today ? db.selectDistinct({ id: sectionStaff.userId }).from(sectionStaff) : Promise.resolve([]),
     ]);
+    const fixedIds = new Set(fixedStaff.map((f) => f.id));
     const kind = sheetKindOf(sheetId, allSections);
     if (!kind) throw new UserError("Unknown team sheet.");
     const sheetName = allSections.find((s) => s.id === sheetId)!.name;
     // A sheet holds only its own sections (e.g. Lobby + Lounge + Kitchen) and always its own table.
-    const data = sanitizeAllocation(input.data, new Set(staff.map((s) => s.id)), new Set(sheetSectionIds(sheetId, kind, allSections)));
+    const data = sanitizeAllocation(
+      input.data,
+      new Set(staff.map((s) => s.id).filter((id) => !fixedIds.has(id))),
+      new Set(sheetSectionIds(sheetId, kind, allSections)),
+    );
     data.grid.sectionId = sheetId;
     // By what the TL's shift works as: a Morning-type TL fills the slots up to the Special Show Interval, an Evening shift TL from the Special Show Finishing.
     const scope = rowScopeFor(session.role, mine ? (await getShiftMap()).get(mine.shift)?.worksAs : undefined);

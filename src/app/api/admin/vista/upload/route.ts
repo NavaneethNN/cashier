@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { getSession } from "@/lib/auth/dal";
-import { isClosingLocked, kitchenHoldsLobbyReport } from "@/lib/data/closing";
-import { saveVistaUpload } from "@/lib/data/vista";
+import { dataAudit } from "@/lib/audit";
+import { isClosingLocked, kitchenHoldsLobbyReport, saveVistaUploadUnlessLocked } from "@/lib/data/closing";
 import { isIsoDate } from "@/lib/dates";
 import {
   matchReport,
@@ -10,7 +10,7 @@ import {
   type VistaUploadResult,
 } from "@/lib/vista-report";
 import { isVistaPeriod, periodInfo } from "@/lib/vista-period";
-import { isUploadSheet, sheetTitle, type UploadSheet } from "@/lib/vista-sheet";
+import { isUploadSheet, sheetTitle, wrongLocation } from "@/lib/vista-sheet";
 import { readSpreadsheet, SpreadsheetError } from "@/lib/xlsx-read";
 
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -20,20 +20,6 @@ const error = (message: string, status: number) =>
     { error: message },
     { status, headers: { "Cache-Control": "private, no-store" } },
   );
-
-/** Words of each sheet's Vista stock location. */
-const LOCATION_WORDS: Record<UploadSheet, RegExp> = {
-  gold: /GOLD/,
-  "lobby-lounge": /LOBBY|LOUNGE/,
-  kitchen: /KITCHEN/,
-};
-
-/** The report's stock location names another sheet's location and not this one's. */
-function wrongLocation(sheet: UploadSheet, location: string | null) {
-  if (!location) return false;
-  const loc = location.toUpperCase();
-  return !LOCATION_WORDS[sheet].test(loc) && Object.values(LOCATION_WORDS).some((words) => words.test(loc));
-}
 
 /**
  * POST /api/admin/vista/upload
@@ -71,13 +57,15 @@ export async function POST(request: NextRequest) {
   const key = sheet;
   const location = sheetTitle(key);
   const title = `${periodInfo(period).title}: ${location}`;
-  if (await isClosingLocked(date, period, key))
-    return error(`${title} closing is locked. Unlock it to replace the Vista report.`, 409);
-  if (key === "lobby-lounge" && (await kitchenHoldsLobbyReport(date, period)))
-    return error(
-      `${periodInfo(period).title}: Kitchen closing is locked with Kitchen product figures from this Lobby report. Unlock it to replace the report.`,
-      409,
-    );
+  const lockedMessage = `${title} closing is locked. Unlock it to replace the Vista report.`;
+  const kitchenMessage = `${periodInfo(period).title}: Kitchen closing is locked with Kitchen product figures from this Lobby report. Unlock it to replace the report.`;
+  // Checked now so a locked sheet is refused before the file is read, and again when saving.
+  const [locked, kitchenHolds] = await Promise.all([
+    isClosingLocked(date, period, key),
+    key === "lobby-lounge" ? kitchenHoldsLobbyReport(date, period) : false,
+  ]);
+  if (locked) return error(lockedMessage, 409);
+  if (kitchenHolds) return error(kitchenMessage, 409);
 
   try {
     const report = parseCostOfSalesReport(
@@ -99,7 +87,7 @@ export async function POST(request: NextRequest) {
         "None of the Stock Closing Sheet products is in this report. Check that it is the Cost of Sales Report for the right location.",
         400,
       );
-    await saveVistaUpload({
+    const refused = await saveVistaUploadUnlessLocked({
       date,
       sheet: key,
       period,
@@ -107,6 +95,14 @@ export async function POST(request: NextRequest) {
       rows: match.rows,
       userId: session.userId,
     });
+    if (refused === "locked") return error(lockedMessage, 409);
+    if (refused === "kitchen-holds-lobby") return error(kitchenMessage, 409);
+    await dataAudit({
+      userId: session.userId,
+      action: "VISTA_UPLOADED",
+      entityType: "closing_sheet",
+      newValue: { businessDate: date, period: periodInfo(period).title, sheet: location, fileName: file.name.slice(0, 255) },
+    }).catch((e) => console.error("[vista upload] audit failed", e));
     const result: VistaUploadResult = {
       title,
       date,
@@ -124,6 +120,7 @@ export async function POST(request: NextRequest) {
     return Response.json(result, { headers: { "Cache-Control": "private, no-store" } });
   } catch (e) {
     if (e instanceof SpreadsheetError || e instanceof ReportError) return error(e.message, 400);
-    throw e;
+    console.error("[vista upload] failed", e);
+    return error("The report could not be saved. Please try again.", 500);
   }
 }

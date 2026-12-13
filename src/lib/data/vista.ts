@@ -1,5 +1,5 @@
 import "server-only";
-import { db } from "@/db";
+import { db, type Tx } from "@/db";
 import { dataTables } from "@/lib/data/mode";
 import { and, eq, inArray } from "drizzle-orm";
 import { products, sectionProducts, sections as sectionsTable, users } from "@/db/schema";
@@ -195,15 +195,20 @@ export async function getPeriodSheet(
   };
 }
 
-/** Saves (or replaces) the figures of an uploaded Vista report for a period. */
-export async function saveVistaUpload(opts: {
+export type VistaUploadInput = {
   date: string;
   sheet: UploadSheet;
   period: VistaPeriod;
   fileName: string;
   rows: StoredFigures[];
   userId: string;
-}): Promise<void> {
+};
+
+/**
+ * Saves (or replaces) the figures of an uploaded Vista report for a period. `executor`:
+ * the transaction to save in (see saveVistaUploadUnlessLocked), else its own statement.
+ */
+export async function saveVistaUpload(opts: VistaUploadInput, executor: typeof db | Tx = db): Promise<void> {
   const { vistaUploads } = await dataTables();
   const values = {
     businessDate: opts.date,
@@ -214,7 +219,7 @@ export async function saveVistaUpload(opts: {
     uploadedBy: opts.userId,
     uploadedAt: new Date(),
   };
-  await db
+  await executor
     .insert(vistaUploads)
     .values(values)
     .onConflictDoUpdate({

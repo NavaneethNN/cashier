@@ -281,12 +281,14 @@ row per person: name, Staff ID, Associate or TL; pasting a list of names makes a
 row for each, Enter goes to the next row, unsaved rows stay on the device). Each
 row gets the next free Staff ID (it can be changed); no PIN is made. Staff choose
 their own PIN the first time they sign in: Staff ID, then the PIN they want (not
-too easy to guess, not their Staff ID), then the same PIN again; the keypad greets
-them by name so they can see it is their account (*Not you? Start again*). Until
-then the Staff page shows *Chooses a PIN at first sign-in*, so ask new staff to
-sign in soon: anyone who knows a Staff ID that has no PIN yet could choose it
-first (each step counts towards the sign-in throttle, and the PIN is saved only
-if the account still has none). **Reset PIN** (one person) and **Reset all PINs**
+too easy to guess: repeats, runs, repeated pairs, years and other very common PINs
+are refused, and so is their Staff ID), then the same PIN again; the keypad greets
+them by first name so they can see it is their account (*Not you? Start again*).
+Until then the Staff page shows *Chooses a PIN at first sign-in*, so ask new staff
+to sign in soon: anyone who knows a Staff ID that has no PIN yet could choose it
+first (every request counts towards the sign-in throttle, with a separate, larger
+limit per connection so many people choosing their PIN on the shop's Wi-Fi don't
+lock sign-in for others, and the PIN is saved only if the account still has none). **Reset PIN** (one person) and **Reset all PINs**
 clear PINs and sign those people out; they choose a new one the same way. Staff
 can change their PIN from `/staff`. Every step is audited.
 

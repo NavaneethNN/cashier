@@ -54,6 +54,7 @@ export const AUDIT_ACTIONS = [
   "CLOSING_ADJUSTED",
   "CLOSING_LOCKED",
   "CLOSING_UNLOCKED",
+  "VISTA_UPLOADED",
   "SECTION_STAFF_UPDATED",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

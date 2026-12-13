@@ -244,9 +244,10 @@ const isNum = (v: unknown) => v === null || (typeof v === "number" && Number.isF
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 /** A stored snapshot, or null when it is missing or malformed. */
-export function readSnapshot(value: unknown, productCount: number): ClosingSnapshot | null {
+export function readSnapshot(value: unknown, products: number | readonly string[]): ClosingSnapshot | null {
   if (!value || typeof value !== "object") return null;
   const v = value as Partial<ClosingSnapshot>;
+  const productCount = typeof products === "number" ? products : products.length;
   if (!Array.isArray(v.rows) || v.rows.length !== productCount) return null;
   const ok = v.rows.every(
     (r) =>
@@ -257,8 +258,17 @@ export function readSnapshot(value: unknown, productCount: number): ClosingSnaps
   );
   if (!ok) return null;
   const strings = (a: unknown) => (Array.isArray(a) ? a.filter((s): s is string => typeof s === "string") : []);
+  // Given the product list, the rows are put in its order (by product), so a snapshot taken before the
+  // list was reordered still lines up with the other sheets; one that names other products cannot be read.
+  let rows = v.rows;
+  if (typeof products !== "number") {
+    const byKey = new Map(rows.map((r) => [vistaKey(r.name), r]));
+    const ordered = products.map((name) => byKey.get(vistaKey(name)));
+    if (byKey.size !== rows.length || ordered.some((r) => !r)) return null;
+    rows = ordered as typeof rows;
+  }
   return {
-    rows: v.rows.map((r) => ({
+    rows: rows.map((r) => ({
       ...r,
       receipt: num(r.receipt),
       transfers: num(r.transfers),

@@ -42,7 +42,7 @@ import { type AdjustField, changedByAdmin, type ClosingRow, rowField, summarize,
 import type { DayStatus } from "@/lib/constants";
 import { formatDateLong } from "@/lib/dates";
 import { clearDraft, loadDraft, saveDraft, useHasDraft } from "@/lib/drafts";
-import { formatQuantity } from "@/lib/quantity";
+import { formatQuantity, parseOptionalQuantity } from "@/lib/quantity";
 import { type EditMode, editKeyMove, type GridBounds, type GridMove, keyMove, moveCell, typesCharacter } from "@/lib/sheet-grid";
 import type { ReceiptDiff, VistaPeriod } from "@/lib/vista-period";
 import type { UploadSheet } from "@/lib/vista-sheet";
@@ -160,6 +160,15 @@ const EDIT_FIELDS: Partial<Record<number, AdjustField>> = {
   [COL.staffRejection]: "rejection",
   [PHYSICAL_COL]: "physical",
 };
+
+/** Typed text that means the value already shown (12.50 for 12.5, 10+2 for 12) changes nothing. */
+function sameQuantity(typed: string, shown: string): boolean {
+  if (typed.trim() === shown) return true;
+  const a = parseOptionalQuantity(typed);
+  const b = parseOptionalQuantity(shown);
+  return a.ok && b.ok && a.value === b.value;
+}
+
 const FIELD_LABEL: Record<AdjustField, string> = {
   physical: "Physical closing",
   receipt: "Receipt (staff)",
@@ -927,7 +936,7 @@ function EditableCell({
     if (done.current) return;
     done.current = true;
     onStop(move, refocus);
-    if (next !== null && next.trim() === current) {
+    if (next !== null && sameQuantity(next, current)) {
       clearDraft(key);
       setText(null);
       setError(null);

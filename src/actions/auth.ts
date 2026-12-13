@@ -8,7 +8,7 @@ import { users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { getSession } from "@/lib/auth/dal";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
-import { clearFailures, loginBuckets, recordFailure, retryAfterSeconds } from "@/lib/auth/rate-limit";
+import { clearFailures, loginBuckets, pinSetupBuckets, recordFailure, retryAfterSeconds } from "@/lib/auth/rate-limit";
 import { endSession, startSession } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/token";
 import { pinSchema } from "@/lib/validation";
@@ -46,7 +46,8 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
   if (username.length > 50 || password.length > 200) return { error: invalid, username };
   if (isStaffId && !STAFF_ID.test(password)) return { error: invalid, username };
 
-  const buckets = loginBuckets(await clientIp(), username);
+  const ip = await clientIp();
+  const buckets = loginBuckets(ip, username);
   // Throttle check and account lookup are independent: run them together.
   const [wait, [account]] = await Promise.all([
     retryAfterSeconds(buckets),
@@ -62,12 +63,13 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
       .where(eq(users.username, username))
       .limit(1),
   ]);
-  if (wait > 0) {
-    return { error: `Too many failed attempts. Try again in ${Math.ceil(wait / 60)} minute(s).`, username };
-  }
+  if (wait > 0) return tooMany(wait, username);
 
   if (isStaffId && account && account.isActive && account.role !== "ADMIN" && account.passwordHash === null) {
-    return choosePin({ userId: account.id, name: account.fullName, username }, password, formData.get("confirm"), buckets);
+    const setupBuckets = pinSetupBuckets(ip, username);
+    const setupWait = await retryAfterSeconds(setupBuckets);
+    if (setupWait > 0) return tooMany(setupWait, username);
+    return choosePin({ userId: account.id, name: firstName(account.fullName), username }, password, formData.get("confirm"), setupBuckets);
   }
 
   const passwordOk = await verifyPassword(password, account?.passwordHash);
@@ -89,12 +91,21 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
   redirect(homePath(payload));
 }
 
+function tooMany(waitSeconds: number, username: string): LoginState {
+  return { error: `Too many failed attempts. Try again in ${Math.ceil(waitSeconds / 60)} minute(s).`, username };
+}
+
+/** Only the first name is shown before sign-in, so typing a Staff ID doesn't reveal a full name. */
+function firstName(fullName: string): string {
+  return fullName.trim().split(/\s+/)[0] || "there";
+}
+
 /**
  * First sign-in (or after a PIN reset): the person chooses their own PIN. The first
  * entry is checked (not too easy to guess, not their Staff ID), then typed again to
  * confirm; the PIN is saved only if the account still has none, and they are signed in.
- * Each step counts as a failed attempt for the throttle until it succeeds, so Staff IDs
- * cannot be probed freely.
+ * Every request counts towards the throttle (`pinSetupBuckets`), including one that sends
+ * the PIN and its confirmation together, so Staff IDs cannot be probed or claimed freely.
  */
 async function choosePin(
   { userId, name, username }: { userId: string; name: string; username: string },
@@ -103,22 +114,19 @@ async function choosePin(
   buckets: ReturnType<typeof loginBuckets>,
 ): Promise<LoginState> {
   const again = (error?: string): LoginState => ({ username, setup: { name, confirm: false }, ...(error ? { error } : {}) });
+  await recordFailure(buckets);
 
   const valid = pinSchema.safeParse(pin);
   if (!valid.success) {
-    await recordFailure(buckets);
     return again(`${valid.error.issues[0]?.message ?? "Choose another PIN"}. Choose another PIN.`);
   }
   if (pin === username) {
-    await recordFailure(buckets);
     return again("Your PIN cannot be your Staff ID. Choose another PIN.");
   }
   if (typeof confirm !== "string" || confirm === "") {
-    await recordFailure(buckets);
     return { username, setup: { name, confirm: true } };
   }
   if (confirm !== pin) {
-    await recordFailure(buckets);
     return again("The two PINs were different. Choose your PIN again.");
   }
 

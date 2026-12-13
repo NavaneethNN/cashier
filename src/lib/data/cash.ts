@@ -28,7 +28,8 @@ export type CashLockApproval = { enabled: boolean; since: string | null; byName:
 export const getCashLockApproval = cache(async (): Promise<CashLockApproval> => {
   const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, CASH_LOCK_APPROVAL_KEY));
   const v = (row?.value ?? {}) as Partial<CashLockApproval>;
-  return { enabled: v.enabled !== false, since: v.since ?? null, byName: v.byName ?? null };
+  const since = typeof v.since === "string" && !Number.isNaN(Date.parse(v.since)) ? v.since : null;
+  return { enabled: v.enabled !== false, since, byName: typeof v.byName === "string" ? v.byName : null };
 });
 
 export type Figures = { counts: Record<number, number>; card: number };

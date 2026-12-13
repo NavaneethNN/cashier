@@ -62,7 +62,8 @@ function StaffLogin({ state, action, pending }: FormProps) {
   const [field, setField] = useState<"id" | "pin">(staffId.length === 4 ? "pin" : "id");
   const [shake, setShake] = useState(0);
   // First sign-in (no PIN yet): the person chooses a PIN, then types it again.
-  const [setup, setSetup] = useState<LoginState["setup"] | null>(state.setup ?? null);
+  // A remount (Admin ↔ Staff) loses the PIN being confirmed, so it starts from choosing again.
+  const [setup, setSetup] = useState<LoginState["setup"] | null>(state.setup ? { ...state.setup, confirm: false } : null);
   const [chosen, setChosen] = useState<string | null>(null);
 
   // A failed attempt clears the PIN and shakes it; a Staff ID without a PIN moves to choosing one.

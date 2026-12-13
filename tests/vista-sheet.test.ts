@@ -346,3 +346,14 @@ test("stock sheet refuses rows out of order", async () => {
 test("file name", () => {
   assert.equal(stockSheetFileName("Lobby + Lounge", "2026-12-08"), "Stock-Closing-Sheet_Lobby-Lounge_08-12-2026.xlsx");
 });
+
+test("wrongLocation refuses a report for another location, and a Kitchen report on the Lobby sheet", async () => {
+  const { wrongLocation } = await import("../src/lib/vista-sheet");
+  assert.equal(wrongLocation("gold", "KGL GOLD"), false);
+  assert.equal(wrongLocation("gold", "LOBBY CANDY"), true);
+  assert.equal(wrongLocation("lobby-lounge", "Lobby Candy Bar"), false);
+  assert.equal(wrongLocation("lobby-lounge", "LOBBY KITCHEN"), true);
+  assert.equal(wrongLocation("kitchen", "LOBBY KITCHEN"), false);
+  assert.equal(wrongLocation("kitchen", "Main Store"), false);
+  assert.equal(wrongLocation("lobby-lounge", null), false);
+});

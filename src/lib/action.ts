@@ -28,6 +28,7 @@ const PG_MESSAGES: Record<string, string> = {
 
 /** Friendly messages for specific constraints, which are the source of truth for these rules. */
 const CONSTRAINT_MESSAGES: Record<string, UserError> = {
+  users_username_unique: new UserError("A Staff ID was taken a moment ago. Reload the page and try again.", {}),
   products_name_unique: new UserError("A product with this name already exists.", { productName: "Name already in use" }),
   stock_entries_section_date_shift_unique: new UserError("This shift's stock was just submitted from another device. Reload the page."),
   cash_declarations_user_date_unique: new UserError("Today's cash is already submitted. Reload the page."),

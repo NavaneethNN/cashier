@@ -292,3 +292,21 @@ export function stockRows(sheet: FilledVistaSheet, figures: StoredFigures[] | nu
     };
   });
 }
+
+/** Words of each sheet's Vista stock location. */
+const LOCATION_WORDS: Record<UploadSheet, RegExp> = {
+  gold: /GOLD/,
+  "lobby-lounge": /LOBBY|LOUNGE/,
+  kitchen: /KITCHEN/,
+};
+
+/**
+ * The report's stock location names another sheet's location and not this one's. A
+ * Kitchen location (even "Lobby Kitchen") is never the Lobby/Lounge report.
+ */
+export function wrongLocation(sheet: UploadSheet, location: string | null) {
+  if (!location) return false;
+  const loc = location.toUpperCase();
+  if (sheet === "lobby-lounge" && LOCATION_WORDS.kitchen.test(loc)) return true;
+  return !LOCATION_WORDS[sheet].test(loc) && Object.values(LOCATION_WORDS).some((words) => words.test(loc));
+}

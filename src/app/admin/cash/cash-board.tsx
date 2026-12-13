@@ -567,7 +567,13 @@ function Details({
   const slug = row.username;
 
   async function sendLock() {
-    const ok = await lock.run({ declarationId: d.id, version: d.version, approval });
+    const ok = await lock.run({
+      declarationId: d.id,
+      version: d.version,
+      approval,
+      vistaCash: row.recon?.expectedCash ?? undefined,
+      vistaCard: row.recon?.expectedCard ?? undefined,
+    });
     setConfirmLock(false);
     router.refresh();
     return ok;
@@ -813,7 +819,15 @@ function LockAll({ date, ready, approval, onDone }: { date: string; ready: Admin
         confirmLabel={approval ? `Send ${ready.length} lock request${ready.length === 1 ? "" : "s"}` : `Lock ${ready.length} now`}
         pending={action.pending}
         onConfirm={async () => {
-          await action.run({ approval, items: ready.map((r) => ({ declarationId: r.declaration!.id, version: r.declaration!.version })) });
+          await action.run({
+            approval,
+            items: ready.map((r) => ({
+              declarationId: r.declaration!.id,
+              version: r.declaration!.version,
+              vistaCash: r.recon!.expectedCash!,
+              vistaCard: r.recon!.expectedCard!,
+            })),
+          });
           setOpen(false);
           onDone();
         }}
