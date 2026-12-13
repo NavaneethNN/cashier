@@ -280,9 +280,8 @@ The admin adds staff in **Admin → Staff → Add staff**: any number at once (o
 row per person: name, Staff ID, Associate or TL; pasting a list of names makes a
 row for each, Enter goes to the next row, unsaved rows stay on the device). Each
 row gets the next free Staff ID (it can be changed); no PIN is made. Staff choose
-their own PIN the first time they sign in: Staff ID, then the PIN they want (not
-too easy to guess: repeats, runs, repeated pairs, years and other very common PINs
-are refused, and so is their Staff ID), then the same PIN again; the keypad greets
+their own PIN the first time they sign in: Staff ID, then the PIN they want (any
+4 digits), then the same PIN again; the keypad greets
 them by first name so they can see it is their account (*Not you? Start again*).
 Until then the Staff page shows *Chooses a PIN at first sign-in*, so ask new staff
 to sign in soon: anyone who knows a Staff ID that has no PIN yet could choose it
@@ -449,8 +448,8 @@ without the locked-record triggers. Code reaches the active set through
 ### Security
 
 - Passwords and PINs hashed with bcrypt (cost 12); constant-time path for
-  unknown users. Generated and chosen PINs reject trivial ones (1111, 1234,
-  9876, the Staff ID).
+  unknown users. Staff may choose any 4-digit PIN (the owner's choice); the
+  sign-in throttle limits guessing.
 - HTTP-only, `SameSite=Lax`, `Secure` (in production) session cookie holding a
   signed reference to a server-side session row. A fresh session id is issued
   on every login (prevents fixation); sessions expire after 12 hours; logout,

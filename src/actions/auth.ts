@@ -101,9 +101,8 @@ function firstName(fullName: string): string {
 }
 
 /**
- * First sign-in (or after a PIN reset): the person chooses their own PIN. The first
- * entry is checked (not too easy to guess, not their Staff ID), then typed again to
- * confirm; the PIN is saved only if the account still has none, and they are signed in.
+ * First sign-in (or after a PIN reset): the person chooses their own PIN (any 4 digits),
+ * then types it again to confirm; the PIN is saved only if the account still has none, and they are signed in.
  * Every request counts towards the throttle (`pinSetupBuckets`), including one that sends
  * the PIN and its confirmation together, so Staff IDs cannot be probed or claimed freely.
  */
@@ -119,9 +118,6 @@ async function choosePin(
   const valid = pinSchema.safeParse(pin);
   if (!valid.success) {
     return again(`${valid.error.issues[0]?.message ?? "Choose another PIN"}. Choose another PIN.`);
-  }
-  if (pin === username) {
-    return again("Your PIN cannot be your Staff ID. Choose another PIN.");
   }
   if (typeof confirm !== "string" || confirm === "") {
     return { username, setup: { name, confirm: true } };

@@ -210,7 +210,6 @@ export async function changeOwnPin(input: z.input<typeof ownPinSchema>): Promise
   return runAction(async () => {
     const session = await assertStaff();
     const data = parse(ownPinSchema, input);
-    if (data.pin === session.username) throw new UserError("Your PIN cannot be your Staff ID.", { pin: "Same as Staff ID" });
     const [me] = await db.select({ hash: users.passwordHash }).from(users).where(eq(users.id, session.userId));
     if (!(await verifyPassword(data.current, me?.hash))) {
       throw new UserError("Current PIN is incorrect.", { current: "Incorrect PIN" });

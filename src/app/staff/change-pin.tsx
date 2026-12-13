@@ -39,7 +39,7 @@ function ChangePinForm({ onClose }: { onClose: () => void }) {
     >
       <DialogHeader>
         <DialogTitle>Change PIN</DialogTitle>
-        <DialogDescription>Choose a 4-digit PIN only you know. Avoid 1234, 0000 and your Staff ID.</DialogDescription>
+        <DialogDescription>Choose any 4-digit PIN.</DialogDescription>
       </DialogHeader>
       <Field label="Current PIN" error={action.fieldErrors.current}>
         <Input
