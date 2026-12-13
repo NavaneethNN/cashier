@@ -80,8 +80,12 @@ export const users = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     /** Admin: a username. Staff: their 4-digit Staff ID. */
     username: varchar("username", { length: 50 }).notNull().unique(),
-    /** bcrypt hash of the admin password or the staff member's 4-digit PIN. */
-    passwordHash: text("password_hash").notNull(),
+    /**
+     * bcrypt hash of the admin password or the staff member's 4-digit PIN. Null for a
+     * TL or associate who has not chosen a PIN yet (just added, or reset by the admin):
+     * they choose it themselves at their next sign-in.
+     */
+    passwordHash: text("password_hash"),
     role: userRole("role").notNull(),
     fullName: varchar("full_name", { length: 80 }).notNull(),
     isActive: boolean("is_active").notNull().default(true),
@@ -92,6 +96,7 @@ export const users = pgTable(
     // Exactly one admin account.
     uniqueIndex("users_single_admin").on(t.role).where(sql`${t.role} = 'ADMIN'`),
     check("users_staff_id_format", sql`${t.role} = 'ADMIN' OR ${t.username} ~ '^[0-9]{4}$'`),
+    check("users_admin_password", sql`${t.role} <> 'ADMIN' OR ${t.passwordHash} IS NOT NULL`),
   ],
 );
 

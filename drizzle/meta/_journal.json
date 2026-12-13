@@ -134,6 +134,13 @@
       "when": 1797140938698,
       "tag": "0018_kitchen_closing",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797141908847,
+      "tag": "0019_staff_choose_pin",
+      "breakpoints": true
     }
   ]
 }

@@ -29,6 +29,7 @@ const LABELS: Record<string, string> = {
   STAFF_UPDATED: "Staff edited",
   PIN_RESET: "PIN reset",
   PIN_CHANGED: "PIN changed",
+  PIN_SET: "PIN chosen by staff",
   ALLOCATION_UPDATED: "Duty allocation",
   SHIFTS_UPDATED: "Daily roster",
   RECEIPTS_SAVED: "Receipt & Rejection",

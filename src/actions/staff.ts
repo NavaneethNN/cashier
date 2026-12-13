@@ -1,19 +1,19 @@
 "use server";
 
-import { randomInt } from "node:crypto";
-import { and, eq, ne } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
-import { db } from "@/db";
-import { users } from "@/db/schema";
+import { atomic, db, withTransaction } from "@/db";
+import { sessions, users } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
-import { audit } from "@/lib/audit";
+import { audit, auditStatement } from "@/lib/audit";
 import { assertAdmin, assertStaff } from "@/lib/auth/dal";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { revokeUserSessions } from "@/lib/auth/session";
+import { staffIdClashes } from "@/lib/staff-ids";
 import {
   fieldErrorsOf,
-  isWeakPin,
   pinSchema,
   staffIdSchema,
   staffNameSchema,
@@ -27,43 +27,58 @@ function parse<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
   return result.data;
 }
 
-/** A random 4-digit PIN that is not trivially guessable. */
-function newPin(): string {
-  for (;;) {
-    const pin = String(randomInt(0, 10_000)).padStart(4, "0");
-    if (!isWeakPin(pin)) return pin;
-  }
-}
-
 const roleName = (role: "TL" | "ASSOCIATE") => (role === "TL" ? "TL" : "Associate");
 
 /* ---------------------------------------------------------------- */
 /* Admin: staff accounts                                             */
 /* ---------------------------------------------------------------- */
 
-const createSchema = z.object({ fullName: staffNameSchema, username: staffIdSchema, role: staffRoleSchema });
+/** Most people added in one go. */
+const MAX_ADD = 50;
 
-/** Adds a TL or associate. Returns the generated PIN once — it is never shown again. */
-export async function createStaff(input: z.input<typeof createSchema>): Promise<ActionResult<{ pin: string }>> {
+const addSchema = z.object({
+  people: z
+    .array(z.object({ fullName: staffNameSchema, username: staffIdSchema, role: staffRoleSchema }))
+    .min(1, "Add at least one person")
+    .max(MAX_ADD, `Add at most ${MAX_ADD} people at a time`),
+});
+
+export type AddedStaff = { fullName: string; username: string; role: "TL" | "ASSOCIATE" };
+
+/**
+ * Adds TLs and associates, any number at once (all or none). Only their Staff IDs are
+ * given out: no PIN is made; each person chooses their own the first time they sign in.
+ * Field errors are keyed `people.<row>.<field>`.
+ */
+export async function addStaff(input: z.input<typeof addSchema>): Promise<ActionResult<{ added: AddedStaff[] }>> {
   return runAction(async () => {
     const session = await assertAdmin();
-    const data = parse(createSchema, input);
-    const pin = newPin();
-    const [created] = await db
-      .insert(users)
-      .values({ username: data.username, fullName: data.fullName, role: data.role, passwordHash: await hashPassword(pin) })
-      .onConflictDoNothing({ target: users.username })
-      .returning({ id: users.id });
-    if (!created) throw new UserError("That Staff ID is already taken.", { username: "Already in use" });
-    await audit({
-      userId: session.userId,
-      action: "STAFF_CREATED",
-      entityType: "user",
-      entityId: created.id,
-      newValue: { fullName: data.fullName, username: data.username, role: data.role },
-    });
+    const { people } = parse(addSchema, input);
+    const ids = people.map((p) => p.username);
+    const taken = await db.select({ username: users.username }).from(users).where(inArray(users.username, ids));
+    const clashes = staffIdClashes(ids, new Set(taken.map((t) => t.username)));
+    if (clashes.size > 0)
+      throw new UserError(
+        clashes.size === 1 ? "A Staff ID cannot be used. Change it and try again." : "Some Staff IDs cannot be used. Change them and try again.",
+        Object.fromEntries([...clashes].map(([i, message]) => [`people.${i}.username`, message])),
+      );
+
+    const rows = people.map((p) => ({ id: randomUUID(), username: p.username, fullName: p.fullName, role: p.role, passwordHash: null }));
+    // One transaction: everyone is added, or nobody (e.g. an ID taken a moment ago).
+    await atomic([
+      db.insert(users).values(rows),
+      auditStatement(
+        rows.map((r) => ({
+          userId: session.userId,
+          action: "STAFF_CREATED" as const,
+          entityType: "user" as const,
+          entityId: r.id,
+          newValue: { fullName: r.fullName, username: r.username, role: r.role },
+        })),
+      ),
+    ]);
     refresh();
-    return { ok: true, data: { pin } };
+    return { ok: true, data: { added: people.map((p) => ({ fullName: p.fullName, username: p.username, role: p.role })) } };
   });
 }
 
@@ -98,22 +113,61 @@ export async function updateStaff(input: z.input<typeof updateSchema>): Promise<
 
 const idSchema = z.object({ userId: uuidSchema });
 
-/** New random PIN for a staff member; signs out their devices. Returns the PIN once. */
-export async function resetStaffPin(input: z.input<typeof idSchema>): Promise<ActionResult<{ pin: string }>> {
+/**
+ * Clears PINs (no new PIN is made) and signs those people out; each chooses a new PIN at
+ * their next sign-in. Audited per person. Returns who was reset.
+ */
+async function clearPins(adminId: string, where: ReturnType<typeof and>) {
+  return withTransaction(async (tx) => {
+    const reset = await tx
+      .update(users)
+      .set({ passwordHash: null, passwordChangedAt: new Date() })
+      .where(where)
+      .returning({ id: users.id, username: users.username, fullName: users.fullName });
+    if (reset.length > 0) {
+      await tx.delete(sessions).where(inArray(sessions.userId, reset.map((r) => r.id)));
+      await audit(
+        reset.map((r) => ({
+          userId: adminId,
+          action: "PIN_RESET" as const,
+          entityType: "user" as const,
+          entityId: r.id,
+          newValue: { fullName: r.fullName, username: r.username },
+        })),
+        tx,
+      );
+    }
+    return reset;
+  });
+}
+
+/** Resets a staff member's PIN: it is cleared and they choose a new one at their next sign-in. */
+export async function resetStaffPin(input: z.input<typeof idSchema>): Promise<ActionResult> {
   return runAction(async () => {
     const session = await assertAdmin();
     const { userId } = parse(idSchema, input);
-    const pin = newPin();
     const [account] = await db
-      .update(users)
-      .set({ passwordHash: await hashPassword(pin), passwordChangedAt: new Date() })
-      .where(and(eq(users.id, userId), ne(users.role, "ADMIN")))
-      .returning({ username: users.username, fullName: users.fullName });
+      .select({ fullName: users.fullName })
+      .from(users)
+      .where(and(eq(users.id, userId), ne(users.role, "ADMIN")));
     if (!account) throw new UserError("Staff member not found.");
-    await revokeUserSessions(userId);
-    await audit({ userId: session.userId, action: "PIN_RESET", entityType: "user", entityId: userId, newValue: account });
+    await clearPins(session.userId, and(eq(users.id, userId), ne(users.role, "ADMIN")));
     refresh();
-    return { ok: true, data: { pin } };
+    return { ok: true, message: `${account.fullName}'s PIN is reset. They choose a new one at their next sign-in.` };
+  });
+}
+
+/** Resets every staff member's PIN (all TLs and associates who have one). */
+export async function resetAllStaffPins(): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertAdmin();
+    const reset = await clearPins(session.userId, and(ne(users.role, "ADMIN"), isNotNull(users.passwordHash)));
+    refresh();
+    if (reset.length === 0) return { ok: true, message: "Nobody had a PIN to reset." };
+    return {
+      ok: true,
+      message: `${reset.length} PIN${reset.length === 1 ? "" : "s"} reset. Everyone chooses a new PIN at their next sign-in.`,
+    };
   });
 }
 

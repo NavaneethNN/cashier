@@ -61,11 +61,18 @@ function StaffLogin({ state, action, pending }: FormProps) {
   const [pin, setPin] = useState("");
   const [field, setField] = useState<"id" | "pin">(staffId.length === 4 ? "pin" : "id");
   const [shake, setShake] = useState(0);
+  // First sign-in (no PIN yet): the person chooses a PIN, then types it again.
+  const [setup, setSetup] = useState<LoginState["setup"] | null>(state.setup ?? null);
+  const [chosen, setChosen] = useState<string | null>(null);
 
-  // A failed attempt clears the PIN and shakes it.
+  // A failed attempt clears the PIN and shakes it; a Staff ID without a PIN moves to choosing one.
   const [seen, setSeen] = useState(state);
   if (state !== seen) {
     setSeen(state);
+    const next = state.setup && state.username === staffId ? state.setup : null;
+    setSetup(next);
+    // The PIN just typed is the one to confirm.
+    setChosen(next?.confirm ? pin : null);
     setPin("");
     if (state.error) {
       setShake((n) => n + 1);
@@ -73,10 +80,21 @@ function StaffLogin({ state, action, pending }: FormProps) {
     }
   }
 
+  const startAgain = () => {
+    setSetup(null);
+    setChosen(null);
+    setStaffId("");
+    setPin("");
+    setField("id");
+  };
+
   const submit = (id: string, code: string) => {
     const fd = new FormData();
     fd.set("username", id);
-    fd.set("password", code);
+    if (setup?.confirm && chosen) {
+      fd.set("password", chosen);
+      fd.set("confirm", code);
+    } else fd.set("password", code);
     startTransition(() => action(fd));
   };
 
@@ -85,7 +103,7 @@ function StaffLogin({ state, action, pending }: FormProps) {
     if (key === "back") {
       if (field === "pin") {
         if (pin) setPin(pin.slice(0, -1));
-        else setField("id");
+        else if (!setup) setField("id");
       } else setStaffId(staffId.slice(0, -1));
       return;
     }
@@ -118,22 +136,34 @@ function StaffLogin({ state, action, pending }: FormProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const pinLabel = setup ? (setup.confirm ? "Confirm PIN" : "New PIN") : "PIN";
   return (
     <div className="space-y-5">
+      {setup && (
+        <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 text-sm" data-testid="pin-setup" aria-live="polite">
+          <p className="font-medium">Welcome, {setup.name}</p>
+          <p className="text-muted-foreground">
+            {setup.confirm
+              ? "Type the same PIN again to confirm it."
+              : "This is your first sign-in: choose your own 4-digit PIN. Keep it to yourself."}
+          </p>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <DigitBoxes
           label="Staff ID"
           value={staffId}
           active={field === "id"}
           onSelect={() => {
+            if (setup) return startAgain();
             setField("id");
             setStaffId("");
             setPin("");
           }}
         />
         <DigitBoxes
-          key={shake}
-          label="PIN"
+          key={`${shake}:${pinLabel}`}
+          label={pinLabel}
           value={pin}
           secret
           active={field === "pin"}
@@ -158,9 +188,21 @@ function StaffLogin({ state, action, pending }: FormProps) {
           <Delete className="size-6" />
         </PadKey>
       </div>
-      <p className="text-center text-xs text-muted-foreground">
-        {field === "id" ? "Enter your 4-digit Staff ID" : "Enter your 4-digit PIN — you are signed in on the last digit"}
-      </p>
+      {setup ? (
+        <button
+          type="button"
+          onClick={startAgain}
+          className="mx-auto block text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+        >
+          Not you? Start again
+        </button>
+      ) : (
+        <p className="text-center text-xs text-muted-foreground">
+          {field === "id"
+            ? "Enter your 4-digit Staff ID"
+            : "Enter your 4-digit PIN — you are signed in on the last digit. First sign-in? Type the PIN you want."}
+        </p>
+      )}
     </div>
   );
 }

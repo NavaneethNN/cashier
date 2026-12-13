@@ -1,18 +1,27 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { getSession } from "@/lib/auth/dal";
-import { verifyPassword } from "@/lib/auth/password";
+import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { clearFailures, loginBuckets, recordFailure, retryAfterSeconds } from "@/lib/auth/rate-limit";
 import { endSession, startSession } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/token";
+import { pinSchema } from "@/lib/validation";
 
-export type LoginState = { error?: string; username?: string };
+export type LoginState = {
+  error?: string;
+  username?: string;
+  /**
+   * The Staff ID has no PIN yet (new, or reset by the admin): the person chooses one.
+   * `confirm`: the PIN just typed is acceptable; type it again to confirm.
+   */
+  setup?: { name: string; confirm: boolean };
+};
 
 const INVALID = "Invalid username or password.";
 const INVALID_STAFF = "Wrong Staff ID or PIN.";
@@ -47,6 +56,7 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
         passwordHash: users.passwordHash,
         role: users.role,
         isActive: users.isActive,
+        fullName: users.fullName,
       })
       .from(users)
       .where(eq(users.username, username))
@@ -54,6 +64,10 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
   ]);
   if (wait > 0) {
     return { error: `Too many failed attempts. Try again in ${Math.ceil(wait / 60)} minute(s).`, username };
+  }
+
+  if (isStaffId && account && account.isActive && account.role !== "ADMIN" && account.passwordHash === null) {
+    return choosePin({ userId: account.id, name: account.fullName, username }, password, formData.get("confirm"), buckets);
   }
 
   const passwordOk = await verifyPassword(password, account?.passwordHash);
@@ -72,6 +86,58 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
     audit({ userId: account.id, action: "LOGIN", entityType: "user", entityId: account.id }),
   ]);
 
+  redirect(homePath(payload));
+}
+
+/**
+ * First sign-in (or after a PIN reset): the person chooses their own PIN. The first
+ * entry is checked (not too easy to guess, not their Staff ID), then typed again to
+ * confirm; the PIN is saved only if the account still has none, and they are signed in.
+ * Each step counts as a failed attempt for the throttle until it succeeds, so Staff IDs
+ * cannot be probed freely.
+ */
+async function choosePin(
+  { userId, name, username }: { userId: string; name: string; username: string },
+  pin: string,
+  confirm: FormDataEntryValue | null,
+  buckets: ReturnType<typeof loginBuckets>,
+): Promise<LoginState> {
+  const again = (error?: string): LoginState => ({ username, setup: { name, confirm: false }, ...(error ? { error } : {}) });
+
+  const valid = pinSchema.safeParse(pin);
+  if (!valid.success) {
+    await recordFailure(buckets);
+    return again(`${valid.error.issues[0]?.message ?? "Choose another PIN"}. Choose another PIN.`);
+  }
+  if (pin === username) {
+    await recordFailure(buckets);
+    return again("Your PIN cannot be your Staff ID. Choose another PIN.");
+  }
+  if (typeof confirm !== "string" || confirm === "") {
+    await recordFailure(buckets);
+    return { username, setup: { name, confirm: true } };
+  }
+  if (confirm !== pin) {
+    await recordFailure(buckets);
+    return again("The two PINs were different. Choose your PIN again.");
+  }
+
+  const [saved] = await db
+    .update(users)
+    .set({ passwordHash: await hashPassword(pin), passwordChangedAt: new Date() })
+    .where(and(eq(users.id, userId), isNull(users.passwordHash), eq(users.isActive, true)))
+    .returning({ id: users.id, role: users.role });
+  if (!saved) return { username, error: "This Staff ID already has a PIN. Sign in with it, or ask the admin to reset it." };
+
+  const payload = { role: saved.role };
+  await Promise.all([
+    clearFailures(buckets),
+    startSession(saved.id, payload),
+    audit([
+      { userId: saved.id, action: "PIN_SET", entityType: "user", entityId: saved.id },
+      { userId: saved.id, action: "LOGIN", entityType: "user", entityId: saved.id },
+    ]),
+  ]);
   redirect(homePath(payload));
 }
 

@@ -5,7 +5,7 @@ Daily opening and closing stock counts for the four KG Cinemas sections
 Excel exports and audit history.
 
 - **Staff** (TLs and associates) each sign in with their own 4-digit Staff ID
-  and 4-digit PIN on a large keypad, and count the sections they are
+  and a 4-digit PIN they choose themselves, on a large keypad, and count the sections they are
   allocated to that day. The **closing** count alone completes the day; an
   **opening** count is optional and can be made first when needed. When both
   are counted, sale / stock reduction is calculated automatically. Staff can edit their submitted counts until the
@@ -239,7 +239,7 @@ Excel exports and audit history.
   keeps the opening's products; a count not yet submitted asks staff to reload.
   A section's tab sets its display order and can still add or
   remove products one at a time.
-- **Admin** manages staff (add, edit, reset PIN, disable), products and their per-section display order, reviews
+- **Admin** manages staff (add many at once, edit, reset PINs, disable), products and their per-section display order, reviews
   each day's staff counts in Stock Closing, closes each day's stock (locking it for staff), corrects
   counts (fully audited) and downloads Excel reports. There is exactly one
   admin account; the admin does not count stock.
@@ -264,8 +264,19 @@ digit signs in); the admin taps **Admin sign-in** for username and password.
 `/staff` shows the person's team and shift for today, today's sections (with
 status and team-mates) and their slots and duties. `/staff/<section>` only opens for people allocated to that
 section today (the Kitchen: the admin's Kitchen staff, except on their week off); the check is repeated on every page, action and live update.
-The admin creates staff in **Admin → Staff** (a free Staff ID is suggested and
-a random PIN is shown once); staff can change their PIN from `/staff`.
+The admin adds staff in **Admin → Staff → Add staff**: any number at once (one
+row per person: name, Staff ID, Associate or TL; pasting a list of names makes a
+row for each, Enter goes to the next row, unsaved rows stay on the device). Each
+row gets the next free Staff ID (it can be changed); no PIN is made. Staff choose
+their own PIN the first time they sign in: Staff ID, then the PIN they want (not
+too easy to guess, not their Staff ID), then the same PIN again; the keypad greets
+them by name so they can see it is their account (*Not you? Start again*). Until
+then the Staff page shows *Chooses a PIN at first sign-in*, so ask new staff to
+sign in soon: anyone who knows a Staff ID that has no PIN yet could choose it
+first (each step counts towards the sign-in throttle, and the PIN is saved only
+if the account still has none). **Reset PIN** (one person) and **Reset all PINs**
+clear PINs and sign those people out; they choose a new one the same way. Staff
+can change their PIN from `/staff`. Every step is audited.
 
 ## Local setup
 
@@ -366,7 +377,8 @@ tests/                     unit tests
 
 ### Database
 
-`users`, `sections`, `products`, `section_products` (per-section
+`users` (`password_hash` empty for staff who have not chosen a PIN yet; the admin
+always has one), `sections`, `products`, `section_products` (per-section
 `display_order`, unique per section/product), `stock_entries` (unique per
 section + business date), `stock_entry_items`, `audit_logs`, `count_drafts`
 (live counting), `staff_day_teams` (each person's team(s) per business date), `work_shifts`

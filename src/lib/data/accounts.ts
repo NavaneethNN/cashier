@@ -1,5 +1,5 @@
 import "server-only";
-import { asc, desc, eq, ne } from "drizzle-orm";
+import { asc, desc, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 
@@ -10,6 +10,8 @@ export type StaffAccount = {
   fullName: string;
   role: "TL" | "ASSOCIATE";
   isActive: boolean;
+  /** They have chosen a PIN (false: new or reset, they choose one at their next sign-in). */
+  hasPin: boolean;
   passwordChangedAt: Date;
 };
 
@@ -22,6 +24,7 @@ export async function getStaffAccounts(): Promise<StaffAccount[]> {
       fullName: users.fullName,
       role: users.role,
       isActive: users.isActive,
+      hasPin: sql<boolean>`${users.passwordHash} IS NOT NULL`,
       passwordChangedAt: users.passwordChangedAt,
     })
     .from(users)

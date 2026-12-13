@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
-import { Check, Copy, KeyRound, Loader2, Pencil, Search, UserPlus, Users } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, CircleAlert, Copy, KeyRound, ListRestart, Loader2, Pencil, Plus, Search, UserPlus, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
-import { createStaff, resetStaffPin, setStaffActive, updateStaff } from "@/actions/staff";
+import { type AddedStaff, addStaff, resetAllStaffPins, resetStaffPin, setStaffActive, updateStaff } from "@/actions/staff";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Field } from "@/components/field";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +14,8 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useAction } from "@/hooks/use-action";
 import { STAFF_NAME_MAX } from "@/lib/constants";
+import { clearDraft, loadDraft, saveDraft, useHasDraft } from "@/lib/drafts";
+import { nextStaffIds } from "@/lib/staff-ids";
 
 type Role = "TL" | "ASSOCIATE";
 export type StaffRow = {
@@ -22,18 +24,32 @@ export type StaffRow = {
   fullName: string;
   role: Role;
   isActive: boolean;
+  /** False: new or reset; they choose a PIN at their next sign-in. */
+  hasPin: boolean;
   pinChangedAt: string;
 };
 
-export function StaffManager({ staff, suggestedId }: { staff: StaffRow[]; suggestedId: string }) {
+/** Unsaved rows of the Add staff form, kept on this device. */
+const ADD_DRAFT = "staff-add";
+/** Most people added in one go (as the server allows). */
+const MAX_ADD = 50;
+
+const FIRST_SIGN_IN = "They choose their own PIN the first time they sign in: Staff ID, then the PIN they want, then the same PIN again.";
+
+export function StaffManager({ staff, takenIds }: { staff: StaffRow[]; takenIds: string[] }) {
   const [adding, setAdding] = useState(false);
+  const [resettingAll, setResettingAll] = useState(false);
   const [query, setQuery] = useState("");
+  const hasDraft = useHasDraft(ADD_DRAFT);
+  const resetAll = useAction(resetAllStaffPins);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     return q ? staff.filter((s) => s.fullName.toLowerCase().includes(q) || s.username.includes(q)) : staff;
   }, [staff, query]);
   const tls = staff.filter((s) => s.isActive && s.role === "TL").length;
   const associates = staff.filter((s) => s.isActive && s.role === "ASSOCIATE").length;
+  const noPin = staff.filter((s) => s.isActive && !s.hasPin).length;
+  const withPin = staff.filter((s) => s.hasPin).length;
 
   return (
     <div className="space-y-4">
@@ -44,17 +60,32 @@ export function StaffManager({ staff, suggestedId }: { staff: StaffRow[]; sugges
         </div>
         <p className="text-sm text-muted-foreground">
           {tls} TL{tls === 1 ? "" : "s"} · {associates} associate{associates === 1 ? "" : "s"}
+          {noPin > 0 && (
+            <span className="text-warning" data-testid="staff-no-pin-count">
+              {" "}
+              · {noPin} yet to choose a PIN
+            </span>
+          )}
         </p>
-        <Button size="lg" className="ml-auto" onClick={() => setAdding(true)}>
-          <UserPlus /> Add staff
-        </Button>
+        <div className="ml-auto flex flex-wrap gap-2">
+          {withPin > 0 && (
+            <Button variant="outline" size="lg" onClick={() => setResettingAll(true)} data-testid="staff-reset-all">
+              <ListRestart /> Reset all PINs
+            </Button>
+          )}
+          <Button size="lg" onClick={() => setAdding(true)} data-testid="staff-add">
+            <UserPlus /> {hasDraft ? "Continue adding (not saved)" : "Add staff"}
+          </Button>
+        </div>
       </div>
 
       {staff.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-10 text-center">
           <Users className="size-8 text-muted-foreground" />
           <p className="font-medium">No staff yet</p>
-          <p className="text-sm text-muted-foreground">Add your TLs and associates. Each gets a Staff ID and a PIN to sign in.</p>
+          <p className="text-sm text-muted-foreground">
+            Add your TLs and associates, as many at a time as you like. Each gets a Staff ID and chooses their own PIN.
+          </p>
         </div>
       ) : (
         <ul className="divide-y rounded-2xl border bg-card">
@@ -66,8 +97,21 @@ export function StaffManager({ staff, suggestedId }: { staff: StaffRow[]; sugges
       )}
 
       <Dialog open={adding} onOpenChange={setAdding}>
-        <DialogContent>{adding && <AddStaff suggestedId={suggestedId} onClose={() => setAdding(false)} />}</DialogContent>
+        <DialogContent className="sm:max-w-2xl">{adding && <AddStaff takenIds={takenIds} onClose={() => setAdding(false)} />}</DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={resettingAll}
+        onOpenChange={setResettingAll}
+        title={`Reset all ${withPin} PIN${withPin === 1 ? "" : "s"}?`}
+        description="Every TL's and associate's PIN stops working and they are signed out. Each of them chooses a new PIN the next time they sign in (Staff ID, then the PIN they want, then the same PIN again). Tell them before you do this."
+        confirmLabel="Reset all PINs"
+        destructive
+        pending={resetAll.pending}
+        onConfirm={async () => {
+          if (await resetAll.run()) setResettingAll(false);
+        }}
+      />
     </div>
   );
 }
@@ -80,12 +124,14 @@ function StaffItem({ staff }: { staff: StaffRow }) {
   const [editing, setEditing] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [toggling, setToggling] = useState(false);
-  const [pin, setPin] = useState<string | null>(null);
   const toggle = useAction(setStaffActive);
-  const [resetPending, startReset] = useTransition();
+  const reset = useAction(resetStaffPin);
 
   return (
-    <li className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 sm:px-4", !staff.isActive && "opacity-60")}>
+    <li
+      className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 sm:px-4", !staff.isActive && "opacity-60")}
+      data-testid={`staff-${staff.username}`}
+    >
       <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted font-mono text-sm font-semibold">
         {staff.username}
       </div>
@@ -94,7 +140,14 @@ function StaffItem({ staff }: { staff: StaffRow }) {
           {staff.fullName} <RoleBadge role={staff.role} />
         </p>
         <p className="text-xs text-muted-foreground">
-          Staff ID <span className="font-mono">{staff.username}</span> · PIN set {staff.pinChangedAt}
+          Staff ID <span className="font-mono">{staff.username}</span> ·{" "}
+          {staff.hasPin ? (
+            <>PIN set {staff.pinChangedAt}</>
+          ) : (
+            <span className="font-medium text-warning" data-testid="staff-pin-pending">
+              Chooses a PIN at first sign-in
+            </span>
+          )}
         </p>
       </div>
       <div className="flex items-center gap-1.5">
@@ -105,7 +158,14 @@ function StaffItem({ staff }: { staff: StaffRow }) {
         <Button variant="outline" size="sm" onClick={() => setEditing(true)} aria-label={`Edit ${staff.fullName}`}>
           <Pencil /> <span className="hidden sm:inline">Edit</span>
         </Button>
-        <Button variant="outline" size="sm" onClick={() => setResetting(true)} aria-label={`Reset PIN for ${staff.fullName}`}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setResetting(true)}
+          disabled={!staff.hasPin}
+          title={staff.hasPin ? undefined : "No PIN yet: they choose one at their next sign-in"}
+          aria-label={`Reset PIN for ${staff.fullName}`}
+        >
           <KeyRound /> <span className="hidden sm:inline">Reset PIN</span>
         </Button>
       </div>
@@ -117,34 +177,14 @@ function StaffItem({ staff }: { staff: StaffRow }) {
       <ConfirmDialog
         open={resetting}
         onOpenChange={setResetting}
-        title={`New PIN for ${staff.fullName}?`}
-        description="A new random PIN is created and shown once. Their devices are signed out."
-        confirmLabel="Create new PIN"
-        pending={resetPending}
-        onConfirm={() =>
-          startReset(async () => {
-            const result = await resetStaffPin({ userId: staff.id }).catch(() => null);
-            if (!result) return void toast.error("Could not reach the server. Try again.");
-            if (!result.ok) return void toast.error(result.error);
-            setResetting(false);
-            setPin(result.data!.pin);
-          })
-        }
+        title={`Reset ${staff.fullName}'s PIN?`}
+        description="Their PIN stops working and their devices are signed out. They choose a new PIN the next time they sign in (Staff ID, then the PIN they want, then the same PIN again)."
+        confirmLabel="Reset PIN"
+        pending={reset.pending}
+        onConfirm={async () => {
+          if (await reset.run({ userId: staff.id })) setResetting(false);
+        }}
       />
-
-      <Dialog open={pin !== null} onOpenChange={(open) => !open && setPin(null)}>
-        <DialogContent>
-          {pin && (
-            <Credentials
-              title="New PIN created"
-              name={staff.fullName}
-              username={staff.username}
-              pin={pin}
-              onDone={() => setPin(null)}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
 
       <ConfirmDialog
         open={toggling}
@@ -193,85 +233,339 @@ function RolePicker({ value, onChange }: { value: Role; onChange: (role: Role) =
   );
 }
 
-function AddStaff({ suggestedId, onClose }: { suggestedId: string; onClose: () => void }) {
-  const [form, setForm] = useState<{ fullName: string; username: string; role: Role }>({
-    fullName: "",
-    username: suggestedId,
-    role: "ASSOCIATE",
-  });
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [pending, start] = useTransition();
-  const [created, setCreated] = useState<{ fullName: string; username: string; pin: string } | null>(null);
+/** One person on the Add staff form. */
+type NewRow = { key: string; fullName: string; username: string; role: Role };
+type RowErrors = Partial<Record<"fullName" | "username" | "role", string>>;
 
-  if (created) {
-    return (
-      <Credentials
-        title="Staff added"
-        name={created.fullName}
-        username={created.username}
-        pin={created.pin}
-        onDone={onClose}
-        doneLabel="Done"
-      />
-    );
+let rowSeq = 0;
+const rowKey = () => `r${Date.now().toString(36)}${(rowSeq++).toString(36)}`;
+
+function isNewRows(v: unknown): v is NewRow[] {
+  return (
+    Array.isArray(v) &&
+    v.length > 0 &&
+    v.every(
+      (r) =>
+        r &&
+        typeof r.key === "string" &&
+        typeof r.fullName === "string" &&
+        typeof r.username === "string" &&
+        (r.role === "TL" || r.role === "ASSOCIATE"),
+    )
+  );
+}
+
+/**
+ * Adds any number of people at once: a name, a Staff ID (the next free one, filled in;
+ * it can be changed) and a role per row. Pasting several lines of names makes a row for
+ * each; Enter goes to the next row. Rows left without a name are skipped. Nothing is
+ * saved until "Add"; until then the rows stay on this device.
+ */
+function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => void }) {
+  const [rows, setRows] = useState<NewRow[]>(() => {
+    const draft = loadDraft<unknown>(ADD_DRAFT);
+    if (isNewRows(draft)) return draft;
+    return [{ key: rowKey(), fullName: "", username: nextStaffIds(takenIds, 1)[0] ?? "", role: "ASSOCIATE" }];
+  });
+  const [errors, setErrors] = useState<Record<string, RowErrors>>({});
+  const [pending, setPending] = useState(false);
+  const [added, setAdded] = useState<AddedStaff[] | null>(null);
+  const nameInputs = useRef(new Map<string, HTMLInputElement>());
+  /** The row whose name field gets the focus after the next render. */
+  const focusNext = useRef<string | null>(null);
+  const focusRow = (key: string) => {
+    const input = nameInputs.current.get(key);
+    if (input) input.focus();
+    else focusNext.current = key;
+  };
+
+  useEffect(() => {
+    if (added) return;
+    if (rows.some((r) => r.fullName.trim())) saveDraft(ADD_DRAFT, rows);
+    else clearDraft(ADD_DRAFT);
+  }, [rows, added]);
+
+  useEffect(() => {
+    if (!focusNext.current) return;
+    nameInputs.current.get(focusNext.current)?.focus();
+    focusNext.current = null;
+  });
+
+  /** New rows after `index` with the next free Staff IDs. */
+  const insertRows = (current: NewRow[], index: number, names: string[]): NewRow[] => {
+    const room = MAX_ADD - current.length;
+    const ids = nextStaffIds([...takenIds, ...current.map((r) => r.username)], Math.min(names.length, room));
+    const fresh = ids.map((username, i) => ({ key: rowKey(), fullName: names[i], username, role: current[index]?.role ?? "ASSOCIATE" }) satisfies NewRow);
+    return [...current.slice(0, index + 1), ...fresh, ...current.slice(index + 1)];
+  };
+
+  const update = (key: string, patch: Partial<NewRow>) => {
+    setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+    setErrors((e) => {
+      const fields = Object.keys(patch) as (keyof RowErrors)[];
+      if (!e[key] || !fields.some((f) => e[key][f])) return e;
+      const next = { ...e[key] };
+      for (const f of fields) delete next[f];
+      return { ...e, [key]: next };
+    });
+  };
+
+  const addRow = (after: number = rows.length - 1) => {
+    if (rows.length >= MAX_ADD) return;
+    const next = insertRows(rows, after, [""]);
+    setRows(next);
+    focusRow(next[after + 1].key);
+  };
+
+  const removeRow = (key: string) => {
+    setRows((rs) => (rs.length > 1 ? rs.filter((r) => r.key !== key) : rs));
+    setErrors((e) => {
+      const next = { ...e };
+      delete next[key];
+      return next;
+    });
+  };
+
+  /** Fresh Staff IDs for every row (e.g. after an ID was taken meanwhile). */
+  const renumber = () => {
+    const ids = nextStaffIds(takenIds, rows.length);
+    setRows((rs) => rs.map((r, i) => ({ ...r, username: ids[i] ?? r.username })));
+    setErrors((e) => Object.fromEntries(Object.entries(e).map(([k, v]) => [k, { ...v, username: undefined }])));
+  };
+
+  const people = rows.filter((r) => r.fullName.trim());
+  const idErrors = Object.values(errors).some((e) => e.username);
+
+  async function submit() {
+    if (people.length === 0) {
+      toast.error("Type at least one name.");
+      return;
+    }
+    setPending(true);
+    try {
+      const result = await addStaff({
+        people: people.map((r) => ({ fullName: r.fullName, username: r.username, role: r.role })),
+      }).catch(() => null);
+      if (!result) return void toast.error("Could not reach the server. Try again.");
+      if (!result.ok) {
+        const byRow: Record<string, RowErrors> = {};
+        for (const [path, message] of Object.entries(result.fieldErrors ?? {})) {
+          const m = /^people\.(\d+)\.(fullName|username|role)$/.exec(path);
+          const row = m ? people[Number(m[1])] : undefined;
+          if (row) byRow[row.key] = { ...byRow[row.key], [m![2]]: message };
+        }
+        setErrors(byRow);
+        return void toast.error(result.error);
+      }
+      clearDraft(ADD_DRAFT);
+      setAdded(result.data!.added);
+    } finally {
+      setPending(false);
+    }
   }
+
+  if (added) return <AddedList added={added} onDone={onClose} />;
 
   return (
     <form
       className="grid gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        start(async () => {
-          const result = await createStaff(form).catch(() => null);
-          if (!result) return void toast.error("Could not reach the server. Try again.");
-          if (!result.ok) {
-            setErrors(result.fieldErrors ?? {});
-            return void toast.error(result.error);
-          }
-          setCreated({ fullName: form.fullName.trim(), username: form.username, pin: result.data!.pin });
-        });
+        void submit();
       }}
     >
       <DialogHeader>
         <DialogTitle>Add staff</DialogTitle>
-        <DialogDescription>A PIN is created for them and shown on the next screen.</DialogDescription>
+        <DialogDescription>
+          Type a name per row, or paste a list of names (one per line). Each person gets the next free Staff ID. No PIN is made:{" "}
+          {FIRST_SIGN_IN.charAt(0).toLowerCase() + FIRST_SIGN_IN.slice(1)}
+        </DialogDescription>
       </DialogHeader>
-      <Field label="Full name" error={errors.fullName}>
-        <Input
-          className="h-11"
-          value={form.fullName}
-          maxLength={STAFF_NAME_MAX}
-          onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-          autoComplete="off"
-          autoFocus
-          required
-        />
-      </Field>
-      <Field label="Staff ID" error={errors.username} hint="4 digits. They type this to sign in.">
-        <Input
-          className="h-11 font-mono text-lg tracking-widest"
-          inputMode="numeric"
-          pattern="\d{4}"
-          maxLength={4}
-          value={form.username}
-          onChange={(e) => setForm({ ...form, username: e.target.value.replace(/\D/g, "").slice(0, 4) })}
-          autoComplete="off"
-          required
-        />
-      </Field>
-      <div className="grid gap-1.5">
-        <p className="text-sm font-medium">Role</p>
-        <RolePicker value={form.role} onChange={(role) => setForm({ ...form, role })} />
+
+      <div className="hidden grid-cols-[1.5rem_1fr_6rem_10.5rem_2.25rem] gap-2 px-1 text-xs font-medium text-muted-foreground sm:grid">
+        <span>#</span>
+        <span>Full name</span>
+        <span>Staff ID</span>
+        <span>Role</span>
+        <span />
       </div>
+      <ol className="-mt-2 grid max-h-[55vh] gap-2 overflow-y-auto p-1" data-testid="staff-add-rows">
+        {rows.map((row, i) => {
+          const err = errors[row.key] ?? {};
+          return (
+            <li
+              key={row.key}
+              className="grid grid-cols-[5.5rem_1fr_auto] gap-2 rounded-xl border p-2 sm:grid-cols-[1.5rem_1fr_6rem_10.5rem_2.25rem] sm:items-start sm:rounded-none sm:border-0 sm:p-0"
+              data-testid="staff-add-row"
+            >
+              <span className="hidden pt-2.5 text-center text-xs text-muted-foreground sm:block">{i + 1}</span>
+              <div className="col-span-3 grid gap-1 sm:col-span-1">
+                <Input
+                  ref={(el) => {
+                    if (el) nameInputs.current.set(row.key, el);
+                    else nameInputs.current.delete(row.key);
+                  }}
+                  className="h-10"
+                  value={row.fullName}
+                  maxLength={STAFF_NAME_MAX}
+                  placeholder={`Full name ${i + 1}`}
+                  aria-label={`Full name ${i + 1}`}
+                  aria-invalid={Boolean(err.fullName)}
+                  autoComplete="off"
+                  autoFocus={i === rows.length - 1 && !row.fullName}
+                  onChange={(e) => update(row.key, { fullName: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    e.preventDefault();
+                    if (i < rows.length - 1) focusRow(rows[i + 1].key);
+                    else if (row.fullName.trim()) addRow(i);
+                  }}
+                  onPaste={(e) => {
+                    const lines = e.clipboardData
+                      .getData("text")
+                      .split(/\r?\n/)
+                      .map((l) => l.trim())
+                      .filter(Boolean);
+                    if (lines.length < 2) return;
+                    e.preventDefault();
+                    const [first, ...rest] = row.fullName.trim() ? ["", ...lines] : lines;
+                    const base = rows.map((r) => (r.key === row.key && first ? { ...r, fullName: first } : r));
+                    const next = insertRows(base, i, rest);
+                    setRows(next);
+                    if (next.length - rows.length < rest.length) toast.error(`At most ${MAX_ADD} people at a time: the rest were left out.`);
+                  }}
+                />
+                {err.fullName && <p className="text-xs text-destructive">{err.fullName}</p>}
+              </div>
+              <div className="relative grid gap-1">
+                <span className="pointer-events-none absolute top-0 left-2.5 flex h-10 items-center text-xs text-muted-foreground sm:hidden" aria-hidden>
+                  ID
+                </span>
+                <Input
+                  className="h-10 pl-8 font-mono tracking-widest sm:pl-2.5"
+                  inputMode="numeric"
+                  pattern="\d{4}"
+                  maxLength={4}
+                  value={row.username}
+                  aria-label={`Staff ID ${i + 1}`}
+                  aria-invalid={Boolean(err.username)}
+                  autoComplete="off"
+                  onChange={(e) => update(row.key, { username: e.target.value.replace(/\D/g, "").slice(0, 4) })}
+                />
+                {err.username && <p className="text-xs text-destructive">{err.username}</p>}
+              </div>
+              <div className="flex items-start gap-2">
+                <div role="radiogroup" aria-label={`Role ${i + 1}`} className="grid h-10 flex-1 grid-cols-2 rounded-lg border p-0.5">
+                  {(["ASSOCIATE", "TL"] as const).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      role="radio"
+                      aria-checked={row.role === r}
+                      onClick={() => update(row.key, { role: r })}
+                      className={cn(
+                        "rounded-md px-2 text-sm transition-colors",
+                        row.role === r ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
+                      )}
+                    >
+                      {r === "TL" ? "TL" : "Associate"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-lg"
+                onClick={() => removeRow(row.key)}
+                disabled={rows.length === 1}
+                aria-label={`Remove row ${i + 1}`}
+              >
+                <X />
+              </Button>
+            </li>
+          );
+        })}
+      </ol>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" variant="outline" onClick={() => addRow()} disabled={rows.length >= MAX_ADD} data-testid="staff-add-row-button">
+          <Plus /> Add another
+        </Button>
+        {idErrors && (
+          <Button type="button" variant="outline" onClick={renumber}>
+            <CircleAlert /> Use free Staff IDs
+          </Button>
+        )}
+        <span className="text-xs text-muted-foreground">
+          {people.length} {people.length === 1 ? "person" : "people"}
+          {rows.length > people.length && ` · ${rows.length - people.length} empty row${rows.length - people.length === 1 ? "" : "s"} skipped`}
+        </span>
+      </div>
+
       <DialogFooter>
-        <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={pending}>
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          disabled={pending}
+          onClick={() => {
+            clearDraft(ADD_DRAFT);
+            onClose();
+          }}
+        >
           Cancel
         </Button>
-        <Button type="submit" size="lg" disabled={pending}>
-          {pending ? <Loader2 className="animate-spin" /> : <UserPlus />} Add staff
+        <Button type="submit" size="lg" disabled={pending || people.length === 0} data-testid="staff-add-save">
+          {pending ? <Loader2 className="animate-spin" /> : <UserPlus />} Add {people.length > 1 ? `${people.length} staff` : "staff"}
         </Button>
       </DialogFooter>
     </form>
+  );
+}
+
+/** Who was added and their Staff IDs, with a copy button for passing them on. */
+function AddedList({ added, onDone }: { added: AddedStaff[]; onDone: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const text = [...added.map((a) => `${a.fullName} — Staff ID ${a.username}`), "", FIRST_SIGN_IN].join("\n");
+  return (
+    <div className="grid gap-4">
+      <DialogHeader>
+        <DialogTitle>
+          {added.length} {added.length === 1 ? "person" : "people"} added
+        </DialogTitle>
+        <DialogDescription>Give each person their Staff ID. {FIRST_SIGN_IN}</DialogDescription>
+      </DialogHeader>
+      <ul className="max-h-[55vh] divide-y overflow-y-auto rounded-xl border" data-testid="staff-added">
+        {added.map((a) => (
+          <li key={a.username} className="flex items-center gap-3 px-3 py-2">
+            <span className="font-mono text-xl font-semibold tracking-widest">{a.username}</span>
+            <span className="min-w-0 flex-1 truncate font-medium">{a.fullName}</span>
+            <RoleBadge role={a.role} />
+          </li>
+        ))}
+      </ul>
+      <DialogFooter>
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(text);
+              setCopied(true);
+            } catch {
+              toast.error("Copy failed — please note the Staff IDs down.");
+            }
+          }}
+        >
+          {copied ? <Check /> : <Copy />} {copied ? "Copied" : "Copy list"}
+        </Button>
+        <Button type="button" size="lg" onClick={onDone}>
+          Done
+        </Button>
+      </DialogFooter>
+    </div>
   );
 }
 
@@ -315,65 +609,5 @@ function EditStaff({ staff, onClose }: { staff: StaffRow; onClose: () => void })
         </Button>
       </DialogFooter>
     </form>
-  );
-}
-
-/** Shows sign-in details once, with a copy button. */
-function Credentials({
-  title,
-  name,
-  username,
-  pin,
-  onDone,
-  doneLabel = "Done",
-}: {
-  title: string;
-  name: string;
-  username: string;
-  pin: string;
-  onDone: () => void;
-  doneLabel?: string;
-}) {
-  const [copied, setCopied] = useState(false);
-  const text = `${name}\nStaff ID: ${username}\nPIN: ${pin}`;
-  return (
-    <div className="grid gap-4">
-      <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>Give these to {name}. The PIN is not shown again — they can change it after signing in.</DialogDescription>
-      </DialogHeader>
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-xl border bg-muted/40 p-3 text-center">
-          <p className="text-xs text-muted-foreground">Staff ID</p>
-          <p className="font-mono text-3xl font-semibold tracking-widest">{username}</p>
-        </div>
-        <div className="rounded-xl border border-primary/40 bg-primary/10 p-3 text-center">
-          <p className="text-xs text-muted-foreground">PIN</p>
-          <p className="font-mono text-3xl font-semibold tracking-widest" data-testid="new-pin">
-            {pin}
-          </p>
-        </div>
-      </div>
-      <DialogFooter>
-        <Button
-          type="button"
-          variant="outline"
-          size="lg"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(text);
-              setCopied(true);
-            } catch {
-              toast.error("Copy failed — please note the PIN down.");
-            }
-          }}
-        >
-          {copied ? <Check /> : <Copy />} {copied ? "Copied" : "Copy"}
-        </Button>
-        <Button type="button" size="lg" onClick={onDone}>
-          {doneLabel}
-        </Button>
-      </DialogFooter>
-    </div>
   );
 }
