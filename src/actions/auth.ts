@@ -65,6 +65,10 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
   ]);
   if (wait > 0) return tooMany(wait, username);
 
+  // Duty officers have admin powers: their first PIN comes from the admin, never from whoever types the ID first.
+  if (isStaffId && account && account.isActive && account.role === "DUTY_OFFICER" && account.passwordHash === null) {
+    return { error: OFFICER_NO_PIN, username };
+  }
   if (isStaffId && account && account.isActive && account.role !== "ADMIN" && account.passwordHash === null) {
     const setupBuckets = pinSetupBuckets(ip, username);
     const setupWait = await retryAfterSeconds(setupBuckets);
@@ -114,8 +118,11 @@ export async function checkStaffId(rawId: unknown): Promise<StaffIdCheck> {
   ]);
   if (!account || account.role === "ADMIN") return { ok: false, error: `No staff member has Staff ID ${id}. Check the number and try again.` };
   if (!account.isActive) return { ok: false, error: "This account is disabled. Please contact the administrator." };
+  if (account.role === "DUTY_OFFICER" && !account.hasPin) return { ok: false, error: OFFICER_NO_PIN };
   return { ok: true, name: firstName(account.fullName), hasPin: account.hasPin };
 }
+
+const OFFICER_NO_PIN = "Your PIN hasn't been set yet. Ask the admin to set it.";
 
 function tooMany(waitSeconds: number, username: string): LoginState {
   return { error: `Too many failed attempts. Try again in ${Math.ceil(waitSeconds / 60)} minute(s).`, username };

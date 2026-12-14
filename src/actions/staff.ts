@@ -174,6 +174,39 @@ export async function resetStaffPin(input: z.input<typeof idSchema>): Promise<Ac
   });
 }
 
+const officerPinSchema = z.object({ userId: uuidSchema, pin: pinSchema });
+
+/**
+ * The admin sets a duty officer's PIN (first PIN, or a replacement). Duty officers
+ * have admin powers, so unlike staff they never claim a PIN themselves at sign-in;
+ * they can change it afterwards. Their other devices are signed out.
+ */
+export async function setOfficerPin(input: z.input<typeof officerPinSchema>): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertAdmin();
+    const { userId, pin } = parse(officerPinSchema, input);
+    checkManage(session, "DUTY_OFFICER");
+    const passwordHash = await hashPassword(pin);
+    const done = await withTransaction(async (tx) => {
+      const [account] = await tx
+        .update(users)
+        .set({ passwordHash, passwordChangedAt: new Date() })
+        .where(and(eq(users.id, userId), eq(users.role, "DUTY_OFFICER")))
+        .returning({ id: users.id, username: users.username, fullName: users.fullName });
+      if (!account) return null;
+      await tx.delete(sessions).where(eq(sessions.userId, account.id));
+      await audit(
+        { userId: session.userId, action: "PIN_RESET", entityType: "user", entityId: account.id, newValue: { fullName: account.fullName, username: account.username, setByAdmin: true } },
+        tx,
+      );
+      return account;
+    });
+    if (!done) throw new UserError("Duty officer not found.");
+    refresh();
+    return { ok: true, message: `${done.fullName}'s PIN set. Tell them the PIN; they can change it after signing in.` };
+  });
+}
+
 /** Resets every staff member's PIN (all TLs and associates who have one; duty officers keep theirs). */
 export async function resetAllStaffPins(): Promise<ActionResult> {
   return runAction(async () => {

@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { Check, CircleAlert, Copy, KeyRound, ListRestart, Loader2, Pencil, Plus, Search, UserPlus, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
-import { type AddedStaff, addStaff, resetAllStaffPins, resetStaffPin, setStaffActive, updateStaff } from "@/actions/staff";
+import { type AddedStaff, addStaff, resetAllStaffPins, resetStaffPin, setOfficerPin, setStaffActive, updateStaff } from "@/actions/staff";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Field } from "@/components/field";
 import { Badge } from "@/components/ui/badge";
@@ -144,6 +144,7 @@ function StaffItem({ staff }: { staff: StaffRow }) {
   const [editing, setEditing] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [toggling, setToggling] = useState(false);
+  const [settingPin, setSettingPin] = useState(false);
   const toggle = useAction(setStaffActive);
   const reset = useAction(resetStaffPin);
   // A duty officer sees other duty officers, but only the admin manages them.
@@ -185,21 +186,31 @@ function StaffItem({ staff }: { staff: StaffRow }) {
         <Button variant="outline" size="sm" onClick={() => setEditing(true)} aria-label={`Edit ${staff.fullName}`}>
           <Pencil /> <span className="hidden sm:inline">Edit</span>
         </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setResetting(true)}
-          disabled={!staff.hasPin}
-          title={staff.hasPin ? undefined : "No PIN set"}
-          aria-label={`Reset PIN for ${staff.fullName}`}
-        >
-          <KeyRound /> <span className="hidden sm:inline">Reset PIN</span>
-        </Button>
+        {staff.role === "DUTY_OFFICER" ? (
+          <Button variant="outline" size="sm" onClick={() => setSettingPin(true)} aria-label={`Set PIN for ${staff.fullName}`}>
+            <KeyRound /> <span className="hidden sm:inline">Set PIN</span>
+          </Button>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setResetting(true)}
+            disabled={!staff.hasPin}
+            title={staff.hasPin ? undefined : "No PIN set"}
+            aria-label={`Reset PIN for ${staff.fullName}`}
+          >
+            <KeyRound /> <span className="hidden sm:inline">Reset PIN</span>
+          </Button>
+        )}
       </div>
       )}
 
       <Dialog open={editing} onOpenChange={setEditing}>
         <DialogContent>{editing && <EditStaff staff={staff} onClose={() => setEditing(false)} />}</DialogContent>
+      </Dialog>
+
+      <Dialog open={settingPin} onOpenChange={setSettingPin}>
+        <DialogContent>{settingPin && <SetOfficerPin staff={staff} onClose={() => setSettingPin(false)} />}</DialogContent>
       </Dialog>
 
       <ConfirmDialog
@@ -605,6 +616,49 @@ function AddedList({ added, onDone }: { added: AddedStaff[]; onDone: () => void 
         </Button>
       </DialogFooter>
     </div>
+  );
+}
+
+/** The admin sets a duty officer's PIN; duty officers never choose their first PIN at sign-in. */
+function SetOfficerPin({ staff, onClose }: { staff: StaffRow; onClose: () => void }) {
+  const [pin, setPin] = useState("");
+  const action = useAction(setOfficerPin);
+  return (
+    <form
+      className="grid gap-4"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (await action.run({ userId: staff.id, pin })) onClose();
+      }}
+    >
+      <DialogHeader>
+        <DialogTitle>Set a PIN for {staff.fullName}</DialogTitle>
+        <DialogDescription>
+          Tell them this PIN in person. They are signed out everywhere and can change it after signing in.
+        </DialogDescription>
+      </DialogHeader>
+      <Field label="New 4-digit PIN" error={action.fieldErrors.pin}>
+        <Input
+          className="h-11 font-mono tracking-widest"
+          inputMode="numeric"
+          autoComplete="off"
+          pattern="[0-9]{4}"
+          maxLength={4}
+          value={pin}
+          onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+          required
+          autoFocus
+        />
+      </Field>
+      <DialogFooter>
+        <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={action.pending}>
+          Cancel
+        </Button>
+        <Button type="submit" size="lg" disabled={action.pending || pin.length !== 4}>
+          {action.pending && <Loader2 className="animate-spin" />} Set PIN
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }
 
