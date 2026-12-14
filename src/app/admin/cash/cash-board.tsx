@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, BellRing, Check, ChevronDown, Loader2, Lock, LockKeyhole, PencilLine, Send, ShieldCheck, Undo2, X } from "lucide-react";
+import { BellRing, Check, ChevronDown, Clock, Loader2, Lock, LockKeyhole, PencilLine, Send, ShieldCheck, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 import { cancelCashRequest, reopenCash, requestCashEdit, requestCashLock, requestCashLockAll, saveVistaFigures } from "@/actions/cash";
@@ -45,7 +45,20 @@ const sameText = (a: string, b: string) => {
   return pa.ok && pb.ok ? pa.value === pb.value : a === b;
 };
 
-const COLS = "lg:grid-cols-[minmax(10rem,1.5fr)_repeat(4,minmax(6.5rem,1fr))_repeat(3,minmax(6rem,1fr))_6.5rem]";
+const COLS =
+  "lg:grid-cols-[minmax(11rem,1.6fr)_minmax(6rem,1fr)_minmax(6.5rem,1fr)_minmax(6rem,0.9fr)_minmax(6rem,1fr)_minmax(6.5rem,1fr)_minmax(6rem,0.9fr)_minmax(6.5rem,0.9fr)_6.5rem]";
+/** Phones: one line each for cash and card (label | declared | Vista | difference). */
+const SIDE = "grid grid-cols-[2.25rem_minmax(0,1.1fr)_minmax(0,1fr)_5.75rem] items-center gap-1.5 lg:contents";
+
+type Filter = "all" | "todo" | "review" | "short" | "excess" | "locked";
+const FILTERS: { id: Filter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "todo", label: "Not submitted" },
+  { id: "review", label: "To review" },
+  { id: "short", label: "Short" },
+  { id: "excess", label: "Excess" },
+  { id: "locked", label: "Locked" },
+];
 
 const subscribeNoop = () => () => {};
 /** Vista figures typed on this device and not saved yet, by staff member. */
@@ -53,13 +66,26 @@ const vistaDraftKey = (date: string) => `vista:${date}`;
 const fixDraftKey = (declarationId: string) => `cash-fix:${declarationId}`;
 
 /** `approval`: Settings → staff OK before locking (on: Lock sends a request; off: Lock locks now and tells the staff member). */
-export function CashBoard(props: { date: string; rows: AdminCashRow[]; approval: boolean }) {
+export function CashBoard(props: { date: string; rows: AdminCashRow[]; approval: boolean; report: boolean }) {
   // Rendered again after hydration, with this device's unsaved Vista figures.
   const hydrated = useSyncExternalStore(subscribeNoop, () => true, () => false);
   return <CashBoardInner key={hydrated ? "client" : "server"} restore={hydrated} {...props} />;
 }
 
-function CashBoardInner({ date, rows, restore, approval }: { date: string; rows: AdminCashRow[]; restore: boolean; approval: boolean }) {
+function CashBoardInner({
+  date,
+  rows,
+  restore,
+  approval,
+  report,
+}: {
+  date: string;
+  rows: AdminCashRow[];
+  restore: boolean;
+  approval: boolean;
+  /** The day's Vista report is uploaded: the list is the people in it. */
+  report: boolean;
+}) {
   const router = useRouter();
   const coarse = useCoarsePointer();
 
@@ -100,6 +126,7 @@ function CashBoardInner({ date, rows, restore, approval }: { date: string; rows:
   const [open, setOpen] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [active, setActive] = useState<{ userId: string; field: Field } | null>(null);
+  const [filter, setFilter] = useState<Filter>("all");
 
   const flush = useCallback(
     async (userId: string) => {
@@ -159,7 +186,23 @@ function CashBoardInner({ date, rows, restore, approval }: { date: string; rows:
   }, []);
 
   // Phones: one keypad for the Vista fields (the correction editor has its own).
-  const fields = rows.filter((r) => vistaEditable(r)).flatMap((r) => (["cash", "card"] as const).map((field) => ({ userId: r.userId, field })));
+  // The result of each row as typed (Vista figures not saved yet included).
+  const resultOf = (r: AdminCashRow) => {
+    const c = parseOptionalAmount(vista[r.userId]?.cash ?? "");
+    const k = parseOptionalAmount(vista[r.userId]?.card ?? "");
+    return r.declaration && c.ok && k.ok && c.value !== null && k.value !== null ? reconcile(r.declaration, { cash: c.value, card: k.value }) : null;
+  };
+  const matches = (r: AdminCashRow, f: Filter) => {
+    const d = r.declaration;
+    if (f === "all") return true;
+    if (f === "todo") return !d;
+    if (f === "review") return !!d && d.status !== "LOCKED";
+    if (f === "locked") return d?.status === "LOCKED";
+    return resultOf(r)?.overallOutcome === f;
+  };
+  const counts = Object.fromEntries(FILTERS.map((f) => [f.id, rows.filter((r) => matches(r, f.id)).length])) as Record<Filter, number>;
+  const shown = rows.filter((r) => matches(r, filter));
+  const fields = shown.filter((r) => vistaEditable(r)).flatMap((r) => (["cash", "card"] as const).map((field) => ({ userId: r.userId, field })));
   const activeIndex = active ? fields.findIndex((f) => f.userId === active.userId && f.field === active.field) : -1;
   const docked = coarse && active !== null && activeIndex >= 0;
   const inputId = (userId: string, field: Field) => `vista-${field}-${userId}`;
@@ -183,7 +226,10 @@ function CashBoardInner({ date, rows, restore, approval }: { date: string; rows:
   const vistaCash = withVista.reduce((s, r) => s + r.recon!.expectedCash!, 0);
   const vistaCard = withVista.reduce((s, r) => s + r.recon!.expectedCard!, 0);
   const compared = rows.filter((r) => r.declaration && r.recon?.expectedCash != null && r.recon.expectedCard != null);
-  const net = compared.reduce((s, r) => s + reconcile(r.declaration!, { cash: r.recon!.expectedCash!, card: r.recon!.expectedCard! }).overall, 0);
+  const results = compared.map((r) => reconcile(r.declaration!, { cash: r.recon!.expectedCash!, card: r.recon!.expectedCard! }));
+  const net = results.reduce((s, x) => s + x.overall, 0);
+  const shortBy = results.filter((x) => x.overallOutcome === "short");
+  const excessBy = results.filter((x) => x.overallOutcome === "excess");
   const missing = rows.filter((r) => !r.declaration);
   const locked = rows.filter((r) => r.declaration?.status === "LOCKED").length;
   // With staff OK off, a lock request sent earlier (still waiting) can be locked now too.
@@ -196,83 +242,170 @@ function CashBoardInner({ date, rows, restore, approval }: { date: string; rows:
       sameText(vista[r.userId]?.cash ?? "", serverText(r).cash) &&
       sameText(vista[r.userId]?.card ?? "", serverText(r).card),
   );
+  // Column totals for the rows shown (differences only where both sides are known).
+  const typed = (text: string | undefined) => {
+    const p = parseOptionalAmount(text ?? "");
+    return p.ok ? p.value : null;
+  };
+  const sum = (f: (r: AdminCashRow) => number | null | undefined) => shown.reduce((t, r) => t + (f(r) ?? 0), 0);
+  const shownResults = shown.map(resultOf).filter((x) => x !== null);
+  const foot = {
+    cash: sum((r) => r.declaration?.cash),
+    card: sum((r) => r.declaration?.card),
+    vCash: sum((r) => typed(vista[r.userId]?.cash)),
+    vCard: sum((r) => typed(vista[r.userId]?.card)),
+    cashDiff: shownResults.reduce((t, x) => t + x.cashDiff, 0),
+    cardDiff: shownResults.reduce((t, x) => t + x.cardDiff, 0),
+    overall: shownResults.reduce((t, x) => t + x.overall, 0),
+  };
+  const pct = (n: number) => (rows.length ? `${(n / rows.length) * 100}%` : "0%");
 
   return (
     <div className={cn("space-y-4", docked && DOCKED_KEYPAD_SPACE)}>
       <AutoRefresh seconds={20} paused={busy} />
 
-      <section className="grid gap-3 rounded-2xl border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4" data-testid="cash-day-summary">
+      <section className="grid gap-px overflow-hidden rounded-2xl border bg-border sm:grid-cols-2 xl:grid-cols-4" data-testid="cash-day-summary">
         <Stat label="Declared" value={formatRupees(totalCash + totalCard)} hint={`Cash ${formatRupees(totalCash)} · Card ${formatRupees(totalCard)}`} />
         <Stat label="Vista" value={formatRupees(vistaCash + vistaCard)} hint={`Cash ${formatRupees(vistaCash)} · Card ${formatRupees(vistaCard)}`} />
-        <div>
-          <p className="text-xs text-muted-foreground">Net result ({compared.length} compared)</p>
-          <div className="mt-1">{compared.length ? <OutcomeBadge diff={net} className="h-7 text-sm" /> : <span className="text-muted-foreground">—</span>}</div>
+        <div className="bg-card p-4">
+          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Net result</p>
+          <div className="mt-1.5 flex min-h-8 items-center">
+            {compared.length ? <OutcomeBadge diff={net} className="h-8 px-3 text-base" /> : <span className="text-lg text-muted-foreground">—</span>}
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+            {compared.length
+              ? `${shortBy.length} short (${formatRupees(Math.abs(shortBy.reduce((t, x) => t + x.overall, 0)))}) · ${excessBy.length} excess (${formatRupees(excessBy.reduce((t, x) => t + x.overall, 0))})`
+              : "Nobody compared yet"}
+          </p>
         </div>
-        <Stat
-          label="Status"
-          value={`${declared.length} of ${rows.length} submitted`}
-          hint={`${locked} locked${missing.length ? ` · ${missing.length} not submitted` : ""}`}
-        />
+        <div className="bg-card p-4">
+          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Progress</p>
+          <p className="mt-1 text-xl font-semibold tabular-nums">
+            {declared.length}
+            <span className="text-base font-normal text-muted-foreground"> / {rows.length} submitted</span>
+          </p>
+          <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+            <span className="bg-success" style={{ width: pct(locked) }} />
+            <span className="bg-primary" style={{ width: pct(declared.length - locked) }} />
+          </div>
+          <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
+            {locked} locked · {declared.length - locked} to review · {missing.length} waiting
+          </p>
+        </div>
       </section>
 
       {missing.length > 0 && (
-        <p className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive" data-testid="cash-missing">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-          Not submitted yet: {missing.map((r) => r.fullName).join(", ")}
+        <p className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2.5 text-sm" data-testid="cash-missing">
+          <Clock className="mt-0.5 size-4 shrink-0 text-warning" />
+          <span>
+            <span className="font-medium text-warning">Waiting for {missing.length}:</span> {missing.map((r) => r.fullName).join(", ")}
+          </span>
         </p>
       )}
 
-      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground" data-testid="cash-lock-mode">
-        {approval ? <ShieldCheck className="size-4 shrink-0" /> : <BellRing className="size-4 shrink-0" />}
-        {approval ? "Staff confirmation required before locking" : "Direct lock"}
-        <Link href="/admin/settings" className="text-primary hover:underline">
-          Settings
-        </Link>
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1 rounded-xl border bg-muted/40 p-1" role="tablist" aria-label="Show">
+          {FILTERS.filter((f) => f.id === "all" || counts[f.id] > 0 || filter === f.id).map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              role="tab"
+              aria-selected={filter === f.id}
+              onClick={() => setFilter(f.id)}
+              data-testid={`cash-filter-${f.id}`}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground",
+                filter === f.id && "bg-card text-foreground shadow-sm",
+              )}
+            >
+              {f.label}
+              <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">{counts[f.id]}</span>
+            </button>
+          ))}
+        </div>
+        <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground" data-testid="cash-lock-mode">
+          {approval ? <ShieldCheck className="size-3.5 shrink-0" /> : <BellRing className="size-3.5 shrink-0" />}
+          {approval ? "Staff confirm before a record locks" : "Direct lock"}
+          <span aria-hidden>·</span>
+          <Link href="/admin/settings" className="text-primary hover:underline">
+            Settings
+          </Link>
+        </p>
+      </div>
 
       {ready.length > 0 && <LockAll date={date} ready={ready} approval={approval} onDone={() => router.refresh()} />}
 
       {rows.length === 0 ? (
-        <p className="rounded-2xl border border-dashed p-8 text-center text-muted-foreground">
-          No one on duty
-        </p>
+        <div className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground" data-testid="cash-empty">
+          {report
+            ? "Nobody in Vista's report took cash or card, and nobody has declared."
+            : "Nobody has declared yet. Upload Vista's Cashier Shift Summary to list the people who billed."}
+        </div>
       ) : (
         // No overflow-hidden here: it would stop the correction's totals bar from sticking.
-        <div className="rounded-2xl border bg-card">
-          <div className={cn("hidden gap-3 rounded-t-2xl border-b bg-muted/50 px-4 py-2 text-xs font-medium text-muted-foreground lg:grid", COLS)}>
+        <div className="rounded-2xl border bg-card shadow-xs">
+          <div className={cn("hidden gap-x-3 rounded-t-2xl border-b bg-muted/40 px-4 pt-2.5 text-xs font-medium text-muted-foreground lg:grid", COLS)}>
+            <span />
+            <span className="col-span-3 border-b pb-1 text-center tracking-wide uppercase">Cash</span>
+            <span className="col-span-3 border-b pb-1 text-center tracking-wide uppercase">Card</span>
+            <span />
+            <span />
+          </div>
+          <div className={cn("hidden gap-x-3 border-b bg-muted/40 px-4 py-2 text-xs font-medium text-muted-foreground lg:grid", COLS)}>
             <span>Staff</span>
-            <span className="text-right">Declared cash</span>
-            <span className="text-right">Declared card</span>
-            <span>Vista cash</span>
-            <span>Vista card</span>
-            <span className="text-right">Cash diff</span>
-            <span className="text-right">Card diff</span>
+            <span className="text-right">Declared</span>
+            <span>Vista</span>
+            <span className="text-right">Difference</span>
+            <span className="text-right">Declared</span>
+            <span>Vista</span>
+            <span className="text-right">Difference</span>
             <span className="text-right">Overall</span>
             <span />
           </div>
-          <ul className="divide-y">
-            {rows.map((r) => (
-              <Person
-                key={r.userId}
-                row={r}
-                date={date}
-                vista={vista[r.userId] ?? { cash: "", card: "" }}
-                saveState={saveState[r.userId]}
-                ready={restore}
-                coarse={coarse}
-                inputId={inputId}
-                active={active}
-                open={open === r.userId}
-                editing={editing === r.userId}
-                approval={approval}
-                onToggle={() => setOpen((o) => (o === r.userId ? null : r.userId))}
-                onEditing={(on) => setEditing(on ? r.userId : null)}
-                onFocusField={(field) => setActive({ userId: r.userId, field })}
-                onBlurField={() => setActive(null)}
-                onChange={(field, text) => changeVista(r.userId, field, text)}
-              />
-            ))}
-          </ul>
+          {shown.length === 0 ? (
+            <p className="p-8 text-center text-sm text-muted-foreground">Nobody here.</p>
+          ) : (
+            <ul className="divide-y">
+              {shown.map((r) => (
+                <Person
+                  key={r.userId}
+                  row={r}
+                  date={date}
+                  report={report}
+                  vista={vista[r.userId] ?? { cash: "", card: "" }}
+                  saveState={saveState[r.userId]}
+                  ready={restore}
+                  coarse={coarse}
+                  inputId={inputId}
+                  active={active}
+                  open={open === r.userId}
+                  editing={editing === r.userId}
+                  approval={approval}
+                  onToggle={() => setOpen((o) => (o === r.userId ? null : r.userId))}
+                  onEditing={(on) => setEditing(on ? r.userId : null)}
+                  onFocusField={(field) => setActive({ userId: r.userId, field })}
+                  onBlurField={() => setActive(null)}
+                  onChange={(field, text) => changeVista(r.userId, field, text)}
+                />
+              ))}
+            </ul>
+          )}
+          {shown.length > 1 && (
+            <div
+              className={cn("hidden items-center gap-x-3 rounded-b-2xl border-t-2 bg-muted/40 px-4 py-3 text-sm font-semibold tabular-nums lg:grid", COLS)}
+              data-testid="cash-totals"
+            >
+              <span>Total{filter !== "all" ? ` (${FILTERS.find((f) => f.id === filter)!.label.toLowerCase()})` : ""}</span>
+              <span className="text-right">{formatRupees(foot.cash)}</span>
+              <span className="pl-3">{formatRupees(foot.vCash)}</span>
+              <span className="text-right">{shownResults.length ? <OutcomeBadge diff={foot.cashDiff} /> : "—"}</span>
+              <span className="text-right">{formatRupees(foot.card)}</span>
+              <span className="pl-3">{formatRupees(foot.vCard)}</span>
+              <span className="text-right">{shownResults.length ? <OutcomeBadge diff={foot.cardDiff} /> : "—"}</span>
+              <span className="text-right">{shownResults.length ? <OutcomeBadge diff={foot.overall} /> : "—"}</span>
+              <span />
+            </div>
+          )}
         </div>
       )}
 
@@ -300,10 +433,10 @@ const vistaEditable = (r: AdminCashRow) => (!r.declaration && !r.weekOff) || r.d
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div>
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="text-lg font-semibold tabular-nums">{value}</p>
-      {hint && <p className="text-xs text-muted-foreground tabular-nums">{hint}</p>}
+    <div className="bg-card p-4">
+      <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{label}</p>
+      <p className="mt-1 text-xl font-semibold tabular-nums">{value}</p>
+      {hint && <p className="mt-1 text-xs text-muted-foreground tabular-nums">{hint}</p>}
     </div>
   );
 }
@@ -311,6 +444,7 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 function Person({
   row,
   date,
+  report,
   vista,
   saveState,
   ready,
@@ -328,6 +462,7 @@ function Person({
 }: {
   row: AdminCashRow;
   date: string;
+  report: boolean;
   vista: VistaText;
   saveState?: SaveState;
   /** False until this device's unsaved figures are loaded. */
@@ -359,8 +494,7 @@ function Person({
   const vistaInput = (field: Field) => {
     const p = field === "cash" ? cash : card;
     return (
-      <div className="space-y-0.5">
-        <span className="text-xs text-muted-foreground lg:hidden">Vista {field}</span>
+      <div className="min-w-0 space-y-0.5">
         <Input
           id={inputId(row.userId, field)}
           value={vista[field]}
@@ -372,7 +506,7 @@ function Person({
           aria-invalid={p.ok ? undefined : true}
           data-testid={`vista-${field}-${slug}`}
           className={cn(
-            "h-10 text-right tabular-nums",
+            "h-9 bg-background text-right tabular-nums disabled:bg-muted/40 disabled:opacity-100",
             active?.userId === row.userId && active.field === field && coarse && "ring-2 ring-primary",
           )}
           onFocus={() => onFocusField(field)}
@@ -384,49 +518,99 @@ function Person({
     );
   };
 
+  const accent = !d
+    ? "border-l-muted-foreground/30"
+    : result
+      ? { short: "border-l-destructive", excess: "border-l-warning", balanced: "border-l-success" }[result.overallOutcome]
+      : "border-l-primary/50";
+
   return (
-    <li data-person data-testid={`cash-row-${slug}`} className={cn(!d && "bg-destructive/5")}>
-      <div className={cn("grid grid-cols-2 items-center gap-x-3 gap-y-2 px-4 py-3", COLS)}>
-        <div className="col-span-2 min-w-0 lg:col-span-1">
-          <p className="truncate font-medium">{row.fullName}</p>
-          <p className="text-xs text-muted-foreground">
-            {row.username}
-            {row.weekOff ? " · Week off" : !row.shift && " · not on the roster"}
-          </p>
-          {row.shift && (
-            <p className="flex items-center gap-1.5 text-xs text-muted-foreground" title={shiftHours(row.shift)}>
-              <span className={cn("size-2 shrink-0 rounded-full", colorOf(row.shift.color).dot)} aria-hidden />
-              {row.shift.name} · {shiftHours(row.shift)}
+    <li data-person data-testid={`cash-row-${slug}`} className={cn("border-l-4", accent, open && "bg-muted/20")}>
+      <div className={cn("grid grid-cols-1 items-center gap-x-3 gap-y-2 px-4 py-3", COLS)}>
+        <div className="flex min-w-0 items-start justify-between gap-3 lg:block">
+          <div className="min-w-0">
+            <p className="truncate font-medium">{row.fullName}</p>
+            <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+              <span className="tabular-nums">{row.username}</span>
+              {row.shift ? (
+                <>
+                  <span aria-hidden>·</span>
+                  <span className="inline-flex items-center gap-1" title={shiftHours(row.shift)}>
+                    <span className={cn("size-2 shrink-0 rounded-full", colorOf(row.shift.color).dot)} aria-hidden />
+                    {row.shift.name}
+                  </span>
+                </>
+              ) : (
+                <span>· {row.weekOff ? "Week off" : "not on the roster"}</span>
+              )}
             </p>
-          )}
-          <CashStatusBadge status={d?.status ?? null} className="mt-1" />
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              <CashStatusBadge status={d?.status ?? null} />
+              {report && !row.vista && (
+                <span
+                  className="inline-flex h-6 items-center rounded-full border border-warning/30 bg-warning/10 px-2 text-xs font-medium text-warning"
+                  data-testid={`not-in-vista-${slug}`}
+                >
+                  Not in Vista report
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="shrink-0 text-right lg:hidden">
+            <p className="text-xs text-muted-foreground">Overall</p>
+            {result ? <OutcomeBadge diff={result.overall} /> : <span className="text-muted-foreground">—</span>}
+          </div>
         </div>
-        <Amount label="Declared cash" value={d?.cash ?? null} testId={`declared-cash-${slug}`} />
-        <Amount label="Declared card" value={d?.card ?? null} testId={`declared-card-${slug}`} />
-        {vistaInput("cash")}
-        {vistaInput("card")}
-        <Diff label="Cash diff" diff={result?.cashDiff ?? null} testId={`diff-cash-${slug}`} />
-        <Diff label="Card diff" diff={result?.cardDiff ?? null} testId={`diff-card-${slug}`} />
-        <Diff label="Overall" diff={result?.overall ?? null} testId={`diff-overall-${slug}`} />
-        <div className="col-span-2 flex items-center justify-between gap-2 lg:col-span-1 lg:flex-col lg:items-end">
+        <div className="grid grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,1fr)_6.25rem] gap-2 text-xs text-muted-foreground lg:hidden">
+          <span />
+          <span className="text-right">Declared</span>
+          <span className="text-right">Vista</span>
+          <span className="text-right">Difference</span>
+        </div>
+        <div className={SIDE}>
+          <span className="text-xs font-medium text-muted-foreground lg:hidden">Cash</span>
+          <Amount value={d?.cash ?? null} testId={`declared-cash-${slug}`} />
+          {vistaInput("cash")}
+          <Diff diff={result?.cashDiff ?? null} testId={`diff-cash-${slug}`} />
+        </div>
+        <div className={SIDE}>
+          <span className="text-xs font-medium text-muted-foreground lg:hidden">Card</span>
+          <Amount value={d?.card ?? null} testId={`declared-card-${slug}`} />
+          {vistaInput("card")}
+          <Diff diff={result?.cardDiff ?? null} testId={`diff-card-${slug}`} />
+        </div>
+        <div className="hidden text-right lg:block" data-testid={`diff-overall-${slug}`}>
+          {result ? <OutcomeBadge diff={result.overall} className="font-semibold" /> : <span className="text-muted-foreground">—</span>}
+        </div>
+        <div className="flex items-center justify-between gap-2 lg:flex-col lg:items-end">
           <SaveBadge state={saveState} />
           {d && (
-            <Button variant="outline" size="sm" onClick={onToggle} aria-expanded={open} data-testid={`details-${slug}`}>
-              Details <ChevronDown className={cn("transition-transform", open && "rotate-180")} />
+            <Button variant={open ? "secondary" : "outline"} size="sm" onClick={onToggle} aria-expanded={open} data-testid={`details-${slug}`}>
+              {open ? "Close" : "Details"} <ChevronDown className={cn("transition-transform", open && "rotate-180")} />
             </Button>
           )}
         </div>
-        <p className="col-span-full text-sm" data-testid={`summary-${slug}`}>
-          {!d ? (
-            <NotSubmitted row={row} date={date} />
-          ) : result ? (
-            <span className={cn(result.overallOutcome === "short" ? "text-destructive" : result.overallOutcome === "excess" ? "text-warning" : "text-success", "font-medium")}>
-              {result.summary}
-            </span>
-          ) : (
-            <span className="text-muted-foreground">Awaiting Vista figures</span>
-          )}
-        </p>
+        {(!d || (result && !open)) && (
+          <p className={cn("col-span-full text-sm", d && "lg:hidden")} data-testid={`summary-${slug}`}>
+            {!d ? (
+              <NotSubmitted row={row} date={date} />
+            ) : (
+              <span
+                className={cn(
+                  result!.overallOutcome === "short" ? "text-destructive" : result!.overallOutcome === "excess" ? "text-warning" : "text-success",
+                  "font-medium",
+                )}
+              >
+                {result!.summary}
+              </span>
+            )}
+          </p>
+        )}
+        {d && !result && (
+          <p className="col-span-full text-xs text-muted-foreground lg:hidden" data-testid={`summary-${slug}`}>
+            Awaiting Vista figures
+          </p>
+        )}
       </div>
       {(open || hasFix) && d && (
         <Details
@@ -464,7 +648,7 @@ function NotSubmitted({ row, date }: { row: AdminCashRow; date: string }) {
           : "";
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <span className="font-medium text-destructive">Not submitted yet.</span>
+      <span className="font-medium text-warning">Not submitted yet.</span>
       {when && (
         <span className="text-muted-foreground" data-testid={`cash-window-${row.username}`}>
           {when}
@@ -501,21 +685,17 @@ function NotSubmitted({ row, date }: { row: AdminCashRow; date: string }) {
   );
 }
 
-function Amount({ label, value, testId }: { label: string; value: number | null; testId: string }) {
+function Amount({ value, testId }: { value: number | null; testId: string }) {
   return (
-    <div className="lg:text-right">
-      <span className="block text-xs text-muted-foreground lg:hidden">{label}</span>
-      <span className="font-medium tabular-nums" data-testid={testId}>
-        {value === null ? "—" : formatRupees(value)}
-      </span>
-    </div>
+    <span className="whitespace-nowrap text-right text-[13px] font-medium tabular-nums sm:text-sm lg:text-base" data-testid={testId}>
+      {value === null ? <span className="text-muted-foreground">—</span> : formatRupees(value)}
+    </span>
   );
 }
 
-function Diff({ label, diff, testId }: { label: string; diff: number | null; testId: string }) {
+function Diff({ diff, testId }: { diff: number | null; testId: string }) {
   return (
-    <div className="lg:text-right" data-testid={testId}>
-      <span className="block text-xs text-muted-foreground lg:hidden">{label}</span>
+    <div className="text-right" data-testid={testId}>
       {diff === null ? <span className="text-muted-foreground">—</span> : <OutcomeBadge diff={diff} />}
     </div>
   );

@@ -11,6 +11,7 @@ import { businessDayEnd, WEEK_OFF, type WorkShift } from "@/lib/shifts";
 import { getRoster } from "./allocation";
 import { getMyShift, getShiftMap } from "./shifts";
 import { isStaffRole } from "@/lib/roles";
+import { linesOf, mustDeclare, type VistaReportLine, type VistaReportView } from "@/lib/vista-cash";
 
 /* ------------------------------------------------------------------ */
 /* Admin → Settings: staff OK before locking                           */
@@ -204,13 +205,16 @@ export type AdminCashRow = {
   changeTo?: string | null;
   /** The receiver has not yet accepted or rejected this person's change cash: not ready to lock. */
   changePending?: boolean;
+  /** Their line in the day's saved Vista report (null: not in it, or no report yet). */
+  vista?: VistaReportLine | null;
 };
 
 /**
- * One row per person expected to declare on a day (everyone with a working
- * roster shift, i.e. not on week off), plus anyone else who declared.
+ * One row per person who could declare on a day (everyone with a working
+ * roster shift, i.e. not on week off), plus anyone else who declared or is in
+ * `alsoIds` (e.g. the day's Vista report).
  */
-export async function getDayCash(businessDate: string): Promise<AdminCashRow[]> {
+export async function getDayCash(businessDate: string, alsoIds: string[] = []): Promise<AdminCashRow[]> {
   const { cashDeclarations, cashReconciliations, cashReopenings } = await dataTables();
   const [roster, shiftMap, declarations, recons, reopenings] = await Promise.all([
     getRoster(businessDate),
@@ -220,7 +224,7 @@ export async function getDayCash(businessDate: string): Promise<AdminCashRow[]> 
     db.select().from(cashReopenings).where(eq(cashReopenings.businessDate, businessDate)),
   ]);
   const shifts = new Map(Object.entries(roster).flatMap(([userId, id]) => (shiftMap.has(id) ? [[userId, shiftMap.get(id)!] as const] : [])));
-  const ids = [...new Set([...shifts.keys(), ...declarations.map((d) => d.userId), ...recons.map((r) => r.userId)])];
+  const ids = [...new Set([...shifts.keys(), ...declarations.map((d) => d.userId), ...recons.map((r) => r.userId), ...alsoIds])];
   if (ids.length === 0) return [];
   const people = await db
     .select({ id: users.id, fullName: users.fullName, username: users.username, role: users.role })
@@ -246,6 +250,58 @@ export async function getDayCash(businessDate: string): Promise<AdminCashRow[]> 
       };
     })
     .sort((a, b) => a.fullName.localeCompare(b.fullName));
+}
+
+/* ------------------------------------------------------------------ */
+/* Vista's shift summary: who must declare                             */
+/* ------------------------------------------------------------------ */
+
+/** The Cashier Shift Summary the admin saved for a date, or null. */
+export async function getVistaReport(businessDate: string): Promise<VistaReportView | null> {
+  const { cashVistaReports } = await dataTables();
+  const [r] = await db
+    .select({
+      businessDate: cashVistaReports.businessDate,
+      fileName: cashVistaReports.fileName,
+      period: cashVistaReports.period,
+      lines: cashVistaReports.lines,
+      uploadedAt: cashVistaReports.uploadedAt,
+      uploadedBy: users.fullName,
+    })
+    .from(cashVistaReports)
+    .leftJoin(users, eq(users.id, cashVistaReports.uploadedBy))
+    .where(eq(cashVistaReports.businessDate, businessDate));
+  return r ? { ...r, lines: linesOf(r.lines) } : null;
+}
+
+export type CashBoardData = {
+  report: VistaReportView | null;
+  /**
+   * With a report: everyone in it who took cash or card, then anyone else who
+   * declared anyway (`vista` null). Without: everyone who declared or has
+   * Vista figures, or with `everyone` all on duty.
+   */
+  rows: AdminCashRow[];
+  /** Report lines with no staff account (no one has that Vista user number as Staff ID). */
+  unmatched: VistaReportLine[];
+};
+
+/** The admin's cash list for a day (also what the Excel holds). */
+export async function getCashBoard(businessDate: string, { everyone = false } = {}): Promise<CashBoardData> {
+  const report = await getVistaReport(businessDate);
+  const must = report ? mustDeclare(report.lines) : new Set<string>();
+  const all = await getDayCash(businessDate, [...must]);
+  if (!report) {
+    const rows = everyone
+      ? all.filter((r) => !r.weekOff || r.declaration)
+      : all.filter((r) => r.declaration || r.recon?.expectedCash != null || r.recon?.expectedCard != null);
+    return { report, rows: rows.map((r) => ({ ...r, vista: null })), unmatched: [] };
+  }
+  const lineOf = (userId: string) => report.lines.find((l) => l.userId === userId) ?? null;
+  const rows = all
+    .filter((r) => must.has(r.userId) || r.declaration)
+    .map((r) => ({ ...r, vista: must.has(r.userId) ? lineOf(r.userId) : null }));
+  return { report, rows, unmatched: report.lines.filter((l) => l.userId === null) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -276,8 +332,9 @@ export async function getCashDay(userId: string, now: Date = new Date()): Promis
   const today = getBusinessDate(now);
   // Test mode: anyone can declare today, whatever their shift or roster says.
   if (await isTestMode()) {
-    const entry = await getMyShift(userId, today);
-    return { ...cashWindow(today, entry === WEEK_OFF ? null : entry, null, now), state: "OPEN", opensAt: null, closesAt: businessDayEnd(today) };
+    const [entry, skip] = await Promise.all([getMyShift(userId, today), notInVista(userId, today)]);
+    const open = cashWindow(today, entry === WEEK_OFF ? null : entry, null, now);
+    return { ...open, state: skip ? "NOT_IN_VISTA" : "OPEN", opensAt: null, closesAt: businessDayEnd(today) };
   }
   const yesterday = addDays(today, -1);
   const [late, todays, [declaredLate]] = await Promise.all([
@@ -288,7 +345,24 @@ export async function getCashDay(userId: string, now: Date = new Date()): Promis
       .from(cashDeclarations)
       .where(and(eq(cashDeclarations.userId, userId), eq(cashDeclarations.businessDate, yesterday))),
   ]);
-  return late.state === "OPEN" && !declaredLate ? late : todays;
+  if (late.state === "OPEN" && !declaredLate && !(await notInVista(userId, yesterday))) return late;
+  return (await notInVista(userId, today)) ? { ...todays, state: "NOT_IN_VISTA" } : todays;
+}
+
+/**
+ * The day's Vista report is in and this person is not in it with cash or card,
+ * and has not declared: they have nothing to declare.
+ */
+async function notInVista(userId: string, businessDate: string): Promise<boolean> {
+  const { cashDeclarations, cashVistaReports } = await dataTables();
+  const [[report], [declared]] = await Promise.all([
+    db.select({ lines: cashVistaReports.lines }).from(cashVistaReports).where(eq(cashVistaReports.businessDate, businessDate)),
+    db
+      .select({ id: cashDeclarations.id })
+      .from(cashDeclarations)
+      .where(and(eq(cashDeclarations.userId, userId), eq(cashDeclarations.businessDate, businessDate))),
+  ]);
+  return report !== undefined && !declared && !mustDeclare(linesOf(report.lines)).has(userId);
 }
 
 /**

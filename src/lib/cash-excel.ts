@@ -1,21 +1,42 @@
 import "server-only";
 import ExcelJS from "exceljs";
-import { CASH_STATUS_LABEL, COINS, NOTES, noteLabel, reconcile } from "./cash";
+import { CASH_STATUS_LABEL, COINS, NOTES, noteLabel, type Outcome, outcome } from "./cash";
+import { buildCashSheet, type CashSheetLine, sheetTotals } from "./cash-sheet";
 import type { AdminCashRow } from "./data/cash";
+import type { VistaReportView } from "./vista-cash";
 import { formatDate, formatDateTime } from "./dates";
 import { BORDER, FONT, headerRow, styleDataRow, titleBlock } from "./excel";
 
 
-const MONEY = "#,##,##0.00;[Red]-#,##,##0.00";
+const MONEY = "#,##,##0.00;-#,##,##0.00";
 /** Paise → rupees for a cell (display only; all maths was done in integer paise). */
 const rs = (paise: number | null | undefined) => (paise === null || paise === undefined ? null : paise / 100);
 
+const solid = (argb: string): ExcelJS.Fill => ({ type: "pattern", pattern: "solid", fgColor: { argb } });
+/** Shortage red, excess amber, balanced green: fill and text colour. */
+const OUTCOME_STYLE: Record<Outcome, { fill: ExcelJS.Fill; color: string }> = {
+  short: { fill: solid("FFFDE2E2"), color: "FFB91C1C" },
+  excess: { fill: solid("FFFEF3C7"), color: "FFB45309" },
+  balanced: { fill: solid("FFDCFCE7"), color: "FF15803D" },
+};
+const paint = (cell: ExcelJS.Cell, diff: number, bold = true) => {
+  const st = OUTCOME_STYLE[outcome(diff)];
+  cell.fill = st.fill;
+  cell.font = { name: FONT, size: 11, bold, color: { argb: st.color } };
+};
+
 /**
- * A day's cash & card reconciliation: one row per person (declared, Vista,
- * differences, result and status), a totals row, and a second sheet with each
- * person's note breakdown.
+ * A day's cash & card reconciliation. Once Vista's Cashier Shift Summary is
+ * uploaded for the date, only the people in it are listed (see buildCashSheet).
+ * One row per person (declared, Vista, differences, result and status) with
+ * shortages in red, excesses in amber and balanced in green, a totals row, and
+ * a second sheet with each person's note breakdown.
  */
-export async function buildCashWorkbook(date: string, rows: AdminCashRow[]): Promise<Buffer> {
+export async function buildCashWorkbook(
+  date: string,
+  { report, rows }: { report: Pick<VistaReportView, "lines" | "fileName" | "period"> | null; rows: AdminCashRow[] },
+): Promise<Buffer> {
+  const sheet = buildCashSheet(report, rows);
   const wb = new ExcelJS.Workbook();
   wb.creator = "KG Cinemas Stock Management System";
   wb.created = new Date();
@@ -38,42 +59,88 @@ export async function buildCashWorkbook(date: string, rows: AdminCashRow[]): Pro
     "Overall",
     "Result",
   ];
-  ws.columns = [8, 26, 10, 10, 22, 15, 15, 15, 15, 13, 13, 13, 60].map((width) => ({ width }));
-  titleBlock(ws, ["KG Cinemas — Cash & Card Reconciliation", `Business date: ${formatDate(date)}`, `Generated ${formatDateTime(new Date())} (IST)`], labels.length);
-  headerRow(ws, labels);
+  const width = labels.length;
+  ws.columns = [7, 26, 10, 12, 20, 15, 15, 15, 15, 14, 14, 14, 56].map((w) => ({ width: w }));
+  const totals = sheetTotals(sheet.lines);
+  titleBlock(
+    ws,
+    [
+      "KG Cinemas — Cash & Card Reconciliation",
+      `Business date: ${formatDate(date)}`,
+      report ? `Vista report: ${report.fileName} · ${report.period}` : "No Vista report uploaded for this date: everyone who declared is listed.",
+      `Generated ${formatDateTime(new Date())} (IST)`,
+    ],
+    width,
+  );
+
+  // Summary of the day, coloured like the rows.
+  const summary: [string, number | null, number | null][] = [
+    ["Total shortage", totals.short, totals.short],
+    ["Total excess", totals.excess, totals.excess],
+    ["Net (declared − Vista)", totals.net, totals.compared ? totals.net : null],
+  ];
+  for (const [label, value, diff] of summary) {
+    const row = ws.addRow(["", label, "", "", "", rs(value)]);
+    ws.mergeCells(row.number, 2, row.number, 5);
+    row.getCell(2).font = { name: FONT, size: 11, bold: true };
+    const cell = row.getCell(6);
+    cell.numFmt = MONEY;
+    cell.border = BORDER;
+    if (diff !== null) paint(cell, diff);
+  }
+  const legend = ws.addRow(["", "Colours: red = shortage, amber = excess, green = balanced."]);
+  ws.mergeCells(legend.number, 2, legend.number, width);
+  legend.getCell(2).font = { name: FONT, size: 10, italic: true, color: { argb: "FF555555" } };
+  ws.addRow([]);
+
+  const header = headerRow(ws, labels);
+  ws.views = [{ state: "frozen", ySplit: header, xSplit: 2 }];
+  ws.autoFilter = { from: { row: header, column: 1 }, to: { row: header, column: width } };
   const money = [6, 7, 8, 9, 10, 11, 12];
-  const totals = { cash: 0, card: 0, vCash: 0, vCard: 0, overall: 0 };
-  rows.forEach((r, i) => {
-    const d = r.declaration;
-    const vc = r.recon?.expectedCash ?? null;
-    const vk = r.recon?.expectedCard ?? null;
-    const res = d && vc !== null && vk !== null ? reconcile(d, { cash: vc, card: vk }) : null;
-    if (d) {
-      totals.cash += d.cash;
-      totals.card += d.card;
-    }
-    if (vc !== null) totals.vCash += vc;
-    if (vk !== null) totals.vCard += vk;
-    if (res) totals.overall += res.overall;
-    const row = ws.addRow([
-      i + 1,
-      r.fullName,
-      r.username,
-      r.shift ? r.shift.name : r.weekOff ? "Week off" : "—",
-      d ? CASH_STATUS_LABEL[d.status] : "NOT SUBMITTED",
-      rs(d?.cash),
-      rs(d?.card),
-      rs(vc),
-      rs(vk),
-      rs(res?.cashDiff),
-      rs(res?.cardDiff),
-      rs(res?.overall),
-      !d ? "Not submitted" : res ? res.summary : "Vista figures not entered",
-    ]);
-    styleDataRow(row, i % 2 === 1, money);
-    for (const c of money) row.getCell(c).numFmt = MONEY;
-    if (!d) row.getCell(5).font = { name: FONT, size: 11, bold: true, color: { argb: "FFB91C1C" } };
-  });
+
+  const addLines = (lines: CashSheetLine[]) =>
+    lines.forEach((l, i) => {
+      const r = l.row;
+      const d = r?.declaration ?? null;
+      const res = l.result;
+      const row = ws.addRow([
+        i + 1,
+        l.name,
+        l.staffId,
+        r?.shift ? r.shift.name : r?.weekOff ? "Week off" : "—",
+        !r ? "No staff account" : d ? CASH_STATUS_LABEL[d.status] : "NOT SUBMITTED",
+        rs(d?.cash),
+        rs(d?.card),
+        rs(l.vistaCash),
+        rs(l.vistaCard),
+        rs(res?.cashDiff),
+        rs(res?.cardDiff),
+        rs(res?.overall),
+        !r
+          ? "No staff has this Vista user number as Staff ID"
+          : !d
+            ? "Not submitted"
+            : res
+              ? res.summary
+              : "Vista figures not entered",
+      ]);
+      styleDataRow(row, i % 2 === 1, money);
+      for (const c of money) row.getCell(c).numFmt = MONEY;
+      if (res) {
+        paint(row.getCell(10), res.cashDiff, false);
+        paint(row.getCell(11), res.cardDiff, false);
+        paint(row.getCell(12), res.overall);
+        const st = OUTCOME_STYLE[res.overallOutcome];
+        row.getCell(13).font = { name: FONT, size: 11, bold: true, color: { argb: st.color } };
+      }
+      if (!d) {
+        const red = { name: FONT, size: 11, bold: true, color: { argb: "FFB91C1C" } };
+        row.getCell(5).font = red;
+        row.getCell(13).font = red;
+      } else if (d.status === "LOCKED") row.getCell(5).font = { name: FONT, size: 11, color: { argb: "FF15803D" } };
+    });
+
+  addLines(sheet.lines);
   const total = ws.addRow([
     "",
     "Total",
@@ -82,26 +149,39 @@ export async function buildCashWorkbook(date: string, rows: AdminCashRow[]): Pro
     "",
     rs(totals.cash),
     rs(totals.card),
-    rs(totals.vCash),
-    rs(totals.vCard),
+    rs(totals.vistaCash),
+    rs(totals.vistaCard),
     "",
     "",
-    rs(totals.overall),
-    "Overall is the net of everyone with both Vista figures entered.",
+    totals.compared ? rs(totals.net) : null,
+    `Net of the ${totals.compared} ${totals.compared === 1 ? "person" : "people"} with both declared and Vista figures.`,
   ]);
   total.eachCell({ includeEmpty: true }, (cell, col) => {
     cell.font = { name: FONT, size: 11, bold: true };
     cell.border = BORDER;
-    if (money.includes(col)) cell.numFmt = MONEY;
+    cell.fill = solid("FFEDEDED");
+    if (money.includes(col)) {
+      cell.numFmt = MONEY;
+      cell.alignment = { horizontal: "right" };
+    }
   });
+  if (totals.compared) paint(total.getCell(12), totals.net);
+
+  if (sheet.notInReport.length) {
+    ws.addRow([]);
+    const note = ws.addRow(["", "Declared, but not in Vista's report for this date"]);
+    ws.mergeCells(note.number, 2, note.number, width);
+    note.getCell(2).font = { name: FONT, size: 11, bold: true, color: { argb: "FFB45309" } };
+    addLines(sheet.notInReport);
+  }
 
   const notes = wb.addWorksheet("Notes & coins");
   const noteLabels = ["Staff", ...NOTES.map((d) => `${noteLabel(d)} (count)`), "Coins", "Change cash", "Cash total", "Card", "Change cash to"];
   notes.columns = [26, ...NOTES.map(() => 12), 13, 13, 15, 15, 22].map((width) => ({ width }));
   titleBlock(notes, ["Notes and coins declared", `Business date: ${formatDate(date)}`], noteLabels.length);
   headerRow(notes, noteLabels);
-  rows
-    .filter((r) => r.declaration)
+  [...sheet.lines, ...sheet.notInReport]
+    .flatMap((l) => (l.row?.declaration ? [l.row] : []))
     .forEach((r, i) => {
       const d = r.declaration!;
       const row = notes.addRow([

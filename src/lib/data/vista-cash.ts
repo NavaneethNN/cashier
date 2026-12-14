@@ -8,7 +8,7 @@ import { getDayCash } from "@/lib/data/cash";
 import { dataTables, isTestMode } from "@/lib/data/mode";
 import { isStaffAccount } from "@/lib/data/staff-filter";
 import { WEEK_OFF } from "@/lib/shifts";
-import { handlesMoney, type ShiftSummary, type VistaCashAction, type VistaCashLine, type VistaCashPlan } from "@/lib/vista-cash";
+import { handlesMoney, reportLines, type ShiftSummary, type VistaCashAction, type VistaCashLine, type VistaCashPlan } from "@/lib/vista-cash";
 
 /**
  * What uploading a Cashier Shift Summary for `date` does: each Vista user with
@@ -85,11 +85,20 @@ export async function planVistaCash(summary: ShiftSummary, date: string, fileNam
   };
 }
 
-/** Writes the plan's "fill" lines in one transaction, checking each record again under lock. */
+/**
+ * Saves the report for the date (who must declare: replaces an earlier upload)
+ * and writes the plan's "fill" lines, in one transaction, checking each record
+ * again under lock.
+ */
 export async function applyVistaCash(plan: VistaCashPlan, adminId: string): Promise<VistaCashPlan> {
-  const { cashDeclarations, cashReconciliations } = await dataTables();
+  const { cashDeclarations, cashReconciliations, cashVistaReports } = await dataTables();
   const lines = plan.lines.map((l) => ({ ...l }));
   const applied = await withTransaction(async (tx) => {
+    const saved = { fileName: plan.fileName.slice(0, 255), period: plan.period.slice(0, 120), lines: reportLines(plan), uploadedBy: adminId, uploadedAt: new Date() };
+    await tx
+      .insert(cashVistaReports)
+      .values({ businessDate: plan.date, ...saved })
+      .onConflictDoUpdate({ target: cashVistaReports.businessDate, set: saved });
     let n = 0;
     for (const l of lines) {
       if (l.action !== "fill" || !l.staff) continue;
@@ -165,6 +174,7 @@ export async function applyVistaCash(plan: VistaCashPlan, adminId: string): Prom
           file: plan.fileName,
           period: plan.period,
           filled: n,
+          mustDeclare: lines.filter((l) => l.staff && (l.cash !== 0 || l.card !== 0)).map((l) => l.staff!.fullName),
           noStaff: lines.filter((l) => l.action === "no-staff").map((l) => `${l.vistaName} (${l.vistaId})`),
         },
       },
