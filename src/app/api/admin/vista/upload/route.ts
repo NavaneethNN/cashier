@@ -35,6 +35,8 @@ export async function POST(request: NextRequest) {
   if (!session) return error("Not signed in", 401);
   if (!isAdminRole(session.role)) return error("Forbidden", 403);
 
+  // Refuse an oversized body before reading it (the form fields add a few KB to the file).
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_BYTES + 64 * 1024) return error("The file is larger than 10 MB.", 413);
   let form: FormData;
   try {
     form = await request.formData();

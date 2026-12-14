@@ -23,7 +23,6 @@ export type Grid = { name: string; rows: CellValue[][] };
 const CFB_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 const ENDOFCHAIN = 0xfffffffe;
 const FREESECT = 0xffffffff;
-const MAX_SECTORS = 1 << 22; // guards against loops in a corrupt chain
 
 export const isCompoundFile = (b: Uint8Array) =>
   b.length >= 512 && CFB_MAGIC.every((v, i) => b[i] === v);
@@ -43,7 +42,7 @@ function readCompoundFile(b: Uint8Array): Map<string, Uint8Array> {
   };
   const sectorShift = dv.getUint16(0x1e, true);
   const miniShift = dv.getUint16(0x20, true);
-  if (sectorShift !== 9 && sectorShift !== 12) throw bad();
+  if ((sectorShift !== 9 && sectorShift !== 12) || miniShift !== 6) throw bad();
   const sectorSize = 1 << sectorShift;
   const miniSize = 1 << miniShift;
   const numFat = u32(0x2c);
@@ -54,6 +53,10 @@ function readCompoundFile(b: Uint8Array): Map<string, Uint8Array> {
   const numDifat = u32(0x48);
   const sectorOffset = (n: number) => (n + 1) * sectorSize;
   const perSector = sectorSize / 4;
+  // Every count and chain is bounded by the sectors the file really has, so a corrupt or
+  // crafted header (huge counts, a chain that loops) is refused instead of exhausting memory.
+  const fileSectors = Math.ceil(b.length / sectorSize);
+  if (numFat > fileSectors || numDifat > fileSectors) throw bad();
 
   // DIFAT → FAT sectors.
   const fatSectors: number[] = [];
@@ -61,7 +64,10 @@ function readCompoundFile(b: Uint8Array): Map<string, Uint8Array> {
     const s = u32(0x4c + i * 4);
     if (s !== FREESECT) fatSectors.push(s);
   }
+  const seenDifat = new Set<number>();
   for (let d = 0; d < numDifat && difatSector !== ENDOFCHAIN; d++) {
+    if (seenDifat.has(difatSector) || difatSector >= fileSectors) throw bad();
+    seenDifat.add(difatSector);
     const off = sectorOffset(difatSector);
     for (let i = 0; i < perSector - 1 && fatSectors.length < numFat; i++) {
       const s = u32(off + i * 4);
@@ -69,22 +75,26 @@ function readCompoundFile(b: Uint8Array): Map<string, Uint8Array> {
     }
     difatSector = u32(off + (perSector - 1) * 4);
   }
+  if (fatSectors.some((s) => s >= fileSectors)) throw bad();
   const fat = new Uint32Array(fatSectors.length * perSector);
   fatSectors.forEach((s, i) => {
     const off = sectorOffset(s);
     for (let j = 0; j < perSector; j++) fat[i * perSector + j] = u32(off + j * 4);
   });
 
-  const chain = (start: number, table: Uint32Array) => {
+  // A chain visits each sector at most once (a repeat means it loops) and only sectors that exist.
+  const chain = (start: number, table: Uint32Array, limit: number) => {
     const out: number[] = [];
+    const seen = new Uint8Array(Math.min(table.length, limit));
     for (let s = start; s !== ENDOFCHAIN; s = table[s]) {
-      if (s >= table.length || out.length > MAX_SECTORS) throw bad();
+      if (s >= seen.length || seen[s]) throw bad();
+      seen[s] = 1;
       out.push(s);
     }
     return out;
   };
   const readChain = (start: number, size?: number) => {
-    const sectors = chain(start, fat);
+    const sectors = chain(start, fat, fileSectors);
     const out = new Uint8Array(sectors.length * sectorSize);
     sectors.forEach((s, i) => {
       const off = sectorOffset(s);
@@ -131,7 +141,7 @@ function readCompoundFile(b: Uint8Array): Map<string, Uint8Array> {
         miniFat = new Uint32Array(mf.length / 4);
         for (let i = 0; i < miniFat.length; i++) miniFat[i] = mdv.getUint32(i * 4, true);
       }
-      const sectors = chain(e.start, miniFat!);
+      const sectors = chain(e.start, miniFat!, Math.ceil(miniStream.length / miniSize));
       data = new Uint8Array(sectors.length * miniSize);
       sectors.forEach((s, i) =>
         data.set(miniStream!.subarray(s * miniSize, (s + 1) * miniSize), i * miniSize),
