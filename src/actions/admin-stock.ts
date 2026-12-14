@@ -4,6 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { db, withTransaction } from "@/db";
 import { dataTables } from "@/lib/data/mode";
+import { pgArray } from "@/lib/sql-arrays";
 import { type DataTables, sections } from "@/db/schema";
 import { type ActionResult, runAction, UserError, type FieldErrors } from "@/lib/action";
 import { dataAudit } from "@/lib/audit";
@@ -130,15 +131,20 @@ export async function correctStockEntry(input: CorrectionInput): Promise<ActionR
 
       if (changed.length === 0 && !namesChanged) throw new UserError("Nothing changed.");
 
-      for (const n of changed) {
-        await tx
-          .update(stockEntryItems)
-          .set({
-            openingQuantity: n.opening === null ? null : toDbQuantity(n.opening),
-            adjustmentQuantity: toDbQuantity(n.adjustment),
-            closingQuantity: n.closing === null ? null : toDbQuantity(n.closing),
-          })
-          .where(eq(stockEntryItems.id, n.item.id));
+      if (changed.length > 0) {
+        // One statement for every changed product (validated numbers only, see pgArray).
+        const q = (v: number | null) => (v === null ? "NULL" : toDbQuantity(v));
+        await tx.execute(sql`
+          UPDATE ${stockEntryItems} AS i
+          SET opening_quantity = v.o, adjustment_quantity = v.a, closing_quantity = v.c, updated_at = now()
+          FROM unnest(
+            ${pgArray(changed.map((n) => n.item.id), "uuid")},
+            ${pgArray(changed.map((n) => q(n.opening)), "numeric")},
+            ${pgArray(changed.map((n) => q(n.adjustment)), "numeric")},
+            ${pgArray(changed.map((n) => q(n.closing)), "numeric")}
+          ) AS v(id, o, a, c)
+          WHERE i.id = v.id AND i.stock_entry_id = ${entry.id}
+        `);
       }
 
       await tx

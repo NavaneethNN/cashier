@@ -188,6 +188,12 @@ async function changeCashItems(
   }
   // A rejection is open while the declaration still holds the change cash and nothing newer is under way for it.
   const seen = new Set<string>();
+  // Receivers are looked up once per business date, whatever the number of rejections.
+  const receiversOn = new Map<string, ReturnType<typeof getChangeReceivers>>();
+  const receiversFor = (date: string) => {
+    if (!receiversOn.has(date)) receiversOn.set(date, getChangeReceivers(userId, date));
+    return receiversOn.get(date)!;
+  };
   for (const h of given) {
     if (seen.has(h.declarationId)) continue;
     seen.add(h.declarationId); // newest first: only the latest handover of each declaration
@@ -196,7 +202,7 @@ async function changeCashItems(
       items.push({
         kind: "rejected",
         h,
-        receivers: await getChangeReceivers(userId, h.businessDate),
+        receivers: await receiversFor(h.businessDate),
         putBack: d.status === "SUBMITTED" ? { declarationId: d.id, version: d.version } : null,
       });
     }

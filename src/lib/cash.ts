@@ -300,3 +300,6 @@ export function isTotalsValid(v: DeclarationInput): boolean {
 }
 
 export const EMPTY_DECLARATION: DeclarationInput = { notes: {}, coins: "", card: "" };
+
+/** How far back the staff cash page lists finished days and handovers (open ones are always listed). */
+export const STAFF_CASH_HISTORY_DAYS = 60;

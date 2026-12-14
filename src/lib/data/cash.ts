@@ -1,10 +1,10 @@
 import "server-only";
 import { cache } from "react";
-import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gte, inArray, isNull, ne, or } from "drizzle-orm";
 import { db } from "@/db";
 import { dataTables, isTestMode } from "@/lib/data/mode";
 import { appSettings, cashReconciliations, users } from "@/db/schema";
-import { type CashStatus, fullCounts } from "@/lib/cash";
+import { type CashStatus, fullCounts, STAFF_CASH_HISTORY_DAYS } from "@/lib/cash";
 import { addDays, getBusinessDate } from "@/lib/dates";
 import { type CashWindow, cashWindow } from "@/lib/cash-window";
 import { businessDayEnd, WEEK_OFF, type WorkShift } from "@/lib/shifts";
@@ -158,13 +158,30 @@ export type StaffCashDay = DeclarationView & {
   locked: ReconView | null;
 };
 
-/** Every declaration of one staff member, newest first. Vista figures only for locked days (and inside pending requests). */
+/**
+ * One staff member's declarations, newest first: the last 60 days, plus any
+ * older one still open (not locked, or locked with a notice they haven't seen).
+ * Vista figures only for locked days (and inside pending requests).
+ */
 export async function getMyCash(userId: string): Promise<StaffCashDay[]> {
-  const { cashDeclarations, cashReconciliations } = await dataTables();
-  const [days, recons] = await Promise.all([
-    load(eq(cashDeclarations.userId, userId)),
-    db.select().from(cashReconciliations).where(eq(cashReconciliations.userId, userId)),
-  ]);
+  const { cashDeclarations, cashReconciliations, cashLockNotices } = await dataTables();
+  const since = addDays(getBusinessDate(), -STAFF_CASH_HISTORY_DAYS);
+  const unseenNotice = exists(
+    db
+      .select({ one: cashLockNotices.declarationId })
+      .from(cashLockNotices)
+      .where(and(eq(cashLockNotices.declarationId, cashDeclarations.id), isNull(cashLockNotices.seenAt))),
+  );
+  const days = await load(
+    and(eq(cashDeclarations.userId, userId), or(gte(cashDeclarations.businessDate, since), ne(cashDeclarations.status, "LOCKED"), unseenNotice)),
+  );
+  const lockedDates = days.filter((d) => d.status === "LOCKED").map((d) => d.businessDate);
+  const recons = lockedDates.length
+    ? await db
+        .select()
+        .from(cashReconciliations)
+        .where(and(eq(cashReconciliations.userId, userId), inArray(cashReconciliations.businessDate, lockedDates)))
+    : [];
   return days.map((d) => {
     const r = d.status === "LOCKED" ? recons.find((x) => x.businessDate === d.businessDate && x.lockedAt) : undefined;
     return { ...d, locked: r ? reconOf(r) : null };

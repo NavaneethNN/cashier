@@ -1,8 +1,10 @@
 import "server-only";
-import { and, desc, eq, inArray, isNull, ne, or, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, ne, or, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
+import { STAFF_CASH_HISTORY_DAYS } from "@/lib/cash";
 import { canReceiveChange, type HandoverStatus } from "@/lib/change-cash";
+import { addDays, getBusinessDate } from "@/lib/dates";
 import { dataTables, isTestMode } from "@/lib/data/mode";
 import { getRosterShifts } from "./shifts";
 import { isStaffAccount } from "@/lib/data/staff-filter";
@@ -78,10 +80,19 @@ async function load(where: SQL | undefined): Promise<HandoverView[]> {
   }));
 }
 
-/** Every handover a staff member gave or received, newest first. */
+/**
+ * The handovers a staff member gave or received, newest first: the last 60 days,
+ * plus any older one that is not finished (not confirmed, or confirmed but not yet seen).
+ */
 export async function getMyHandovers(userId: string): Promise<{ given: HandoverView[]; received: HandoverView[] }> {
   const { cashHandovers } = await dataTables();
-  const all = await load(or(eq(cashHandovers.fromUserId, userId), eq(cashHandovers.toUserId, userId)));
+  const since = addDays(getBusinessDate(), -STAFF_CASH_HISTORY_DAYS);
+  const all = await load(
+    and(
+      or(eq(cashHandovers.fromUserId, userId), eq(cashHandovers.toUserId, userId)),
+      or(gte(cashHandovers.businessDate, since), ne(cashHandovers.status, "CONFIRMED"), isNull(cashHandovers.giverSeenAt)),
+    ),
+  );
   return { given: all.filter((h) => h.from.id === userId), received: all.filter((h) => h.to.id === userId) };
 }
 
