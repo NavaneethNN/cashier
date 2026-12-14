@@ -260,15 +260,24 @@ export async function serializeClosingPeriod(tx: Tx, date: string, period: Vista
  * sheet. Inside a transaction the sheet's row is locked, so adjustments wait for the lock.
  */
 export async function closingStamp(date: string, period: VistaPeriod, sheet: UploadSheet, tx?: Tx): Promise<string> {
-  const { closingSheets, vistaUploads } = await dataTables();
+  const { closingSheets, vistaUploads, stockEntries, stockMovements } = await dataTables();
   const where = and(eq(closingSheets.businessDate, date), eq(closingSheets.period, period), eq(closingSheets.sheet, sheet));
   const sheetQuery = (tx ?? db).select({ adjustments: closingSheets.adjustments, carry: closingSheets.carryShortage }).from(closingSheets).where(where);
-  const [[row], uploads] = await Promise.all([
+  // Staff counts, admin corrections and receipts/rejections of the day: every write bumps
+  // updated_at (a removed receipt line lowers the count), so any change shows in the stamp.
+  const staffQuery = (table: typeof stockEntries | typeof stockMovements) =>
+    (tx ?? db)
+      .select({ rows: sql<string>`count(*)::text`, last: sql<string | null>`max(${table.updatedAt})::text` })
+      .from(table)
+      .where(eq(table.businessDate, date));
+  const [[row], uploads, [entries], [movements]] = await Promise.all([
     tx ? sheetQuery.for("update") : sheetQuery,
     (tx ?? db)
       .select({ sheet: vistaUploads.sheet, uploadedAt: vistaUploads.uploadedAt })
       .from(vistaUploads)
       .where(and(eq(vistaUploads.businessDate, date), eq(vistaUploads.period, period))),
+    staffQuery(stockEntries),
+    staffQuery(stockMovements),
   ]);
   const adjustments = readAdjustments(row?.adjustments);
   return JSON.stringify({
@@ -277,6 +286,7 @@ export async function closingStamp(date: string, period: VistaPeriod, sheet: Upl
       .sort()
       .map((k) => [k, adjustments[k]]),
     uploads: uploads.map((u) => `${u.sheet}@${u.uploadedAt.toISOString()}`).sort(),
+    counts: [entries?.rows, entries?.last, movements?.rows, movements?.last],
   });
 }
 

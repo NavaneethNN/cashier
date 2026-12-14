@@ -6,7 +6,7 @@ import { staffShifts, workShifts } from "@/db/schema";
 import { UserError } from "@/lib/action";
 import { isTestMode } from "./mode";
 import { formatTime } from "@/lib/dates";
-import { closesAt, isShift, isShiftColor, sortShifts, WEEK_OFF, type WorkShift } from "@/lib/shifts";
+import { closesAt, countShiftClosesAt, isShift, isShiftColor, sortShifts, WEEK_OFF, type WorkShift } from "@/lib/shifts";
 
 /**
  * Every configured shift (archived ones too, for older rosters), in the order
@@ -63,13 +63,28 @@ export async function getShiftUsage(): Promise<Record<string, { days: number; la
  * Refuses stock counts, receipts and rejections from someone whose shift's
  * stock window has closed (the admin can still make changes).
  */
-export async function assertStockOpen(userId: string, businessDate: string, now: Date = new Date()): Promise<void> {
+export async function assertStockOpen(
+  userId: string,
+  businessDate: string,
+  countShift?: "MORNING" | "EVENING",
+  now: Date = new Date(),
+): Promise<void> {
   if (await isTestMode()) return;
-  const mine = await getMyShift(userId, businessDate);
-  if (!mine || mine === WEEK_OFF) return;
-  const at = closesAt(mine, businessDate, "stock");
-  if (at && now > at) {
-    throw new UserError(`Stock entry for your ${mine.name} shift closed at ${formatTime(at)}. Ask the admin if something needs to change.`);
+  const [mine, shifts] = await Promise.all([getMyShift(userId, businessDate), getWorkShifts()]);
+  if (mine && mine !== WEEK_OFF) {
+    const at = closesAt(mine, businessDate, "stock");
+    if (at && now > at) {
+      throw new UserError(`Stock entry for your ${mine.name} shift closed at ${formatTime(at)}. Ask the admin if something needs to change.`);
+    }
+  }
+  // The closing being written has its own window too: once every shift that counts it has
+  // closed its stock entry, staff from another shift can no longer change it.
+  if (countShift) {
+    const at = countShiftClosesAt(shifts, countShift, businessDate);
+    if (at && now > at) {
+      const label = countShift === "MORNING" ? "morning" : "evening";
+      throw new UserError(`The ${label} closing closed at ${formatTime(at)}. Ask the admin if something needs to change.`);
+    }
   }
 }
 

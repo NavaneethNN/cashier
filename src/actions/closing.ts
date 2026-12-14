@@ -199,13 +199,21 @@ export async function lockClosingSheet(input: ClosingTarget): Promise<ActionResu
 
     const closed = await withTransaction(async (tx) => {
       await serializeClosingPeriod(tx, t.date, t.period);
+      // Hold the sheet's staff counts until the lock is done: edits and receipts wait (and then see them closed).
+      if (sectionIds.length) {
+        await tx
+          .select({ id: stockEntries.id })
+          .from(stockEntries)
+          .where(and(eq(stockEntries.businessDate, t.date), inArray(stockEntries.sectionId, sectionIds)))
+          .for("update");
+      }
       await tx
         .insert(closingSheets)
         .values({ businessDate: t.date, period: t.period, sheet: t.sheet })
         .onConflictDoNothing({ target: [closingSheets.businessDate, closingSheets.period, closingSheets.sheet] });
       if ((await closingStamp(t.date, t.period, t.sheet, tx)) !== stamp) {
         refresh();
-        throw new UserError(`${name} changed while it was being locked (a value or a Vista report). Check it and lock again.`);
+        throw new UserError(`${name} changed while it was being locked (a value, a staff count or a Vista report). Check it and lock again.`);
       }
       const locked = await tx
         .update(closingSheets)
@@ -229,7 +237,8 @@ export async function lockClosingSheet(input: ClosingTarget): Promise<ActionResu
             .where(
               and(
                 eq(stockEntries.businessDate, t.date),
-                eq(stockEntries.shift, info.shift),
+                // Every shift whose receipts the period's sheet adds up (the full day: morning and evening).
+                inArray(stockEntries.shift, [...new Set([info.shift, ...info.movementShifts])]),
                 inArray(stockEntries.sectionId, sectionIds),
                 eq(stockEntries.status, "COMPLETED"),
                 isNull(stockEntries.closedAt),

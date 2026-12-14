@@ -135,6 +135,21 @@ export function closesAt(s: WorkShift, businessDate: string, what: "cash" | "sto
   return new Date(shiftTimes(s, businessDate).end.getTime() + minutes * 60_000);
 }
 
+/**
+ * When stock entry for a Morning or Evening closing ends: the latest stock close time of the
+ * active shifts that count it (worksAs). Null when none of them has a stock window.
+ */
+export function countShiftClosesAt(shifts: WorkShift[], countShift: "MORNING" | "EVENING", businessDate: string): Date | null {
+  let latest: Date | null = null;
+  for (const s of shifts) {
+    if (!s.isActive || s.worksAs !== countShift) continue;
+    const at = closesAt(s, businessDate, "stock");
+    if (at === null) return null;
+    if (!latest || at > latest) latest = at;
+  }
+  return latest;
+}
+
 /** Shifts in the order of the day: by start time from the cut-over, then name. */
 export function sortShifts<T extends Pick<WorkShift, "startMinute" | "name">>(list: T[]): T[] {
   return [...list].sort((a, b) => dayMinute(a.startMinute) - dayMinute(b.startMinute) || a.name.localeCompare(b.name));

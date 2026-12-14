@@ -38,7 +38,7 @@ export async function saveMovements(input: MovementInput): Promise<ActionResult>
     if (input.businessDate !== getBusinessDate())
       throw new UserError("The business date has changed since this page was opened. Please reload the page.");
     const { businessDate, shift } = input;
-    await assertStockOpen(session.userId, businessDate);
+    await assertStockOpen(session.userId, businessDate, shift);
 
     const [products, existing, [entry]] = await Promise.all([
       getCountableProducts(section.id),
@@ -85,56 +85,80 @@ export async function saveMovements(input: MovementInput): Promise<ActionResult>
       );
     const dbQty = (v: number | null) => (v === null ? null : toDbQuantity(v));
     const now = new Date();
-    await atomic([
-      ...changes.map((c) =>
-        c.receipt === null && c.rejection === null
-          ? db.delete(stockMovements).where(key(c.productId))
-          : db
-              .insert(stockMovements)
-              .values({
-                sectionId: section.id,
-                businessDate,
-                shift,
-                productId: c.productId,
-                productName: c.productName,
-                receipt: dbQty(c.receipt),
-                rejection: dbQty(c.rejection),
-                enteredBy: session.fullName,
-                updatedAt: now,
-              })
-              .onConflictDoUpdate({
-                target: [stockMovements.sectionId, stockMovements.businessDate, stockMovements.shift, stockMovements.productId],
-                set: {
+    // First statement of the batch (one transaction): hold the shift's entry row and fail if it
+    // has been closed since the check above, so a close or a sheet lock landing in between can't
+    // let receipts in afterwards (division by zero is how plain SQL refuses).
+    const stillOpen = db.execute(
+      sql`SELECT 1 / (CASE WHEN ${stockEntries.closedAt} IS NULL THEN 1 ELSE 0 END) FROM ${stockEntries}
+          WHERE ${stockEntries.sectionId} = ${section.id} AND ${stockEntries.businessDate} = ${businessDate} AND ${stockEntries.shift} = ${shift}
+          FOR SHARE`,
+    );
+    const closedMeanwhile = () =>
+      new UserError(`${SHIFT_LABEL[shift]} stock was just closed by the administrator. Ask them to reopen it to make changes.`);
+    try {
+      await atomic([
+        stillOpen,
+        ...changes.map((c) =>
+          c.receipt === null && c.rejection === null
+            ? db.delete(stockMovements).where(key(c.productId))
+            : db
+                .insert(stockMovements)
+                .values({
+                  sectionId: section.id,
+                  businessDate,
+                  shift,
+                  productId: c.productId,
                   productName: c.productName,
                   receipt: dbQty(c.receipt),
                   rejection: dbQty(c.rejection),
                   enteredBy: session.fullName,
-                  updatedAt: sql`excluded.updated_at`,
-                },
-              }),
-      ),
-      auditInto(await auditTable(), {
-        userId: session.userId,
-        action: "RECEIPTS_SAVED",
-        entityType: "stock_movement",
-        entityId: `${section.id}:${businessDate}:${shift}`,
-        newValue: {
-          section: section.name,
-          businessDate,
-          shift,
-          changes: changes.map((c) => ({
-            product: c.productName,
-            receipt: c.receipt,
-            rejection: c.rejection,
-            before: { receipt: before.get(c.productId)?.receipt ?? null, rejection: before.get(c.productId)?.rejection ?? null },
-          })),
-        },
-      }),
-    ]);
+                  updatedAt: now,
+                })
+                .onConflictDoUpdate({
+                  target: [stockMovements.sectionId, stockMovements.businessDate, stockMovements.shift, stockMovements.productId],
+                  set: {
+                    productName: c.productName,
+                    receipt: dbQty(c.receipt),
+                    rejection: dbQty(c.rejection),
+                    enteredBy: session.fullName,
+                    updatedAt: sql`excluded.updated_at`,
+                  },
+                }),
+        ),
+        auditInto(await auditTable(), {
+          userId: session.userId,
+          action: "RECEIPTS_SAVED",
+          entityType: "stock_movement",
+          entityId: `${section.id}:${businessDate}:${shift}`,
+          newValue: {
+            section: section.name,
+            businessDate,
+            shift,
+            changes: changes.map((c) => ({
+              product: c.productName,
+              receipt: c.receipt,
+              rejection: c.rejection,
+              before: { receipt: before.get(c.productId)?.receipt ?? null, rejection: before.get(c.productId)?.rejection ?? null },
+            })),
+          },
+        }),
+      ]);
+    } catch (error) {
+      if (isDivisionByZero(error)) throw closedMeanwhile();
+      throw error;
+    }
     refresh();
     return {
       ok: true,
       message: `Saved ${changes.length} product${changes.length === 1 ? "" : "s"} for the ${SHIFT_LABEL[shift].toLowerCase()}.`,
     };
   });
+}
+
+/** The "closed meanwhile" guard above failed (Postgres division_by_zero, possibly wrapped by the driver). */
+function isDivisionByZero(error: unknown): boolean {
+  for (let e: unknown = error, depth = 0; e && depth < 4; e = (e as { cause?: unknown }).cause, depth++) {
+    if ((e as { code?: unknown }).code === "22012") return true;
+  }
+  return false;
 }

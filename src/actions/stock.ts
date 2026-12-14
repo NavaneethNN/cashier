@@ -81,7 +81,7 @@ export async function submitOpening(input: CountInput): Promise<ActionResult> {
     const { stockEntries, stockEntryItems, countDrafts } = await dataTables();
     const { session, section } = await assertCounter(input?.sectionId);
     commonChecks(input);
-    await assertStockOpen(session.userId, input.businessDate);
+    await assertStockOpen(session.userId, input.businessDate, input.shift);
     const staffName = session.fullName;
     const { id: sectionId, name: sectionName } = section;
     const businessDate = input.businessDate;
@@ -163,7 +163,7 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
     const { stockEntries, stockEntryItems, countDrafts, auditLogs } = await dataTables();
     const { session, section } = await assertCounter(input?.sectionId);
     commonChecks(input);
-    await assertStockOpen(session.userId, input.businessDate);
+    await assertStockOpen(session.userId, input.businessDate, input.shift);
     const entry = await getEntry(section.id, input.businessDate, input.shift);
     if (entry?.status === "COMPLETED")
       throw new UserError(`The ${SHIFT_LABEL[input.shift].toLowerCase()} closing has already been submitted. Use “Edit counts” to change it.`);
@@ -346,7 +346,7 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
       throw new UserError("Invalid submission.");
     }
     commonChecks({ businessDate: input.businessDate, shift: input.shift, quantities: input.opening });
-    await assertStockOpen(session.userId, input.businessDate);
+    await assertStockOpen(session.userId, input.businessDate, input.shift);
     const staffName = session.fullName;
     const businessDate = input.businessDate;
     const shift = input.shift;
