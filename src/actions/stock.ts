@@ -371,7 +371,10 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
       if (withOpening) {
         const o = parseOptionalQuantity(input.opening[item.productId]);
         if (!o.ok) errors[`o-${item.productId}`] = o.error;
-        else opening = o.value;
+        else if (o.value !== null && item.adjustment < 0 && o.value + item.adjustment < 0) {
+          // Receipts already moved stock out of this section; the opening can't go below that.
+          errors[`o-${item.productId}`] = `Must be at least ${-item.adjustment} (already sent out)`;
+        } else opening = o.value;
       }
       let closing = item.closing;
       if (withClosing) {
@@ -425,13 +428,18 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
       withClosing
         ? db.execute(sql`
             UPDATE ${stockEntryItems} AS i
-            SET opening_quantity = v.o, closing_quantity = v.c, updated_at = now()
+            SET opening_quantity = v.o, closing_quantity = v.c,
+                opening_counted_by = CASE WHEN i.opening_quantity IS DISTINCT FROM v.o THEN ${staffName} ELSE i.opening_counted_by END,
+                closing_counted_by = CASE WHEN i.closing_quantity IS DISTINCT FROM v.c THEN ${staffName} ELSE i.closing_counted_by END,
+                updated_at = now()
             FROM unnest(${ids}, ${openings}, ${pgArray(changed.map((v) => arrayQuantity(v.closing)), "numeric")}) AS v(id, o, c)
             WHERE i.id = v.id AND i.stock_entry_id = ${entry.id} AND ${won}
           `)
         : db.execute(sql`
             UPDATE ${stockEntryItems} AS i
-            SET opening_quantity = v.o, updated_at = now()
+            SET opening_quantity = v.o,
+                opening_counted_by = CASE WHEN i.opening_quantity IS DISTINCT FROM v.o THEN ${staffName} ELSE i.opening_counted_by END,
+                updated_at = now()
             FROM unnest(${ids}, ${openings}) AS v(id, o)
             WHERE i.id = v.id AND i.stock_entry_id = ${entry.id} AND ${won}
           `),

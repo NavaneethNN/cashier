@@ -80,17 +80,19 @@ export async function POST(request: NextRequest) {
     return Response.json({ error: "Invalid claim" }, { status: 400 });
   }
 
-  const changes: { productId: string; quantity: string | null }[] = [];
+  // Keyed by product: a repeated product keeps its last value (one upsert row per product).
+  const byProduct = new Map<string, { productId: string; quantity: string | null }>();
   for (const c of body.changes) {
     if (!uuidSchema.safeParse(c?.productId).success) return Response.json({ error: "Invalid product" }, { status: 400 });
     if (c.quantity === null) {
-      changes.push({ productId: c.productId, quantity: null });
+      byProduct.set(c.productId, { productId: c.productId, quantity: null });
       continue;
     }
     const parsed = parseQuantity(c.quantity);
     if (!parsed.ok) return Response.json({ error: parsed.error }, { status: 400 });
-    changes.push({ productId: c.productId, quantity: toDbQuantity(parsed.value) });
+    byProduct.set(c.productId, { productId: c.productId, quantity: toDbQuantity(parsed.value) });
   }
+  const changes = [...byProduct.values()];
 
   const { conflict } = await writeLive({
     sectionId: access.section.id,
