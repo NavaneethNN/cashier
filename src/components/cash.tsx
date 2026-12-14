@@ -65,17 +65,22 @@ export function CashStatusBadge({ status, className }: { status: CashStatus | nu
 export function Breakdown({
   counts,
   card,
+  change = 0,
+  changeTo,
   compare,
   className,
 }: {
   counts: Record<number, number>;
   card: number;
+  /** Change cash handed over (part of the cash total), and to whom. */
+  change?: number;
+  changeTo?: string;
   /** Show the submitted figures next to these corrected ones, highlighting what changed. */
   compare?: { counts: Record<number, number>; card: number };
   className?: string;
 }) {
-  const cash = NOTES.reduce((s, d) => s + lineAmount(d, counts[d] ?? 0), 0) + (counts[COINS] ?? 0);
-  const before = compare ? NOTES.reduce((s, d) => s + lineAmount(d, compare.counts[d] ?? 0), 0) + (compare.counts[COINS] ?? 0) : 0;
+  const cash = NOTES.reduce((s, d) => s + lineAmount(d, counts[d] ?? 0), 0) + (counts[COINS] ?? 0) + change;
+  const before = compare ? NOTES.reduce((s, d) => s + lineAmount(d, compare.counts[d] ?? 0), 0) + (compare.counts[COINS] ?? 0) + change : 0;
   const changed = (a: number, b: number) => compare !== undefined && a !== b;
   return (
     <table className={cn("w-full text-sm tabular-nums [&_td+td]:pl-3 [&_th+th]:pl-3", className)}>
@@ -107,6 +112,16 @@ export function Breakdown({
           <td className="py-1.5 text-right" />
           <td className="py-1.5 text-right">{formatRupees(counts[COINS] ?? 0)}</td>
         </tr>
+        {change > 0 && (
+          <tr className="border-b border-dashed" data-testid="breakdown-change">
+            <td className="py-1.5">
+              Change cash{changeTo && <span className="text-muted-foreground"> → {changeTo}</span>}
+            </td>
+            {compare && <td className="py-1.5 text-right text-muted-foreground">{formatRupees(change)}</td>}
+            <td className="py-1.5 text-right" />
+            <td className="py-1.5 text-right">{formatRupees(change)}</td>
+          </tr>
+        )}
         <tr className="border-b font-semibold">
           <td className="py-1.5">Cash total</td>
           {compare && <td className="py-1.5 text-right text-muted-foreground">{formatRupees(before)}</td>}

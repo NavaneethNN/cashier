@@ -13,7 +13,6 @@ export default function TestModePage() {
     <>
       <PageHeader
         title="Test Mode"
-        description="Try the app with staff using the real screens: anyone can count any section at any time, and nothing they enter mixes with real records."
       />
       <Suspense fallback={<Skeleton className="h-96 rounded-2xl" />}>
         <TestMode />

@@ -8,14 +8,16 @@ import { getPeriodSheet, saveVistaUpload, type UploadSheet, type VistaUploadInpu
 import {
   type Adjustments,
   applyAdjustments,
+  carryShortage,
   type ClosingRow,
   type ClosingSnapshot,
   combineLocations,
   readAdjustments,
   readSnapshot,
+  shortagesOf,
   shownStaffFigures,
 } from "@/lib/closing-sheet";
-import { type PeriodInfo, receiptCheck, type ReceiptDiff, type VistaPeriod } from "@/lib/vista-period";
+import { type PeriodInfo, periodInfo, previousShift, receiptCheck, type ReceiptDiff, type VistaPeriod } from "@/lib/vista-period";
 import { VISTA_PRODUCTS } from "@/lib/vista-products";
 import { sheetLocation } from "@/lib/vista-sheet";
 
@@ -53,6 +55,10 @@ export type ClosingLocation = {
   /** Kitchen: products whose figures come from the Lobby report; Lobby: its products shown on the Kitchen sheet. */
   lobbyKitchen: string[];
   lock: ClosingLock | null;
+  /** The checkbox: the previous shift's shortage is taken off each variance. */
+  carry: boolean;
+  /** The previous shift's same sheet is locked (else its figures may still change). */
+  previousLocked: boolean;
   /** The adjustments saved for the sheet (also while locked, for reference). */
   adjustments: Adjustments;
   receiptDiffs: ReceiptDiff[];
@@ -61,6 +67,8 @@ export type ClosingLocation = {
 
 export type ClosingPeriod = {
   period: PeriodInfo;
+  /** The shift whose closing is this period's opening, e.g. { date, period: "evening", label: "Evening 13-12-2026" }. */
+  previous: { date: string; period: VistaPeriod; label: string };
   locations: ClosingLocation[];
   overall: {
     rows: ClosingRow[];
@@ -70,11 +78,13 @@ export type ClosingPeriod = {
     ready: boolean;
     /** Every location is locked. */
     locked: boolean;
+    /** Locations whose checkbox is on (their shortages are taken off the overall variance). */
+    carry: string[];
     staffNames: string[];
   };
 };
 
-type SheetRecord = { adjustments: Adjustments; lock: ClosingLock | null; snapshot: unknown };
+type SheetRecord = { adjustments: Adjustments; carry: boolean; lock: ClosingLock | null; snapshot: unknown };
 
 /** The saved closing work of a date and period, by location. */
 async function getClosingRecords(date: string, period: VistaPeriod): Promise<Map<string, SheetRecord>> {
@@ -83,6 +93,7 @@ async function getClosingRecords(date: string, period: VistaPeriod): Promise<Map
     .select({
       sheet: closingSheets.sheet,
       adjustments: closingSheets.adjustments,
+      carry: closingSheets.carryShortage,
       lockedAt: closingSheets.lockedAt,
       lockedBy: users.fullName,
       snapshot: closingSheets.snapshot,
@@ -95,6 +106,7 @@ async function getClosingRecords(date: string, period: VistaPeriod): Promise<Map
       r.sheet,
       {
         adjustments: readAdjustments(r.adjustments),
+        carry: r.carry,
         lock: r.lockedAt ? { at: r.lockedAt, by: r.lockedBy } : null,
         snapshot: r.snapshot,
       },
@@ -108,10 +120,21 @@ const lockedSnapshot = (record: SheetRecord | undefined): ClosingSnapshot | null
 
 /**
  * A period's Stock Closing: each location's sheet with the admin's adjustments applied
- * (or, once locked, exactly as it was locked), and the overall sheet adding them.
+ * (or, once locked, exactly as it was locked), and the overall sheet adding them. Each
+ * open sheet also gets the previous shift's shortages (its same sheet as it is now),
+ * taken off the variance when the sheet's checkbox is on; `previous: false` skips that
+ * (used to read the previous shift itself).
  */
-export async function getClosingPeriod(date: string, period: VistaPeriod): Promise<ClosingPeriod> {
+export async function getClosingPeriod(date: string, period: VistaPeriod, opts: { previous?: boolean } = {}): Promise<ClosingPeriod> {
+  const prev = previousShift(date, period);
   const recordsLoad = getClosingRecords(date, period);
+  // The previous shift is read only while one of this period's sheets is open (a locked sheet keeps what it showed).
+  const previousLoad: Promise<ClosingPeriod | null> =
+    opts.previous === false
+      ? Promise.resolve(null)
+      : recordsLoad.then(async (r) =>
+          (["gold", "lobby-lounge", "kitchen"] as const).every((k) => r.get(k)?.lock) ? null : getClosingPeriod(prev.date, prev.period, { previous: false }),
+        );
   const [p, records] = await Promise.all([
     getPeriodSheet(
       date,
@@ -120,11 +143,18 @@ export async function getClosingPeriod(date: string, period: VistaPeriod): Promi
     ),
     recordsLoad,
   ]);
+  const previous = await previousLoad;
   const locations = p.locations.map((loc): ClosingLocation => {
     const record = records.get(loc.key);
     const adjustments = record?.adjustments ?? {};
     const snapshot = lockedSnapshot(record);
-    const live = applyAdjustments(loc.rows, adjustments, loc.sheet.ready, loc.staff);
+    const carry = snapshot ? snapshot.carry === true : (record?.carry ?? false);
+    const prevLoc = previous?.locations.find((l) => l.key === loc.key);
+    const live = carryShortage(
+      applyAdjustments(loc.rows, adjustments, loc.sheet.ready, loc.staff),
+      prevLoc ? shortagesOf(prevLoc.rows) : new Map(),
+      carry,
+    );
     const rows = snapshot ? snapshot.rows : live;
     const counted = snapshot ? snapshot.counted : loc.sheet.counted;
     return {
@@ -145,6 +175,8 @@ export async function getClosingPeriod(date: string, period: VistaPeriod): Promi
       missingReport: snapshot ? null : loc.missingReport,
       lobbyKitchen: loc.key === "kitchen" && snapshot ? (snapshot.fromLobby ?? []) : loc.lobbyKitchen,
       lock: record?.lock ?? null,
+      carry,
+      previousLocked: snapshot ? true : (prevLoc?.lock ?? null) !== null,
       adjustments,
       // Checked as the sheet shows them, with the admin's changes to Receipt and Rejection.
       receiptDiffs: (snapshot ? true : loc.vistaIn) ? receiptCheck(rows, shownStaffFigures(rows)) : [],
@@ -157,16 +189,18 @@ export async function getClosingPeriod(date: string, period: VistaPeriod): Promi
   const counted = locations.flatMap((l) => l.counted);
   return {
     period: p.period,
+    previous: { ...prev, label: `${periodInfo(prev.period).label} ${prev.date.split("-").reverse().join("-")}` },
     locations,
     overall: {
       rows: combineLocations(
         locations.map((l) => l.rows),
-        { withVista, ready },
+        { withVista, ready, carry: locations.map((l) => l.carry) },
       ),
       location: sheetLocation("GOLD + LOBBY + LOUNGE + KITCHEN", { counted, waitingFor: waiting }),
       withVista,
       ready,
       locked: locations.every((l) => l.lock),
+      carry: locations.filter((l) => l.carry).map((l) => l.title),
       staffNames: [...new Set(locations.flatMap((l) => l.staffNames))],
     },
   };
@@ -228,7 +262,7 @@ export async function serializeClosingPeriod(tx: Tx, date: string, period: Vista
 export async function closingStamp(date: string, period: VistaPeriod, sheet: UploadSheet, tx?: Tx): Promise<string> {
   const { closingSheets, vistaUploads } = await dataTables();
   const where = and(eq(closingSheets.businessDate, date), eq(closingSheets.period, period), eq(closingSheets.sheet, sheet));
-  const sheetQuery = (tx ?? db).select({ adjustments: closingSheets.adjustments }).from(closingSheets).where(where);
+  const sheetQuery = (tx ?? db).select({ adjustments: closingSheets.adjustments, carry: closingSheets.carryShortage }).from(closingSheets).where(where);
   const [[row], uploads] = await Promise.all([
     tx ? sheetQuery.for("update") : sheetQuery,
     (tx ?? db)
@@ -238,6 +272,7 @@ export async function closingStamp(date: string, period: VistaPeriod, sheet: Upl
   ]);
   const adjustments = readAdjustments(row?.adjustments);
   return JSON.stringify({
+    carry: row?.carry ?? false,
     adjustments: Object.keys(adjustments)
       .sort()
       .map((k) => [k, adjustments[k]]),

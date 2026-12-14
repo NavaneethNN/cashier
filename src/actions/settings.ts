@@ -56,10 +56,11 @@ const ownPasswordSchema = z
   .object({ current: z.string().min(1, "Enter your current password"), password: passwordSchema, confirm: z.string() })
   .refine((v) => v.password === v.confirm, { path: ["confirm"], message: "Passwords do not match" });
 
-/** Admin changes their own password; other admin sessions are signed out. */
+/** Admin changes their own password; other admin sessions are signed out. (Duty officers have a PIN instead.) */
 export async function changeOwnPassword(input: z.input<typeof ownPasswordSchema>): Promise<ActionResult> {
   return runAction(async () => {
     const session = await assertAdmin();
+    if (session.role !== "ADMIN") throw new UserError("You sign in with a PIN: use Change PIN.");
     const data = parse(ownPasswordSchema, input);
     const [me] = await db.select({ hash: users.passwordHash }).from(users).where(eq(users.id, session.userId));
     if (!(await verifyPassword(data.current, me?.hash))) {

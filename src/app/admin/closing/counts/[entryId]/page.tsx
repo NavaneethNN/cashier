@@ -75,10 +75,10 @@ async function EntryDetail({ params }: Pick<PageProps<"/admin/closing/counts/[en
 
       <p className="rounded-xl border bg-muted/30 px-4 py-2.5 text-sm text-muted-foreground">
         {status === "CLOSED"
-          ? `Closed ${formatDateTime(entry.closedAt)} — locked for staff. Reopen to let staff edit again.`
+          ? `Closed ${formatDateTime(entry.closedAt)}`
           : status === "COMPLETED"
-            ? "Closing submitted. Staff can still edit these counts until you close the stock."
-            : "Staff can edit these counts until you close the stock (after closing is submitted)."}
+            ? "Closing submitted · open for staff edits"
+            : "Counting in progress"}
       </p>
 
       <dl className="grid gap-3 rounded-2xl border bg-card p-4 text-sm sm:grid-cols-2">

@@ -17,23 +17,28 @@ import {
 } from "@/lib/cash";
 import { isExpression } from "@/lib/quantity";
 
-type FieldKey = `n:${number}` | "coins" | "card";
-const FIELDS: FieldKey[] = [...NOTES.map((d) => `n:${d}` as const), "coins", "card"];
+type FieldKey = `n:${number}` | "coins" | "card" | "change";
+const BASE_FIELDS: FieldKey[] = [...NOTES.map((d) => `n:${d}` as const), "coins", "card"];
 
 function fieldText(v: DeclarationInput, key: FieldKey): string {
   if (key === "coins") return v.coins;
   if (key === "card") return v.card;
+  if (key === "change") return v.change ?? "";
   return v.notes[key.slice(2)] ?? "";
 }
 
 function withField(v: DeclarationInput, key: FieldKey, text: string): DeclarationInput {
   if (key === "coins") return { ...v, coins: text };
   if (key === "card") return { ...v, card: text };
+  if (key === "change") return { ...v, change: text };
   return { ...v, notes: { ...v.notes, [key.slice(2)]: text } };
 }
 
 const fieldLabel = (key: FieldKey) =>
-  key === "coins" ? "Coins (amount)" : key === "card" ? "Card total" : `${noteLabel(Number(key.slice(2)))} notes`;
+  key === "coins" ? "Coins (amount)" : key === "card" ? "Card total" : key === "change" ? "Change cash" : `${noteLabel(Number(key.slice(2)))} notes`;
+
+/** Someone change cash can be handed to. */
+export type ChangeReceiver = { id: string; fullName: string; username: string; shiftName: string | null };
 
 /** Server field-error key for an editor field. */
 const errorKey = (key: FieldKey) => (key.startsWith("n:") ? `note:${key.slice(2)}` : key);
@@ -53,6 +58,7 @@ export function DeclarationEditor({
   revealTop = 150,
   onKeypadChange,
   idPrefix = "cash",
+  changeCash,
 }: {
   value: DeclarationInput;
   onChange: (next: DeclarationInput) => void;
@@ -64,7 +70,10 @@ export function DeclarationEditor({
   revealTop?: number;
   onKeypadChange?: (open: boolean) => void;
   idPrefix?: string;
+  /** Morning / Mid shifts: the Change cash field and who it goes to (people on an Evening shift). */
+  changeCash?: { receivers: ChangeReceiver[] };
 }) {
+  const FIELDS: FieldKey[] = changeCash ? [...BASE_FIELDS, "change"] : BASE_FIELDS;
   const coarse = useCoarsePointer();
   const [active, setActive] = useState<FieldKey | null>(null);
   const docked = coarse && active !== null && !disabled;
@@ -129,6 +138,7 @@ export function DeclarationEditor({
             <dd className="font-semibold" data-testid={`${idPrefix}-total-cash`}>
               {formatRupees(totals.cash)}
             </dd>
+            {totals.change > 0 && <dd className="text-[11px] leading-tight text-muted-foreground">incl. {formatRupees(totals.change)} change</dd>}
           </div>
           <div>
             <dt className="text-xs text-muted-foreground">Card total</dt>
@@ -206,6 +216,54 @@ export function DeclarationEditor({
           )}
         </p>
       </section>
+
+      {changeCash && (
+        <section className="rounded-2xl border bg-card p-3 sm:p-4" data-row data-testid={`${idPrefix}-change-section`}>
+          <label htmlFor={id("change")} className="block">
+            <span className="mb-2 block text-sm font-medium text-muted-foreground">Change cash</span>
+            {input("change", "w-full")}
+          </label>
+          <p className="mt-1 text-right text-sm tabular-nums">
+            {errorOf("change") ? (
+              <span className="text-xs text-destructive">{errorOf("change")}</span>
+            ) : isExpression(value.change ?? "") ? (
+              <span className="text-muted-foreground">= {formatRupees(totals.change)}</span>
+            ) : null}
+          </p>
+          {totals.change > 0 && (
+            <label className="mt-2 block">
+              <span className="mb-1 block text-sm font-medium">Given to</span>
+              {changeCash.receivers.length === 0 ? (
+                <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning" data-testid={`${idPrefix}-change-nobody`}>
+                  No one on the Evening shift today
+                </p>
+              ) : (
+                <select
+                  className={cn(
+                    "h-11 w-full rounded-lg border bg-background px-3 text-base",
+                    (errors.changeTo || !value.changeTo) && "border-warning",
+                  )}
+                  value={value.changeTo ?? ""}
+                  disabled={disabled}
+                  onChange={(e) => onChange({ ...value, changeTo: e.target.value })}
+                  aria-label="Change cash given to"
+                  data-testid={`${idPrefix}-change-to`}
+                >
+                  <option value="">Choose the Evening shift person…</option>
+                  {changeCash.receivers.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.fullName} · ID {r.username}
+                      {r.shiftName ? ` · ${r.shiftName}` : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {errors.changeTo && <span className="mt-1 block text-xs text-destructive">{errors.changeTo}</span>}
+              <span className="mt-1 block text-xs text-muted-foreground">They will be asked to accept it.</span>
+            </label>
+          )}
+        </section>
+      )}
 
       {docked && active && (
         <DockedKeypad

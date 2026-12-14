@@ -4,6 +4,8 @@ Daily opening and closing stock counts for the four KG Cinemas sections
 (**Gold, Lobby, Kitchen, Lounge**), with an admin area for products, reports,
 Excel exports and audit history.
 
+- **Duty officers** sign in like staff (Staff ID + own PIN) and use the admin
+  area with the admin's powers, except managing other duty officers.
 - **Staff** (TLs and associates) each sign in with their own 4-digit Staff ID
   and a 4-digit PIN they choose themselves, on a large keypad, and count the sections they are
   allocated to that day. The **closing** count alone completes the day; an
@@ -32,29 +34,44 @@ Excel exports and audit history.
   product records who counted it; anyone can submit once everything is
   counted, and the other devices move on automatically. Edits made on another
   phone while you edit are merged in, keeping your own changes.
-- **Daily roster: all allocation is done here.** The admin, as duty officer,
-  sets everyone's day in **Admin → Daily Roster**: one row per person, one tap
-  for the section (**Lobby**, **Lounge**, **Gold** or **Kitchen**) and one for
-  the shift (the shifts set up in **Admin → Shifts**), or **Week off**, which
-  clears the person's section for that day (their home page says *Week off
-  today*). Each tap saves at once. Associates work in one section a day; a TL
-  can be in more than one (a *common TL*). Rows always show the Staff ID, so two
-  people with the same name cannot be mixed up.
-  - **Who's where** sits beside the list (on a phone, its own tab): a table of
-    sections against shifts with every name in its cell, plus who is on a shift
-    with no section, who is not set and who is on week off. Tap a name to jump to
-    their row; tap a section to filter the list. Names shared by two people show
-    their Staff ID.
-  - Filter chips (each section, *Week off*, *Not complete*), a search by name or
-    Staff ID, a progress bar (*X of N set*), and day arrows with *Today* /
-    *Tomorrow*.
-  - **Copy previous day** fills everyone not yet set from the day before (a week
-    off is never copied), so only the people who move need a tap.
+- **Duty Roster: all allocation is done here.** The admin, as duty officer,
+  sets everyone's duty in **Admin → Duty Roster**: a section (**Lobby**,
+  **Lounge**, **Gold** or **Kitchen**) and a shift (the shifts set up in
+  **Admin → Shifts**), or **Week off**, which clears the person's section for
+  that day (their home page says *Week off today*). Rows always show the Staff
+  ID, so two people with the same name cannot be mixed up. Days can be set from
+  yesterday up to two months ahead.
+  - **One section at a time.** Nobody, TLs included, can be in two sections on
+    the same day: picking a section replaces the old one, and the server refuses
+    two (copies keep one section per person too).
+  - **Kitchen staff are permanent.** Putting someone in the Kitchen makes the
+    Kitchen their section every day: on any day with nothing else set they show
+    as Kitchen (marked with a pin) and can count it. Moving them on one day only
+    changes that day; *Stop* (on the One day view) ends the permanent Kitchen.
+    Week off still wins.
+  - **One day** view: one row per person, one tap for the section and one for
+    the shift; each tap saves at once. **Who's where** sits beside the list (on
+    a phone, its own tab): sections against shifts with every name in its cell,
+    plus who is not set and who is on week off. Filter chips, a search by name
+    or Staff ID, a progress bar (*X of N set*), day arrows with *Today* /
+    *Tomorrow*, and **Copy previous day** (fills everyone not yet set from their
+    last working day; a week off is never copied).
+  - **Plan dates** view: a clear table of people (grouped by section, TLs
+    first) against days, for this week, next week, the next 7 or 14 days or any
+    custom From–To range (up to 31 days). Each cell shows the section in its
+    colour and the shift, *Week off* in red, and **?** where something is
+    missing; a *Working* row counts each day. A cell sets that person for
+    **this day**, **every same weekday shown** or **all the days shown**.
+    Tools for the range: **Copy previous day**, **Repeat the week before**,
+    **Copy a day to all these days** (each either only filling people with
+    nothing set or replacing everything), and **Clear**.
+  - **Download PDF** prints the range shown as an A4 landscape duty roster
+    (7 days per page block, section colours, week offs, shift times, daily
+    counts), ready to share or put on the notice board.
   - From **14 Dec 2026** the roster alone decides who counts which section: a
-    person counts the sections they are in that day, unless on week off. Days
+    person counts the section they are in that day, unless on week off. Days
     before that keep the old rule (the duty sheets and the every-day Kitchen
-    list), so their history is unchanged. People who were on the old Kitchen
-    list show a *Usually Kitchen* hint until they are put in a section.
+    list), so their history is unchanged.
 - **Shifts (Admin → Shifts).** The admin sets up the shifts the roster
   offers: name, a short tag for duty sheets, start and end time (an end at or
   before the start is the next day), a colour and what the shift **works as**:
@@ -74,7 +91,7 @@ Excel exports and audit history.
   those days; the database refuses deleting it); an unused one can be deleted.
   Changes apply to every day the shift is on, today included, and are audited.
 - **Daily duty sheets, one per team (hidden since 14 Dec 2026).** The
-  screen is no longer in the menu and `/allocation` opens the Daily Roster;
+  screen is no longer in the menu and `/allocation` opens the Duty Roster;
   the code and saved sheets are kept for later. What follows describes it. A TL only opens their own team's sheet
   (a common TL gets Lobby / Gold tabs; the admin sees both). As soon as the
   admin puts a TL in a team for tomorrow, their home page shows a
@@ -85,7 +102,7 @@ Excel exports and audit history.
   - **Gold sheet** — the Gold show/slot table and the **Box Office** (a duty
     place only: no stock counting). No Lounge, no counters.
 
-  The Kitchen was not on the sheets: it had its own every-day list (now the Daily Roster).
+  The Kitchen was not on the sheets: it had its own every-day list (now the Duty Roster).
   On the board, drag a name onto a place (or tap a name, then tap places; or
   tap a place and tick names). Every name shows its shift. It saves
   automatically, and **PDF** produces the team's sheet in the familiar layout
@@ -133,7 +150,7 @@ Excel exports and audit history.
     (last 14 days). The result is the same every
     time for the same choices: nothing is random.
 
-  **Who fills which slots (by the TL's shift on the Daily Roster):** a
+  **Who fills which slots (by the TL's shift on the Duty Roster):** a
   *Morning* shift TL fills the slots up to the *Special Show – Interval*; an
   *Evening* shift TL fills them from the *Special Show – Finishing*; a *Mid*
   shift TL and the admin fill every slot and are the only ones who can change
@@ -154,8 +171,8 @@ Excel exports and audit history.
   Kitchen paper sheet, including the 5 Kitchen-only products PARATHA, PIZZA BASE,
   SANDWICH SLICE BREAD, NEW BUN SPL and NACHOSPACK; Overall: all 48), with every
   column of the closing sheet (Opening, Transfers, Adjustments, Receipt, Complimentary,
-  Wastage, Rejection, Total, Sales, Vista closing, Physical closing, Variance, Return
-  to store, Remarks). Transfers is Vista's Received (the report's Receipt + Transfers +
+  Wastage, Rejection, Total, Sales, Vista closing, Physical closing, Prev. shift
+  shortage, Variance, Return to store, Remarks). Transfers is Vista's Received (the report's Receipt + Transfers +
   Adjustments, so older uploads show it too; Vista's Receipt column is always 0 in the
   reports, so it has no column of its own). Receipt and Rejection are the staff's,
   marked where they differ from Vista's figures. Physical closing is filled from the
@@ -168,7 +185,18 @@ Excel exports and audit history.
   second click edits any figure column and the note in Remarks; Total (Opening +
   Transfers) and Variance (Physical − Vista closing) are formulas, and Vista closing
   moves with Opening, Transfers, Adjustments, Sales and Wastage unless a value is
-  typed in it. Every figure is exact to 3 decimals, and the dependent cells change
+  typed in it. **Prev. shift shortage:** a shift's Vista opening is the previous
+  shift's Vista closing (Morning and Full day follow yesterday's Evening; Evening
+  follows today's Morning), so a shortage there shows again in this shift's
+  variance. The column shows the previous shift's shortage of the same sheet
+  (Physical − Vista closing there, shortages only, from that sheet as it is now; a
+  note says when it is not locked yet). One checkbox in its header, off by default,
+  takes it off every variance of the sheet: Variance = Physical − Vista closing −
+  Prev. shift shortage. Unticked, the plain variance is shown. The choice is
+  audited, kept when the sheet is locked, and the Overall takes off only the
+  shortages of the sheets that have it ticked. The download always has the column
+  (L, before Variance); ticked, Variance is K − J − L, else K − J.
+  Every figure is exact to 3 decimals, and the dependent cells change
   as soon as a value is entered, before it is saved. Enter saves and moves down, Esc
   cancels. **Full screen** opens the
   table over the whole window (with search and a filter); Esc or **Exit** leaves it.
@@ -237,6 +265,28 @@ Excel exports and audit history.
     their history (every past day, read-only with a lock icon). They never see
     anyone else's records. A day summary (declared, Vista, net result) and an
     Excel export (reconciliation + notes and coins) are on the admin page.
+  - **Change cash.** A Morning or Mid shift person closing their cash can enter
+    **Change cash** (an amount) and choose who on the **Evening shift** (any
+    section, from that day's Duty Roster) it goes to. It is part of their cash:
+    notes + coins + change cash is compared with Vista. Then:
+    1. The evening person gets a request (home card and Cash & card page) and
+       **Accepts** — agreeing: *I have received ₹X change cash from Name (ID). I
+       will return it when I close my cash at the end of my shift.* — or
+       **Rejects** it (with an optional reason).
+    2. Rejected: the giver hands it to another evening person, or (before their
+       cash is locked or a request is waiting) **puts it back in their cash**,
+       counting it by note: it is added to their notes and coins and their cash
+       total stays the same.
+    3. Accepted: the evening person does not count it in their own cash. After
+       submitting their cash they press **Cash closed** and enter the returned
+       change, which must equal what they accepted.
+    4. The admin sees the day's change cash above the staff rows in **Cash &
+       Card** and **Accepts** it, or **Sends it back** with a note (the evening
+       person fixes it and presses Cash closed again).
+    5. Accepted by the admin: the giver is told (*handed over and closed*) and
+       the status stays in their history.
+    The giver's record locks on its own schedule; each step is audited, and the
+    Excel export shows the change cash and who it went to.
 - **Test mode** (Admin → Test Mode) lets everyone try the app without touching
   real records. While it is on, every active staff member can sign in and count
   any section they choose (Gold, Lobby, Lounge…), declare cash and card, and
@@ -283,27 +333,42 @@ ExcelJS · pdf-lib · bcrypt · jose · dnd-kit · zod.
 
 ## Accounts and roles
 
-One login page (`/login`): staff use the Staff ID + PIN keypad (the PIN's 4th
-digit signs in); the admin taps **Admin sign-in** for username and password.
+One login page (`/login`) with two tabs, **Staff** and **Administrator**. Staff
+sign in on a keypad in two steps. First the Staff ID: it is checked at once (an
+unknown ID says so) and the person's name is shown with **Continue** / **Use a
+different Staff ID** (Enter / Backspace on a keyboard). Then the PIN, whose 4th
+digit signs in (*Not Aron?*, with their name, goes back to the ID). The **Administrator** tab
+takes username and password.
 
-| Role      | Can                                           | Lands on  |
-| --------- | --------------------------------------------- | --------- |
-| Admin     | Admin area, staff, daily roster                               | `/admin`  |
-| TL        | Counting their sections for the day               | `/staff`  |
-| Associate | Counting their section for the day            | `/staff`  |
+| Role         | Signs in with          | Can                                                        | Lands on  |
+| ------------ | ---------------------- | ---------------------------------------------------------- | --------- |
+| Admin        | Username + password    | Admin area, staff (duty officers too), duty roster         | `/admin`  |
+| Duty officer | Staff ID + own PIN     | Everything the admin can, except managing duty officers    | `/admin`  |
+| TL           | Staff ID + own PIN     | Counting their sections for the day                        | `/staff`  |
+| Associate    | Staff ID + own PIN     | Counting their section for the day                         | `/staff`  |
 
-`/staff` shows the person's section(s) and shift for today from the Daily Roster,
+**Duty officers** use the admin pages and can do everything the admin does (stock
+closing, cash, roster, staff, settings, test mode); their changes are audited under
+their own name. They are not floor staff: they are not on the Duty Roster, don't
+count stock, declare cash or take change cash, and `/staff` sends them to `/admin`.
+Only the admin adds a duty officer (Add staff → **Duty officer**) or changes,
+disables or resets one; on the Staff page a duty officer sees other duty officers
+as *managed by the admin*. **Reset all PINs** covers TLs and associates only. A
+duty officer changes their PIN in **Settings → Your PIN** (the admin password form
+is the admin's alone). Role checks go through `src/lib/roles.ts` (`isAdminRole`,
+`isStaffRole`, `canManageRole`); staff lists use `isStaffAccount()`.
+
+`/staff` shows the person's section and shift for today from the Duty Roster,
 with each section's status and team-mates. `/staff/<section>` only opens for
 people on that section on today's roster, except on their week off; the check is
 repeated on every page, action and live update.
 The admin adds staff in **Admin → Staff → Add staff**: any number at once (one
-row per person: name, Staff ID, Associate or TL; pasting a list of names makes a
+row per person: name, Staff ID, Associate, TL or (the admin only) Duty officer; pasting a list of names makes a
 row for each, Enter goes to the next row, unsaved rows stay on the device). Each
 row gets the next free Staff ID (it can be changed); no PIN is made. Staff choose
-their own PIN the first time they sign in: Staff ID, then the PIN they want (any
-4 digits), then the same PIN again; the keypad greets
-them by first name so they can see it is their account (*Not you? Start again*).
-Until then the Staff page shows *Chooses a PIN at first sign-in*, so ask new staff
+their own PIN the first time they sign in: Staff ID (confirmed by their first name, as
+above), then the PIN they want (any 4 digits), then the same PIN again.
+Until then the Staff page shows *PIN not set*, so ask new staff
 to sign in soon: anyone who knows a Staff ID that has no PIN yet could choose it
 first (every request counts towards the sign-in throttle, with a separate, larger
 limit per connection so many people choosing their PIN on the shop's Wi-Fi don't
@@ -387,7 +452,8 @@ src/
   lib/quantity.ts          parsing and exact (thousandths) arithmetic
   lib/cash.ts              money in integer paise: parsing, totals, differences, summary sentences
   lib/excel.ts             ExcelJS workbook builder
-  lib/roster.ts            Daily Roster rules: roster-only date, section order and colours, who-is-where table (pure)
+  lib/roster.ts            Duty Roster rules: roster-only date, section order and colours, who-is-where table, one-section rule, permanent Kitchen, date ranges (pure)
+  lib/roster-pdf.ts        Duty Roster PDF for a date range (pdf-lib)
   lib/allocation.ts        duty sheet document: teams, standard show table, zones, validation
   lib/auto-allocation.ts   rule-based auto allocation and the rule check (pure, client-safe)
   lib/shifts.ts            shift types (Morning / Mid / Evening), shift hours and close times (pure)
@@ -399,9 +465,10 @@ src/
   app/staff                staff home: shift, today's sections and duties
   app/staff/[section]      one reusable counting page for all four sections
   app/staff/cash           cash & card declaration, approval / lock requests, history
-  app/allocation           hidden duty sheet board (the route redirects to the Daily Roster)
-  app/admin/*              dashboard, daily roster, staff, products, sections, stock closing (+ staff counts), cash & card, activity, audit, settings
+  app/allocation           hidden duty sheet board (the route redirects to the Duty Roster)
+  app/admin/*              dashboard, duty roster, staff, products, sections, stock closing (+ staff counts), cash & card, activity, audit, settings
   app/api/admin/export     Excel download (admin only)
+  app/api/admin/roster/pdf Duty Roster PDF for ?from&to (admin only, up to 31 days)
   app/api/admin/cash/export a day's cash & card reconciliation as Excel (admin only)
   app/api/allocation/pdf   a team's duty sheet PDF (admin and the team's TLs)
 drizzle/                   SQL migrations
@@ -415,7 +482,7 @@ tests/                     unit tests
 always has one), `sections`, `products`, `section_products` (per-section
 `display_order`, unique per section/product), `stock_entries` (unique per
 section + business date), `stock_entry_items`, `audit_logs`, `count_drafts`
-(live counting), `staff_day_teams` (each person's section(s) per business date on the Daily Roster; from 14 Dec 2026 this alone gives counting access), `work_shifts`
+(live counting), `staff_day_teams` (each person's section per business date on the Duty Roster, one per person (enforced by the app); `section_staff` holds the permanent Kitchen staff; from 14 Dec 2026 this alone gives counting access), `work_shifts`
 (the configured shifts), `staff_shifts` (each person's shift id or `WEEK_OFF`
 per business date; a trigger refuses unknown shifts and deleting a shift in
 use), `cash_reopenings` (admin let someone declare late), `duty_allocations` (one JSON
@@ -433,7 +500,9 @@ coins line is denomination 1 with the amount in paise), `cash_reconciliations`
 (the admin's Vista figures per person and date, plus the differences written
 when locked), `cash_requests` (each edit and lock request with a snapshot of
 exactly what the staff member was shown) and `cash_lock_notices` (records the
-admin locked without the staff member's OK, and when they saw the notice). **Money is integer paise (`bigint`)**,
+admin locked without the staff member's OK, and when they saw the notice) and
+`cash_handovers` (change cash from a Morning / Mid person to an Evening person and its
+steps; a declaration's `change_out_paise` is the change cash inside its cash total). **Money is integer paise (`bigint`)**,
 never floats; totals and differences are computed on the server. Triggers
 (migration 0013) refuse any change or deletion of a locked declaration, its
 lines, its requests and its reconciliation, allow `LOCKED` only from a pending
@@ -446,7 +515,8 @@ Stock closing: `closing_sheets` (one per business date, period and sheet: `gold`
 `lobby-lounge` or `kitchen`, as for `vista_uploads`) holds
 the admin's changes as JSON (quantity or blank, keyed by product for Physical
 closing and by `receipt:` / `rejection:` + product for the staff Receipt and
-Rejection), and,
+Rejection), whether the previous shift's shortage is taken off (`carry_shortage`),
+and,
 once locked, who locked it and a snapshot of the rows as they were shown (the
 Kitchen's also lists the products it took from the Lobby report).
 
@@ -479,7 +549,9 @@ without the locked-record triggers. Code reaches the active set through
   on the server (the proxy is only a fast pre-filter).
 - Login throttling in Postgres: 5 failures per IP+username, 20 per username or
   30 per IP in 15 minutes lock that bucket for 15 minutes (PINs are short, so
-  one device cannot try many Staff IDs either).
+  one device cannot try many Staff IDs either). Checking a Staff ID before the
+  PIN shows only the first name and counts towards its own limit of 100
+  lookups per IP in 15 minutes, so names can't be collected by trying every ID.
 - All inputs validated server-side with zod; security headers set in
   `next.config.ts`; password hashes never leave the server.
 

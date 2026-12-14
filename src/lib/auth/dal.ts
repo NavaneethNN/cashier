@@ -6,15 +6,17 @@ import { cache } from "react";
 import { db } from "@/db";
 import { sectionAssignments, sections, sectionStaff, sessions, staffDayTeams, staffShifts, users } from "@/db/schema";
 import { countableSectionIds } from "@/lib/allocation";
-import { canCountOnRoster, rosterOnly } from "@/lib/roster";
+import { canCountOnRoster, isPermanentSection, rosterOnly } from "@/lib/roster";
 import { isTestMode } from "@/lib/data/mode";
 import { getBusinessDate } from "@/lib/dates";
 import { WEEK_OFF } from "@/lib/shifts";
+import { type AdminRole, isAdminRole, type StaffRole, usesPin } from "@/lib/roles";
 import { SESSION_COOKIE, canAllocate, homePath, verifyToken } from "./token";
 
 type Base = { sessionId: string; userId: string; username: string; fullName: string };
-export type AdminSession = Base & { role: "ADMIN" };
-export type StaffSession = Base & { role: "TL" | "ASSOCIATE" };
+/** The admin or a duty officer (the admin pages). */
+export type AdminSession = Base & { role: AdminRole };
+export type StaffSession = Base & { role: StaffRole };
 export type Session = AdminSession | StaffSession;
 
 /** A section a staff member is allocated to count today. */
@@ -48,7 +50,7 @@ export const getSession = cache(async (): Promise<Session | null> => {
 
 /**
  * Sections the staff member is allocated to on a business date (active
- * sections only): the sections the Daily Roster puts them in that day, unless
+ * sections only): the sections the Duty Roster puts them in that day, unless
  * it is their week off. Days before the roster took over (ROSTER_ONLY_FROM)
  * keep what the old duty sheets and the Kitchen's every-day list gave.
  * In test mode: every active section (staff pick one).
@@ -78,8 +80,14 @@ export const getCountingSections = cache(async (userId: string, businessDate: st
     .where(eq(sections.isActive, true))
     .orderBy(asc(sections.name));
   const weekOff = rows[0]?.weekOff === true;
+  // A permanent Kitchen person with nothing on the roster for the day is in the Kitchen.
+  const anyOnRoster = rows.some((r) => r.onRoster);
   const allowed = rosterOnly(businessDate)
-    ? new Set(rows.filter((r) => canCountOnRoster(r.onRoster, weekOff)).map((r) => r.id))
+    ? new Set(
+        rows
+          .filter((r) => canCountOnRoster(r.onRoster || (!anyOnRoster && r.fixedMember && isPermanentSection(r.slug)), weekOff))
+          .map((r) => r.id),
+      )
     : countableSectionIds(rows, weekOff);
   return rows.filter((r) => allowed.has(r.id)).map(({ id, slug, name, countOrder }) => ({ id, slug, name, countOrder }));
 });
@@ -91,20 +99,20 @@ export function sessionHome(session: Session): string {
   return homePath({ role: session.role });
 }
 
-/** For pages: the admin session, or a redirect. */
+/** For pages: the admin's or a duty officer's session, or a redirect. */
 export async function requireAdmin(): Promise<AdminSession> {
   const session = await getSession();
   if (!session) redirect(SIGNED_OUT);
-  if (session.role !== "ADMIN") redirect(sessionHome(session));
-  return session;
+  if (!isAdminRole(session.role)) redirect(sessionHome(session));
+  return session as AdminSession;
 }
 
 /** For pages: a TL or associate session, or a redirect. */
 export async function requireStaff(): Promise<StaffSession> {
   const session = await getSession();
   if (!session) redirect(SIGNED_OUT);
-  if (session.role === "ADMIN") redirect(sessionHome(session));
-  return session;
+  if (isAdminRole(session.role)) redirect(sessionHome(session));
+  return session as StaffSession;
 }
 
 /** For pages: admin or TL (duty allocation), or a redirect. */
@@ -131,16 +139,23 @@ export class AuthorizationError extends Error {
   }
 }
 
-/** For server actions and route handlers: throws instead of redirecting. */
+/** For server actions and route handlers (the admin or a duty officer): throws instead of redirecting. */
 export async function assertAdmin(): Promise<AdminSession> {
   const session = await getSession();
-  if (session?.role !== "ADMIN") throw new AuthorizationError();
-  return session;
+  if (!session || !isAdminRole(session.role)) throw new AuthorizationError();
+  return session as AdminSession;
 }
 
 export async function assertStaff(): Promise<StaffSession> {
   const session = await getSession();
-  if (!session || session.role === "ADMIN") throw new AuthorizationError();
+  if (!session || isAdminRole(session.role)) throw new AuthorizationError();
+  return session as StaffSession;
+}
+
+/** For actions on one's own PIN: TLs, associates and duty officers (everyone but the admin). */
+export async function assertPinAccount(): Promise<Session> {
+  const session = await getSession();
+  if (!session || !usesPin(session.role)) throw new AuthorizationError();
   return session;
 }
 
@@ -150,9 +165,9 @@ export async function assertAllocator(): Promise<Session> {
   return session;
 }
 
-/** May this session edit a team's sheet for a day? The admin edits every sheet; a TL only their team's that day (daily roster). */
+/** May this session edit a team's sheet for a day? The admin and duty officers edit every sheet; a TL only their team's that day (daily roster). */
 export async function canEditSheet(session: Session, sheetId: string, businessDate: string): Promise<boolean> {
-  if (session.role === "ADMIN") return true;
+  if (isAdminRole(session.role)) return true;
   if (session.role !== "TL") return false;
   const [row] = await db
     .select({ userId: staffDayTeams.userId })
@@ -180,7 +195,7 @@ export async function assertCounter(sectionId: unknown): Promise<{ session: Staf
   const allowed = await getCountingSections(session.userId, getBusinessDate());
   const section = allowed.find((s) => s.id === sectionId);
   if (!section) {
-    throw new AuthorizationError("You are not on this section today. Ask the admin to set your section on the Daily Roster.");
+    throw new AuthorizationError("You are not on this section today. Ask the admin to set your section on the Duty Roster.");
   }
   return { session, section };
 }

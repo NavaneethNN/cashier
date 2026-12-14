@@ -13,12 +13,16 @@ import { STOCK_SHEET_TEMPLATE_BASE64 } from "./stock-sheet-template";
  *
  * Columns (one row per product, in Sl. No order):
  *   D Opening Stock, E Received, G Wastage, I Sales, J Vista Closing (from Vista,
- *   or as the admin changed them), F Complimentary and M Return to Store (blank
+ *   or as the admin changed them), F Complimentary and N Return to Store (blank
  *   unless the admin filled them), K Physical Closing (the staff counts, or the
- *   admin's), N Remarks (the sheet's remark and the admin's note); H Total and
- *   L Variance are the sheet's own formulas:
- *     H = D + E        (written as the template's formula; blank when D:G and I are empty)
- *     L = K − J        (blank until a physical closing is entered)
+ *   admin's), L Prev. Shift Shortage (the previous shift's shortage of the product,
+ *   carried into this shift's Vista opening), O Remarks (the sheet's remark and the
+ *   admin's note); H Total and M Variance are the sheet's own formulas:
+ *     H = D + E          (written as the template's formula; blank when D:G and I are empty)
+ *     M = K − J          (blank until a physical closing is entered)
+ *     M = K − J − L      (when the sheet takes the previous shift's shortage off)
+ * The template has no column L of its own: it is inserted before its Variance, which
+ * moves to M with Return to Store (N) and Remarks (O).
  * Each formula's value is also written (as Excel would calculate it), so the sheet
  * reads correctly in viewers that do not recalculate; Excel recalculates on open.
  */
@@ -38,6 +42,8 @@ export type StockSheetRow = {
   returnToStore?: number | null;
   /** The admin's note, written into Remarks after the remark. */
   note?: string | null;
+  /** The previous shift's shortage of the product (below zero), or blank. */
+  prevShortage?: number | null;
 };
 
 export const FIRST_ROW = 4;
@@ -107,6 +113,40 @@ const formulaOf = (xml: string, ref: string) => {
 const num = (n: number | null): Content => (n === null ? { kind: "empty" } : { kind: "number", value: n });
 /** Received and Wastage stay blank when zero, like the sheet. */
 
+const colNumber = (letters: string) => [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
+const colLetters = (n: number): string => (n <= 26 ? String.fromCharCode(64 + n) : colLetters(Math.floor((n - 1) / 26)) + String.fromCharCode(65 + ((n - 1) % 26)));
+const INSERTED = colNumber("L");
+
+/**
+ * The template with a new column L (Prev. Shift Shortage) before its Variance: cells,
+ * column widths, merges and the used range from L on move one column right (Variance
+ * to M, Return to Store to N, Remarks to O). No formula refers to those columns, so the
+ * formulas stay as they are.
+ */
+function insertShortageColumn(xml: string): string {
+  const shift = (ref: string) => {
+    const m = /^([A-Z]+)(\d+)$/.exec(ref);
+    if (!m) return ref;
+    const n = colNumber(m[1]);
+    return n >= INSERTED ? `${colLetters(n + 1)}${m[2]}` : ref;
+  };
+  let out = xml.replace(/(<c r=")([A-Z]+\d+)(")/g, (_, a: string, ref: string, b: string) => a + shift(ref) + b);
+  out = out.replace(/<mergeCell ref="([A-Z]+\d+):([A-Z]+\d+)"\/>/g, (_, a: string, b: string) => `<mergeCell ref="${shift(a)}:${shift(b)}"/>`);
+  out = out.replace(/<dimension ref="([A-Z]+\d+):([A-Z]+\d+)"\/>/, (_, a: string, b: string) => `<dimension ref="${a}:${shift(b)}"/>`);
+  out = out.replace(/<col ([^>]*?)min="(\d+)" max="(\d+)"\/>/g, (whole, attrs: string, min: string, max: string) =>
+    Number(min) >= INSERTED ? `<col ${attrs}min="${Number(min) + 1}" max="${Number(max) + 1}"/>` : whole,
+  );
+  out = out.replace(/(<col [^>]*min="11" max="11"\/>)/, `$1<col width="12" customWidth="1" min="${INSERTED}" max="${INSERTED}"/>`);
+  // The new cell in every row, after Physical Closing (K), styled as its neighbours.
+  out = out.replace(/<c r="K(\d+)"([^>]*?)(\/>|>[\s\S]*?<\/c>)/g, (cell: string, row: string, attrs: string) => {
+    const style = /\ss="(\d+)"/.exec(attrs)?.[1];
+    const next = `<c r="L${row}"${style ? ` s="${style}"` : ""}/>`;
+    if (row === "3") return `${cell}<c r="L3"${style ? ` s="${style}"` : ""} t="inlineStr"><is><t>Prev. Shift Shortage</t></is></c>`;
+    return cell + next;
+  });
+  return out;
+}
+
 /** A template row moved to another row number: its cells and its formulas' relative references. */
 function moveRow(rowXml: string, from: number, to: number): string {
   return rowXml
@@ -146,7 +186,7 @@ function layoutRows(xml: string, groups: string[]): string {
   const end = xml.indexOf("</sheetData>");
   if (start < 0 || end < 0) throw new Error("Template rows are missing");
   let out = xml.slice(0, start) + rows + xml.slice(end);
-  out = out.replace(/<dimension ref="A1:N\d+"\/>/, `<dimension ref="A1:N${last}"/>`);
+  out = out.replace(/<dimension ref="A1:([A-Z]+)\d+"\/>/, (_, col: string) => `<dimension ref="A1:${col}${last}"/>`);
   // Group label merges (column A from row 4) are replaced; the heading merges stay.
   const merges = [...out.matchAll(/<mergeCell ref="([A-Z]+)(\d+):([A-Z]+)(\d+)"\/>/g)]
     .filter((m) => !(m[1] === "A" && m[3] === "A" && Number(m[2]) >= FIRST_ROW))
@@ -178,12 +218,14 @@ export async function buildStockSheet(opts: {
   staffNames: string[];
   /** One row per product of this sheet, in Sl. No order, with its group. */
   rows: StockSheetRow[];
+  /** Variance takes the previous shift's shortage off (M = K − J − L). */
+  carry?: boolean;
 }): Promise<Buffer> {
   if (opts.rows.length === 0) throw new Error("The sheet has no products");
 
   const zip = await JSZip.loadAsync(Buffer.from(STOCK_SHEET_TEMPLATE_BASE64, "base64"));
   const path = "xl/worksheets/sheet1.xml";
-  let xml = layoutRows(await zip.file(path)!.async("string"), opts.rows.map((r) => r.group));
+  let xml = layoutRows(insertShortageColumn(await zip.file(path)!.async("string")), opts.rows.map((r) => r.group));
 
   xml = setCell(xml, "C1", opts.shift ? { kind: "text", value: opts.shift } : { kind: "empty" });
   xml = setCell(xml, "G1", { kind: "text", value: ddmmyyyy(opts.date) });
@@ -206,8 +248,9 @@ export async function buildStockSheet(opts: {
       ["I", num(row.sales)],
       ["J", num(row.vistaClosing)],
       ["K", num(row.physical)],
-      ["M", num(row.returnToStore ?? null)],
-      ["N", remarks ? { kind: "text", value: remarks } : { kind: "empty" }],
+      ["L", num(row.prevShortage ?? null)],
+      ["N", num(row.returnToStore ?? null)],
+      ["O", remarks ? { kind: "text", value: remarks } : { kind: "empty" }],
     ];
     for (const [col, content] of values) xml = setCell(xml, `${col}${r}`, content);
 
@@ -217,8 +260,13 @@ export async function buildStockSheet(opts: {
     const totalBlank = ![d, e, f, g, ii].some(shown);
     const total = totalBlank ? "" : (milli(row.opening ?? 0) + milli(e.kind === "number" ? e.value : 0)) / M;
     xml = setCell(xml, `H${r}`, { kind: "formula", formula: formulaOf(xml, `H${r}`), value: total });
-    const variance = row.physical === null ? "" : (milli(row.physical) - milli(row.vistaClosing ?? 0)) / M;
-    xml = setCell(xml, `L${r}`, { kind: "formula", formula: formulaOf(xml, `L${r}`), value: variance });
+    const carried = opts.carry ? milli(row.prevShortage ?? 0) : 0;
+    const variance = row.physical === null ? "" : (milli(row.physical) - milli(row.vistaClosing ?? 0) - carried) / M;
+    const plain = formulaOf(xml, `M${r}`);
+    const tail = `-IF(J${r}="",0,J${r}))`;
+    if (opts.carry && !plain.endsWith(tail)) throw new Error(`Template Variance formula in M${r} is not K − J`);
+    const formula = opts.carry ? `${plain.slice(0, -tail.length)}-IF(J${r}="",0,J${r})-IF(L${r}="",0,L${r}))` : plain;
+    xml = setCell(xml, `M${r}`, { kind: "formula", formula, value: variance });
   });
   zip.file(path, xml);
 

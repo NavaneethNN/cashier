@@ -1,5 +1,7 @@
+import { Suspense } from "react";
 import { Brand } from "@/components/brand";
 import { LogoutButton } from "@/components/logout-button";
+import { getSession } from "@/lib/auth/dal";
 import { MobileNav, SidebarNav } from "./nav";
 
 /**
@@ -16,7 +18,10 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
         </div>
         <div className="space-y-3 border-t pt-4">
           <p className="px-1 text-xs text-muted-foreground">
-            Signed in as <span className="font-medium text-foreground">admin</span>
+            Signed in as{" "}
+            <Suspense fallback={<span className="font-medium text-foreground">…</span>}>
+              <SignedInAs />
+            </Suspense>
           </p>
           <LogoutButton className="[&_button]:w-full" />
         </div>
@@ -33,5 +38,21 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
         <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 p-4 sm:p-6 lg:p-8">{children}</main>
       </div>
     </div>
+  );
+}
+
+/** The admin, or the duty officer by name. */
+async function SignedInAs() {
+  const session = await getSession();
+  if (session?.role === "DUTY_OFFICER")
+    return (
+      <span className="font-medium text-foreground" data-testid="signed-in-as">
+        {session.fullName} <span className="font-normal text-muted-foreground">· Duty officer</span>
+      </span>
+    );
+  return (
+    <span className="font-medium text-foreground" data-testid="signed-in-as">
+      admin
+    </span>
   );
 }

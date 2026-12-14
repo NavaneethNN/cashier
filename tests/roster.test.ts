@@ -3,10 +3,17 @@ import assert from "node:assert/strict";
 import {
   canCountOnRoster,
   displayName,
+  datesBetween,
+  dayHeading,
+  effectiveSections,
+  isPermanentSection,
   nextSections,
+  planGroups,
+  type PlanCell,
   rosterOnly,
   rosterSections,
   sharedNames,
+  weekStart,
   whoWhere,
   type RosterPerson,
 } from "../src/lib/roster";
@@ -33,12 +40,49 @@ test("roster sections: active only, Lobby, Lounge, Gold, Kitchen, then others", 
   assert.deepEqual(out.map((s) => s.slug), ["lobby", "lounge", "gold", "kitchen", "bar"]);
 });
 
-test("a tap switches an associate's section and toggles a TL's", () => {
-  assert.deepEqual(nextSections("ASSOCIATE", [], "gold"), ["gold"]);
-  assert.deepEqual(nextSections("ASSOCIATE", ["lobby"], "gold"), ["gold"]);
-  assert.deepEqual(nextSections("ASSOCIATE", ["gold"], "gold"), []);
-  assert.deepEqual(nextSections("TL", ["lobby"], "gold"), ["lobby", "gold"]);
-  assert.deepEqual(nextSections("TL", ["lobby", "gold"], "lobby"), ["gold"]);
+test("nobody is in two sections at once: a tap switches the section, tapping it again clears it", () => {
+  assert.deepEqual(nextSections([], "gold"), ["gold"]);
+  assert.deepEqual(nextSections(["lobby"], "gold"), ["gold"]);
+  assert.deepEqual(nextSections(["gold"], "gold"), []);
+  // An old day with two sections becomes one.
+  assert.deepEqual(nextSections(["lobby", "gold"], "lobby"), ["lobby"]);
+});
+
+test("a permanent Kitchen person is in the Kitchen unless the day says otherwise", () => {
+  assert.deepEqual(effectiveSections([], false, ["k"]), { sections: ["k"], byDefault: true });
+  assert.deepEqual(effectiveSections(undefined, false, ["k"]), { sections: ["k"], byDefault: true });
+  assert.deepEqual(effectiveSections(["lobby"], false, ["k"]), { sections: ["lobby"], byDefault: false });
+  assert.deepEqual(effectiveSections([], true, ["k"]), { sections: [], byDefault: false });
+  assert.deepEqual(effectiveSections([], false, []), { sections: [], byDefault: false });
+  assert.equal(isPermanentSection("kitchen"), true);
+  assert.equal(isPermanentSection("lobby"), false);
+});
+
+test("date helpers for planning ranges", () => {
+  assert.deepEqual(datesBetween("2026-12-30", "2027-01-02"), ["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"]);
+  assert.deepEqual(datesBetween("2026-12-15", "2026-12-14"), []);
+  assert.deepEqual(dayHeading("2026-12-14"), { weekday: "Mon", day: "14 Dec" });
+  assert.equal(weekStart("2026-12-20"), "2026-12-14"); // Sunday → Monday before
+  assert.equal(weekStart("2026-12-14"), "2026-12-14");
+});
+
+test("plan rows are grouped by each person's main section, TLs first", () => {
+  const people = [person("1", "Zara"), person("2", "Anu", "TL"), person("3", "Bala"), person("4", "Cid")];
+  const c = (section: string | null): PlanCell => ({ section, shift: null, byDefault: false });
+  const groups = planGroups(people, ["lobby", "gold", "kitchen"], {
+    "1": [c("gold"), c("gold"), c("lobby")],
+    "2": [c("lobby"), c("lobby")],
+    "3": [c("lobby"), c("kitchen")], // tie: roster order wins
+    "4": [c(null)],
+  });
+  assert.deepEqual(
+    groups.map((g) => [g.sectionId, g.people.map((p) => p.fullName)]),
+    [
+      ["lobby", ["Anu", "Bala"]],
+      ["gold", ["Zara"]],
+      [null, ["Cid"]],
+    ],
+  );
 });
 
 const person = (id: string, fullName: string, role: "TL" | "ASSOCIATE" = "ASSOCIATE"): RosterPerson => ({

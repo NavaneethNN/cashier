@@ -17,7 +17,7 @@ export function CloseEntryButton({ entryId, sectionName, className }: Props & { 
       icon={<Lock />}
       label="Close stock"
       title={`Close ${sectionName} stock?`}
-      description="Staff will no longer be able to edit these counts. You can reopen it later if needed."
+      description="Staff can no longer edit these counts."
       run={() => closeStockEntry(entryId)}
     />
   )
@@ -32,7 +32,7 @@ export function ReopenEntryButton({ entryId, sectionName, className }: Props & {
       icon={<LockOpen />}
       label="Reopen"
       title={`Reopen ${sectionName} stock?`}
-      description="Staff will be able to edit these counts again until you close it."
+      description="Staff can edit these counts again."
       run={() => reopenStockEntry(entryId)}
     />
   )
@@ -46,7 +46,7 @@ export function CloseDayButton({ date, count, className }: Props & { date: strin
       icon={<Lock />}
       label={`Close ${count} completed`}
       title={`Close stock for ${count} section${count === 1 ? "" : "s"}?`}
-      description="Every section with its closing count submitted will be locked for staff. Sections still counting are not affected."
+      description="Sections with a submitted closing count are locked for staff."
       run={() => closeStockDay(date)}
     />
   )

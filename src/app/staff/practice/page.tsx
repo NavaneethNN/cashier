@@ -42,13 +42,7 @@ export default function PracticeMenuPage() {
           data-testid="practice-warning"
         >
           <FlaskConical className="mt-0.5 size-5 shrink-0 text-warning" />
-          <div className="space-y-1 text-sm">
-            <p className="font-semibold">Practice only: nothing here is sent to the admin.</p>
-            <p className="text-muted-foreground">
-              For your real count, go back to My duties and press <b className="text-foreground">Closing count</b> on
-              your section.
-            </p>
-          </div>
+          <p className="text-sm font-semibold">Practice only · not saved to stock records</p>
         </div>
         <Suspense fallback={<SectionsSkeleton />}>
           <PracticeSections />

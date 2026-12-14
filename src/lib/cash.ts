@@ -231,14 +231,20 @@ export function fullCounts(lines: { denomination: number; count: number }[]): Re
   return out;
 }
 
-export type DeclarationInput = { notes: Record<string, string>; coins: string; card: string };
-export type DeclarationFigures = { counts: Record<number, number>; cash: number; card: number };
+/**
+ * A declaration as typed. `change` (Morning / Mid shifts) is the change cash
+ * handed to an evening person (`changeTo`, a user id): it is part of the cash.
+ */
+export type DeclarationInput = { notes: Record<string, string>; coins: string; card: string; change?: string; changeTo?: string };
+/** `cash` is notes + coins + change cash; `change` is the change cash alone. */
+export type DeclarationFigures = { counts: Record<number, number>; cash: number; card: number; change: number };
 export type FieldErrors = Record<string, string>;
 
 /**
- * Parses a declaration as typed (notes "500" → "12", coins "35.50", card "1200+350"):
- * every note count, the coins and the card amount, with per-field errors keyed
- * "note:50000", "coins" and "card". Totals are computed here, never taken from the client.
+ * Parses a declaration as typed (notes "500" → "12", coins "35.50", card "1200+350",
+ * change "2000"): every note count, the coins, the card amount and the change cash,
+ * with per-field errors keyed "note:50000", "coins", "card" and "change". Totals are
+ * computed here, never taken from the client.
  */
 export function parseDeclaration(input: unknown): { ok: true; figures: DeclarationFigures } | { ok: false; errors: FieldErrors } {
   const errors: FieldErrors = {};
@@ -256,13 +262,15 @@ export function parseDeclaration(input: unknown): { ok: true; figures: Declarati
   else errors.coins = coins.error;
   const card = parseAmount(raw.card ?? "");
   if (!card.ok) errors.card = card.error;
-  if (Object.keys(errors).length || !card.ok) return { ok: false, errors };
-  const cash = cashTotal(counts);
+  const change = parseAmount(raw.change ?? "");
+  if (!change.ok) errors.change = change.error;
+  if (Object.keys(errors).length || !card.ok || !change.ok) return { ok: false, errors };
+  const cash = cashTotal(counts) + change.value;
   if (cash > MAX_PAISE) return { ok: false, errors: { form: "The cash total is too large." } };
-  return { ok: true, figures: { counts, cash, card: card.value } };
+  return { ok: true, figures: { counts, cash, card: card.value, change: change.value } };
 }
 
-/** Figures → the text the form fields show. */
+/** Figures → the text the form fields show (the change cash is not edited there). */
 export function declarationText(f: { counts: Record<number, number>; card: number }): DeclarationInput {
   return {
     notes: Object.fromEntries(NOTES.map((d) => [String(d), f.counts[d] ? String(f.counts[d]) : ""])),
@@ -271,8 +279,8 @@ export function declarationText(f: { counts: Record<number, number>; card: numbe
   };
 }
 
-/** Totals while typing: invalid fields count as 0 (the form shows their errors). */
-export function liveTotals(v: DeclarationInput): { cash: number; coins: number; card: number } {
+/** Totals while typing: invalid fields count as 0 (the form shows their errors). `cash` includes the change cash. */
+export function liveTotals(v: DeclarationInput): { cash: number; coins: number; card: number; change: number } {
   let notes = 0;
   for (const d of NOTES) {
     const p = parseCount(v.notes[String(d)] ?? "");
@@ -280,8 +288,10 @@ export function liveTotals(v: DeclarationInput): { cash: number; coins: number; 
   }
   const coins = parseAmount(v.coins);
   const card = parseAmount(v.card);
+  const change = parseAmount(v.change ?? "");
   const c = coins.ok ? coins.value : 0;
-  return { cash: notes + c, coins: c, card: card.ok ? card.value : 0 };
+  const ch = change.ok ? change.value : 0;
+  return { cash: notes + c + ch, coins: c, card: card.ok ? card.value : 0, change: ch };
 }
 
 /** True when every field parses. */

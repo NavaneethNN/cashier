@@ -8,14 +8,14 @@ export type StaffAccount = {
   /** 4-digit staff ID used to sign in. */
   username: string;
   fullName: string;
-  role: "TL" | "ASSOCIATE";
+  role: "TL" | "ASSOCIATE" | "DUTY_OFFICER";
   isActive: boolean;
   /** They have chosen a PIN (false: new or reset, they choose one at their next sign-in). */
   hasPin: boolean;
   passwordChangedAt: Date;
 };
 
-/** All TLs and associates (never includes PIN hashes). TLs first, then by name. */
+/** Every account but the admin (never includes PIN hashes): duty officers, then TLs, then associates, by name. */
 export async function getStaffAccounts(): Promise<StaffAccount[]> {
   const rows = await db
     .select({

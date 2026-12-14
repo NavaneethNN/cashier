@@ -96,16 +96,24 @@ export async function buildCashWorkbook(date: string, rows: AdminCashRow[]): Pro
   });
 
   const notes = wb.addWorksheet("Notes & coins");
-  const noteLabels = ["Staff", ...NOTES.map((d) => `${noteLabel(d)} (count)`), "Coins", "Cash total", "Card"];
-  notes.columns = [26, ...NOTES.map(() => 12), 13, 15, 15].map((width) => ({ width }));
+  const noteLabels = ["Staff", ...NOTES.map((d) => `${noteLabel(d)} (count)`), "Coins", "Change cash", "Cash total", "Card", "Change cash to"];
+  notes.columns = [26, ...NOTES.map(() => 12), 13, 13, 15, 15, 22].map((width) => ({ width }));
   titleBlock(notes, ["Notes and coins declared", `Business date: ${formatDate(date)}`], noteLabels.length);
   headerRow(notes, noteLabels);
   rows
     .filter((r) => r.declaration)
     .forEach((r, i) => {
       const d = r.declaration!;
-      const row = notes.addRow([r.fullName, ...NOTES.map((n) => d.counts[n] ?? 0), rs(d.counts[COINS] ?? 0), rs(d.cash), rs(d.card)]);
-      const moneyCols = [NOTES.length + 2, NOTES.length + 3, NOTES.length + 4];
+      const row = notes.addRow([
+        r.fullName,
+        ...NOTES.map((n) => d.counts[n] ?? 0),
+        rs(d.counts[COINS] ?? 0),
+        rs(d.change),
+        rs(d.cash),
+        rs(d.card),
+        d.change > 0 ? (r.changeTo ?? "") : "",
+      ]);
+      const moneyCols = [NOTES.length + 2, NOTES.length + 3, NOTES.length + 4, NOTES.length + 5];
       styleDataRow(row, i % 2 === 1, [...NOTES.map((_, k) => k + 2), ...moneyCols]);
       for (const c of moneyCols) row.getCell(c).numFmt = MONEY;
     });

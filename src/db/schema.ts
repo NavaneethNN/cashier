@@ -25,7 +25,7 @@ import {
 /* ------------------------------------------------------------------ */
 
 /** One admin; TLs allocate duties and count; associates count. */
-export const userRole = pgEnum("user_role", ["ADMIN", "TL", "ASSOCIATE"]);
+export const userRole = pgEnum("user_role", ["ADMIN", "DUTY_OFFICER", "TL", "ASSOCIATE"]);
 
 /**
  * Which of the two stock closings a count belongs to (MORNING / EVENING; the
@@ -526,6 +526,8 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
       period: varchar("period", { length: 10 }).notNull(),
       sheet: varchar("sheet", { length: 20 }).notNull(),
       adjustments: jsonb("adjustments").notNull().default(sql`'{}'::jsonb`),
+      /** Subtract the previous shift's shortage from each product's variance (the sheet's checkbox). */
+      carryShortage: boolean("carry_shortage").notNull().default(false),
       lockedAt: timestamp("locked_at", { withTimezone: true }),
       lockedBy: uuid("locked_by").references(() => users.id, { onDelete: "set null" }),
       /** The final sheet when locked: { rows, staffNames, counted, fromLobby (Kitchen) }. */
@@ -556,6 +558,11 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
       status: cashStatus("status").notNull().default("SUBMITTED"),
       cashTotalPaise: paise("cash_total_paise").notNull(),
       cardTotalPaise: paise("card_total_paise").notNull(),
+      /**
+       * Change cash handed to an evening person (Morning / Mid shifts): part of
+       * the cash total, which is notes + coins + this, compared with Vista.
+       */
+      changeOutPaise: paise("change_out_paise").notNull().default(0),
       submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
       /** Bumped on every change, so nobody acts on figures they have not seen. */
       version: integer("version").notNull().default(1),
@@ -566,6 +573,7 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
       index("cash_declarations_date_idx").on(t.businessDate),
       check("cash_declarations_cash_nonneg", sql`${t.cashTotalPaise} >= 0`),
       check("cash_declarations_card_nonneg", sql`${t.cardTotalPaise} >= 0`),
+      check("cash_declarations_change_nonneg", sql`${t.changeOutPaise} >= 0 AND ${t.changeOutPaise} <= ${t.cashTotalPaise}`),
     ],
   );
 
@@ -673,6 +681,55 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
   );
 
   /**
+   * Change cash a Morning / Mid person hands to an Evening person when they
+   * close their cash. PENDING → the receiver ACCEPTED (or REJECTED: the giver
+   * hands it to someone else or puts it back in their own cash) → RETURNED
+   * (the receiver closed their cash and gave back the same amount) → CONFIRMED
+   * by the admin (the giver is told; `giver_seen_at` when they press OK). The
+   * admin can send a RETURNED one back to ACCEPTED with a note. At most one
+   * handover that is not rejected per giver per day.
+   */
+  const cashHandovers = pgTable(
+    "cash_handovers",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      declarationId: uuid("declaration_id")
+        .notNull()
+        .references(() => cashDeclarations.id, { onDelete: "cascade" }),
+      businessDate: date("business_date", { mode: "string" }).notNull(),
+      fromUserId: uuid("from_user_id")
+        .notNull()
+        .references(() => users.id, { onDelete: "restrict" }),
+      toUserId: uuid("to_user_id")
+        .notNull()
+        .references(() => users.id, { onDelete: "restrict" }),
+      amountPaise: paise("amount_paise").notNull(),
+      status: varchar("status", { length: 10 }).notNull().default("PENDING"),
+      rejectNote: varchar("reject_note", { length: 300 }),
+      returnedPaise: paise("returned_paise"),
+      adminNote: varchar("admin_note", { length: 300 }),
+      createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+      respondedAt: timestamp("responded_at", { withTimezone: true }),
+      returnedAt: timestamp("returned_at", { withTimezone: true }),
+      confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+      confirmedBy: uuid("confirmed_by").references(() => users.id, { onDelete: "restrict" }),
+      giverSeenAt: timestamp("giver_seen_at", { withTimezone: true }),
+      updatedAt: timestamp("updated_at", { withTimezone: true })
+        .notNull()
+        .defaultNow()
+        .$onUpdate(() => new Date()),
+    },
+    (t) => [
+      uniqueIndex("cash_handovers_one_active").on(t.fromUserId, t.businessDate).where(sql`${t.status} <> 'REJECTED'`),
+      index("cash_handovers_to_idx").on(t.toUserId, t.businessDate),
+      index("cash_handovers_date_idx").on(t.businessDate),
+      check("cash_handovers_amount_pos", sql`${t.amountPaise} > 0`),
+      check("cash_handovers_not_self", sql`${t.fromUserId} <> ${t.toUserId}`),
+      check("cash_handovers_status_check", sql`${t.status} IN ('PENDING', 'ACCEPTED', 'REJECTED', 'RETURNED', 'CONFIRMED')`),
+    ],
+  );
+
+  /**
    * The admin lets someone declare cash after their shift's window closed
    * (until `until`).
    */
@@ -703,6 +760,7 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     cashReconciliations,
     cashRequests,
     cashLockNotices,
+    cashHandovers,
     cashReopenings,
   };
 }
@@ -721,6 +779,7 @@ export const {
   cashReconciliations,
   cashRequests,
   cashLockNotices,
+  cashHandovers,
   cashReopenings,
 } = realTables;
 
@@ -740,6 +799,7 @@ export const {
   cashReconciliations: testCashReconciliations,
   cashRequests: testCashRequests,
   cashLockNotices: testCashLockNotices,
+  cashHandovers: testCashHandovers,
   cashReopenings: testCashReopenings,
 } = testTables;
 

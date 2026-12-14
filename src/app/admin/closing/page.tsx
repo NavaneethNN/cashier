@@ -34,7 +34,6 @@ export default function ClosingPage({ searchParams }: PageProps<"/admin/closing"
     <>
       <PageHeader
         title="Stock Closing"
-        description="Upload the Vista report, check each product, adjust where needed, then download the sheet and lock the closing. Staff counts shows every section's count, to view, correct, close or reopen it."
       />
       <Suspense fallback={<Skeleton className="h-[560px] rounded-2xl" />}>
         <Closing searchParams={searchParams} />
@@ -65,8 +64,10 @@ async function Closing({ searchParams }: Pick<PageProps<"/admin/closing">, "sear
             date,
             period,
             periodTitle: data.period.title,
+            previous: data.previous.label,
             rows: sheetRows(SHEET_GROUPS.overall, data.overall.rows),
             locked: data.overall.locked,
+            carry: data.overall.carry,
             withVista: data.overall.withVista,
             ready: data.overall.ready,
             locations: data.locations.map((l) => ({
@@ -84,6 +85,7 @@ async function Closing({ searchParams }: Pick<PageProps<"/admin/closing">, "sear
             date,
             period,
             periodTitle: data.period.title,
+            previous: data.previous.label,
           });
 
   return (
@@ -174,7 +176,7 @@ async function Closing({ searchParams }: Pick<PageProps<"/admin/closing">, "sear
 
 function sheetView(
   loc: ClosingLocation,
-  base: { date: string; period: VistaPeriod; periodTitle: string },
+  base: { date: string; period: VistaPeriod; periodTitle: string; previous: string },
 ): SheetViewData {
   return {
     kind: "location",
@@ -184,6 +186,8 @@ function sheetView(
     // The sheet's own products, in its order (the Kitchen: as on the Kitchen sheet).
     rows: sheetRows(SHEET_GROUPS[loc.key], loc.rows),
     adjustments: loc.adjustments,
+    carry: loc.carry,
+    previousLocked: loc.previousLocked,
     ready: loc.ready,
     waitingFor: loc.waitingFor,
     notClosed: loc.notClosed,
@@ -207,17 +211,9 @@ const list = (names: string[]) => (names.length <= 3 ? names.join(", ") : `${nam
 /** Where a sheet's Vista figures come from, when the Lobby report is shared with the Kitchen. */
 function vistaNote(loc: ClosingLocation): string | null {
   const n = loc.lobbyKitchen.length;
-  const products = `${n} product${n === 1 ? "" : "s"}`;
-  if (loc.key === "lobby-lounge")
-    return n > 0 ? `The Kitchen's products in this report (${list(loc.lobbyKitchen)}) are on the Kitchen sheet.` : null;
+  if (loc.key === "lobby-lounge") return n > 0 ? `On the Kitchen sheet: ${list(loc.lobbyKitchen)}` : null;
   if (loc.key !== "kitchen") return null;
-  if (loc.missingReport)
-    return loc.upload
-      ? "Upload the Lobby report too: it may hold figures for the Kitchen's products."
-      : "Optional. Without it, the Kitchen's figures come from the Lobby report (not uploaded yet).";
-  if (!loc.upload)
-    return n > 0
-      ? `No Kitchen report: the Kitchen's figures come from the Lobby report (${products}: ${list(loc.lobbyKitchen)}).`
-      : "No Kitchen report, and the Lobby report has none of the Kitchen's products.";
-  return n > 0 ? `Also from the Lobby report: ${products} (${list(loc.lobbyKitchen)}), added to this report.` : null;
+  if (loc.missingReport) return loc.upload ? "Lobby report required" : "Optional · Kitchen figures come from the Lobby report";
+  if (!loc.upload) return n > 0 ? `From the Lobby report: ${list(loc.lobbyKitchen)}` : "No Kitchen report";
+  return n > 0 ? `Also from the Lobby report: ${list(loc.lobbyKitchen)}` : null;
 }

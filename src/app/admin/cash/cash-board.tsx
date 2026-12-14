@@ -223,11 +223,9 @@ function CashBoardInner({ date, rows, restore, approval }: { date: string; rows:
 
       <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground" data-testid="cash-lock-mode">
         {approval ? <ShieldCheck className="size-4 shrink-0" /> : <BellRing className="size-4 shrink-0" />}
-        {approval
-          ? "Staff OK before locking is on: Lock sends the final figures to the staff member, and it locks when they press OK."
-          : "Staff OK before locking is off: Lock locks straight away and the staff member is told. Corrections still need their approval."}
+        {approval ? "Staff confirmation required before locking" : "Direct lock"}
         <Link href="/admin/settings" className="text-primary hover:underline">
-          Change in Settings
+          Settings
         </Link>
       </p>
 
@@ -235,7 +233,7 @@ function CashBoardInner({ date, rows, restore, approval }: { date: string; rows:
 
       {rows.length === 0 ? (
         <p className="rounded-2xl border border-dashed p-8 text-center text-muted-foreground">
-          Nobody is on duty on this day. Set shifts on the Daily Roster.
+          No one on duty
         </p>
       ) : (
         // No overflow-hidden here: it would stop the correction's totals bar from sticking.
@@ -425,7 +423,7 @@ function Person({
               {result.summary}
             </span>
           ) : (
-            <span className="text-muted-foreground">Enter the Vista cash and card figures to see the result.</span>
+            <span className="text-muted-foreground">Awaiting Vista figures</span>
           )}
         </p>
       </div>
@@ -599,8 +597,8 @@ function Details({
           <span className="flex items-center gap-2 font-medium text-warning">
             <Send className="size-4" />
             {d.pending.kind === "EDIT"
-              ? `Waiting for ${row.fullName} to approve the correction.`
-              : `Waiting for ${row.fullName} to press OK. It locks then.`}
+              ? `Awaiting ${row.fullName}'s approval`
+              : `Awaiting ${row.fullName}'s confirmation`}
           </span>
           <span className="flex flex-wrap gap-2">
             {!approval && d.pending.kind === "LOCK" && savedVista && (
@@ -629,9 +627,15 @@ function Details({
             {d.pending?.kind === "EDIT" && d.pending.changes ? "Correction sent (submitted → corrected)" : `Declared by ${row.fullName}`}
           </h3>
           {d.pending?.kind === "EDIT" && d.pending.changes ? (
-            <Breakdown counts={d.pending.changes.after.counts} card={d.pending.changes.after.card} compare={d.pending.changes.before} />
+            <Breakdown
+              counts={d.pending.changes.after.counts}
+              card={d.pending.changes.after.card}
+              compare={d.pending.changes.before}
+              change={d.change}
+              changeTo={row.changeTo ?? undefined}
+            />
           ) : (
-            <Breakdown counts={d.counts} card={d.card} />
+            <Breakdown counts={d.counts} card={d.card} change={d.change} changeTo={row.changeTo ?? undefined} />
           )}
         </div>
         <div className="rounded-xl border bg-card p-3">
@@ -643,7 +647,7 @@ function Details({
           ) : vistaCash !== null && vistaCard !== null ? (
             <ResultTable cash={d.cash} card={d.card} vistaCash={vistaCash} vistaCard={vistaCard} />
           ) : (
-            <p className="text-sm text-muted-foreground">Enter the Vista cash and card figures in the row above.</p>
+            <p className="text-sm text-muted-foreground">Awaiting Vista figures</p>
           )}
         </div>
       </div>
@@ -661,11 +665,10 @@ function Details({
               disabled={!savedVista || !vistaSaved}
               onClick={() => setConfirmLock(true)}
               data-testid={`lock-${slug}`}
-              title={savedVista ? undefined : "Enter the Vista cash and card figures first"}
+              title={savedVista ? undefined : "Vista figures required"}
             >
               <Lock /> Lock
             </Button>
-            {!savedVista && <p className="self-center text-xs text-muted-foreground">Enter both Vista figures to lock.</p>}
           </div>
         ))}
 
@@ -676,8 +679,8 @@ function Details({
           title={`Lock ${row.fullName}'s cash for ${date.split("-").reverse().join("-")}?`}
           description={
             approval
-              ? `${row.fullName} is sent these figures and must press OK. Then they are locked for good: nobody can change them, not even you.`
-              : `These figures are locked now, for good: nobody can change them, not even you. ${row.fullName} is told.`
+              ? `Locks when ${row.fullName} confirms. This cannot be undone.`
+              : "This cannot be undone."
           }
           confirmLabel={approval ? "Send lock request" : "Lock now"}
           pending={lock.pending}
@@ -713,7 +716,9 @@ function Correction({
   const [confirm, setConfirm] = useState(false);
   const action = useAction(requestCashEdit);
   const onKeypadChange = useCallback((o: boolean) => setKeypad(o), []);
-  const parsed = parseDeclaration(value);
+  const typed = parseDeclaration(value);
+  // The change cash handed over is part of the cash; the correction edits notes, coins and card only.
+  const parsed = typed.ok ? { ok: true as const, figures: { ...typed.figures, cash: typed.figures.cash + d.change, change: d.change } } : typed;
   const changed =
     parsed.ok && (parsed.figures.card !== d.card || Object.entries(parsed.figures.counts).some(([k, n]) => (d.counts[Number(k)] ?? 0) !== n));
   const both = vistaCash !== null && vistaCard !== null;
@@ -743,6 +748,11 @@ function Correction({
       {stale && (
         <p className="rounded-lg bg-destructive/10 p-2 text-sm text-destructive">
           {row.fullName}&apos;s record changed since you started. Close and reopen the correction.
+        </p>
+      )}
+      {d.change > 0 && (
+        <p className="rounded-lg bg-muted px-3 py-2 text-sm" data-testid="correction-change">
+          Excludes {formatRupees(d.change)} change cash handed to {row.changeTo ?? "the evening shift"}.
         </p>
       )}
       <DeclarationEditor
@@ -778,13 +788,19 @@ function Correction({
           open={confirm}
           onOpenChange={setConfirm}
           title={`Send the correction to ${row.fullName}?`}
-          description="Nothing changes until they approve. They see the corrected figures, the Vista figures and this result."
+          description="Applied once they approve."
           confirmLabel="Send for approval"
           pending={action.pending}
           onConfirm={send}
         >
           <div className="max-h-[50dvh] space-y-3 overflow-y-auto">
-            <Breakdown counts={parsed.figures.counts} card={parsed.figures.card} compare={{ counts: d.counts, card: d.card }} />
+            <Breakdown
+              counts={parsed.figures.counts}
+              card={parsed.figures.card}
+              compare={{ counts: d.counts, card: d.card }}
+              change={d.change}
+              changeTo={row.changeTo ?? undefined}
+            />
             <ResultTable cash={parsed.figures.cash} card={parsed.figures.card} vistaCash={vistaCash!} vistaCard={vistaCard!} />
           </div>
         </ConfirmDialog>
@@ -813,8 +829,8 @@ function LockAll({ date, ready, approval, onDone }: { date: string; ready: Admin
         title={approval ? `Send lock requests for ${date.split("-").reverse().join("-")}?` : `Lock everyone ready for ${date.split("-").reverse().join("-")}?`}
         description={
           approval
-            ? "Each person gets their final figures and must press OK. Then each record is locked for good."
-            : "Each record is locked now, for good: nobody can change them, not even you. Each person is told."
+            ? "Each record locks when its owner confirms. This cannot be undone."
+            : "This cannot be undone."
         }
         confirmLabel={approval ? `Send ${ready.length} lock request${ready.length === 1 ? "" : "s"}` : `Lock ${ready.length} now`}
         pending={action.pending}

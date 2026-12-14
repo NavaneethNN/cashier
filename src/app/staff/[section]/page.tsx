@@ -196,7 +196,7 @@ async function StaffDashboard({
               sectionId={section.id}
               withClosing={false}
               withOpening
-              prompt="Opening stock is submitted. Found a mistake? You can edit it until the administrator closes today's stock."
+              prompt="Opening stock submitted"
               buttonLabel="Edit opening"
             >
               <CountForm
@@ -223,7 +223,7 @@ async function StaffDashboard({
               sectionId={section.id}
               withClosing
               withOpening={hasOpening}
-              prompt={`${SHIFT_LABEL[shift]} counts are submitted. You can still edit them until the administrator closes today's stock.`}
+              prompt={`${SHIFT_LABEL[shift]} counts submitted`}
               buttonLabel="Edit counts"
             >
               <CompletedSummary items={entry!.items} />
@@ -235,13 +235,7 @@ async function StaffDashboard({
               <div className="flex items-center gap-3 rounded-2xl border border-success/30 bg-success/10 p-4 text-success">
                 <Lock className="size-6 shrink-0" />
                 <div>
-                  <p className="font-medium">
-                    {SHIFT_LABEL[shift]} stock is closed by the administrator.
-                  </p>
-                  <p className="text-sm opacity-80">
-                    Counts are locked. Contact the administrator if a correction
-                    is needed.
-                  </p>
+                  <p className="font-medium">{SHIFT_LABEL[shift]} stock closed</p>
                 </div>
               </div>
               <CompletedSummary items={entry.items} />
@@ -268,8 +262,8 @@ function StageSwitch({
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/40 px-3 py-2.5 text-sm">
       <span className="text-muted-foreground">
         {opening
-          ? "Counting the opening stock (optional). The closing stock is counted after it."
-          : "Opening stock is optional — the closing count alone is enough."}
+          ? "Opening count"
+          : "Closing count"}
       </span>
       <Link
         href={opening ? base : `${base}&count=opening`}
@@ -287,10 +281,7 @@ function EmptyProducts() {
   return (
     <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-10 text-center">
       <PackageX className="size-8 text-muted-foreground" />
-      <p className="font-medium">No products assigned yet</p>
-      <p className="text-sm text-muted-foreground">
-        Ask the administrator to add products to this section.
-      </p>
+      <p className="font-medium">No products assigned</p>
     </div>
   );
 }

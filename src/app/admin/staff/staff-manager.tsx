@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Check, CircleAlert, Copy, KeyRound, ListRestart, Loader2, Pencil, Plus, Search, UserPlus, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
@@ -17,7 +17,7 @@ import { STAFF_NAME_MAX } from "@/lib/constants";
 import { clearDraft, loadDraft, saveDraft, useHasDraft } from "@/lib/drafts";
 import { nextStaffIds } from "@/lib/staff-ids";
 
-type Role = "TL" | "ASSOCIATE";
+type Role = "TL" | "ASSOCIATE" | "DUTY_OFFICER";
 export type StaffRow = {
   id: string;
   username: string;
@@ -34,9 +34,21 @@ const ADD_DRAFT = "staff-add";
 /** Most people added in one go (as the server allows). */
 const MAX_ADD = 50;
 
-const FIRST_SIGN_IN = "They choose their own PIN the first time they sign in: Staff ID, then the PIN they want, then the same PIN again.";
+/** The admin (not a duty officer) adds and manages duty officers. */
+const ManagesOfficers = createContext(false);
 
-export function StaffManager({ staff, takenIds }: { staff: StaffRow[]; takenIds: string[] }) {
+/** The roles this viewer can give, in picker order. */
+const rolesFor = (officers: boolean): Role[] => (officers ? ["ASSOCIATE", "TL", "DUTY_OFFICER"] : ["ASSOCIATE", "TL"]);
+const ROLE_NAME: Record<Role, string> = { ASSOCIATE: "Associate", TL: "TL", DUTY_OFFICER: "Duty officer" };
+/** Add staff columns: #, name, Staff ID, role (wider with three roles), remove. */
+const ADD_COLUMNS = {
+  2: "sm:grid-cols-[1.5rem_1fr_6rem_10.5rem_2.25rem]",
+  3: "sm:grid-cols-[1.5rem_1fr_6rem_17rem_2.25rem]",
+} as const;
+
+const FIRST_SIGN_IN = "PIN is set at first sign-in.";
+
+export function StaffManager({ staff, takenIds, managesOfficers }: { staff: StaffRow[]; takenIds: string[]; managesOfficers: boolean }) {
   const [adding, setAdding] = useState(false);
   const [resettingAll, setResettingAll] = useState(false);
   const [query, setQuery] = useState("");
@@ -48,10 +60,13 @@ export function StaffManager({ staff, takenIds }: { staff: StaffRow[]; takenIds:
   }, [staff, query]);
   const tls = staff.filter((s) => s.isActive && s.role === "TL").length;
   const associates = staff.filter((s) => s.isActive && s.role === "ASSOCIATE").length;
+  const officers = staff.filter((s) => s.isActive && s.role === "DUTY_OFFICER").length;
   const noPin = staff.filter((s) => s.isActive && !s.hasPin).length;
-  const withPin = staff.filter((s) => s.hasPin).length;
+  // Reset all PINs is for TLs and associates; duty officers keep theirs.
+  const withPin = staff.filter((s) => s.hasPin && s.role !== "DUTY_OFFICER").length;
 
   return (
+    <ManagesOfficers.Provider value={managesOfficers}>
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-48 flex-1 sm:max-w-xs">
@@ -59,11 +74,12 @@ export function StaffManager({ staff, takenIds }: { staff: StaffRow[]; takenIds:
           <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name or ID" className="h-10 pl-8" aria-label="Search staff" />
         </div>
         <p className="text-sm text-muted-foreground">
+          {officers > 0 && `${officers} duty officer${officers === 1 ? "" : "s"} · `}
           {tls} TL{tls === 1 ? "" : "s"} · {associates} associate{associates === 1 ? "" : "s"}
           {noPin > 0 && (
             <span className="text-warning" data-testid="staff-no-pin-count">
               {" "}
-              · {noPin} yet to choose a PIN
+              · {noPin} without a PIN
             </span>
           )}
         </p>
@@ -83,9 +99,6 @@ export function StaffManager({ staff, takenIds }: { staff: StaffRow[]; takenIds:
         <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-10 text-center">
           <Users className="size-8 text-muted-foreground" />
           <p className="font-medium">No staff yet</p>
-          <p className="text-sm text-muted-foreground">
-            Add your TLs and associates, as many at a time as you like. Each gets a Staff ID and chooses their own PIN.
-          </p>
         </div>
       ) : (
         <ul className="divide-y rounded-2xl border bg-card">
@@ -104,7 +117,7 @@ export function StaffManager({ staff, takenIds }: { staff: StaffRow[]; takenIds:
         open={resettingAll}
         onOpenChange={setResettingAll}
         title={`Reset all ${withPin} PIN${withPin === 1 ? "" : "s"}?`}
-        description="Every TL's and associate's PIN stops working and they are signed out. Each of them chooses a new PIN the next time they sign in (Staff ID, then the PIN they want, then the same PIN again). Tell them before you do this."
+        description="All TLs and associates are signed out and set a new PIN at next sign-in."
         confirmLabel="Reset all PINs"
         destructive
         pending={resetAll.pending}
@@ -113,10 +126,17 @@ export function StaffManager({ staff, takenIds }: { staff: StaffRow[]; takenIds:
         }}
       />
     </div>
+    </ManagesOfficers.Provider>
   );
 }
 
 function RoleBadge({ role }: { role: Role }) {
+  if (role === "DUTY_OFFICER")
+    return (
+      <Badge variant="outline" className="border-violet-300 bg-violet-50 text-violet-800">
+        Duty officer
+      </Badge>
+    );
   return role === "TL" ? <Badge>TL</Badge> : <Badge variant="secondary">Associate</Badge>;
 }
 
@@ -126,6 +146,8 @@ function StaffItem({ staff }: { staff: StaffRow }) {
   const [toggling, setToggling] = useState(false);
   const toggle = useAction(setStaffActive);
   const reset = useAction(resetStaffPin);
+  // A duty officer sees other duty officers, but only the admin manages them.
+  const manageable = useContext(ManagesOfficers) || staff.role !== "DUTY_OFFICER";
 
   return (
     <li
@@ -145,11 +167,16 @@ function StaffItem({ staff }: { staff: StaffRow }) {
             <>PIN set {staff.pinChangedAt}</>
           ) : (
             <span className="font-medium text-warning" data-testid="staff-pin-pending">
-              Chooses a PIN at first sign-in
+              PIN not set
             </span>
           )}
         </p>
       </div>
+      {!manageable ? (
+        <p className="text-xs text-muted-foreground" data-testid="staff-admin-only">
+          {staff.isActive ? "Enabled" : "Disabled"} · managed by the admin
+        </p>
+      ) : (
       <div className="flex items-center gap-1.5">
         <label className="mr-2 flex items-center gap-2 text-xs text-muted-foreground">
           <Switch checked={staff.isActive} onCheckedChange={() => setToggling(true)} aria-label={`Enable ${staff.fullName}`} />
@@ -163,12 +190,13 @@ function StaffItem({ staff }: { staff: StaffRow }) {
           size="sm"
           onClick={() => setResetting(true)}
           disabled={!staff.hasPin}
-          title={staff.hasPin ? undefined : "No PIN yet: they choose one at their next sign-in"}
+          title={staff.hasPin ? undefined : "No PIN set"}
           aria-label={`Reset PIN for ${staff.fullName}`}
         >
           <KeyRound /> <span className="hidden sm:inline">Reset PIN</span>
         </Button>
       </div>
+      )}
 
       <Dialog open={editing} onOpenChange={setEditing}>
         <DialogContent>{editing && <EditStaff staff={staff} onClose={() => setEditing(false)} />}</DialogContent>
@@ -178,7 +206,7 @@ function StaffItem({ staff }: { staff: StaffRow }) {
         open={resetting}
         onOpenChange={setResetting}
         title={`Reset ${staff.fullName}'s PIN?`}
-        description="Their PIN stops working and their devices are signed out. They choose a new PIN the next time they sign in (Staff ID, then the PIN they want, then the same PIN again)."
+        description="They are signed out and set a new PIN at next sign-in."
         confirmLabel="Reset PIN"
         pending={reset.pending}
         onConfirm={async () => {
@@ -192,8 +220,8 @@ function StaffItem({ staff }: { staff: StaffRow }) {
         title={staff.isActive ? `Disable ${staff.fullName}?` : `Enable ${staff.fullName}?`}
         description={
           staff.isActive
-            ? "They are signed out and cannot sign in until enabled again. Past counts keep their name."
-            : "They can sign in again with their Staff ID and PIN."
+            ? "They are signed out and cannot sign in."
+            : "They can sign in again."
         }
         confirmLabel={staff.isActive ? "Disable" : "Enable"}
         destructive={staff.isActive}
@@ -207,26 +235,22 @@ function StaffItem({ staff }: { staff: StaffRow }) {
 }
 
 function RolePicker({ value, onChange }: { value: Role; onChange: (role: Role) => void }) {
-  const options: { role: Role; label: string; hint: string }[] = [
-    { role: "ASSOCIATE", label: "Associate", hint: "Counts stock" },
-    { role: "TL", label: "TL", hint: "Team leader; counts stock" },
-  ];
+  const roles = rolesFor(useContext(ManagesOfficers));
   return (
-    <div role="radiogroup" aria-label="Role" className="grid grid-cols-2 gap-2">
-      {options.map((o) => (
+    <div role="radiogroup" aria-label="Role" className={cn("grid h-10 rounded-lg border p-0.5", roles.length === 3 ? "grid-cols-3" : "grid-cols-2")}>
+      {roles.map((r) => (
         <button
-          key={o.role}
+          key={r}
           type="button"
           role="radio"
-          aria-checked={value === o.role}
-          onClick={() => onChange(o.role)}
+          aria-checked={value === r}
+          onClick={() => onChange(r)}
           className={cn(
-            "rounded-xl border p-3 text-left transition-colors",
-            value === o.role ? "border-primary bg-primary/10 ring-2 ring-primary/30" : "hover:bg-muted",
+            "rounded-md px-2 text-sm font-medium transition-colors",
+            value === r ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
           )}
         >
-          <p className="font-medium">{o.label}</p>
-          <p className="text-xs text-muted-foreground">{o.hint}</p>
+          {ROLE_NAME[r]}
         </button>
       ))}
     </div>
@@ -250,7 +274,7 @@ function isNewRows(v: unknown): v is NewRow[] {
         typeof r.key === "string" &&
         typeof r.fullName === "string" &&
         typeof r.username === "string" &&
-        (r.role === "TL" || r.role === "ASSOCIATE"),
+        (r.role === "TL" || r.role === "ASSOCIATE" || r.role === "DUTY_OFFICER"),
     )
   );
 }
@@ -262,9 +286,11 @@ function isNewRows(v: unknown): v is NewRow[] {
  * saved until "Add"; until then the rows stay on this device.
  */
 function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => void }) {
+  const roles = rolesFor(useContext(ManagesOfficers));
+  const columns = ADD_COLUMNS[roles.length === 3 ? 3 : 2];
   const [rows, setRows] = useState<NewRow[]>(() => {
     const draft = loadDraft<unknown>(ADD_DRAFT);
-    if (isNewRows(draft)) return draft;
+    if (isNewRows(draft)) return draft.map((r) => (roles.includes(r.role) ? r : { ...r, role: "ASSOCIATE" as const }));
     return [{ key: rowKey(), fullName: "", username: nextStaffIds(takenIds, 1)[0] ?? "", role: "ASSOCIATE" }];
   });
   const [errors, setErrors] = useState<Record<string, RowErrors>>({});
@@ -381,13 +407,10 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
     >
       <DialogHeader>
         <DialogTitle>Add staff</DialogTitle>
-        <DialogDescription>
-          Type a name per row, or paste a list of names (one per line). Each person gets the next free Staff ID. No PIN is made:{" "}
-          {FIRST_SIGN_IN.charAt(0).toLowerCase() + FIRST_SIGN_IN.slice(1)}
-        </DialogDescription>
+        <DialogDescription>Paste a list to add several people. {FIRST_SIGN_IN}</DialogDescription>
       </DialogHeader>
 
-      <div className="hidden grid-cols-[1.5rem_1fr_6rem_10.5rem_2.25rem] gap-2 px-1 text-xs font-medium text-muted-foreground sm:grid">
+      <div className={cn("hidden gap-2 px-1 text-xs font-medium text-muted-foreground sm:grid", columns)}>
         <span>#</span>
         <span>Full name</span>
         <span>Staff ID</span>
@@ -400,7 +423,7 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
           return (
             <li
               key={row.key}
-              className="grid grid-cols-[5.5rem_1fr_auto] gap-2 rounded-xl border p-2 sm:grid-cols-[1.5rem_1fr_6rem_10.5rem_2.25rem] sm:items-start sm:rounded-none sm:border-0 sm:p-0"
+              className={cn("grid grid-cols-[5.5rem_1fr_auto] gap-2 rounded-xl border p-2 sm:items-start sm:rounded-none sm:border-0 sm:p-0", columns)}
               data-testid="staff-add-row"
             >
               <span className="hidden pt-2.5 text-center text-xs text-muted-foreground sm:block">{i + 1}</span>
@@ -467,8 +490,12 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
                 {err.username && <p className="text-xs text-destructive">{err.username}</p>}
               </div>
               <div className="flex items-start gap-2">
-                <div role="radiogroup" aria-label={`Role ${i + 1}`} className="grid h-10 flex-1 grid-cols-2 rounded-lg border p-0.5">
-                  {(["ASSOCIATE", "TL"] as const).map((r) => (
+                <div
+                  role="radiogroup"
+                  aria-label={`Role ${i + 1}`}
+                  className={cn("grid h-10 flex-1 rounded-lg border p-0.5", roles.length === 3 ? "grid-cols-[1fr_auto_1.15fr]" : "grid-cols-2")}
+                >
+                  {roles.map((r) => (
                     <button
                       key={r}
                       type="button"
@@ -480,7 +507,7 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
                         row.role === r ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
                       )}
                     >
-                      {r === "TL" ? "TL" : "Associate"}
+                      {ROLE_NAME[r]}
                     </button>
                   ))}
                 </div>
@@ -546,7 +573,7 @@ function AddedList({ added, onDone }: { added: AddedStaff[]; onDone: () => void 
         <DialogTitle>
           {added.length} {added.length === 1 ? "person" : "people"} added
         </DialogTitle>
-        <DialogDescription>Give each person their Staff ID. {FIRST_SIGN_IN}</DialogDescription>
+        <DialogDescription>{FIRST_SIGN_IN}</DialogDescription>
       </DialogHeader>
       <ul className="max-h-[55vh] divide-y overflow-y-auto rounded-xl border" data-testid="staff-added">
         {added.map((a) => (
@@ -595,7 +622,7 @@ function EditStaff({ staff, onClose }: { staff: StaffRow; onClose: () => void })
       <DialogHeader>
         <DialogTitle>Edit {staff.fullName}</DialogTitle>
         <DialogDescription>
-          Staff ID <span className="font-mono">{staff.username}</span>. Changing the role signs them out once.
+          Staff ID <span className="font-mono">{staff.username}</span>
         </DialogDescription>
       </DialogHeader>
       <Field label="Full name" error={action.fieldErrors.fullName}>

@@ -1,28 +1,27 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
+import { CalendarDays, CalendarRange } from "lucide-react";
+import { cn } from "cn";
 import { PageHeader } from "@/components/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireAdmin } from "@/lib/auth/dal";
 import { getActiveStaff, getRoster, getStaffTeams } from "@/lib/data/allocation";
+import { getPermanentStaff, getRosterRange } from "@/lib/data/roster";
 import { getSections } from "@/lib/data/sections";
-import { getFixedTeams } from "@/lib/data/section-staff";
 import { getWorkShifts } from "@/lib/data/shifts";
 import { addDays, getBusinessDate, isIsoDate } from "@/lib/dates";
-import { rosterSections } from "@/lib/roster";
-import { WEEK_OFF } from "@/lib/shifts";
+import { datesBetween, MAX_RANGE_DAYS, ROSTER_FUTURE_DAYS, ROSTER_PAST_DAYS, rosterSections, weekStart } from "@/lib/roster";
 import { RosterBoard } from "./roster-board";
+import { RosterPlan } from "./roster-plan";
 
-export const metadata: Metadata = { title: "Daily roster" };
-
-const PAST_DAYS = 1;
-const FUTURE_DAYS = 14;
+export const metadata: Metadata = { title: "Duty roster" };
 
 export default function RosterPage({ searchParams }: PageProps<"/admin/roster">) {
   return (
     <>
       <PageHeader
-        title="Daily Roster"
-        description="All allocation is done here. Each day, tap a section (Lobby, Lounge, Gold or Kitchen) and a shift for everyone, or Week off. Staff count only the sections they are in that day. Copy the previous day and change only what differs; the table beside the list shows who is where. Shifts and their hours are set in Admin → Shifts."
+        title="Duty Roster"
       />
       <Suspense fallback={<Skeleton className="h-96 rounded-2xl" />}>
         <Roster searchParams={searchParams} />
@@ -31,33 +30,90 @@ export default function RosterPage({ searchParams }: PageProps<"/admin/roster">)
   );
 }
 
+const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
+
 async function Roster({ searchParams }: Pick<PageProps<"/admin/roster">, "searchParams">) {
   await requireAdmin();
+  const sp = await searchParams;
   const today = getBusinessDate();
-  const raw = (await searchParams).date;
-  const asked = typeof raw === "string" && isIsoDate(raw) ? raw : addDays(today, 1);
-  const date = asked < addDays(today, -PAST_DAYS) || asked > addDays(today, FUTURE_DAYS) ? addDays(today, 1) : asked;
-  const [staff, teams, shifts, sections, workShifts] = await Promise.all([getActiveStaff(), getStaffTeams(date), getRoster(date), getSections(), getWorkShifts()]);
+  const minDate = addDays(today, -ROSTER_PAST_DAYS);
+  const maxDate = addDays(today, ROSTER_FUTURE_DAYS);
+  const view = one(sp.view) === "plan" ? "plan" : "day";
+
+  if (view === "plan") {
+    // Any range (past ones can be viewed and printed), at most a month; this week by default.
+    let from = one(sp.from) ?? "";
+    let to = one(sp.to) ?? "";
+    if (!isIsoDate(from)) from = weekStart(today);
+    if (!isIsoDate(to) || to < from) to = addDays(from, 6);
+    if (datesBetween(from, to).length > MAX_RANGE_DAYS) to = addDays(from, MAX_RANGE_DAYS - 1);
+    const range = await getRosterRange(from, to);
+    return (
+      <>
+        <ViewTabs view="plan" />
+        <RosterPlan key={`${from}:${to}`} today={today} from={from} to={to} minDate={minDate} maxDate={maxDate} range={range} />
+      </>
+    );
+  }
+
+  const raw = one(sp.date);
+  const asked = raw && isIsoDate(raw) ? raw : addDays(today, 1);
+  const date = asked < minDate || asked > maxDate ? addDays(today, 1) : asked;
+  const [staff, teams, shifts, sections, workShifts, permanent] = await Promise.all([
+    getActiveStaff(),
+    getStaffTeams(date),
+    getRoster(date),
+    getSections(),
+    getWorkShifts(),
+    getPermanentStaff(),
+  ]);
   const offered = rosterSections(sections);
-  // The old Kitchen every-day list: a hint on the row of anyone on it with no section on this day.
-  const fixed = await getFixedTeams(offered.map(({ id, slug, name }) => ({ id, slug, name })));
-  const usualSection = Object.fromEntries(
-    fixed.flatMap((t) => t.members.filter((m) => !teams.get(m.id)?.length && shifts[m.id] !== WEEK_OFF).map((m) => [m.id, t.section.id] as const)),
-  );
   const onDay = new Set(Object.values(shifts));
   return (
-    <RosterBoard
-      key={date}
-      today={today}
-      date={date}
-      minDate={addDays(today, -PAST_DAYS)}
-      maxDate={addDays(today, FUTURE_DAYS)}
-      sections={offered.map(({ id, slug, name }) => ({ id, slug, name }))}
-      shifts={workShifts.filter((s) => s.isActive || onDay.has(s.id))}
-      staff={staff}
-      initialTeams={Object.fromEntries(teams)}
-      initialShifts={shifts}
-      usualSection={usualSection}
-    />
+    <>
+      <ViewTabs view="day" date={date} />
+      <RosterBoard
+        key={date}
+        today={today}
+        date={date}
+        minDate={minDate}
+        maxDate={maxDate}
+        sections={offered.map(({ id, slug, name }) => ({ id, slug, name }))}
+        shifts={workShifts.filter((s) => s.isActive || onDay.has(s.id))}
+        staff={staff}
+        initialTeams={Object.fromEntries(teams)}
+        initialShifts={shifts}
+        initialPermanent={Object.fromEntries(permanent)}
+      />
+    </>
+  );
+}
+
+function ViewTabs({ view, date }: { view: "day" | "plan"; date?: string }) {
+  const tabs = [
+    { key: "day", label: "One day", hint: "set each person", href: date ? `/admin/roster?date=${date}` : "/admin/roster", icon: CalendarDays },
+    { key: "plan", label: "Plan dates", hint: "week, custom dates, PDF", href: "/admin/roster?view=plan", icon: CalendarRange },
+  ] as const;
+  return (
+    <nav className="mb-4 grid grid-cols-2 gap-1 rounded-xl border bg-card p-1 sm:inline-grid sm:w-auto" aria-label="Roster view">
+      {tabs.map((t) => (
+        <Link
+          key={t.key}
+          href={t.href}
+          aria-current={view === t.key ? "page" : undefined}
+          data-testid={`roster-view-${t.key}`}
+          className={cn(
+            "flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium",
+            view === t.key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
+          )}
+        >
+          <t.icon className="size-4" />
+          <span>
+            {t.label}
+            <span className={cn("hidden text-xs font-normal sm:inline", view === t.key ? "opacity-80" : "opacity-70")}> · {t.hint}</span>
+          </span>
+        </Link>
+      ))}
+    </nav>
   );
 }

@@ -491,7 +491,7 @@ export function autoAllocate(input: AutoInput): AutoResult {
 
   const table = members.filter((s) => (areas[home] ?? []).includes(s.id)).sort((a, b) => a.fullName.localeCompare(b.fullName));
   const noShift = table.filter((s) => !shifts[s.id]);
-  if (noShift.length) errors.push(`No shift set for: ${noShift.map((s) => s.fullName).join(", ")}. The admin sets shifts on the Daily Roster.`);
+  if (noShift.length) errors.push(`No shift set for: ${noShift.map((s) => s.fullName).join(", ")}. The admin sets shifts on the Duty Roster.`);
   if (table.length === 0) errors.push("Put at least one member in the table.");
   const tableAssociates = table.filter((s) => s.role !== "TL");
   if (kind === "lobby" && tableAssociates.length < 2) {
@@ -656,7 +656,7 @@ export function checkRules({ kind, data, previous, members, shifts, sections, ot
       }
     }
   });
-  if (noShift.size) issues.push(`No shift set for: ${[...noShift].map(name).join(", ")} (the admin sets shifts on the Daily Roster).`);
+  if (noShift.size) issues.push(`No shift set for: ${[...noShift].map(name).join(", ")} (the admin sets shifts on the Duty Roster).`);
 
   if (kind === "lobby") {
     // Lounge: 2 people, not there yesterday; with two TLs, one TL in the Lounge and one in the Lobby.

@@ -16,6 +16,8 @@
  * The Kitchen is not on the sheets: the admin keeps its staff for every day.
  */
 import { isShift, type Shift, SHIFT_IDS } from "./shifts";
+import type { Role } from "../db/schema";
+import { isAdminRole } from "./roles";
 
 export type GridRole = { id: string; label: string };
 export type GridRow = {
@@ -371,8 +373,8 @@ export function sanitizeAllocation(raw: unknown, staffIds: Set<string>, sectionI
  */
 export type RowScope = "ALL" | "NONE" | "MORNING" | "EVENING";
 
-export function rowScopeFor(role: "ADMIN" | "TL" | "ASSOCIATE", shift: string | undefined): RowScope {
-  if (role === "ADMIN" || shift === "MID") return "ALL";
+export function rowScopeFor(role: Role, shift: string | undefined): RowScope {
+  if (isAdminRole(role) || shift === "MID") return "ALL";
   return shift === "MORNING" || shift === "EVENING" ? shift : "NONE";
 }
 

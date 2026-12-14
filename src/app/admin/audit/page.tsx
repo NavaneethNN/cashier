@@ -26,7 +26,7 @@ const ENTITY_LABEL: Record<string, string> = {
   stock_entry: "Stock counts",
   stock_movement: "Receipt & Rejection",
   allocation: "Duty allocation",
-  shift: "Daily roster",
+  shift: "Duty roster",
   work_shift: "Shifts",
   settings: "Test mode",
   cash_declaration: "Cash & card",
@@ -36,7 +36,7 @@ const ENTITY_LABEL: Record<string, string> = {
 export default function AuditPage({ searchParams }: PageProps<"/admin/audit">) {
   return (
     <>
-      <PageHeader title="Audit Logs" description="Every important change, who made it and when." />
+      <PageHeader title="Audit Logs" />
       <Suspense fallback={<Skeleton className="h-[420px] rounded-2xl" />}>
         <Audit searchParams={searchParams} />
       </Suspense>
@@ -72,11 +72,7 @@ async function Audit({ searchParams }: Pick<PageProps<"/admin/audit">, "searchPa
           </Link>
         ))}
         <span className="text-xs text-muted-foreground">
-          {log === "test"
-            ? "Counts, receipts, Vista and cash entered in test mode."
-            : mode.enabled
-              ? "Test mode is on: counts and cash entered now are in the test mode log."
-              : "Everything real, including test mode being turned on and off."}
+          {log !== "test" && mode.enabled ? "Test mode is on" : null}
         </span>
       </nav>
       <FilterForm>

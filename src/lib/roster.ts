@@ -38,14 +38,111 @@ export function rosterSections<T extends { slug: string; name: string; isActive?
 }
 
 /**
- * The sections someone's tap leaves them in. Associates work in one section
- * (a tap switches; tapping the chosen one clears it); a TL may lead more than
- * one, e.g. Lobby and Gold as a common TL (a tap toggles).
+ * The rule of the roster: nobody is in two sections at the same time. Everyone,
+ * TLs included, works in one section a day (one shift a day), so a tap switches
+ * the section and tapping the chosen one clears it.
  */
-export function nextSections(role: "TL" | "ASSOCIATE", before: readonly string[], tapped: string): string[] {
-  const on = before.includes(tapped);
-  if (role === "TL") return on ? before.filter((t) => t !== tapped) : [...before, tapped];
-  return on ? [] : [tapped];
+export function nextSections(before: readonly string[], tapped: string): string[] {
+  return before.length === 1 && before[0] === tapped ? [] : [tapped];
+}
+
+/* ------------------------------------------------------------------ */
+/* Permanent Kitchen staff                                             */
+/* ------------------------------------------------------------------ */
+
+/** Sections whose people stay by default: someone put in the Kitchen is in the Kitchen every day. */
+export const isPermanentSection = (slug: string) => slug === "kitchen";
+
+/**
+ * Someone's section(s) on a day. What the roster says for that day wins; with
+ * nothing set (and not on week off), a permanent Kitchen person is in the Kitchen.
+ */
+export function effectiveSections(
+  dayTeams: readonly string[] | undefined,
+  weekOff: boolean,
+  permanent: readonly string[] | undefined,
+): { sections: string[]; byDefault: boolean } {
+  if (dayTeams && dayTeams.length > 0) return { sections: [...dayTeams], byDefault: false };
+  if (weekOff || !permanent || permanent.length === 0) return { sections: [], byDefault: false };
+  return { sections: [...permanent], byDefault: true };
+}
+
+/* ------------------------------------------------------------------ */
+/* Dates the roster can be planned for                                 */
+/* ------------------------------------------------------------------ */
+
+/** The roster can be changed from yesterday up to two months ahead. */
+export const ROSTER_PAST_DAYS = 1;
+export const ROSTER_FUTURE_DAYS = 62;
+/** Longest range planned, copied or printed at once. */
+export const MAX_RANGE_DAYS = 31;
+
+const dayMs = 86_400_000;
+const isoPlus = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * dayMs).toISOString().slice(0, 10);
+
+/** Every date from `from` to `to`, both included (empty when `to` is before `from`). */
+export function datesBetween(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = from; d <= to && out.length <= 400; d = isoPlus(d, 1)) out.push(d);
+  return out;
+}
+
+/** "Mon" … "Sun" and "15 Dec" for a column heading. */
+export function dayHeading(iso: string): { weekday: string; day: string } {
+  const d = new Date(`${iso}T00:00:00Z`);
+  return {
+    weekday: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()],
+    day: `${d.getUTCDate()} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]}`,
+  };
+}
+
+/** Monday of the week `iso` is in. */
+export function weekStart(iso: string): string {
+  const dow = new Date(`${iso}T00:00:00Z`).getUTCDay();
+  return isoPlus(iso, -((dow + 6) % 7));
+}
+
+/* ------------------------------------------------------------------ */
+/* The plan: staff × dates                                             */
+/* ------------------------------------------------------------------ */
+
+/** One person on one day as the plan table shows it. */
+export type PlanCell = {
+  /** Section id, or null (none: week off, or not set). */
+  section: string | null;
+  /** Shift id, WEEK_OFF, or null (not set). */
+  shift: string | null;
+  /** The section is the person's permanent Kitchen, not set for this day. */
+  byDefault: boolean;
+};
+
+export type PlanGroup<P> = { sectionId: string | null; people: P[] };
+
+/**
+ * Rows of the plan grouped by each person's main section over the dates (the
+ * one they are in most often; ties go to the roster order), so the table reads
+ * like a duty sheet: LOBBY, LOUNGE, GOLD, KITCHEN, then people with no section.
+ * TLs first in each group, then by name.
+ */
+export function planGroups<P extends { id: string; fullName: string; role: "TL" | "ASSOCIATE" }>(
+  people: readonly P[],
+  sectionOrder: readonly string[],
+  cells: Readonly<Record<string, readonly PlanCell[]>>,
+): PlanGroup<P>[] {
+  const main = new Map<string, string | null>();
+  for (const p of people) {
+    const count = new Map<string, number>();
+    for (const c of cells[p.id] ?? []) if (c.section) count.set(c.section, (count.get(c.section) ?? 0) + 1);
+    let best: string | null = null;
+    for (const id of sectionOrder) if ((count.get(id) ?? 0) > (best ? count.get(best)! : 0)) best = id;
+    main.set(p.id, best);
+  }
+  const byName = (a: P, b: P) => (a.role === b.role ? a.fullName.localeCompare(b.fullName) : a.role === "TL" ? -1 : 1);
+  const groups: PlanGroup<P>[] = [...sectionOrder, null].map((sectionId) => ({
+    sectionId,
+    people: people.filter((p) => main.get(p.id) === sectionId).sort(byName),
+  }));
+  return groups.filter((g) => g.people.length > 0);
 }
 
 /** May this person count this section today? Only when the roster places them there and it is not their week off. */

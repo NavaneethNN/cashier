@@ -38,6 +38,15 @@ export function pinSetupBuckets(ip: string, username: string): Bucket[] {
   ];
 }
 
+/**
+ * Checking a Staff ID before the PIN (it shows the person's first name): every
+ * lookup counts, per IP, so names can't be collected by trying every ID. Large
+ * enough for a whole shift signing in on the shop's one connection.
+ */
+export function staffLookupBuckets(ip: string): Bucket[] {
+  return [{ key: `lookup-ip:${ip}`, limit: 100 }];
+}
+
 /** Returns seconds until the caller may retry, or 0 when allowed. */
 export async function retryAfterSeconds(buckets: Bucket[]): Promise<number> {
   const rows = await db

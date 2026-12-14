@@ -6,6 +6,7 @@ import type { LiveStage, LiveWriteBody } from "@/lib/live-types";
 import { parseQuantity, toDbQuantity } from "@/lib/quantity";
 import { isCountShift } from "@/lib/count-shift";
 import { uuidSchema } from "@/lib/validation";
+import { isAdminRole } from "@/lib/roles";
 
 /*
  * Live, shared counting for everyone allocated to a section today.
@@ -23,7 +24,7 @@ const MAX_CHANGES = 500;
 async function counter(sectionId: unknown, businessDate: string) {
   if (!uuidSchema.safeParse(sectionId).success) return null;
   const session = await getSession();
-  if (!session || session.role === "ADMIN") return null;
+  if (!session || isAdminRole(session.role)) return null;
   const section = (await getCountingSections(session.userId, businessDate)).find((s) => s.id === sectionId);
   return section ? { session, section } : null;
 }

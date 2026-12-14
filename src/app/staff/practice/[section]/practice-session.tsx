@@ -224,11 +224,7 @@ export function PracticeSession({
                 <FlaskConical className="mt-0.5 size-5 shrink-0 text-warning" />
                 <div className="min-w-0">
                   <p className="font-semibold">Practice mode</p>
-                  <p className="text-sm text-muted-foreground">
-                    Counts here are only for practice. They stay on this phone
-                    and are never saved to the stock records or shown to the
-                    admin.
-                  </p>
+                  <p className="text-sm text-muted-foreground">Not saved to stock records</p>
                 </div>
               </div>
               {(entry || stage) && (
@@ -323,7 +319,7 @@ export function PracticeSession({
                     {...editProps}
                     withClosing={false}
                     withOpening
-                    prompt="Opening stock is submitted (practice). Found a mistake? You can edit it, just like the real count."
+                    prompt="Opening stock submitted (practice)"
                     buttonLabel="Edit opening"
                   >
                     <CountForm
@@ -350,7 +346,7 @@ export function PracticeSession({
                     {...editProps}
                     withClosing
                     withOpening={hasOpening}
-                    prompt="Practice counts are submitted. You can edit them, or start a new practice count."
+                    prompt="Practice counts submitted"
                     buttonLabel="Edit counts"
                   >
                     <CompletedSummary items={entry!.items} />
@@ -373,7 +369,7 @@ export function PracticeSession({
           open={confirmReset}
           onOpenChange={setConfirmReset}
           title="Start a new practice count?"
-          description="This practice count is cleared from this phone. Real stock counts are not affected."
+          description="Clears this practice count from this device."
           confirmLabel="Start over"
           onConfirm={startOver}
         />
@@ -393,8 +389,8 @@ function StageSwitch({
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/40 px-3 py-2.5 text-sm">
       <span className="text-muted-foreground">
         {opening
-          ? "Counting the opening stock (optional). The closing stock is counted after it."
-          : "Opening stock is optional — the closing count alone is enough."}
+          ? "Opening count"
+          : "Closing count"}
       </span>
       <button
         type="button"
@@ -413,10 +409,7 @@ function EmptyProducts() {
   return (
     <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-10 text-center">
       <PackageX className="size-8 text-muted-foreground" />
-      <p className="font-medium">No products assigned yet</p>
-      <p className="text-sm text-muted-foreground">
-        Ask the administrator to add products to this section.
-      </p>
+      <p className="font-medium">No products assigned</p>
     </div>
   );
 }

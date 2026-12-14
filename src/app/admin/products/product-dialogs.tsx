@@ -61,11 +61,7 @@ function ProductForm({ onOpenChange, sections, units, defaultSectionIds = [], pr
     <form onSubmit={submit} className="grid gap-4">
       <DialogHeader>
         <DialogTitle>{editing ? "Edit product" : "New product"}</DialogTitle>
-        <DialogDescription>
-          {editing
-            ? "Changes apply to future counts. Past counts keep the name and unit recorded at the time."
-            : "Create a product and choose the sections that count it."}
-        </DialogDescription>
+        <DialogDescription className="sr-only">{editing ? "Edit product details" : "Create a product"}</DialogDescription>
       </DialogHeader>
 
       <Field label="Product name" htmlFor={`${id}-name`} error={errors.productName}>

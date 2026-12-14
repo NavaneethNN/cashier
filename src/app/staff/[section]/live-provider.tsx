@@ -577,8 +577,7 @@ export function LivePeople() {
   if (!online) {
     return (
       <p className="mt-3 flex items-center gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">
-        <CloudOff className="size-4 shrink-0" /> Offline — counts are kept on
-        this phone and will sync when you are back online.
+        <CloudOff className="size-4 shrink-0" /> Offline · will sync when reconnected
       </p>
     );
   }
@@ -597,7 +596,7 @@ export function LivePeople() {
           </span>
         </span>
       ) : (
-        "Live — counts from other phones appear here automatically."
+        "Live"
       )}
     </p>
   );

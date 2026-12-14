@@ -1,9 +1,9 @@
 "use client";
 
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
-import { AlertCircle, Delete, Eye, EyeOff, Loader2, LogIn, ShieldCheck, UserRound } from "lucide-react";
+import { AlertCircle, ArrowLeft, Delete, Eye, EyeOff, Loader2, LogIn } from "lucide-react";
 import { cn } from "cn";
-import { login, type LoginState } from "@/actions/auth";
+import { checkStaffId, login, type LoginState } from "@/actions/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,8 +11,9 @@ import { Label } from "@/components/ui/label";
 const STAFF_ID = /^\d{4}$/;
 
 /**
- * Staff sign in with a 4-digit Staff ID and 4-digit PIN on a big keypad:
- * the ID moves on to the PIN by itself and the 4th PIN digit signs in.
+ * Staff sign in on a big keypad in two steps: the 4-digit Staff ID is checked
+ * and the person confirms it is them (their first name is shown), then the
+ * 4-digit PIN, whose 4th digit signs in.
  * The single admin account uses a username and password ("Admin sign-in").
  */
 export function LoginForm() {
@@ -27,66 +28,125 @@ export function LoginForm() {
   }
 
   return (
-    <div className="space-y-5">
-      {state.error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
-        >
-          <AlertCircle className="mt-0.5 size-4 shrink-0" />
-          <span>{state.error}</span>
-        </div>
-      )}
+    <div className="space-y-6">
+      <div role="tablist" aria-label="Account type" className="grid grid-cols-2 rounded-lg bg-muted p-1">
+        {(
+          [
+            ["staff", "Staff"],
+            ["admin", "Administrator"],
+          ] as const
+        ).map(([m, label]) => (
+          <button
+            key={m}
+            type="button"
+            role="tab"
+            aria-selected={mode === m}
+            onClick={() => setMode(m)}
+            data-testid={`login-mode-${m}`}
+            className={cn(
+              "h-9 rounded-md text-sm font-medium transition-colors",
+              mode === m ? "bg-card text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {mode === "admin" && <ErrorBox error={state.error} />}
       {mode === "staff" ? (
         <StaffLogin state={state} action={action} pending={pending} />
       ) : (
         <AdminLogin state={state} action={action} pending={pending} />
       )}
-      <button
-        type="button"
-        onClick={() => setMode(mode === "staff" ? "admin" : "staff")}
-        className="mx-auto flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-      >
-        {mode === "staff" ? <ShieldCheck className="size-4" /> : <UserRound className="size-4" />}
-        {mode === "staff" ? "Admin sign-in" : "Staff sign-in (Staff ID & PIN)"}
-      </button>
+    </div>
+  );
+}
+
+function ErrorBox({ error }: { error?: string | null }) {
+  if (!error) return null;
+  return (
+    <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+      <AlertCircle className="mt-0.5 size-4 shrink-0" />
+      <span>{error}</span>
     </div>
   );
 }
 
 type FormProps = { state: LoginState; action: (fd: FormData) => void; pending: boolean };
 
+/** id: typing the Staff ID · confirm: "Is this you?" · pin: typing the PIN (or choosing one at first sign-in). */
+type Step = "id" | "confirm" | "pin";
+
 function StaffLogin({ state, action, pending }: FormProps) {
-  const [staffId, setStaffId] = useState(state.username && STAFF_ID.test(state.username) ? state.username : "");
+  // Always starts from the Staff ID (also after switching from Admin sign-in and back).
+  const [staffId, setStaffId] = useState("");
   const [pin, setPin] = useState("");
-  const [field, setField] = useState<"id" | "pin">(staffId.length === 4 ? "pin" : "id");
+  const [step, setStep] = useState<Step>("id");
+  const [who, setWho] = useState<{ name: string; hasPin: boolean } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [shake, setShake] = useState(0);
   // First sign-in (no PIN yet): the person chooses a PIN, then types it again.
-  // A remount (Admin ↔ Staff) loses the PIN being confirmed, so it starts from choosing again.
-  const [setup, setSetup] = useState<LoginState["setup"] | null>(state.setup ? { ...state.setup, confirm: false } : null);
+  const [setup, setSetup] = useState<LoginState["setup"] | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
+  const field = step === "pin" ? "pin" : "id";
+  const busy = pending || checking;
 
-  // A failed attempt clears the PIN and shakes it; a Staff ID without a PIN moves to choosing one.
+  // A failed attempt clears the PIN and shakes it; choosing a PIN moves on to confirming it.
   const [seen, setSeen] = useState(state);
   if (state !== seen) {
     setSeen(state);
-    const next = state.setup && state.username === staffId ? state.setup : null;
-    setSetup(next);
-    // The PIN just typed is the one to confirm.
-    setChosen(next?.confirm ? pin : null);
-    setPin("");
-    if (state.error) {
-      setShake((n) => n + 1);
-      setField("pin");
+    if (state.username === staffId) {
+      const next = state.setup ?? (who && !who.hasPin ? { name: who.name, confirm: false } : null);
+      setSetup(next);
+      // The PIN just typed is the one to confirm.
+      setChosen(state.setup?.confirm ? pin : null);
+      setPin("");
+      setError(state.error ?? null);
+      if (state.error) setShake((n) => n + 1);
     }
   }
 
   const startAgain = () => {
     setSetup(null);
     setChosen(null);
+    setWho(null);
     setStaffId("");
     setPin("");
-    setField("id");
+    setError(null);
+    setStep("id");
+  };
+
+  /** Step one: look the Staff ID up, then ask "Is this you?". */
+  const check = async (id: string) => {
+    setChecking(true);
+    setError(null);
+    try {
+      const res = await checkStaffId(id);
+      if (res.ok) {
+        setWho({ name: res.name, hasPin: res.hasPin });
+        setStep("confirm");
+      } else {
+        setError(res.error);
+        setStaffId("");
+        setShake((n) => n + 1);
+      }
+    } catch {
+      setError("Unable to connect. Try again.");
+      setStaffId("");
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  /** "Yes, that's me": on to the PIN (or to choosing one at first sign-in). */
+  const confirmed = () => {
+    if (!who) return;
+    setSetup(who.hasPin ? null : { name: who.name, confirm: false });
+    setChosen(null);
+    setPin("");
+    setError(null);
+    setStep("pin");
   };
 
   const submit = (id: string, code: string) => {
@@ -100,21 +160,27 @@ function StaffLogin({ state, action, pending }: FormProps) {
   };
 
   const press = (key: string) => {
-    if (pending) return;
+    if (busy) return;
+    if (step === "confirm") {
+      if (key === "enter") confirmed();
+      else if (key === "back") startAgain();
+      return;
+    }
+    if (key === "enter") return;
     if (key === "back") {
-      if (field === "pin") {
+      if (step === "pin") {
         if (pin) setPin(pin.slice(0, -1));
-        else if (!setup) setField("id");
+        else if (!chosen) startAgain();
       } else setStaffId(staffId.slice(0, -1));
       return;
     }
-    if (field === "id") {
+    if (step === "id") {
       const next = (staffId + key).slice(0, 4);
       setStaffId(next);
-      if (next.length === 4) setField("pin");
+      setError(null);
+      if (next.length === 4) void check(next);
       return;
     }
-    if (staffId.length !== 4) return setField("id");
     const next = (pin + key).slice(0, 4);
     setPin(next);
     if (next.length === 4) submit(staffId, next);
@@ -130,6 +196,7 @@ function StaffLogin({ state, action, pending }: FormProps) {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (/^\d$/.test(e.key)) pressRef.current(e.key);
       else if (e.key === "Backspace") pressRef.current("back");
+      else if (e.key === "Enter") pressRef.current("enter");
       else return;
       e.preventDefault();
     };
@@ -137,72 +204,81 @@ function StaffLogin({ state, action, pending }: FormProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const pinLabel = setup ? (setup.confirm ? "Confirm PIN" : "New PIN") : "PIN";
+  const pinLabel = setup ? (chosen ? "Confirm PIN" : "New PIN") : "PIN";
   return (
     <div className="space-y-5">
-      {setup && (
-        <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 text-sm" data-testid="pin-setup" aria-live="polite">
-          <p className="font-medium">Welcome, {setup.name}</p>
-          <p className="text-muted-foreground">
-            {setup.confirm
-              ? "Type the same PIN again to confirm it."
-              : "This is your first sign-in: choose your own 4-digit PIN. Keep it to yourself."}
-          </p>
+      <ErrorBox error={error} />
+      {step === "pin" && setup && (
+        <div className="rounded-lg border bg-muted/50 px-3 py-2.5 text-sm" data-testid="pin-setup" aria-live="polite">
+          <p className="font-medium">{chosen ? "Confirm your PIN" : `Set your PIN, ${setup.name}`}</p>
+          <p className="text-muted-foreground">{chosen ? "Re-enter the 4-digit PIN." : "Choose a 4-digit PIN."}</p>
         </div>
       )}
-      <div className="grid grid-cols-2 gap-3">
-        <DigitBoxes
-          label="Staff ID"
-          value={staffId}
-          active={field === "id"}
-          onSelect={() => {
-            if (setup) return startAgain();
-            setField("id");
-            setStaffId("");
-            setPin("");
-          }}
-        />
-        <DigitBoxes
-          key={`${shake}:${pinLabel}`}
-          label={pinLabel}
-          value={pin}
-          secret
-          active={field === "pin"}
-          shake={shake > 0}
-          onSelect={() => staffId.length === 4 && setField("pin")}
-        />
-      </div>
 
-      <div className="grid grid-cols-3 gap-2" aria-label="Number pad">
-        {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
-          <PadKey key={d} onPress={() => press(d)} disabled={pending}>
-            {d}
-          </PadKey>
-        ))}
-        <div className="flex items-center justify-center">
-          {pending && <Loader2 className="size-6 animate-spin text-primary" aria-label="Signing in" />}
+      {step === "confirm" && who ? (
+        <div className="space-y-4" data-testid="staff-id-confirm" aria-live="polite">
+          <div className="flex items-center gap-3 rounded-lg border bg-card p-4">
+            <span className="grid size-11 shrink-0 place-items-center rounded-full bg-primary/10 text-lg font-semibold text-primary">
+              {who.name.charAt(0).toUpperCase()}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-lg font-semibold" data-testid="staff-id-name">
+                {who.name}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                Staff ID <span className="font-mono text-foreground">{staffId}</span>
+              </p>
+            </div>
+          </div>
+          <Button size="lg" className="h-12 w-full text-base" onClick={confirmed} data-testid="staff-id-yes" autoFocus>
+            Continue
+          </Button>
+          <Button size="lg" variant="ghost" className="h-11 w-full" onClick={startAgain} data-testid="staff-id-no">
+            <ArrowLeft /> Use a different Staff ID
+          </Button>
         </div>
-        <PadKey onPress={() => press("0")} disabled={pending}>
-          0
-        </PadKey>
-        <PadKey onPress={() => press("back")} disabled={pending} label="Delete">
-          <Delete className="size-6" />
-        </PadKey>
-      </div>
-      {setup ? (
-        <button
-          type="button"
-          onClick={startAgain}
-          className="mx-auto block text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-        >
-          Not you? Start again
-        </button>
       ) : (
-        <p className="text-center text-xs text-muted-foreground">
-          {field === "id"
-            ? "Enter your 4-digit Staff ID"
-            : "Enter your 4-digit PIN — you are signed in on the last digit. First sign-in? Type the PIN you want."}
-        </p>
+        <>
+          <div className="grid grid-cols-2 gap-3">
+            <DigitBoxes key={`id:${shake}`} label="Staff ID" value={staffId} active={field === "id"} shake={shake > 0 && step === "id"} onSelect={startAgain} />
+            <DigitBoxes
+              key={`${shake}:${pinLabel}`}
+              label={pinLabel}
+              value={pin}
+              secret
+              active={field === "pin"}
+              shake={shake > 0 && step === "pin"}
+              onSelect={() => {}}
+            />
+          </div>
+
+          <div className="grid grid-cols-3 gap-2" aria-label="Number pad">
+            {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
+              <PadKey key={d} onPress={() => press(d)} disabled={busy}>
+                {d}
+              </PadKey>
+            ))}
+            <div className="flex items-center justify-center">
+              {busy && <Loader2 className="size-6 animate-spin text-primary" aria-label={checking ? "Checking Staff ID" : "Signing in"} />}
+            </div>
+            <PadKey onPress={() => press("0")} disabled={busy}>
+              0
+            </PadKey>
+            <PadKey onPress={() => press("back")} disabled={busy} label="Delete">
+              <Delete className="size-6" />
+            </PadKey>
+          </div>
+          {step === "pin" && (
+            <button
+              type="button"
+              onClick={startAgain}
+              className="mx-auto flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+              data-testid="staff-start-again"
+            >
+              <ArrowLeft className="size-4" /> {who ? `Not ${who.name}?` : "Change Staff ID"}
+            </button>
+          )}
+        </>
       )}
     </div>
   );
@@ -230,8 +306,8 @@ function DigitBoxes({
       aria-label={`${label}: ${value.length} of 4 digits entered`}
       aria-current={active ? "true" : undefined}
       className={cn(
-        "rounded-xl border p-2.5 text-left transition-colors",
-        active ? "border-primary bg-primary/5 ring-2 ring-primary/30" : "bg-background/40",
+        "rounded-lg border bg-card p-2.5 text-left transition-colors",
+        active ? "border-primary ring-2 ring-primary/20" : "opacity-70",
         shake && "animate-[shake_0.35s_ease-in-out]",
       )}
     >
@@ -241,7 +317,7 @@ function DigitBoxes({
           <span
             key={i}
             className={cn(
-              "flex h-9 flex-1 items-center justify-center rounded-md border font-mono text-xl font-semibold",
+              "flex h-10 flex-1 items-center justify-center rounded-md border bg-background font-mono text-xl font-semibold",
               i === value.length && active ? "border-primary" : "border-border",
             )}
           >
@@ -283,7 +359,7 @@ function PadKey({
       }}
       disabled={disabled}
       aria-label={label ?? String(children)}
-      className="flex h-14 touch-manipulation items-center justify-center rounded-xl border bg-muted/40 text-2xl font-medium select-none transition-colors active:bg-primary/20 disabled:opacity-50"
+      className="flex h-14 touch-manipulation items-center justify-center rounded-lg border bg-card text-2xl font-medium shadow-xs select-none transition-colors hover:bg-muted active:bg-primary/15 disabled:opacity-50"
     >
       {children}
     </button>
@@ -295,7 +371,7 @@ function AdminLogin({ state, action, pending }: FormProps) {
   return (
     <form action={action} className="space-y-5" noValidate>
       <div className="space-y-2">
-        <Label htmlFor="username">Admin username</Label>
+        <Label htmlFor="username">Username</Label>
         <Input
           id="username"
           name="username"
@@ -305,7 +381,7 @@ function AdminLogin({ state, action, pending }: FormProps) {
           spellCheck={false}
           required
           defaultValue={state.username && !STAFF_ID.test(state.username) ? state.username : ""}
-          className="h-12 text-base"
+          className="h-11 text-base"
           aria-invalid={Boolean(state.error)}
           autoFocus
         />
@@ -320,7 +396,7 @@ function AdminLogin({ state, action, pending }: FormProps) {
             type={showPassword ? "text" : "password"}
             autoComplete="current-password"
             required
-            className="h-12 pr-12 text-base"
+            className="h-11 pr-12 text-base"
             aria-invalid={Boolean(state.error)}
           />
           <Button
@@ -337,7 +413,7 @@ function AdminLogin({ state, action, pending }: FormProps) {
         </div>
       </div>
 
-      <Button type="submit" className="h-12 w-full text-base" disabled={pending}>
+      <Button type="submit" className="h-11 w-full text-base" disabled={pending}>
         {pending ? <Loader2 className="animate-spin" /> : <LogIn />}
         {pending ? "Signing in…" : "Sign in"}
       </Button>

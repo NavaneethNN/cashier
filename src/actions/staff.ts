@@ -8,9 +8,12 @@ import { atomic, db, withTransaction } from "@/db";
 import { sessions, users } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { audit, auditStatement } from "@/lib/audit";
-import { assertAdmin, assertStaff } from "@/lib/auth/dal";
+import type { Role } from "@/db/schema";
+import { type AdminSession, assertAdmin, assertPinAccount } from "@/lib/auth/dal";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { revokeUserSessions } from "@/lib/auth/session";
+import { isStaffAccount } from "@/lib/data/staff-filter";
+import { canManageRole, ROLE_LABEL } from "@/lib/roles";
 import { staffIdClashes } from "@/lib/staff-ids";
 import {
   fieldErrorsOf,
@@ -27,7 +30,15 @@ function parse<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
   return result.data;
 }
 
-const roleName = (role: "TL" | "ASSOCIATE") => (role === "TL" ? "TL" : "Associate");
+type AccountRole = "TL" | "ASSOCIATE" | "DUTY_OFFICER";
+
+/** Accounts this session may manage: the admin manages everyone but itself; a duty officer only TLs and associates. */
+const manageable = (session: AdminSession) => (session.role === "ADMIN" ? ne(users.role, "ADMIN") : isStaffAccount());
+
+/** Refuses a change a duty officer may not make (to or of a duty officer). */
+function checkManage(session: AdminSession, ...roles: Role[]) {
+  if (roles.some((r) => !canManageRole(session.role, r))) throw new UserError("Only the admin can add or change duty officers.");
+}
 
 /* ---------------------------------------------------------------- */
 /* Admin: staff accounts                                             */
@@ -43,10 +54,10 @@ const addSchema = z.object({
     .max(MAX_ADD, `Add at most ${MAX_ADD} people at a time`),
 });
 
-export type AddedStaff = { fullName: string; username: string; role: "TL" | "ASSOCIATE" };
+export type AddedStaff = { fullName: string; username: string; role: AccountRole };
 
 /**
- * Adds TLs and associates, any number at once (all or none). Only their Staff IDs are
+ * Adds TLs, associates and (the admin only) duty officers, any number at once (all or none). Only their Staff IDs are
  * given out: no PIN is made; each person chooses their own the first time they sign in.
  * Field errors are keyed `people.<row>.<field>`.
  */
@@ -54,6 +65,7 @@ export async function addStaff(input: z.input<typeof addSchema>): Promise<Action
   return runAction(async () => {
     const session = await assertAdmin();
     const { people } = parse(addSchema, input);
+    checkManage(session, ...people.map((p) => p.role));
     const ids = people.map((p) => p.username);
     const taken = await db.select({ username: users.username }).from(users).where(inArray(users.username, ids));
     const clashes = staffIdClashes(ids, new Set(taken.map((t) => t.username)));
@@ -93,10 +105,14 @@ export async function updateStaff(input: z.input<typeof updateSchema>): Promise<
       .from(users)
       .where(and(eq(users.id, data.userId), ne(users.role, "ADMIN")));
     if (!current) throw new UserError("Staff member not found.");
+    checkManage(session, current.role, data.role);
     if (current.fullName === data.fullName && current.role === data.role) throw new UserError("Nothing changed.");
 
-    await db.update(users).set({ fullName: data.fullName, role: data.role }).where(eq(users.id, data.userId));
-    // The role is part of the signed session; sign them in again so TL access matches.
+    await db
+      .update(users)
+      .set({ fullName: data.fullName, role: data.role })
+      .where(and(eq(users.id, data.userId), manageable(session)));
+    // The role is part of the signed session; sign them in again so their access matches.
     if (current.role !== data.role) await revokeUserSessions(data.userId);
     await audit({
       userId: session.userId,
@@ -107,7 +123,7 @@ export async function updateStaff(input: z.input<typeof updateSchema>): Promise<
       newValue: { fullName: data.fullName, role: data.role },
     });
     refresh();
-    return { ok: true, message: `${data.fullName} saved (${roleName(data.role)}).` };
+    return { ok: true, message: `${data.fullName} saved (${ROLE_LABEL[data.role]}).` };
   });
 }
 
@@ -147,26 +163,27 @@ export async function resetStaffPin(input: z.input<typeof idSchema>): Promise<Ac
     const session = await assertAdmin();
     const { userId } = parse(idSchema, input);
     const [account] = await db
-      .select({ fullName: users.fullName })
+      .select({ fullName: users.fullName, role: users.role })
       .from(users)
       .where(and(eq(users.id, userId), ne(users.role, "ADMIN")));
     if (!account) throw new UserError("Staff member not found.");
-    await clearPins(session.userId, and(eq(users.id, userId), ne(users.role, "ADMIN")));
+    checkManage(session, account.role);
+    await clearPins(session.userId, and(eq(users.id, userId), manageable(session)));
     refresh();
-    return { ok: true, message: `${account.fullName}'s PIN is reset. They choose a new one at their next sign-in.` };
+    return { ok: true, message: `${account.fullName}'s PIN reset` };
   });
 }
 
-/** Resets every staff member's PIN (all TLs and associates who have one). */
+/** Resets every staff member's PIN (all TLs and associates who have one; duty officers keep theirs). */
 export async function resetAllStaffPins(): Promise<ActionResult> {
   return runAction(async () => {
     const session = await assertAdmin();
-    const reset = await clearPins(session.userId, and(ne(users.role, "ADMIN"), isNotNull(users.passwordHash)));
+    const reset = await clearPins(session.userId, and(isStaffAccount(), isNotNull(users.passwordHash)));
     refresh();
     if (reset.length === 0) return { ok: true, message: "Nobody had a PIN to reset." };
     return {
       ok: true,
-      message: `${reset.length} PIN${reset.length === 1 ? "" : "s"} reset. Everyone chooses a new PIN at their next sign-in.`,
+      message: `${reset.length} PIN${reset.length === 1 ? "" : "s"} reset`,
     };
   });
 }
@@ -177,10 +194,16 @@ export async function setStaffActive(input: z.input<typeof activeSchema>): Promi
   return runAction(async () => {
     const session = await assertAdmin();
     const data = parse(activeSchema, input);
+    const [current] = await db
+      .select({ role: users.role })
+      .from(users)
+      .where(and(eq(users.id, data.userId), ne(users.role, "ADMIN")));
+    if (!current) throw new UserError("Staff member not found.");
+    checkManage(session, current.role);
     const [account] = await db
       .update(users)
       .set({ isActive: data.isActive })
-      .where(and(eq(users.id, data.userId), ne(users.role, "ADMIN")))
+      .where(and(eq(users.id, data.userId), manageable(session)))
       .returning({ username: users.username, fullName: users.fullName });
     if (!account) throw new UserError("Staff member not found.");
     if (!data.isActive) await revokeUserSessions(data.userId);
@@ -205,10 +228,10 @@ const ownPinSchema = z
   .object({ current: z.string().regex(/^\d{4}$/, "Enter your current 4-digit PIN"), pin: pinSchema })
   .refine((v) => v.current !== v.pin, { path: ["pin"], message: "Choose a different PIN" });
 
-/** A TL or associate changes their PIN; their other devices are signed out. */
+/** A TL, associate or duty officer changes their PIN; their other devices are signed out. */
 export async function changeOwnPin(input: z.input<typeof ownPinSchema>): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertStaff();
+    const session = await assertPinAccount();
     const data = parse(ownPinSchema, input);
     const [me] = await db.select({ hash: users.passwordHash }).from(users).where(eq(users.id, session.userId));
     if (!(await verifyPassword(data.current, me?.hash))) {

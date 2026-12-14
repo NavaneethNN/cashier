@@ -23,14 +23,19 @@ import { getRoster } from "@/lib/data/allocation";
 import { CASH_LOCK_APPROVAL_KEY, getCashDay, getCashLockApproval } from "@/lib/data/cash";
 import { getMyShift } from "@/lib/data/shifts";
 import { addDays, formatDate, formatTime, getBusinessDate, isIsoDate } from "@/lib/dates";
-import { formatClock, formatDuration, WEEK_OFF } from "@/lib/shifts";
+import { canGiveChange } from "@/lib/change-cash";
+import { getChangeReceivers } from "@/lib/data/change-cash";
+import { formatClock, formatDuration, type Shift, WEEK_OFF } from "@/lib/shifts";
 import { uuidSchema } from "@/lib/validation";
+import { isStaffRole } from "@/lib/roles";
 
 const text = z.string().max(400);
 const declarationSchema = z.object({
   notes: z.record(z.string().max(8), text),
   coins: text,
   card: text,
+  change: text.optional(),
+  changeTo: z.string().max(40).optional(),
 });
 const versionSchema = z.number().int().positive();
 
@@ -76,6 +81,7 @@ async function lockDeclaration(tx: Tx, declarationId: string) {
       status: cashDeclarations.status,
       cash: cashDeclarations.cashTotalPaise,
       card: cashDeclarations.cardTotalPaise,
+      change: cashDeclarations.changeOutPaise,
       version: cashDeclarations.version,
     })
     .from(cashDeclarations)
@@ -105,6 +111,21 @@ async function lockRequest(tx: Tx, requestId: string) {
 
 const STALE = "This person's cash record changed since you opened the page. It has been refreshed: check the figures and try again.";
 
+/**
+ * The evening person chosen for change cash: the giver's shift must hand change
+ * over (Morning / Mid) and the receiver must be on an Evening shift that day
+ * (test mode: anyone). Errors point at the form's change fields.
+ */
+async function changeReceiver(giverId: string, businessDate: string, worksAs: Shift | null, changeTo: string | undefined) {
+  if (!(await isTestMode()) && !canGiveChange(worksAs))
+    throw new UserError("Only Morning and Mid shift staff hand over change cash. Leave Change cash empty.", { change: "Not for your shift" });
+  if (!changeTo) throw new UserError("Choose who you are giving the change cash to.", { changeTo: "Choose a person" });
+  const receiver = (await getChangeReceivers(giverId, businessDate)).find((r) => r.id === changeTo);
+  if (!receiver)
+    throw new UserError("That person is not on an Evening shift today. Choose someone from the list.", { changeTo: "Choose again" });
+  return receiver;
+}
+
 /* ------------------------------------------------------------------ */
 /* Staff                                                               */
 /* ------------------------------------------------------------------ */
@@ -116,9 +137,10 @@ const STALE = "This person's cash record changed since you opened the page. It h
  */
 export async function submitCash(input: { businessDate: string; figures: unknown }): Promise<ActionResult> {
   return runAction(async () => {
-    const { cashDeclarations, cashDeclarationDenominations } = await dataTables();
+    const { cashDeclarations, cashDeclarationDenominations, cashHandovers } = await dataTables();
     const session = await assertStaff();
     const f = figuresFrom(input?.figures);
+    const changeTo = f.change > 0 ? parsed(declarationSchema, input?.figures).changeTo : undefined;
     const day = await getCashDay(session.userId);
     if (input?.businessDate !== day.businessDate)
       throw new UserError("The business date has changed since this page was opened. Please reload the page.");
@@ -129,7 +151,9 @@ export async function submitCash(input: { businessDate: string; figures: unknown
       throw new UserError(`Cash declaration opens when your ${shift} shift starts, at ${formatClock(day.shift!.startMinute)}.`);
     if (day.state === "CLOSED")
       throw new UserError(`Cash declaration for your ${shift} shift closed at ${formatTime(day.closesAt)}. Ask the admin to reopen it.`);
+    const receiver = f.change > 0 ? await changeReceiver(session.userId, input.businessDate, day.shift?.worksAs ?? null, changeTo) : null;
     const id = randomUUID();
+    const audits = await auditTable();
     await atomic([
       db.insert(cashDeclarations).values({
         id,
@@ -137,18 +161,48 @@ export async function submitCash(input: { businessDate: string; figures: unknown
         businessDate: input.businessDate,
         cashTotalPaise: f.cash,
         cardTotalPaise: f.card,
+        changeOutPaise: f.change,
       }),
       db.insert(cashDeclarationDenominations).values(lineRows(id, f.counts)),
-      auditInto(await auditTable(), {
+      auditInto(audits, {
         userId: session.userId,
         action: "CASH_SUBMITTED",
         entityType: "cash_declaration",
         entityId: id,
-        newValue: { staff: session.fullName, businessDate: input.businessDate, ...figuresJson(f.counts, f.card), cash: f.cash },
+        newValue: {
+          staff: session.fullName,
+          businessDate: input.businessDate,
+          ...figuresJson(f.counts, f.card),
+          cash: f.cash,
+          ...(receiver ? { change: f.change, changeTo: receiver.fullName } : {}),
+        },
       }),
+      ...(receiver
+        ? [
+            db.insert(cashHandovers).values({
+              declarationId: id,
+              businessDate: input.businessDate,
+              fromUserId: session.userId,
+              toUserId: receiver.id,
+              amountPaise: f.change,
+            }),
+            auditInto(audits, {
+              userId: session.userId,
+              action: "CHANGE_CASH_SENT",
+              entityType: "cash_declaration",
+              entityId: id,
+              newValue: { staff: session.fullName, to: receiver.fullName, businessDate: input.businessDate, amount: f.change },
+            }),
+          ]
+        : []),
     ]);
     refresh();
-    return { ok: true, message: `Submitted: cash ${formatRupees(f.cash)}, card ${formatRupees(f.card)}.` };
+    return {
+      ok: true,
+      message: receiver
+        ? `Submitted: cash ${formatRupees(f.cash)} (incl. ${formatRupees(f.change)} change cash for ${receiver.fullName}), card ${formatRupees(f.card)}. ${receiver.fullName} has been asked to accept the change cash.`
+        : `Submitted: cash ${formatRupees(f.cash)}, card ${formatRupees(f.card)}.`,
+    };
   });
 }
 
@@ -167,7 +221,7 @@ export async function approveCashEdit(input: { requestId: string }): Promise<Act
       const after = (req.changes as { after?: { counts?: Record<string, number>; card?: number } } | null)?.after;
       const counts = fullCounts(Object.entries(after?.counts ?? {}).map(([k, v]) => ({ denomination: Number(k), count: Number(v) })));
       const card = Number(after?.card ?? NaN);
-      if (cashTotal(counts) !== req.cashPaise || card !== req.cardPaise) throw new Error("cash request snapshot mismatch");
+      if (cashTotal(counts) + d.change !== req.cashPaise || card !== req.cardPaise) throw new Error("cash request snapshot mismatch");
       const before = await linesOf(tx, d.id);
       const now = new Date();
       await tx.delete(cashDeclarationDenominations).where(eq(cashDeclarationDenominations.declarationId, d.id));
@@ -298,7 +352,7 @@ export async function saveVistaFigures(input: unknown): Promise<ActionResult<{ c
     const weekOff = !(await isTestMode()) && (await getRoster(v.businessDate))[v.userId] === WEEK_OFF;
     const saved = await withTransaction(async (tx) => {
       const [person] = await tx.select({ role: users.role, fullName: users.fullName }).from(users).where(eq(users.id, v.userId));
-      if (!person || person.role === "ADMIN") throw new UserError("Unknown staff member.");
+      if (!person || !isStaffRole(person.role)) throw new UserError("Unknown staff member.");
       const [d] = await tx
         .select({ id: cashDeclarations.id, status: cashDeclarations.status })
         .from(cashDeclarations)
@@ -310,7 +364,7 @@ export async function saveVistaFigures(input: unknown): Promise<ActionResult<{ c
         throw new UserError(
           d.status === "LOCKED"
             ? "This record is locked; its Vista figures can no longer change."
-            : "A request is waiting for this person. Cancel it first to change the Vista figures.",
+            : "A request is pending for this person. Cancel it first.",
         );
       const r = await lockRecon(tx, v.userId, v.businessDate);
       const old = { cash: r?.expectedCashPaise ?? null, card: r?.expectedCardPaise ?? null };
@@ -359,10 +413,12 @@ export async function requestCashEdit(input: unknown): Promise<ActionResult> {
     const { cashDeclarations, cashRequests } = await dataTables();
     const session = await assertAdmin();
     const v = parsed(editSchema, input);
-    const f = figuresFrom(v.figures);
+    const typed = figuresFrom(v.figures);
     await withTransaction(async (tx) => {
       const d = await lockDeclaration(tx, v.declarationId);
       if (d.version !== v.version) throw new UserError(STALE);
+      // The admin corrects notes, coins and card; the change cash handed over stays as it is.
+      const f = { counts: typed.counts, card: typed.card, cash: cashTotal(typed.counts) + d.change };
       if (d.status !== "SUBMITTED") throw new UserError("A request is already waiting for this person, or the record is locked.");
       const r = await lockRecon(tx, d.userId, d.businessDate);
       if (r?.expectedCashPaise == null || r.expectedCardPaise == null)
@@ -548,7 +604,7 @@ export async function requestCashLock(input: unknown): Promise<ActionResult> {
     refresh();
     return {
       ok: true,
-      message: v.approval ? `Lock request sent to ${name}. It locks when they press OK.` : `${name ?? "This person"}'s cash is locked. They have been told.`,
+      message: v.approval ? `Lock request sent to ${name}` : `${name ?? "Cash"} locked`,
     };
   });
 }
@@ -599,8 +655,8 @@ export async function setCashLockApproval(input: { enabled: boolean }): Promise<
     return {
       ok: true,
       message: enabled
-        ? "Staff OK is on: Lock sends the final figures to the staff member, and it locks when they press OK."
-        : "Staff OK is off: Lock locks straight away and the staff member is told. Corrections still need their approval.",
+        ? "Staff confirmation before locking: on"
+        : "Staff confirmation before locking: off",
     };
   });
 }
@@ -673,7 +729,7 @@ export async function reopenCash(input: unknown): Promise<ActionResult> {
         .where(and(eq(cashDeclarations.userId, v.userId), eq(cashDeclarations.businessDate, v.businessDate))),
       getMyShift(v.userId, v.businessDate),
     ]);
-    if (!person || person.role === "ADMIN") throw new UserError("Unknown staff member.");
+    if (!person || !isStaffRole(person.role)) throw new UserError("Unknown staff member.");
     if (declared) throw new UserError(`${person.fullName} has already declared for this day.`);
     if (entry === WEEK_OFF) throw new UserError(`${person.fullName} is on week off that day. Change the roster first.`);
     const until = new Date(Date.now() + v.minutes * 60_000);

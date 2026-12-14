@@ -82,7 +82,7 @@ async function Receipts({
           <p className="mt-3 text-sm text-muted-foreground" data-testid="receipts-last">
             {last
               ? `Last saved by ${last.by} · ${formatTime(last.at)}`
-              : "Nothing entered yet. Leave a product blank if there is none."}
+              : "Nothing entered"}
           </p>
         </section>
 

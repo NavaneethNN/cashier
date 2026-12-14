@@ -114,10 +114,7 @@ export function EntryEditor({ entry }: { entry: EntryView }) {
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-muted-foreground">
-        Sale / reduction = opening + adjustment − closing (shown only when the optional opening was counted). Adjustments are admin-authorised changes such as stock received
-        during the day (+) or wastage (−).
-      </p>
+      <p className="text-xs text-muted-foreground">Sale = opening + adjustment − closing</p>
     </div>
   );
 }
@@ -195,11 +192,6 @@ function Editor({ entry, onDone }: { entry: EntryView; onDone: () => void }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-lg font-semibold">Correct stock count</h2>
-          <p className="text-sm text-muted-foreground">
-            {completing
-              ? "Fix opening values, record adjustments, or enter closing quantities to complete this count. Products the section does not have can be left blank."
-              : "Fix any value or name. Every change is recorded in the audit log with your reason."}
-          </p>
         </div>
         <Button variant="ghost" size="lg" onClick={onDone} disabled={action.pending}>
           <X /> Cancel
@@ -209,10 +201,10 @@ function Editor({ entry, onDone }: { entry: EntryView; onDone: () => void }) {
       {errors.form && <p className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{errors.form}</p>}
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Opening counted by" error={errors.openingStaffName} hint="Leave the openings and this name empty if the opening was not counted">
+        <Field label="Opening counted by" error={errors.openingStaffName} hint="Optional">
           <Input value={openingStaffName} onChange={(e) => setOpeningName(e.target.value)} maxLength={STAFF_NAME_MAX} className="h-10" />
         </Field>
-        <Field label="Closing counted by" error={errors.closingStaffName} hint={completing ? "Required when completing the count" : undefined}>
+        <Field label="Closing counted by" error={errors.closingStaffName} hint={completing ? "Required" : undefined}>
           <Input value={closingStaffName} onChange={(e) => setClosingName(e.target.value)} maxLength={STAFF_NAME_MAX} className="h-10" />
         </Field>
       </div>
@@ -276,7 +268,7 @@ function Editor({ entry, onDone }: { entry: EntryView; onDone: () => void }) {
         open={confirming}
         onOpenChange={setConfirming}
         title="Save this correction?"
-        description="The previous values and your reason will be kept in the audit log."
+        description="Recorded in the audit log with your reason."
         confirmLabel="Save correction"
         pending={action.pending}
         onConfirm={save}

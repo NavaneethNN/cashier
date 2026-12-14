@@ -83,13 +83,7 @@ function CatalogTableInner({ products, sections, units, restore, query, setQuery
   return (
     <div className="rounded-2xl border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b p-3 sm:p-4">
-        <div>
-          <h2 className="font-semibold">All products</h2>
-          <p className="text-xs text-muted-foreground">
-            Tick the sections that count each product. Staff of a section see only its ticked products. Deactivating hides a
-            product everywhere; history is kept.
-          </p>
-        </div>
+        <h2 className="font-semibold">All products</h2>
         <div className="relative w-full sm:w-64">
           <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" className="h-9 pl-8" aria-label="Search products" />
@@ -206,8 +200,8 @@ function CatalogTableInner({ products, sections, units, restore, query, setQuery
         title={toggling?.isActive ? "Deactivate product?" : "Activate product?"}
         description={
           toggling?.isActive
-            ? `“${toggling?.productName}” will be hidden from all section counts from the next opening. Past records are kept.`
-            : `“${toggling?.productName}” will appear again in the sections it is ticked for.`
+            ? `“${toggling?.productName}” is removed from all section counts. History is kept.`
+            : `“${toggling?.productName}” returns to its sections.`
         }
         confirmLabel={toggling?.isActive ? "Deactivate" : "Activate"}
         destructive={toggling?.isActive}

@@ -496,11 +496,11 @@ function Editor({
           <Lock className="mt-0.5 size-4 shrink-0" />
           <span>
             {rowScope === "NONE"
-              ? "You have no shift on this day, so you cannot fill the show slots. The admin sets shifts on the Daily Roster."
+              ? "No shift assigned for this day."
               : rowScope === "MORNING"
-                ? "You are on the Morning shift: you fill the slots up to the Special Show – Interval."
-                : "You are on the Evening shift: you fill the slots from the Special Show – Finishing."}{" "}
-            Locked slots are filled by {OTHER_FILLERS[rowScope]}.
+                ? "Morning shift: slots up to Special Show – Interval."
+                : "Evening shift: slots from Special Show – Finishing."}{" "}
+            Other slots: {OTHER_FILLERS[rowScope]}.
           </span>
         </p>
       )}
@@ -511,7 +511,7 @@ function Editor({
         <div className="sticky top-16 z-20 flex items-center gap-2 rounded-xl border border-primary/50 bg-primary/15 px-3 py-2 text-sm backdrop-blur">
           <MousePointerClick className="size-4 shrink-0 text-primary" />
           <span className="min-w-0 flex-1">
-            Tap places to add or remove <b>{people.get(selected)?.fullName}</b>.
+            Placing <b>{people.get(selected)?.fullName}</b>
           </span>
           <Button size="sm" onClick={() => setSelected(null)}>
             Done
@@ -594,7 +594,7 @@ function Editor({
           setAutoOpen(false);
           setSelected(null);
           if (conflicts) toast.warning(`Allocated. ${conflicts} rule conflict${conflicts === 1 ? "" : "s"} could not be avoided — see the rule check.`);
-          else toast.success("Allocated by the duty rules. Drag names to adjust.");
+          else toast.success("Allocated");
         }}
       />
 
@@ -758,11 +758,8 @@ function Pool({
           Not placed · {free}
         </button>
       </div>
-      <p className="mt-2 hidden text-xs text-muted-foreground lg:block">
-        Drag a name onto a place, or tap a name and then tap places. Drag a placed name back here to remove it.
-      </p>
       {staff.length === 0 ? (
-        <p className="mt-3 text-sm text-muted-foreground">No one is in the {teamName} team on this day yet. The admin sets teams on the daily roster.</p>
+        <p className="mt-3 text-sm text-muted-foreground">No one in the {teamName} team on this day.</p>
       ) : (
         <ul className="mt-2 flex max-h-32 flex-wrap gap-1.5 overflow-y-auto lg:max-h-[calc(100dvh-14rem)]">
           {shown.map((s) => {
@@ -1503,10 +1500,7 @@ function AutoForm({ date, data, previous, history, other, members, shared, shift
         <DialogTitle>
           {sheet.name} areas · {formatDateLong(date)}
         </DialogTitle>
-        <DialogDescription>
-          Choose where each available member works. The {sheet.name} slots{sheet.kind === "lobby" ? " and counters" : ""} are then filled by the duty rules,
-          by each person&apos;s shift{previous ? `, rotating from ${formatDate(previous.businessDate)}` : ""}.
-        </DialogDescription>
+        <DialogDescription>{previous ? `Rotation from ${formatDate(previous.businessDate)}` : "Assign each member to an area"}</DialogDescription>
       </DialogHeader>
       <div className="-mx-1 min-h-0 overflow-y-auto px-1">
         <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">

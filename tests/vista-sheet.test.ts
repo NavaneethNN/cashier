@@ -195,9 +195,9 @@ test("stock sheet: Lobby's counts land in Physical Closing (K) while Lounge is c
   const r = (name: string) => FIRST_ROW + VISTA_PRODUCTS.indexOf(name);
   assert.equal(v(`J${r("BROWINE")}`), "31", "Vista Closing");
   assert.equal(v(`K${r("BROWINE")}`), "42", "Physical Closing");
-  assert.equal(v(`L${r("BROWINE")}`), "11", "Variance");
+  assert.equal(v(`M${r("BROWINE")}`), "11", "Variance");
   assert.equal(v(`K${r("ICE CUP")}`), "34");
-  for (const col of ["D", "E", "F", "G", "I", "J", "M"]) assert.equal(v(`${col}${r("ICE CUP")}`), undefined, `${col} stays blank`);
+  for (const col of ["D", "E", "F", "G", "I", "J", "L", "N"]) assert.equal(v(`${col}${r("ICE CUP")}`), undefined, `${col} stays blank`);
   assert.match(map.get("K1")!, /s-lobby-staff/);
   assert.match(map.get("A2")!, /Stock Closing Sheet - LOBBY \(Lounge not counted yet\)/);
 });
@@ -318,8 +318,23 @@ test("stock sheet: expected format, values, formulas and their results", async (
   assert.equal(ws.getCell("K1").value, "s-lobby-staff, s-lounge-staff");
   assert.equal(ws.getCell("A2").value, "Stock Closing Sheet - LOBBY");
   assert.deepEqual(
-    ["A3", "C3", "D3", "E3", "F3", "G3", "H3", "I3", "J3", "K3", "L3", "M3", "N3"].map((r) => ws.getCell(r).value),
-    ["Sl. No", "Item Description", "Opening Stock", "Received", "Complimentary", "Wastage", "Total", "Sales", "Vista Closing", "Physical Closing", "Variance", "Return to Store", "Remarks"],
+    ["A3", "C3", "D3", "E3", "F3", "G3", "H3", "I3", "J3", "K3", "L3", "M3", "N3", "O3"].map((r) => ws.getCell(r).value),
+    [
+      "Sl. No",
+      "Item Description",
+      "Opening Stock",
+      "Received",
+      "Complimentary",
+      "Wastage",
+      "Total",
+      "Sales",
+      "Vista Closing",
+      "Physical Closing",
+      "Prev. Shift Shortage",
+      "Variance",
+      "Return to Store",
+      "Remarks",
+    ],
   );
   LOBBY.forEach((name, i) => {
     assert.equal(ws.getCell(`B${FIRST_ROW + i}`).value, i + 1);
@@ -339,19 +354,19 @@ test("stock sheet: expected format, values, formulas and their results", async (
   assert.equal(v(`K${coffee}`), "90.3");
   assert.match(map.get(`H${coffee}`)!, /<f>IF\(COUNTA\(D\d+:G\d+,I\d+\)=0/);
   assert.equal(v(`H${coffee}`), "117");
-  assert.match(map.get(`L${coffee}`)!, /<f>IF\(K\d+="",""/);
-  assert.equal(v(`L${coffee}`), "-2.7");
+  assert.match(map.get(`M${coffee}`)!, /<f>IF\(K\d+="",""/);
+  assert.equal(v(`M${coffee}`), "-2.7");
 
   const browine = r("BROWINE");
   assert.equal(v(`E${browine}`), "-10", "transfers out are negative");
   assert.equal(v(`H${browine}`), "46");
-  assert.equal(v(`L${browine}`), "0");
+  assert.equal(v(`M${browine}`), "0");
 
   const milk = r("SARAKKU MIX");
   assert.equal(v(`H${milk}`), "37.84");
   assert.equal(v(`J${milk}`), "33.38");
   assert.equal(v(`K${milk}`), undefined, "not counted: blank");
-  assert.match(map.get(`L${milk}`)!, /t="str"><f>[^<]+<\/f><v><\/v>/, "variance blank");
+  assert.match(map.get(`M${milk}`)!, /t="str"><f>[^<]+<\/f><v><\/v>/, "variance blank");
 
   const ice = r("ICE CUP");
   assert.equal(v(`G${ice}`), "1", "wastage");
@@ -363,14 +378,14 @@ test("stock sheet: expected format, values, formulas and their results", async (
   assert.equal(v(`G${samosa}`), undefined);
   assert.equal(v(`J${samosa}`), undefined);
   assert.equal(v(`K${samosa}`), "3");
-  assert.equal(v(`L${samosa}`), "3", "the sheet's formula: K − blank J");
-  assert.match(map.get(`N${samosa}`)!, /Not in Vista report/);
+  assert.equal(v(`M${samosa}`), "3", "the sheet's formula: K − blank J");
+  assert.match(map.get(`O${samosa}`)!, /Not in Vista report/);
   assert.match(map.get(`H${samosa}`)!, /t="str"/, "Total blank without figures");
 
   // Every product row keeps both formulas.
   for (let i = 0; i < LOBBY.length; i++) {
     assert.match(map.get(`H${FIRST_ROW + i}`)!, /<f>/);
-    assert.match(map.get(`L${FIRST_ROW + i}`)!, /<f>/);
+    assert.match(map.get(`M${FIRST_ROW + i}`)!, /<f>/);
   }
   assert.equal(map.get(`C${FIRST_ROW + LOBBY.length}`), undefined, "no row after the last product");
   assert.match(workbook, /fullCalcOnLoad="1"/);
@@ -407,14 +422,14 @@ test("stock sheet: the Kitchen download follows the Kitchen paper sheet, with it
     assert.match(map.get(`C${FIRST_ROW + i}`)!, new RegExp(name.replace(/[&]/g, "&amp;").replace(/[/]/g, "\\/")));
     assert.equal(v(`B${FIRST_ROW + i}`), String(i + 1));
     assert.match(map.get(`H${FIRST_ROW + i}`)!, new RegExp(`<f>IF\\(COUNTA\\(D${FIRST_ROW + i}:G${FIRST_ROW + i},I${FIRST_ROW + i}\\)=0`));
-    assert.match(map.get(`L${FIRST_ROW + i}`)!, new RegExp(`<f>IF\\(K${FIRST_ROW + i}="",""`));
+    assert.match(map.get(`M${FIRST_ROW + i}`)!, new RegExp(`<f>IF\\(K${FIRST_ROW + i}="",""`));
   });
   assert.equal(map.get(`C${FIRST_ROW + 17}`), undefined, "nothing after the 17 Kitchen rows");
   assert.match(map.get("A4")!, /Packing Items/);
   assert.match(map.get("A16")!, /HD/);
   assert.match(xml, /<mergeCell ref="A4:A15"\/>/);
   assert.match(xml, /<mergeCell ref="A16:A20"\/>/);
-  assert.match(xml, /<dimension ref="A1:N20"\/>/);
+  assert.match(xml, /<dimension ref="A1:O20"\/>/);
   assert.doesNotMatch(xml, /<rowBreaks/);
 
   const paratha = FIRST_ROW + kitchen.indexOf("PARATHA");
@@ -424,9 +439,9 @@ test("stock sheet: the Kitchen download follows the Kitchen paper sheet, with it
   assert.equal(v(`I${paratha}`), "7");
   assert.equal(v(`J${paratha}`), "137");
   assert.equal(v(`K${paratha}`), "137");
-  assert.equal(v(`L${paratha}`), "0");
+  assert.equal(v(`M${paratha}`), "0");
   const milkshake = FIRST_ROW + kitchen.indexOf("MILKSHAKE CUP");
-  assert.equal(v(`L${milkshake}`), "-1");
+  assert.equal(v(`M${milkshake}`), "-1");
 });
 
 test("file name", () => {

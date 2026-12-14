@@ -126,10 +126,7 @@ function OrderEditor({
     <>
       <DialogHeader>
         <DialogTitle>Counting order</DialogTitle>
-        <DialogDescription>
-          Arrange products in the order you walk past them. Drag the handle, or
-          use the arrows. Saved for every device in this section.
-        </DialogDescription>
+        <DialogDescription>Applies to every device in this section.</DialogDescription>
       </DialogHeader>
 
       <DndContext

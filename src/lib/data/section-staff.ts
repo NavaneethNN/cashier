@@ -1,8 +1,9 @@
 import "server-only";
-import { and, asc, eq, ne } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { sectionStaff, users } from "@/db/schema";
 import { fixedSections, type SectionRef, type StaffMember } from "@/lib/allocation";
+import { isStaffAccount } from "@/lib/data/staff-filter";
 
 /** A section the admin staffs for every day (the Kitchen) and its people (active staff only). */
 export type FixedTeam = { section: SectionRef; members: StaffMember[] };
@@ -18,7 +19,7 @@ export async function getFixedTeams(sections: SectionRef[]): Promise<FixedTeam[]
     .select({ sectionId: sectionStaff.sectionId, id: users.id, code: users.username, fullName: users.fullName, role: users.role })
     .from(sectionStaff)
     .innerJoin(users, eq(users.id, sectionStaff.userId))
-    .where(and(eq(users.isActive, true), ne(users.role, "ADMIN")))
+    .where(and(eq(users.isActive, true), isStaffAccount()))
     .orderBy(asc(users.fullName));
   return fixed.map((section) => ({
     section,

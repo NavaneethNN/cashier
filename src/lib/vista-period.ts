@@ -38,6 +38,17 @@ export const isVistaPeriod = (v: unknown): v is VistaPeriod =>
 
 export const periodInfo = (p: VistaPeriod) => VISTA_PERIODS.find((x) => x.key === p)!;
 
+/**
+ * The shift whose Vista closing is this period's Vista opening: yesterday's evening for
+ * a morning (and for a full day), this morning for an evening.
+ */
+export function previousShift(date: string, period: VistaPeriod): { date: string; period: VistaPeriod } {
+  if (period === "evening") return { date, period: "morning" };
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return { date: d.toISOString().slice(0, 10), period: "evening" };
+}
+
 const toMilli = (q: number) => Math.round(q * MILLI);
 
 const inReportOf = (f: StoredFigures) => f.inReport ?? f.vistaClosing !== null;

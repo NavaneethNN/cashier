@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
@@ -8,7 +8,7 @@ import { users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { getSession } from "@/lib/auth/dal";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
-import { clearFailures, loginBuckets, pinSetupBuckets, recordFailure, retryAfterSeconds } from "@/lib/auth/rate-limit";
+import { clearFailures, loginBuckets, pinSetupBuckets, recordFailure, retryAfterSeconds, staffLookupBuckets } from "@/lib/auth/rate-limit";
 import { endSession, startSession } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/token";
 import { pinSchema } from "@/lib/validation";
@@ -89,6 +89,32 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
   ]);
 
   redirect(homePath(payload));
+}
+
+export type StaffIdCheck = { ok: true; name: string; hasPin: boolean } | { ok: false; error: string };
+
+/**
+ * Step one of staff sign-in: is this Staff ID right? Shows only the first name
+ * (and whether a PIN must be chosen), so the person can confirm it is them
+ * before typing their PIN. Every lookup is throttled per IP.
+ */
+export async function checkStaffId(rawId: unknown): Promise<StaffIdCheck> {
+  const id = typeof rawId === "string" ? rawId.trim() : "";
+  if (!STAFF_ID.test(id)) return { ok: false, error: "A Staff ID has 4 digits." };
+  const buckets = staffLookupBuckets(await clientIp());
+  const wait = await retryAfterSeconds(buckets);
+  if (wait > 0) return { ok: false, error: tooMany(wait, id).error! };
+  const [[account]] = await Promise.all([
+    db
+      .select({ role: users.role, isActive: users.isActive, fullName: users.fullName, hasPin: sql<boolean>`${users.passwordHash} IS NOT NULL` })
+      .from(users)
+      .where(eq(users.username, id))
+      .limit(1),
+    recordFailure(buckets),
+  ]);
+  if (!account || account.role === "ADMIN") return { ok: false, error: `No staff member has Staff ID ${id}. Check the number and try again.` };
+  if (!account.isActive) return { ok: false, error: "This account is disabled. Please contact the administrator." };
+  return { ok: true, name: firstName(account.fullName), hasPin: account.hasPin };
 }
 
 function tooMany(waitSeconds: number, username: string): LoginState {

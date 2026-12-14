@@ -1,10 +1,11 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, lt, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt } from "drizzle-orm";
 import { db } from "@/db";
 import { dutyAllocations, staffDayTeams, staffShifts, users } from "@/db/schema";
 import type { AllocationData, StaffMember } from "@/lib/allocation";
 import { type RosterEntry, type Shift } from "@/lib/shifts";
 import { getShiftMap } from "./shifts";
+import { isStaffAccount } from "@/lib/data/staff-filter";
 
 export type StoredAllocation = {
   businessDate: string;
@@ -72,7 +73,7 @@ export async function getActiveStaff(): Promise<StaffMember[]> {
   const rows = await db
     .select({ id: users.id, code: users.username, fullName: users.fullName, role: users.role })
     .from(users)
-    .where(and(eq(users.isActive, true), ne(users.role, "ADMIN")))
+    .where(and(eq(users.isActive, true), isStaffAccount()))
     .orderBy(asc(users.fullName));
   return rows as StaffMember[];
 }

@@ -12,6 +12,7 @@ import {
 import { isVistaPeriod, periodInfo } from "@/lib/vista-period";
 import { isUploadSheet, sheetTitle, wrongLocation } from "@/lib/vista-sheet";
 import { readSpreadsheet, SpreadsheetError } from "@/lib/xlsx-read";
+import { isAdminRole } from "@/lib/roles";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 
@@ -32,7 +33,7 @@ const error = (message: string, status: number) =>
 export async function POST(request: NextRequest) {
   const session = await getSession();
   if (!session) return error("Not signed in", 401);
-  if (session.role !== "ADMIN") return error("Forbidden", 403);
+  if (!isAdminRole(session.role)) return error("Forbidden", 403);
 
   let form: FormData;
   try {

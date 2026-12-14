@@ -9,10 +9,14 @@ import { LogoutButton } from "@/components/logout-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireStaff } from "@/lib/auth/dal";
 import { formatRupees } from "@/lib/cash";
+import { canGiveChange, HANDOVER_LABEL } from "@/lib/change-cash";
 import { getCashDay, getMyCash, type StaffCashDay } from "@/lib/data/cash";
+import { getChangeReceivers, getMyHandovers, type HandoverView } from "@/lib/data/change-cash";
+import { isTestMode } from "@/lib/data/mode";
 import { formatDate, formatDateLong, formatDateTime, formatTime, getBusinessDate } from "@/lib/dates";
-import { closeRule, formatClock, shiftHours } from "@/lib/shifts";
+import { formatClock, shiftHours } from "@/lib/shifts";
 import { CashForm } from "./cash-form";
+import { type ChangeCashItem, ChangeCashInbox } from "./change-cash";
 import { EditRequest, LockedNotice, LockRequest } from "./requests";
 
 export const metadata: Metadata = { title: "Cash & card" };
@@ -47,16 +51,29 @@ export default function StaffCashPage() {
 async function StaffCash() {
   const session = await requireStaff();
   const today = getBusinessDate();
-  const [days, window] = await Promise.all([getMyCash(session.userId), getCashDay(session.userId)]);
+  const [days, window, handovers, test] = await Promise.all([
+    getMyCash(session.userId),
+    getCashDay(session.userId),
+    getMyHandovers(session.userId),
+    isTestMode(),
+  ]);
   const date = window.businessDate;
   const current = days.find((d) => d.businessDate === date) ?? null;
+  const declaredOn = (iso: string) => days.find((d) => d.businessDate === iso) ?? null;
+  // Change cash: the form offers it to Morning / Mid shifts (anyone in test mode) who have not declared yet.
+  const giving = !current && window.state === "OPEN" && (test || canGiveChange(window.shift?.worksAs));
+  const changeItems = await changeCashItems(session.userId, handovers, declaredOn);
+  const holding = handovers.received
+    .filter((h) => h.businessDate === date && (h.status === "PENDING" || h.status === "ACCEPTED"))
+    .map((h) => ({ amount: h.amount, from: h.from.fullName }));
+  const receivers = giving ? await getChangeReceivers(session.userId, date) : undefined;
   // A request from the admin about another day (e.g. yesterday's, reconciled this morning) is answered here too.
   const otherRequests = days.filter((d) => d.businessDate !== date && d.pending && (d.status === "EDIT_PENDING" || d.status === "LOCK_PENDING"));
   // Days the admin locked without asking, until the staff member presses OK on the notice.
   const unseen = (d: StaffCashDay) => d.status === "LOCKED" && d.notice !== null && d.notice.seenAt === null;
   const otherNotices = days.filter((d) => d.businessDate !== date && unseen(d));
   const history = days.filter((d) => d.businessDate !== date && !otherRequests.includes(d) && !otherNotices.includes(d));
-  const waiting = (current !== null && current.status !== "LOCKED") || otherRequests.length > 0;
+  const waiting = (current !== null && current.status !== "LOCKED") || otherRequests.length > 0 || changeItems.some((i) => i.kind !== "closed");
   const shift = window.shift;
   const isToday = date === today;
 
@@ -83,10 +100,12 @@ async function StaffCash() {
         )}
       </section>
 
+      <ChangeCashInbox items={changeItems} today={today} />
+
       {otherRequests.map((d) => (
         <div key={d.id} className="space-y-2">
           <p className="text-sm font-medium">For {formatDateLong(d.businessDate)}</p>
-          {d.status === "EDIT_PENDING" ? <EditRequest request={d.pending!} /> : <LockRequest request={d.pending!} />}
+          {d.status === "EDIT_PENDING" ? <EditRequest request={d.pending!} change={d.change} /> : <LockRequest request={d.pending!} />}
         </div>
       ))}
 
@@ -98,33 +117,26 @@ async function StaffCash() {
         unseen(current) ? (
           <LockedNotice day={current} today={isToday} />
         ) : current.status === "EDIT_PENDING" && current.pending ? (
-          <EditRequest request={current.pending} />
+          <EditRequest request={current.pending} change={current.change} />
         ) : current.status === "LOCK_PENDING" && current.pending ? (
           <LockRequest request={current.pending} />
         ) : (
-          <DayCard day={current} today={isToday} />
+          <DayCard day={current} today={isToday} handovers={handovers} />
         )
       ) : window.state === "WEEK_OFF" ? (
-        <Notice icon={CalendarOff} testId="cash-week-off" title="You are on week off today.">
-          Staff on week off do not declare cash and card. If you worked today, ask the admin to set your shift on the Daily Roster.
-        </Notice>
+        <Notice icon={CalendarOff} testId="cash-week-off" title="Week off" />
       ) : window.state === "NOT_YET" ? (
-        <Notice icon={Clock} testId="cash-not-yet" title={`Opens when your shift starts, at ${formatClock(shift!.startMinute)}.`}>
-          Declare your cash and card at the end of your {shift!.name} shift. This page opens the form by itself.
-        </Notice>
+        <Notice icon={Clock} testId="cash-not-yet" title={`Opens at ${formatClock(shift!.startMinute)}`} />
       ) : window.state === "CLOSED" ? (
-        <Notice icon={Lock} testId="cash-closed" title={`Cash declaration closed at ${formatTime(window.closesAt)}.`}>
-          {shift ? `Your ${shift.name} shift's declaration closes ${closeRule(shift.cashCloseMinutes, "at the end of the business day")}. ` : ""}
-          If you have not declared, ask the admin to reopen it.
-        </Notice>
+        <Notice icon={Lock} testId="cash-closed" title={`Closed at ${formatTime(window.closesAt)}`} />
       ) : (
         <>
           {window.reopenedUntil && (
             <p className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm" data-testid="cash-reopened">
-              The admin reopened your declaration until <b>{formatTime(window.reopenedUntil)}</b>.
+              Reopened until <b>{formatTime(window.reopenedUntil)}</b>
             </p>
           )}
-          <CashForm userId={session.userId} businessDate={date} />
+          <CashForm userId={session.userId} businessDate={date} receivers={receivers} holding={holding} />
         </>
       )}
 
@@ -136,7 +148,7 @@ async function StaffCash() {
           <ul className="space-y-2">
             {history.map((d) => (
               <li key={d.id}>
-                <DayCard day={d} today={d.businessDate === today} />
+                <DayCard day={d} today={d.businessDate === today} handovers={handovers} />
               </li>
             ))}
           </ul>
@@ -146,21 +158,67 @@ async function StaffCash() {
   );
 }
 
-function Notice({ icon: Icon, title, testId, children }: { icon: typeof Clock; title: string; testId: string; children: React.ReactNode }) {
+function Notice({ icon: Icon, title, testId, children }: { icon: typeof Clock; title: string; testId: string; children?: React.ReactNode }) {
   return (
     <div className="flex items-start gap-3 rounded-2xl border border-dashed p-5" data-testid={testId}>
       <Icon className="mt-0.5 size-6 shrink-0 text-muted-foreground" />
       <div>
         <p className="font-medium">{title}</p>
-        <p className="text-sm text-muted-foreground">{children}</p>
+        {children && <p className="text-sm text-muted-foreground">{children}</p>}
       </div>
     </div>
   );
 }
 
+/**
+ * What this person has to do about change cash, on any day: answer one sent to
+ * them, return one they hold (Cash closed), see one waiting for the admin, deal
+ * with a rejection of theirs, and see that theirs was closed.
+ */
+async function changeCashItems(
+  userId: string,
+  { given, received }: { given: HandoverView[]; received: HandoverView[] },
+  declaredOn: (iso: string) => StaffCashDay | null,
+): Promise<ChangeCashItem[]> {
+  const items: ChangeCashItem[] = [];
+  for (const h of received) {
+    if (h.status === "PENDING") items.push({ kind: "answer", h });
+    else if (h.status === "ACCEPTED") items.push({ kind: "return", h, declared: declaredOn(h.businessDate) !== null });
+    else if (h.status === "RETURNED") items.push({ kind: "waiting", h });
+  }
+  // A rejection is open while the declaration still holds the change cash and nothing newer is under way for it.
+  const seen = new Set<string>();
+  for (const h of given) {
+    if (seen.has(h.declarationId)) continue;
+    seen.add(h.declarationId); // newest first: only the latest handover of each declaration
+    const d = declaredOn(h.businessDate);
+    if (h.status === "REJECTED" && d && d.id === h.declarationId && d.change > 0) {
+      items.push({
+        kind: "rejected",
+        h,
+        receivers: await getChangeReceivers(userId, h.businessDate),
+        putBack: d.status === "SUBMITTED" ? { declarationId: d.id, version: d.version } : null,
+      });
+    }
+  }
+  for (const h of given) if (h.status === "CONFIRMED" && !h.giverSeenAt) items.push({ kind: "closed", h });
+  return items;
+}
+
 /** One day: declared cash and card, status, and once locked the Vista figures and the result (read-only). */
-function DayCard({ day, today = false }: { day: StaffCashDay; today?: boolean }) {
+function DayCard({
+  day,
+  today = false,
+  handovers,
+}: {
+  day: StaffCashDay;
+  today?: boolean;
+  handovers: { given: HandoverView[]; received: HandoverView[] };
+}) {
   const locked = day.status === "LOCKED" && day.locked;
+  // The latest handover of this declaration's change cash, and change cash received that day.
+  const gave = handovers.given.find((h) => h.declarationId === day.id) ?? null;
+  const got = handovers.received.filter((h) => h.businessDate === day.businessDate && h.status !== "REJECTED");
   return (
     <article className="rounded-2xl border bg-card p-4" data-testid={`cash-day-${day.businessDate}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -201,9 +259,20 @@ function DayCard({ day, today = false }: { day: StaffCashDay; today?: boolean })
           {day.status === "SUBMITTED" ? " · waiting for the admin" : day.status !== "LOCKED" ? " · waiting for you" : ""}
         </p>
       )}
+      {gave && (day.change > 0 || gave.status === "REJECTED") && (
+        <p className="mt-2 rounded-lg bg-muted px-3 py-1.5 text-xs" data-testid={`cash-change-given-${day.businessDate}`}>
+          Change cash {formatRupees(gave.amount)} → <b>{gave.to.fullName}</b> ·{" "}
+          {day.change === 0 && gave.status === "REJECTED" ? "rejected, put back in your cash" : HANDOVER_LABEL[gave.status].giver}
+        </p>
+      )}
+      {got.map((h) => (
+        <p key={h.id} className="mt-2 rounded-lg bg-muted px-3 py-1.5 text-xs" data-testid={`cash-change-received-${day.businessDate}`}>
+          Change cash {formatRupees(h.amount)} from <b>{h.from.fullName}</b> · {HANDOVER_LABEL[h.status].receiver}
+        </p>
+      ))}
       <details className="mt-2 text-sm">
         <summary className="cursor-pointer text-xs text-muted-foreground">Notes and coins</summary>
-        <Breakdown className="mt-2" counts={day.counts} card={day.card} />
+        <Breakdown className="mt-2" counts={day.counts} card={day.card} change={day.change} changeTo={gave?.to.fullName} />
       </details>
     </article>
   );

@@ -73,8 +73,6 @@ export function ShiftsManager({ shifts, usage, today }: { shifts: WorkShift[]; u
         </section>
       )}
 
-      <HowItWorks />
-
       <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
         <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
           {editing !== null && <ShiftForm shift={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
@@ -155,7 +153,7 @@ function ShiftCard({ shift: s, usage, today, onEdit }: { shift: WorkShift; usage
         open={confirm}
         onOpenChange={setConfirm}
         title={`Delete the ${s.name} shift?`}
-        description="It has never been on the roster, so nothing else changes."
+        description="This shift has never been used."
         confirmLabel="Delete"
         destructive
         pending={remove.pending}
@@ -179,30 +177,6 @@ function Rule({ icon: Icon, label, testId, children }: { icon: typeof Clock; lab
   );
 }
 
-function HowItWorks() {
-  return (
-    <details className="rounded-2xl border bg-card p-4 text-sm">
-      <summary className="cursor-pointer font-medium">How shifts are used</summary>
-      <ul className="mt-2 list-disc space-y-1.5 pl-5 text-muted-foreground">
-        <li>The Daily Roster offers every shift in use. Archived shifts stay on the days they are already on, so past rosters keep their names.</li>
-        <li>
-          <b className="text-foreground">Works as</b> decides the stock closing staff count (Morning or Evening; a Mid-type shift goes by the time of day)
-          and the duty slots they can be put in. A TL on a Mid-type shift can fill every slot.
-        </li>
-        <li>
-          <b className="text-foreground">Cash declaration</b> opens when the shift starts and closes as set here. Without a limit it stays open until the
-          business day ends at {formatClock(BUSINESS_DAY_START_HOUR * 60)}. A late shift (e.g. ending at 3 AM) can still declare after 4 AM if its window runs past it. On Cash &amp; Card you
-          can reopen it for someone who missed it.
-        </li>
-        <li>
-          <b className="text-foreground">Stock entry</b> (counts, receipts and rejections) closes as set here for staff on the shift. The admin can
-          still correct counts.
-        </li>
-        <li>Times are India time. An end time at or before the start time is on the next day.</li>
-      </ul>
-    </details>
-  );
-}
 
 type FormState = {
   name: string;
@@ -264,7 +238,7 @@ function ShiftForm({ shift, onClose }: { shift: WorkShift | null; onClose: () =>
       <DialogHeader>
         <DialogTitle>{shift ? `Edit ${shift.name}` : "Add a shift"}</DialogTitle>
         <DialogDescription>
-          {shift ? "Changes apply to every day this shift is on the roster, today included." : "It is offered on the Daily Roster as soon as you save."}
+          {shift ? "Changes apply to every day this shift is on the roster, today included." : "It is offered on the Duty Roster as soon as you save."}
         </DialogDescription>
       </DialogHeader>
 
@@ -350,7 +324,7 @@ function ShiftForm({ shift, onClose }: { shift: WorkShift | null; onClose: () =>
       <Field
         label="Cash declaration closes"
         error={e.cashCloseMinutes}
-        hint={`Opens when the shift starts.${preview(start, end, cashMinutes)}`}
+        hint={preview(start, end, cashMinutes).trim() || undefined}
       >
         <NativeSelect value={f.cash} onChange={(ev) => set({ cash: ev.target.value })} className="[&>select]:h-10" data-testid="shift-cash-close">
           {choices(cashMinutes).map((m) => (
@@ -365,7 +339,7 @@ function ShiftForm({ shift, onClose }: { shift: WorkShift | null; onClose: () =>
       <Field
         label="Stock entry closes"
         error={e.stockCloseMinutes}
-        hint={`Counts, receipts and rejections by staff on this shift.${preview(start, end, stockMinutes)}`}
+        hint={preview(start, end, stockMinutes).trim() || undefined}
       >
         <NativeSelect value={f.stock} onChange={(ev) => set({ stock: ev.target.value })} className="[&>select]:h-10" data-testid="shift-stock-close">
           <option value="">{STOCK_NONE}</option>

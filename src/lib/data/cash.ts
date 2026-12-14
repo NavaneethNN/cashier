@@ -10,6 +10,7 @@ import { type CashWindow, cashWindow } from "@/lib/cash-window";
 import { businessDayEnd, WEEK_OFF, type WorkShift } from "@/lib/shifts";
 import { getRoster } from "./allocation";
 import { getMyShift, getShiftMap } from "./shifts";
+import { isStaffRole } from "@/lib/roles";
 
 /* ------------------------------------------------------------------ */
 /* Admin → Settings: staff OK before locking                           */
@@ -52,8 +53,11 @@ export type DeclarationView = {
   userId: string;
   businessDate: string;
   status: CashStatus;
+  /** Notes + coins + change cash. */
   cash: number;
   card: number;
+  /** Change cash handed to an evening person (part of `cash`). */
+  change: number;
   counts: Record<number, number>;
   submittedAt: Date;
   version: number;
@@ -114,6 +118,7 @@ async function load(where: ReturnType<typeof and>, order: "asc" | "desc" = "desc
       status: r.status,
       cash: r.cashTotalPaise,
       card: r.cardTotalPaise,
+      change: r.changeOutPaise,
       counts: fullCounts(
         lines.filter((l) => l.declarationId === r.id).map((l) => ({ denomination: l.denominationPaise, count: l.count })),
       ),
@@ -178,6 +183,8 @@ export type AdminCashRow = {
   weekOff: boolean;
   declaration: DeclarationView | null;
   recon: ReconView | null;
+  /** Who this person's change cash went to (the latest handover that was not rejected). */
+  changeTo?: string | null;
 };
 
 /**
@@ -201,7 +208,7 @@ export async function getDayCash(businessDate: string): Promise<AdminCashRow[]> 
     .from(users)
     .where(inArray(users.id, ids));
   return people
-    .filter((p) => p.role !== "ADMIN")
+    .filter((p) => isStaffRole(p.role))
     .map((p) => {
       const r = recons.find((x) => x.userId === p.id);
       return {

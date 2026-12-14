@@ -14,7 +14,6 @@ export default function ShiftsPage() {
     <>
       <PageHeader
         title="Shifts"
-        description="The shifts you put people on in the Daily Roster: their hours, what they work as, and how long after the shift staff can still declare cash and enter stock."
       />
       <Suspense fallback={<Skeleton className="h-96 rounded-2xl" />}>
         <Shifts />

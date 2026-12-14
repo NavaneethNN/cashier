@@ -96,10 +96,10 @@ export function AutoCount(props: Props) {
         </p>
         <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
           {allDone
-            ? "Everything is counted. Review the list and submit."
+            ? "All products counted"
             : started
-              ? `Continue with the products not counted yet, or review and submit: products this section doesn't have can stay blank.`
-              : `${rows.length} products will pop up one by one. Type sums like 10+2 — they are added up for you.`}
+              ? "Counting in progress"
+              : `${rows.length} products`}
         </p>
         <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
           {allDone ? (
@@ -276,7 +276,7 @@ function Overlay({
 
   function next() {
     if (value.trim() === "") {
-      setHint("Enter the count, or tap Skip to leave it blank (not counted).");
+      setHint("Enter a count or skip");
       return;
     }
     if (error) return;
@@ -568,8 +568,8 @@ function Review({
         <div className="mx-auto max-w-xl px-3 py-3">
           <p className="px-1 pb-2 text-sm text-muted-foreground">
             {skipped.length === 0 && invalid.length === 0
-              ? "All products counted. Tap any product to change it."
-              : `${skipped.length ? `${skipped.length} not counted` : ""}${skipped.length && invalid.length ? " · " : ""}${invalid.length ? `${invalid.length} to fix` : ""}. Tap a product to count it.${skipped.length && !invalid.length && !nothing ? " Products this section doesn't have can stay blank." : ""}`}
+              ? "All products counted"
+              : `${skipped.length ? `${skipped.length} not counted` : ""}${skipped.length && invalid.length ? " · " : ""}${invalid.length ? `${invalid.length} to fix` : ""}`}
           </p>
           <ol className="divide-y rounded-2xl border bg-card">
             {status.map(({ row, value, error, skipped: isSkipped }, i) => {

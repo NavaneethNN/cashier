@@ -148,6 +148,27 @@
       "when": 1797143161875,
       "tag": "0020_cash_lock_notices",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797217857968,
+      "tag": "0021_change_cash",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797219613329,
+      "tag": "0022_carry_shortage",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797220671457,
+      "tag": "0023_duty_officer",
+      "breakpoints": true
     }
   ]
 }

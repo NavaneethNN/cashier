@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, canAllocate, homePath, verifyToken } from "@/lib/auth/token";
+import { isAdminRole } from "@/lib/roles";
 
 /**
  * Optimistic routing only: verifies the cookie signature (no database call)
@@ -20,8 +21,8 @@ export async function proxy(request: NextRequest) {
 
   const home = homePath(token);
   if (pathname === "/" || pathname === "/login") return to(home);
-  if (pathname.startsWith("/admin") && token.role !== "ADMIN") return to(home);
-  if (pathname.startsWith("/staff") && token.role === "ADMIN") return to(home);
+  if (pathname.startsWith("/admin") && !isAdminRole(token.role)) return to(home);
+  if (pathname.startsWith("/staff") && isAdminRole(token.role)) return to(home);
   if (pathname.startsWith("/allocation") && !canAllocate(token.role)) return to(home);
   return NextResponse.next();
 }

@@ -1,5 +1,6 @@
 import { jwtVerify, SignJWT } from "jose";
 import type { Role } from "@/db/schema";
+import { isAdminRole } from "@/lib/roles";
 
 /**
  * The session cookie holds a short signed token that references a server-side
@@ -15,7 +16,7 @@ export type TokenPayload = {
   role: Role;
 };
 
-const ROLES = new Set<Role>(["ADMIN", "TL", "ASSOCIATE"]);
+const ROLES = new Set<Role>(["ADMIN", "DUTY_OFFICER", "TL", "ASSOCIATE"]);
 
 let cachedKey: Uint8Array | null = null;
 function key(): Uint8Array {
@@ -50,8 +51,8 @@ export async function verifyToken(token: string | undefined): Promise<TokenPaylo
 
 /** Where an account lands after signing in. */
 export function homePath(payload: Pick<TokenPayload, "role">): string {
-  return payload.role === "ADMIN" ? "/admin" : "/staff";
+  return isAdminRole(payload.role) ? "/admin" : "/staff";
 }
 
-/** Admin and team leads prepare the daily duty allocation. */
-export const canAllocate = (role: Role) => role === "ADMIN" || role === "TL";
+/** The admin, duty officers and team leads prepare the daily duty allocation. */
+export const canAllocate = (role: Role) => isAdminRole(role) || role === "TL";

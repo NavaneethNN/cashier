@@ -126,6 +126,16 @@ export type RowSource = {
 };
 
 export type ClosingRow = StockRow & {
+  /**
+   * Physical − Vista closing, before the previous shift's shortage is taken off.
+   * `variance` is this, or this − prevShortage when the sheet's checkbox is on.
+   */
+  rawVariance: number | null;
+  /**
+   * The previous shift's shortage of this product on the same sheet (its raw variance,
+   * when below zero): carried into this shift's Vista opening. Null when it had none.
+   */
+  prevShortage: number | null;
   /** Total (H) = Opening + Received; blank when the row has none of the sheet's figures. */
   total: number | null;
   /** Complimentary (F) and Return to store (M): blank unless the admin fills them. */
@@ -408,6 +418,8 @@ export function computeRow(s: RowSource, adjustments: Adjustments): ClosingRow {
     vistaClosing,
     physical,
     variance: variance(physical, vistaClosing),
+    rawVariance: variance(physical, vistaClosing),
+    prevShortage: null,
     remark: s.remark,
     notCounted: s.ready && physical === null && (vistaClosing ?? 0) !== 0,
     flags: s.flags,
@@ -468,11 +480,15 @@ export function shownStaffFigures(rows: ClosingRow[]): StaffFigures {
  * The overall sheet: the locations' rows (as shown, the admin's changes included) added
  * product by product. The Vista figures are added only when every location has its
  * report (`withVista`), else left blank; Total and Variance are worked out from the sums.
+ * `carry`: each location's checkbox. When any is on, the overall Prev. Shift Shortage is
+ * the shortages of those locations (what they take off) and Variance takes it off; when
+ * none is, it adds every location's shortage, for reference only.
  */
 export function combineLocations(
   locations: ClosingRow[][],
-  opts: { withVista: boolean; ready: boolean },
+  opts: { withVista: boolean; ready: boolean; carry?: boolean[] },
 ): ClosingRow[] {
+  const carrying = opts.carry?.some(Boolean) ?? false;
   const [first] = locations;
   if (!first) return [];
   return first.map((row, i) => {
@@ -493,6 +509,8 @@ export function combineLocations(
     ) => (opts.withVista ? sum(all.map((r) => r[f])) : null);
     const physical = sum(all.map((r) => r.physical));
     const vistaClosing = vistaField("vistaClosing");
+    const raw = variance(physical, vistaClosing);
+    const prevShortage = sum(all.map((r, k) => (!carrying || opts.carry![k] ? r.prevShortage : null)));
     const changed = ADJUST_FIELDS.filter((f) =>
       all.some((r) => isChanged(r, f)),
     );
@@ -510,7 +528,9 @@ export function combineLocations(
       wastage: vistaField("wastage"),
       vistaClosing,
       physical,
-      variance: variance(physical, vistaClosing),
+      variance: raw === null ? null : carrying ? exact(toMilli(raw) - m(prevShortage)) : raw,
+      rawVariance: raw,
+      prevShortage,
       remark: opts.withVista && !inReport ? "Not in Vista report" : null,
       notCounted: opts.ready && physical === null && (vistaClosing ?? 0) !== 0,
       flags: inReport ? [...new Set(all.flatMap((r) => r.flags))] : [],
@@ -532,6 +552,37 @@ export function combineLocations(
     out.total = totalOf(out);
     return out;
   });
+}
+
+/**
+ * The previous shift's shortages on a sheet, by vistaKey: each product's raw variance
+ * (Physical − Vista closing) where it was below zero. Excesses are not carried.
+ */
+export function shortagesOf(rows: Pick<ClosingRow, "name" | "rawVariance" | "variance">[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const r of rows) {
+    // Rows from before the checkbox existed have no rawVariance: their variance was raw.
+    const raw = r.rawVariance === undefined ? r.variance : r.rawVariance;
+    if (raw !== null && raw < 0) out.set(vistaKey(r.name), raw);
+  }
+  return out;
+}
+
+/**
+ * Puts the previous shift's shortage on each row and, when `carry` is on, takes it off
+ * the variance: Variance = (Physical − Vista closing) − previous shortage. The Vista
+ * opening is the previous shift's Vista closing, so its shortage shows again here
+ * unless it is taken off.
+ */
+export function carryShortage(rows: ClosingRow[], previous: Map<string, number>, carry: boolean): ClosingRow[] {
+  return rows.map((r) => withShortage(r, previous.get(vistaKey(r.name)) ?? null, carry));
+}
+
+/** One row of `carryShortage`: its previous shortage, taken off its raw variance when `carry` is on. */
+export function withShortage(row: ClosingRow, prevShortage: number | null, carry: boolean): ClosingRow {
+  const net =
+    carry && prevShortage !== null && row.rawVariance !== null ? exact(toMilli(row.rawVariance) - toMilli(prevShortage)) : row.rawVariance;
+  return { ...row, prevShortage, variance: net };
 }
 
 /** Red for a shortage, white when it balances, green for an excess; none without both figures. */
@@ -584,6 +635,8 @@ export function summarize(rows: ClosingRow[]): ClosingSummary {
 /** What a locked sheet keeps: exactly what was shown and downloaded when it was locked. */
 export type ClosingSnapshot = {
   rows: ClosingRow[];
+  /** The sheet's checkbox when it was locked: the previous shift's shortage was taken off. */
+  carry?: boolean;
   staffNames: string[];
   /** Sections counted into the sheet. */
   counted: string[];
@@ -728,6 +781,9 @@ export function readSnapshot(
         ),
         receiptAdjusted: r.receiptAdjusted === true,
         rejectionAdjusted: r.rejectionAdjusted === true,
+        // Snapshots from before the checkbox: the variance was the raw one, nothing carried.
+        rawVariance: r.rawVariance === undefined ? num(r.variance) : num(r.rawVariance),
+        prevShortage: num(r.prevShortage),
         flags: strings(r.flags),
         adjusted: r.adjusted === true,
         inReport: r.inReport === true,
@@ -751,6 +807,7 @@ export function readSnapshot(
           : totalOf(out);
       return out;
     }),
+    carry: v.carry === true,
     staffNames: strings(v.staffNames),
     counted: strings(v.counted),
     fromLobby: strings(v.fromLobby),

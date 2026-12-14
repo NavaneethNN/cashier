@@ -7,6 +7,7 @@ import { buildStockSheet, stockSheetFileName } from "@/lib/stock-sheet";
 import { isVistaPeriod } from "@/lib/vista-period";
 import { SHEET_GROUPS } from "@/lib/vista-products";
 import { isUploadSheet } from "@/lib/vista-sheet";
+import { isAdminRole } from "@/lib/roles";
 
 /**
  * GET /api/admin/vista?date=YYYY-MM-DD&period=morning|evening|day[&sheet=gold|lobby-lounge|kitchen]
@@ -24,7 +25,7 @@ import { isUploadSheet } from "@/lib/vista-sheet";
 export async function GET(request: NextRequest) {
   const session = await getSession();
   if (!session) return Response.json({ error: "Not signed in" }, { status: 401 });
-  if (session.role !== "ADMIN") return Response.json({ error: "Forbidden" }, { status: 403 });
+  if (!isAdminRole(session.role)) return Response.json({ error: "Forbidden" }, { status: 403 });
 
   const params = request.nextUrl.searchParams;
   const date = params.get("date") ?? "";
@@ -61,6 +62,7 @@ export async function GET(request: NextRequest) {
     date,
     staffNames: loc ? loc.staffNames : data.overall.staffNames,
     rows,
+    carry: loc ? loc.carry : data.overall.carry.length > 0,
   });
   const fileTitle = loc ? `${loc.title} ${info.label}` : `Overall ${info.label}`;
   return new Response(new Uint8Array(buffer), {

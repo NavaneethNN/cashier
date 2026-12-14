@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { atomic, db } from "@/db";
 import { getShiftMap } from "@/lib/data/shifts";
 import { auditLogs, dutyAllocations, sectionAssignments, sections, sectionStaff, staffShifts, users } from "@/db/schema";
@@ -8,6 +8,7 @@ import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { type AllocationData, countersBySection, rowScopeFor, rowScopeViolation, sanitizeAllocation, sheetKindOf, sheetSectionIds } from "@/lib/allocation";
 import { assertSheetEditor } from "@/lib/auth/dal";
 import { addDays, getBusinessDate, isIsoDate } from "@/lib/dates";
+import { isStaffAccount } from "@/lib/data/staff-filter";
 
 export type SaveAllocationInput = {
   businessDate: string;
@@ -40,7 +41,7 @@ export async function saveAllocation(input: SaveAllocationInput): Promise<Action
     const sheetId = input.sheetId;
 
     const [staff, allSections, [stored], [mine], fixedStaff] = await Promise.all([
-      db.select({ id: users.id }).from(users).where(and(eq(users.isActive, true), ne(users.role, "ADMIN"))),
+      db.select({ id: users.id }).from(users).where(and(eq(users.isActive, true), isStaffAccount())),
       db.select({ id: sections.id, slug: sections.slug, name: sections.name }).from(sections),
       db
         .select({ data: dutyAllocations.data })

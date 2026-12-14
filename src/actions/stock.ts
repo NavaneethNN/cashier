@@ -448,7 +448,7 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
     }
 
     refresh();
-    return { ok: true, message: `Saved changes to ${changed.length} product${changed.length === 1 ? "" : "s"}.` };
+    return { ok: true, message: `${changed.length} product${changed.length === 1 ? "" : "s"} updated` };
   });
 }
 

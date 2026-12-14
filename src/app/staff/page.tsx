@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { CalendarClock, ChevronRight, ClipboardCheck, Info, FlaskConical, PackagePlus, Wallet } from "lucide-react";
 import { CashStatusBadge } from "@/components/cash";
 import { getCashHome } from "@/lib/data/cash";
+import { getHandoverHome } from "@/lib/data/change-cash";
 import { Brand } from "@/components/brand";
 import { LogoutButton } from "@/components/logout-button";
 import { StatusBadge } from "@/components/status-badge";
@@ -11,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { getCountingSections, requireStaff } from "@/lib/auth/dal";
 import { DAY_STATUS_LABEL, dayStatus } from "@/lib/constants";
 import { COUNT_SHIFTS, type CountShift } from "@/lib/count-shift";
-import { getNames, getTeamsOf } from "@/lib/data/allocation";
+import { getNames } from "@/lib/data/allocation";
 import { getTestMode } from "@/lib/data/mode";
 import { getMyShift, getRosterShifts } from "@/lib/data/shifts";
 import { getSections } from "@/lib/data/sections";
@@ -20,7 +21,7 @@ import { rosterSections } from "@/lib/roster";
 import { closesAt, formatClock, shiftHours, WEEK_OFF } from "@/lib/shifts";
 import { getEntrySummaries } from "@/lib/data/stock";
 import { formatDate, formatDateLong, formatTime, getBusinessDate } from "@/lib/dates";
-import { ChangePinButton } from "./change-pin";
+import { ChangePinButton } from "@/components/change-pin";
 
 export const metadata: Metadata = { title: "My duties" };
 
@@ -36,23 +37,34 @@ async function StaffHome() {
   const session = await requireStaff();
   const today = getBusinessDate();
   const isTL = session.role === "TL";
-  const [counting, entries, mine, myTeams, sections, people, dayShifts, cash, mode] = await Promise.all([
+  const [counting, entries, mine, sections, people, dayShifts, cash, mode, change] = await Promise.all([
     getCountingSections(session.userId, today),
     getEntrySummaries(today, today),
     getMyShift(session.userId, today),
-    getTeamsOf(session.userId, today),
     getSections(),
     getSectionPeople(today),
     getRosterShifts(today),
     getCashHome(session.userId),
     getTestMode(),
+    getHandoverHome(session.userId),
   ]);
   const testMode = mode.enabled;
   const cashStatus = cash.status;
-  const cashAction = cash.waiting !== null || cash.lockedNotice !== null;
+  // Change cash to answer, return or sort out comes first; then the admin's requests.
+  const changeText =
+    change.toAnswer > 0
+      ? "Change cash received · action required"
+      : change.rejected > 0
+        ? "Change cash rejected · action required"
+        : change.closed > 0
+          ? "Change cash closed"
+          : change.toReturn > 0 && cashStatus
+            ? "Change cash to return"
+            : null;
+  const cashAction = cash.waiting !== null || cash.lockedNotice !== null || changeText !== null;
   const cashDay = cash.day;
-  const cashDayLabel = cashDay.businessDate === today ? "today's" : `${formatDate(cashDay.businessDate)}'s`;
-  const mySections = rosterSections(sections.filter((s) => myTeams.includes(s.id))).map((s) => s.name);
+  // From the roster's people per section (which also places permanent Kitchen staff with nothing set for the day).
+  const mySections = rosterSections(sections.filter((s) => (people.get(s.id) ?? []).includes(session.userId))).map((s) => s.name);
   const weekOff = mine === WEEK_OFF;
   const shift = mine && mine !== WEEK_OFF ? mine : null;
   const stockCloses = shift && !testMode ? closesAt(shift, today, "stock") : null;
@@ -100,7 +112,7 @@ async function StaffHome() {
           </p>
           {stockCloses && (
             <p className="mt-1.5 text-xs text-muted-foreground" data-testid="stock-closes">
-              Stock entry for your shift closes at {formatTime(stockCloses)}.
+              Stock entry closes {formatTime(stockCloses)}
             </p>
           )}
         </div>
@@ -118,23 +130,25 @@ async function StaffHome() {
           <div className="min-w-0 flex-1">
             <p className="font-semibold">Cash & card</p>
             <p className="text-sm text-muted-foreground">
-              {cash.waiting === "EDIT_PENDING"
-                ? "The admin corrected your cash: please check and approve."
+              {changeText
+                ? changeText
+                : cash.waiting === "EDIT_PENDING"
+                ? "Correction awaiting your approval"
                 : cash.waiting === "LOCK_PENDING"
-                  ? "The admin is locking your cash: please check and press OK."
+                  ? "Lock awaiting your confirmation"
                   : cash.lockedNotice
-                    ? `The admin locked your cash for ${cash.lockedNotice === today ? "today" : formatDate(cash.lockedNotice)}. See the result.`
+                    ? `Locked · ${cash.lockedNotice === today ? "today" : formatDate(cash.lockedNotice)}`
                     : cashStatus
                     ? cashDay.businessDate === today
-                      ? "Today's cash is submitted. See your history."
-                      : `Your cash for ${formatDate(cashDay.businessDate)} is submitted. See your history.`
+                      ? "Submitted"
+                      : `Submitted · ${formatDate(cashDay.businessDate)}`
                     : cashDay.state === "WEEK_OFF"
-                      ? "Week off today: no cash and card to declare. See your history."
+                      ? "Week off"
                       : cashDay.state === "NOT_YET"
-                        ? `Opens when your shift starts, at ${formatClock(cashDay.shift!.startMinute)}.`
+                        ? `Opens ${formatClock(cashDay.shift!.startMinute)}`
                         : cashDay.state === "CLOSED"
-                          ? `Closed at ${formatTime(cashDay.closesAt)}. Ask the admin to reopen it if you have not declared.`
-                          : `Declare ${cashDayLabel} cash and card by ${formatTime(cashDay.closesAt)}.`}
+                          ? `Closed ${formatTime(cashDay.closesAt)}`
+                          : `Due by ${formatTime(cashDay.closesAt)}`}
             </p>
             <CashStatusBadge status={cash.waiting ?? (cash.lockedNotice ? "LOCKED" : cashStatus)} className="mt-1.5" />
           </div>
@@ -145,17 +159,14 @@ async function StaffHome() {
           <h2 className="text-sm font-medium text-muted-foreground">Count stock</h2>
           {testMode && (
             <p className="rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-sm" data-testid="test-mode-pick">
-              <b>Test mode:</b> every section is open to you. Choose the one you are counting.
+              <b>Test mode</b> · all sections open
             </p>
           )}
           {counting.length === 0 ? (
             <div className="flex items-start gap-3 rounded-2xl border border-dashed p-5">
               <Info className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
               <div>
-                <p className="font-medium">{weekOff ? "Week off today: no section to count." : "You are not in a counting section today."}</p>
-                <p className="text-sm text-muted-foreground">
-                  {weekOff ? "Enjoy your day off." : "The admin sets everyone's section and shift on the Daily Roster. Ask the admin to put you in a section."}
-                </p>
+                <p className="font-medium">{weekOff ? "Week off" : "No section assigned today"}</p>
               </div>
             </div>
           ) : (
@@ -210,7 +221,7 @@ async function StaffHome() {
           <FlaskConical className="size-5 shrink-0 text-muted-foreground" />
           <div className="min-w-0 flex-1">
             <p className="font-medium">Practice counting</p>
-            <p className="text-sm text-muted-foreground">For learning only. Practice counts are never sent to the admin.</p>
+            <p className="text-sm text-muted-foreground">Not recorded</p>
           </div>
           <ChevronRight className="size-5 text-muted-foreground" />
         </Link>

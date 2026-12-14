@@ -14,7 +14,6 @@ export default function StaffAdminPage() {
     <>
       <PageHeader
         title="Staff"
-        description="Every TL and associate signs in with their own 4-digit Staff ID and a PIN they choose themselves the first time they sign in. Everyone's section and shift are set daily on the Daily Roster."
       />
       <Suspense fallback={<Skeleton className="h-96 rounded-2xl" />}>
         <Staff />
@@ -24,10 +23,11 @@ export default function StaffAdminPage() {
 }
 
 async function Staff() {
-  await requireAdmin();
+  const session = await requireAdmin();
   const staff = await getStaffAccounts();
   return (
     <StaffManager
+      managesOfficers={session.role === "ADMIN"}
       takenIds={staff.map((s) => s.username)}
       staff={staff.map((s) => ({
         id: s.id,

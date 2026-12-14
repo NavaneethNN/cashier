@@ -132,7 +132,7 @@ export async function updateProduct(input: z.input<typeof updateSchema>): Promis
     ]);
 
     refresh();
-    return { ok: true, message: "Product updated. Past counts keep their original name and unit." };
+    return { ok: true, message: "Product updated" };
   });
 }
 

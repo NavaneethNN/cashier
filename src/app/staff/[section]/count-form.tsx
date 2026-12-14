@@ -250,14 +250,7 @@ function CountFormInner({
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="space-y-1">
-          <h2 className="text-lg font-semibold">{title}</h2>
-          <p className="text-sm text-muted-foreground">
-            {mode === "opening"
-              ? "Count the products this section has. Leave the others blank; 0 means none."
-              : "Count what is left; leave products this section doesn't have blank. Sale is calculated automatically."}
-          </p>
-        </div>
+        <h2 className="text-lg font-semibold">{title}</h2>
         <div
           className="grid w-full grid-cols-2 rounded-xl border bg-muted/40 p-1 sm:w-auto"
           role="radiogroup"
@@ -347,7 +340,6 @@ function CountFormInner({
         open={confirming}
         onOpenChange={setConfirming}
         title={`Submit ${title.toLowerCase()}?`}
-        description="You can still edit it until the administrator closes today's stock."
         confirmLabel={`Submit ${mode}`}
         pending={action.pending}
         onConfirm={submit}

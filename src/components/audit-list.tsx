@@ -1,6 +1,9 @@
 import { Badge } from "@/components/ui/badge"
 import type { AuditRow } from "@/lib/data/audit"
 import { formatDateTime } from "@/lib/dates"
+import { ROLE_LABEL } from "@/lib/roles"
+
+const roleLabel = (role: unknown) => ROLE_LABEL[role as keyof typeof ROLE_LABEL] ?? String(role ?? "")
 
 const LABELS: Record<string, string> = {
   LOGIN: "Signed in",
@@ -31,7 +34,7 @@ const LABELS: Record<string, string> = {
   PIN_CHANGED: "PIN changed",
   PIN_SET: "PIN chosen by staff",
   ALLOCATION_UPDATED: "Duty allocation",
-  SHIFTS_UPDATED: "Daily roster",
+  SHIFTS_UPDATED: "Duty roster",
   RECEIPTS_SAVED: "Receipt & Rejection",
   CASH_SUBMITTED: "Cash submitted",
   CASH_VISTA_SAVED: "Vista figures entered",
@@ -43,6 +46,13 @@ const LABELS: Record<string, string> = {
   CASH_LOCKED_BY_ADMIN: "Cash locked by admin",
   CASH_LOCK_SETTING: "Cash lock setting",
   CASH_REOPENED: "Cash reopened",
+  CHANGE_CASH_SENT: "Change cash handed over",
+  CHANGE_CASH_ACCEPTED: "Change cash accepted",
+  CHANGE_CASH_REJECTED: "Change cash rejected",
+  CHANGE_CASH_RETURNED: "Change cash returned",
+  CHANGE_CASH_CONFIRMED: "Change cash closed",
+  CHANGE_CASH_SENT_BACK: "Change cash sent back",
+  CHANGE_CASH_PUT_BACK: "Change cash put back",
   SHIFT_CREATED: "Shift added",
   SHIFT_UPDATED: "Shift edited",
   SHIFT_ARCHIVED: "Shift archived",
@@ -54,6 +64,7 @@ const LABELS: Record<string, string> = {
   CLOSING_ADJUSTED: "Closing value adjusted",
   CLOSING_LOCKED: "Closing locked",
   CLOSING_UNLOCKED: "Closing unlocked",
+  CLOSING_CARRY: "Previous shift shortage",
   VISTA_UPLOADED: "Vista report uploaded",
 }
 
@@ -106,9 +117,9 @@ function summarize(row: AuditRow): string {
     case "PIN_RESET":
       return [n.fullName, n.username && `(${n.username})`].filter(Boolean).join(" ")
     case "STAFF_CREATED":
-      return `${n.fullName} (${n.username}) · ${n.role === "TL" ? "TL" : "Associate"}`
+      return `${n.fullName} (${n.username}) · ${roleLabel(n.role)}`
     case "STAFF_UPDATED":
-      return `${o.fullName} (${o.role === "TL" ? "TL" : "Associate"}) → ${n.fullName} (${n.role === "TL" ? "TL" : "Associate"})`
+      return `${o.fullName} (${roleLabel(o.role)}) → ${n.fullName} (${roleLabel(n.role)})`
     case "ALLOCATION_UPDATED":
     case "SHIFTS_UPDATED":
       return [`For ${String(n.businessDate ?? "").split("-").reverse().join("-")}`, n.sheet].filter(Boolean).join(" · ")
@@ -130,6 +141,15 @@ function summarize(row: AuditRow): string {
       return `Staff OK before locking: ${n.enabled ? "on" : "off"}`
     case "CASH_REOPENED":
       return `${n.staff} · ${day(n.businessDate)} · open for ${n.for}`
+    case "CHANGE_CASH_SENT":
+    case "CHANGE_CASH_ACCEPTED":
+    case "CHANGE_CASH_REJECTED":
+    case "CHANGE_CASH_RETURNED":
+    case "CHANGE_CASH_CONFIRMED":
+    case "CHANGE_CASH_SENT_BACK":
+      return [`${n.staff} → ${n.to}`, day(n.businessDate), rupees(n.amount), n.note ? `“${n.note}”` : "", n.after ?? ""].filter(Boolean).join(" · ")
+    case "CHANGE_CASH_PUT_BACK":
+      return `${n.staff} · ${day(n.businessDate)} · ${rupees(o.change)} put back in their notes`
     case "SHIFT_CREATED":
     case "SHIFT_ARCHIVED":
     case "SHIFT_RESTORED":
@@ -143,6 +163,8 @@ function summarize(row: AuditRow): string {
       const changes = [list(n.added) && `added ${list(n.added)}`, list(n.removed) && `removed ${list(n.removed)}`].filter(Boolean)
       return `${n.section} · ${changes.join(" · ") || "no change"}`
     }
+    case "CLOSING_CARRY":
+      return `${n.sheet} · ${n.period} · ${day(n.businessDate)} · ${n.carry ? "taken off the variance" : "not taken off"}`
     case "TEST_DATA_CLEARED":
       return `${o.rows ?? 0} test record(s) deleted`
     case "CLOSING_ADJUSTED": {

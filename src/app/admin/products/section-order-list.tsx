@@ -71,10 +71,9 @@ export function SectionOrderList({ section, items, allProducts, onShowHide }: Pr
       <div className="flex flex-wrap items-center justify-between gap-3 border-b p-3 sm:p-4">
         <div>
           <h2 className="font-semibold">{section.name} — display order</h2>
-          <p className="text-xs text-muted-foreground">
-            Drag rows (or use the arrows) and save. Staff see only these products, in exactly this order.{" "}
+          <p className="text-xs">
             <button type="button" className="font-medium text-primary underline-offset-2 hover:underline" onClick={onShowHide}>
-              Show or hide many products at once
+              Manage products
             </button>
           </p>
         </div>
@@ -149,8 +148,7 @@ export function SectionOrderList({ section, items, allProducts, onShowHide }: Pr
         title={`Remove from ${section.name}?`}
         description={
           <>
-            <strong className="text-foreground">{removing?.productName}</strong> will no longer appear in {section.name}
-            &apos;s counts. Past stock records are kept. You can add it back any time.
+            <strong className="text-foreground">{removing?.productName}</strong> is removed from {section.name} counts. History is kept.
           </>
         }
         confirmLabel="Remove"

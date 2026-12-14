@@ -37,7 +37,7 @@ import {
   Search,
 } from "lucide-react";
 import { cn } from "cn";
-import { adjustClosing, lockClosingSheet, unlockClosingSheet } from "@/actions/closing";
+import { adjustClosing, lockClosingSheet, setClosingCarry, unlockClosingSheet } from "@/actions/closing";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useAction } from "@/hooks/use-action";
@@ -54,6 +54,7 @@ import {
   summarize,
   type Tone,
   toneOf,
+  withShortage,
 } from "@/lib/closing-sheet";
 import type { DayStatus } from "@/lib/constants";
 import { formatDateLong } from "@/lib/dates";
@@ -66,7 +67,15 @@ import { vistaKey } from "@/lib/vista-products";
 import { VarianceChart } from "../stock-charts";
 import { VistaUpload } from "../vista-upload";
 
-type Base = { date: string; period: VistaPeriod; periodTitle: string; rows: ClosingRow[]; downloadHref: string };
+type Base = {
+  date: string;
+  period: VistaPeriod;
+  periodTitle: string;
+  /** The shift whose shortages show in Prev. shift shortage, e.g. "Evening 13-12-2026". */
+  previous: string;
+  rows: ClosingRow[];
+  downloadHref: string;
+};
 
 export type SheetViewData =
   | (Base & {
@@ -75,6 +84,10 @@ export type SheetViewData =
       title: string;
       /** The admin's saved changes, from which the rows are worked out again on every edit. */
       adjustments: Adjustments;
+      /** The sheet's checkbox: the previous shift's shortage is taken off each variance. */
+      carry: boolean;
+      /** The previous shift's same sheet is locked (else its shortages may still change). */
+      previousLocked: boolean;
       ready: boolean;
       waitingFor: string[];
       notClosed: string[];
@@ -95,6 +108,8 @@ export type SheetViewData =
   | (Base & {
       kind: "overall";
       locked: boolean;
+      /** The sheets whose checkbox is on (their shortages are taken off the overall variance). */
+      carry: string[];
       withVista: boolean;
       ready: boolean;
       locations: { key: string; title: string; vistaIn: boolean; vista: string; ready: boolean; locked: boolean; href: string }[];
@@ -147,7 +162,8 @@ const BAR_TONE: Record<Tone, string> = {
  * (which make up Received with the report's Receipt) and the staff's Receipt and
  * Rejection beside the figures they are checked against. Every column can be changed
  * (`field`) but Total and Variance, the sheet's formulas, which follow the figures they
- * are made of.
+ * are made of, and Prev. shift shortage, which comes from the previous shift's sheet
+ * (its header holds the sheet's checkbox that takes it off the variance).
  */
 const COLUMNS: { key: string; label: string; sub?: string; staff?: boolean; className?: string; field?: AdjustField; formula?: string }[] = [
   { key: "opening", label: "Opening", sub: "stock", field: "opening" },
@@ -161,6 +177,7 @@ const COLUMNS: { key: string; label: string; sub?: string; staff?: boolean; clas
   { key: "sales", label: "Sales", field: "sales" },
   { key: "vistaClosing", label: "Vista", sub: "closing", field: "vistaClosing" },
   { key: "physical", label: "Physical", sub: "closing", className: "min-w-24", field: "physical" },
+  { key: "prevShortage", label: "Prev. shift", sub: "shortage", className: "min-w-28" },
   { key: "variance", label: "Variance", sub: "= Physical − Vista", className: "min-w-28", formula: "Physical closing − Vista closing" },
   { key: "returnToStore", label: "Return", sub: "to store", field: "returnToStore" },
   { key: "remarks", label: "Remarks", className: "min-w-44 text-left", field: "note" },
@@ -253,12 +270,22 @@ export function ClosingSheetView({ data: served }: { data: SheetViewData }) {
       return next;
     },
   );
+  // The checkbox moves the variances at once too, while it saves.
+  const [carry, setCarry] = useOptimistic(served.kind === "location" ? served.carry : false);
+  const carryAction = useAction((on: boolean) => {
+    setCarry(on);
+    return setClosingCarry({ date: served.date, period: served.period, sheet: served.kind === "location" ? served.sheet : "gold", carry: on });
+  });
   const data = useMemo<SheetViewData>(
     () =>
-      served.kind === "location" && !served.lock && adjustments !== served.adjustments
-        ? { ...served, rows: served.rows.map((r) => (r.source ? computeRow(r.source, adjustments) : r)) }
+      served.kind === "location" && !served.lock && (adjustments !== served.adjustments || carry !== served.carry)
+        ? {
+            ...served,
+            carry,
+            rows: served.rows.map((r) => withShortage(r.source ? computeRow(r.source, adjustments) : r, r.prevShortage, carry)),
+          }
         : served,
-    [served, adjustments],
+    [served, adjustments, carry],
   );
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
@@ -297,6 +324,7 @@ export function ClosingSheetView({ data: served }: { data: SheetViewData }) {
 
   return (
     <ApplyEdit.Provider value={applyEdit}>
+    <CarryToggle.Provider value={{ pending: carryAction.pending, set: (on) => void carryAction.run(on) }}>
     <section className="space-y-4" data-testid="closing-sheet">
       {data.kind === "location" ? <LocationHeader data={data} /> : <OverallHeader data={data} />}
 
@@ -330,6 +358,7 @@ export function ClosingSheetView({ data: served }: { data: SheetViewData }) {
         </details>
       )}
     </section>
+    </CarryToggle.Provider>
     </ApplyEdit.Provider>
   );
 }
@@ -338,6 +367,8 @@ type Edit = { key: string; value: number | string | null; reset: boolean };
 const NO_ADJUSTMENTS: Adjustments = {};
 /** Applies an edit to the table at once (inside the transition that saves it). */
 const ApplyEdit = createContext<(edit: Edit) => void>(() => {});
+/** Ticks or unticks the sheet's Prev. shift shortage checkbox. */
+const CarryToggle = createContext<{ pending: boolean; set: (on: boolean) => void }>({ pending: false, set: () => {} });
 
 /**
  * Shows the sheet over the whole window. Esc leaves full screen, except when it is
@@ -480,15 +511,7 @@ function SheetTable({
         </div>
       </div>
 
-      {editable && (
-        <p className={cn("border-b bg-primary/5 px-3 py-1.5 text-xs text-muted-foreground", fullScreen && "hidden sm:block")}>
-          Select any cell and type a number or a sum such as <span className="font-medium text-foreground">1+1</span> or{" "}
-          <span className="font-medium text-foreground">=10-2</span>, or tap it twice, to change it. Enter saves and moves down, Esc cancels,
-          arrow keys move. <span className="font-medium text-foreground">Total</span> and{" "}
-          <span className="font-medium text-foreground">Variance</span> are formulas, and they, Vista closing, the colours and the counts
-          above follow every change at once. The staff&apos;s counts and the Vista report stay as they were; your changes show a blue dot.
-        </p>
-      )}
+      <PreviousNote data={data} />
 
       <Grid
         data={data}
@@ -663,17 +686,20 @@ function Grid({
             <Th className="sticky left-0 z-30 min-w-32 text-left sm:left-10 sm:min-w-44" active={atCol === FIRST_COL} stickyEnd>
               Item description
             </Th>
-            {COLUMNS.map((c) => (
-              <Th
-                key={c.key}
-                sub={c.sub}
-                title={c.formula ? `Formula: ${c.formula}` : undefined}
-                active={atCol === COL[c.key]}
-                className={cn(c.staff && "bg-sky-100/95 text-sky-900", c.formula && "italic", c.className)}
-              >
-                {c.label}
-              </Th>
-            ))}
+            {COLUMNS.map((c) => {
+              const head = headOf(c, data);
+              return (
+                <Th
+                  key={c.key}
+                  sub={head.sub}
+                  title={head.title}
+                  active={atCol === COL[c.key]}
+                  className={cn(c.staff && "bg-sky-100/95 text-sky-900", c.formula && "italic", c.className)}
+                >
+                  {c.key === "prevShortage" ? <CarryHead data={data} /> : c.label}
+                </Th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>
@@ -747,6 +773,65 @@ function groupRows(rows: ClosingRow[]) {
     else out.push({ group: row.group, rows: [row] });
   }
   return out;
+}
+
+/** Some shortage of the previous shift is taken off this sheet's variances. */
+const carrying = (data: SheetViewData) => (data.kind === "location" ? data.carry : data.carry.length > 0);
+
+/** A column's header sub-line and tooltip; Prev. shift shortage and Variance follow the checkbox. */
+function headOf(c: (typeof COLUMNS)[number], data: SheetViewData): { sub?: string; title?: string } {
+  const on = carrying(data);
+  if (c.key === "prevShortage") {
+    const from = data.kind === "location" ? `the ${data.previous} ${data.title} sheet` : `the ${data.previous} sheets`;
+    return {
+      sub: data.kind === "location" ? "shortage" : on ? `taken off: ${data.carry.join(", ")}` : "shortage",
+      title: `Shortage on ${from} (Physical − Vista closing, shortages only). Its Vista closing is this shift's Vista opening, so the same shortage shows again here unless it is taken off. ${
+        data.kind === "location" ? "Tick to take it off each variance." : "Taken off where a sheet's box is ticked."
+      }`,
+    };
+  }
+  if (c.key === "variance" && on)
+    return {
+      sub: "= Physical − Vista − Prev.",
+      title:
+        data.kind === "location"
+          ? "Formula: Physical closing − Vista closing − Prev. shift shortage"
+          : `Formula: Physical closing − Vista closing − Prev. shift shortage of ${data.carry.join(", ")}`,
+    };
+  return { sub: c.sub, title: c.formula ? `Formula: ${c.formula}` : undefined };
+}
+
+/** The Prev. shift shortage header: the sheet's checkbox (a location sheet, while open), else its label. */
+function CarryHead({ data }: { data: SheetViewData }) {
+  const toggle = useContext(CarryToggle);
+  if (data.kind !== "location") return <>Prev. shift</>;
+  return (
+    <label className="inline-flex cursor-pointer items-center gap-1.5" title="Take the previous shift's shortage off each variance">
+      <input
+        type="checkbox"
+        checked={data.carry}
+        disabled={data.lock !== null || toggle.pending}
+        onChange={(e) => toggle.set(e.target.checked)}
+        aria-label="Take the previous shift's shortage off each variance"
+        className="size-4 cursor-pointer accent-primary disabled:cursor-not-allowed"
+        data-testid="closing-carry"
+      />
+      Prev. shift
+    </label>
+  );
+}
+
+/** Where Prev. shift shortage comes from, when that sheet is still open (its figures can change). */
+function PreviousNote({ data }: { data: SheetViewData }) {
+  if (data.kind !== "location" || data.lock || data.previousLocked) return null;
+  return (
+    <p className="flex items-start gap-1.5 border-b bg-amber-50 px-3 py-1.5 text-xs text-amber-900" data-testid="closing-prev-open">
+      <Clock className="mt-0.5 size-3.5 shrink-0" />
+      <span>
+        {data.previous} {data.title} sheet is not locked; previous shift shortages may change.
+      </span>
+    </p>
+  );
 }
 
 function Th({
@@ -881,6 +966,17 @@ function Row({
       {field(COL.sales, "sales", undefined)}
       {field(COL.vistaClosing, "vistaClosing", undefined, "font-medium")}
       {field(PHYSICAL_COL, "physical", CELL_TONE[tone], "font-semibold")}
+      {td(
+        COL.prevShortage,
+        cn("bg-muted/40", !carrying(data) && "text-muted-foreground"),
+        row.prevShortage === null ? (
+          <span className="text-muted-foreground">—</span>
+        ) : (
+          <span title={carrying(data) ? "Taken off the variance" : "Not taken off the variance"} className={cn(carrying(data) && "font-medium text-red-700")}>
+            {q(row.prevShortage)}
+          </span>
+        ),
+      )}
       {td(COL.variance, CELL_TONE[tone], <VarianceCell row={row} tone={tone} maxAbs={maxAbs} />)}
       {field(COL.returnToStore, "returnToStore", undefined)}
       {field(
@@ -1276,9 +1372,6 @@ function LocationHeader({ data }: { data: Extract<SheetViewData, { kind: "locati
           <h3 className="text-base font-semibold">
             {data.title} · {data.periodTitle}
           </h3>
-          <p className="text-xs text-muted-foreground">
-            Vista report against the {data.period === "morning" ? "morning" : "evening"} closing count
-          </p>
         </div>
         {data.lock ? (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/10 px-2.5 py-1 text-xs font-medium text-success">
@@ -1348,8 +1441,8 @@ function Checks({ data }: { data: Extract<SheetViewData, { kind: "location" }> }
       <p className="flex items-center gap-1.5 text-xs text-success">
         <CheckCircle2 className="size-3.5" />
         {data.receiptsEntered === 0
-          ? "No Vista warnings. Staff entered no Receipt & Rejection."
-          : "No Vista warnings, and staff Receipt & Rejection match Vista."}
+          ? "No Vista warnings"
+          : "No Vista warnings · Receipt & Rejection match"}
       </p>
     );
   return (
@@ -1406,9 +1499,6 @@ function OverallHeader({ data }: { data: Extract<SheetViewData, { kind: "overall
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="text-base font-semibold">Overall · {data.periodTitle}</h3>
-          <p className="text-xs text-muted-foreground">
-            Gold, Lobby + Lounge and Kitchen added together. Change values in their own tabs.
-          </p>
         </div>
         {data.locked && (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/10 px-2.5 py-1 text-xs font-medium text-success">
@@ -1432,11 +1522,6 @@ function OverallHeader({ data }: { data: Extract<SheetViewData, { kind: "overall
           </a>
         ))}
       </div>
-      {!data.withVista && (
-        <p className="text-xs text-muted-foreground">
-          Vista columns fill in once the Gold and Lobby Vista reports are uploaded (the Kitchen report is optional).
-        </p>
-      )}
     </div>
   );
 }
@@ -1471,7 +1556,7 @@ function LockButton({ data }: { data: Extract<SheetViewData, { kind: "location" 
           open={open}
           onOpenChange={setOpen}
           title={`Unlock ${data.title} ${data.periodTitle.toLowerCase()} closing?`}
-          description="You can change values and replace the Vista report again. The staff counts stay closed; to let staff edit one, open it from its section above (or Staff counts) and reopen it."
+          description="The sheet and its Vista report become editable again. Staff counts stay closed."
           confirmLabel="Unlock"
           pending={unlock.pending}
           onConfirm={async () => {
@@ -1499,10 +1584,8 @@ function LockButton({ data }: { data: Extract<SheetViewData, { kind: "location" 
         title={`Lock ${data.title} ${data.periodTitle.toLowerCase()} closing?`}
         description={
           <>
-            {summary.short} shortage{summary.short === 1 ? "" : "s"}, {summary.excess} excess, {summary.even} balanced
-            {summary.adjusted > 0 && `, ${summary.adjusted} product${summary.adjusted === 1 ? "" : "s"} changed by you`}. The sheet is kept exactly as
-            shown, {data.sheet === "kitchen" ? "the Vista reports it uses" : "the Vista report"} can no longer be replaced, and the staff counts of {data.sections.map((s) => s.name).join(" and ")} are closed so
-            staff can no longer edit them. You can unlock it later.
+            {summary.short} shortage{summary.short === 1 ? "" : "s"} · {summary.excess} excess · {summary.even} balanced
+            {summary.adjusted > 0 && ` · ${summary.adjusted} adjusted`}. Staff counts for {data.sections.map((s) => s.name).join(" and ")} will be closed.
           </>
         }
         confirmLabel="Lock closing"

@@ -32,9 +32,7 @@ export async function StaffCounts({ date, shifts }: { date: string; shifts: Coun
   return (
     <section className="space-y-3" data-testid="staff-counts">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-sm text-muted-foreground">
-          Every section&apos;s closing count. Open one to see each product, correct it, or close / reopen it for staff.
-        </p>
+        <h3 className="text-sm font-semibold">Closing counts</h3>
         <a
           href={`/api/admin/export${toQuery({ from: date, to: date })}`}
           className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"

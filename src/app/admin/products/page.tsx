@@ -15,7 +15,6 @@ export default function ProductsPage({ searchParams }: PageProps<"/admin/product
     <>
       <PageHeader
         title="Product Management"
-        description="Choose which products each section counts, and the order staff see them in."
       />
       <Suspense fallback={<Skeleton className="h-[480px] rounded-2xl" />}>
         <Products searchParams={searchParams} />

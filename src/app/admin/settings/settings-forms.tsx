@@ -66,13 +66,11 @@ export function CashLockApprovalSwitch({ enabled }: { enabled: boolean }) {
       />
       <span className="min-w-0 text-sm">
         <span className="flex items-center gap-2 font-medium">
-          Staff OK before locking: {enabled ? "on" : "off"}
+          Staff confirmation before locking
           {action.pending && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
         </span>
         <span className="block text-muted-foreground">
-          {enabled
-            ? "Lock sends the final figures to the staff member. It locks only when they press OK."
-            : "Lock locks straight away, as long as no correction is waiting for the staff member. They are told on their phone."}
+          {enabled ? "Records lock when the staff member confirms" : "Records lock immediately"}
         </span>
       </span>
     </label>

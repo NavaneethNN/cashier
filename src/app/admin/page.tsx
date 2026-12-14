@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: "Admin dashboard" };
 export default function AdminDashboardPage({ searchParams }: PageProps<"/admin">) {
   return (
     <>
-      <PageHeader title="Dashboard" description="Morning and evening shift closing status for every section." />
+      <PageHeader title="Dashboard" />
       <Suspense fallback={<CardsSkeleton />}>
         <Dashboard searchParams={searchParams} />
       </Suspense>
@@ -94,12 +94,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
       >
         <span className="flex items-center gap-3">
           <FileSpreadsheet className="size-5 text-primary" />
-          <span>
-            <span className="block font-medium">Stock Closing Sheets</span>
-            <span className="block text-sm text-muted-foreground">
-              Upload the Vista reports, check shortages and excess, adjust, download and lock.
-            </span>
-          </span>
+          <span className="font-medium">Stock Closing Sheets</span>
         </span>
         <ArrowRight className="size-4 shrink-0 text-primary" />
       </Link>

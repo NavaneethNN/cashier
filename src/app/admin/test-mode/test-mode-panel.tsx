@@ -26,7 +26,7 @@ export function TestModePanel({ mode, summary }: { mode: TestMode; summary: { la
             <div>
               <p className="text-lg font-semibold">Test mode is {on ? "ON" : "off"}</p>
               <p className="text-sm text-muted-foreground">
-                {mode.since ? `${on ? "Turned on" : "Turned off"} ${formatDateTime(mode.since)}${mode.byName ? ` by ${mode.byName}` : ""}` : "Never used yet"}
+                {mode.since ? `${on ? "On since" : "Off since"} ${formatDateTime(mode.since)}${mode.byName ? ` · ${mode.byName}` : ""}` : "Not used"}
               </p>
             </div>
           </div>
@@ -41,17 +41,20 @@ export function TestModePanel({ mode, summary }: { mode: TestMode; summary: { la
           </Button>
         </div>
 
-        <ul className="mt-4 list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
-          <li>Every staff member can count <b className="text-foreground">any section</b> (Lobby, Gold, Lounge, Kitchen…) at any time: they choose it on their home page. The roster and shift times do not limit them.</li>
-          <li>Cash &amp; card can be declared at any time, whatever the roster says.</li>
-          <li>The screens and steps are exactly the same as live: live counting, receipts and rejections, your Stock Reports, Vista sheets, Cash &amp; Card, corrections and locking.</li>
-          <li>
-            Everything entered while test mode is on is <b className="text-foreground">kept apart from real records</b>. While it is on, your reports show only
-            test data; turn it off to see real data again.
-          </li>
-          <li>Staff, products, sections, shifts and the roster are shared: changes to them are real.</li>
-          <li>Every page shows an orange TEST MODE bar while it is on.</li>
-        </ul>
+        <dl className="mt-4 grid gap-1.5 text-sm">
+          <div className="flex justify-between gap-3 border-b pb-1.5">
+            <dt className="text-muted-foreground">Data</dt>
+            <dd>Separate from live records</dd>
+          </div>
+          <div className="flex justify-between gap-3 border-b pb-1.5">
+            <dt className="text-muted-foreground">Roster and shift windows</dt>
+            <dd>Not enforced</dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-muted-foreground">Staff, products, sections, shifts</dt>
+            <dd>Shared with live</dd>
+          </div>
+        </dl>
       </section>
 
       <section className="rounded-2xl border bg-card p-5" data-testid="test-data">
@@ -80,7 +83,7 @@ export function TestModePanel({ mode, summary }: { mode: TestMode; summary: { la
         open={confirm === "on"}
         onOpenChange={(o) => !o && setConfirm(null)}
         title="Turn test mode on?"
-        description="From now on, everything staff enter goes to test data and every section is open to everyone. Real counting and cash for today should be finished first."
+        description="New entries are stored as test data until test mode is turned off."
         confirmLabel="Turn on"
         pending={toggle.pending}
         onConfirm={async () => {
@@ -91,7 +94,7 @@ export function TestModePanel({ mode, summary }: { mode: TestMode; summary: { la
         open={confirm === "off"}
         onOpenChange={(o) => !o && setConfirm(null)}
         title="Turn test mode off?"
-        description="Live rules apply again and everything entered from now on is real. The test data stays until you delete it."
+        description="New entries are live again. Test data is kept until deleted."
         confirmLabel="Turn off"
         pending={toggle.pending}
         onConfirm={async () => {
@@ -102,7 +105,7 @@ export function TestModePanel({ mode, summary }: { mode: TestMode; summary: { la
         open={confirm === "clear"}
         onOpenChange={(o) => !o && setConfirm(null)}
         title={`Delete ${total} test record${total === 1 ? "" : "s"}?`}
-        description="All counts, receipts, Vista uploads, cash & card and log entries made in test mode are deleted. Real records are not affected. This cannot be undone."
+        description="Live records are not affected. This cannot be undone."
         confirmLabel="Delete test data"
         destructive
         pending={clear.pending}

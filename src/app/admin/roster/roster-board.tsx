@@ -2,14 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ChevronLeft, ChevronRight, CopyPlus, LayoutList, Loader2, Search, Table2, X } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight, CopyPlus, LayoutList, Loader2, Pin, Search, Table2, X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
-import { copyRoster, setShift, setTeams } from "@/actions/roster";
+import { copyRoster, removePermanent, setShift, setTeams } from "@/actions/roster";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { addDays, formatDateLong } from "@/lib/dates";
-import { displayName, nextSections, type RosterPerson, sectionTone, sharedNames, whoWhere } from "@/lib/roster";
+import { displayName, effectiveSections, isPermanentSection, nextSections, type RosterPerson, sectionTone, sharedNames, whoWhere } from "@/lib/roster";
 import { colorOf, type RosterEntry, shiftHours, WEEK_OFF, type WorkShift } from "@/lib/shifts";
 
 type Section = { id: string; slug: string; name: string };
@@ -26,8 +26,8 @@ type Props = {
   staff: RosterPerson[];
   initialTeams: Record<string, string[]>;
   initialShifts: Record<string, RosterEntry>;
-  /** People from the old Kitchen every-day list with no section on this day yet: their usual section (a hint on their row). */
-  usualSection: Record<string, string>;
+  /** Permanent Kitchen staff: user id → their permanent section id(s). In the Kitchen every day unless the day says otherwise. */
+  initialPermanent: Record<string, string[]>;
 };
 
 /** "all", "unset" (something missing), WEEK_OFF, or a section id. */
@@ -37,17 +37,25 @@ type Filter = string;
  * The daily roster: one row per person (tap a section and a shift, or Week off; each tap saves),
  * and beside it the who-is-where table (sections × shifts) that updates with every tap.
  */
-export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, staff, initialTeams, initialShifts, usualSection }: Props) {
+export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, staff, initialTeams, initialShifts, initialPermanent }: Props) {
   const router = useRouter();
-  const [teamOf, setTeamOf] = useState<Record<string, string[]>>(initialTeams);
+  const [dayTeamOf, setTeamOf] = useState<Record<string, string[]>>(initialTeams);
   const [shiftOf, setShiftOf] = useState<Record<string, RosterEntry | undefined>>(initialShifts);
+  const [permanent, setPermanent] = useState<Record<string, string[]>>(initialPermanent);
   // Fresh data from the server (e.g. after Copy previous day) replaces what is shown.
-  const [seen, setSeen] = useState({ initialTeams, initialShifts });
-  if (seen.initialTeams !== initialTeams || seen.initialShifts !== initialShifts) {
-    setSeen({ initialTeams, initialShifts });
+  const [seen, setSeen] = useState({ initialTeams, initialShifts, initialPermanent });
+  if (seen.initialTeams !== initialTeams || seen.initialShifts !== initialShifts || seen.initialPermanent !== initialPermanent) {
+    setSeen({ initialTeams, initialShifts, initialPermanent });
     setTeamOf(initialTeams);
     setShiftOf(initialShifts);
+    setPermanent(initialPermanent);
   }
+  // What each person's section is on this day: the day's own, or the permanent Kitchen when nothing is set.
+  const effective = useMemo(
+    () => Object.fromEntries(staff.map((p) => [p.id, effectiveSections(dayTeamOf[p.id], shiftOf[p.id] === WEEK_OFF, permanent[p.id])])),
+    [staff, dayTeamOf, shiftOf, permanent],
+  );
+  const teamOf = useMemo(() => Object.fromEntries(Object.entries(effective).map(([id, e]) => [id, e.sections])), [effective]);
   const [saving, setSaving] = useState<Record<string, number>>({});
   const [copying, startCopy] = useTransition();
   const [filter, setFilter] = useState<Filter>("all");
@@ -82,27 +90,41 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
     }
   }
   const tapSection = (p: RosterPerson, sectionId: string) => {
-    const before = teamOf[p.id] ?? [];
+    const before = dayTeamOf[p.id] ?? [];
     const beforeShift = shiftOf[p.id];
-    const next = nextSections(p.role, before, sectionId);
-    // Choosing a section ends a week off.
+    const beforePermanent = permanent[p.id];
+    // One section at a time: a tap switches it (tapping the one shown clears the day's choice).
+    const next = nextSections(teamOf[p.id] ?? [], sectionId);
+    // Choosing a section ends a week off; choosing the Kitchen makes them permanent Kitchen staff.
     const endsOff = next.length > 0 && beforeShift === WEEK_OFF;
+    const kitchen = next.length === 1 && isPermanentSection(sectionById.get(next[0])?.slug ?? "");
     void save(
       p.id,
       () => {
         setTeamOf((t) => ({ ...t, [p.id]: next }));
         if (endsOff) setShiftOf((s) => ({ ...s, [p.id]: undefined }));
+        if (kitchen) setPermanent((m) => ({ ...m, [p.id]: next }));
       },
       () => {
         setTeamOf((t) => ({ ...t, [p.id]: before }));
         if (endsOff) setShiftOf((s) => ({ ...s, [p.id]: beforeShift }));
+        if (kitchen) setPermanent((m) => ({ ...m, [p.id]: beforePermanent ?? [] }));
       },
       () => setTeams({ businessDate: date, userId: p.id, teams: next }),
     );
   };
+  const stopPermanent = (p: RosterPerson) => {
+    const before = permanent[p.id];
+    void save(
+      p.id,
+      () => setPermanent((m) => ({ ...m, [p.id]: [] })),
+      () => setPermanent((m) => ({ ...m, [p.id]: before ?? [] })),
+      () => removePermanent({ userId: p.id }),
+    );
+  };
   const tapShift = (p: RosterPerson, shift: RosterEntry) => {
     const before = shiftOf[p.id];
-    const beforeTeams = teamOf[p.id] ?? [];
+    const beforeTeams = dayTeamOf[p.id] ?? [];
     const next = before === shift ? null : shift;
     // Week off clears the day's section.
     const clearsTeams = next === WEEK_OFF && beforeTeams.length > 0;
@@ -132,7 +154,7 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
   const anyNoShift = table.rows.some((r) => r.noShift.length > 0);
   const incompleteCount = staff.filter(incomplete).length;
   const doneCount = staff.length - incompleteCount;
-  const emptyDay = staff.every((p) => !teamOf[p.id]?.length && !shiftOf[p.id]);
+  const emptyDay = staff.every((p) => !dayTeamOf[p.id]?.length && !shiftOf[p.id]);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     return staff
@@ -164,7 +186,7 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
       if (!result) return void toast.error("Could not reach the server. Try again.");
       if (!result.ok) return void toast.error(result.error);
       const { copied } = result.data!;
-      toast.success(`Filled ${copied} ${copied === 1 ? "person" : "people"} from their last working day. Mark this day's week offs.`);
+      toast.success(`${copied} ${copied === 1 ? "person" : "people"} copied from their last working day`);
       router.refresh();
     });
 
@@ -234,7 +256,7 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
               {incompleteCount} still {incompleteCount === 1 ? "needs" : "need"} a section or shift
             </button>
           ) : (
-            staff.length > 0 && <span className="text-xs font-medium text-success">Everyone is set for this day</span>
+            staff.length > 0 && <span className="text-xs font-medium text-success">All assigned</span>
           )}
         </div>
         <div className="h-1.5 overflow-hidden rounded-full bg-muted">
@@ -244,8 +266,7 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
 
       {emptyDay && staff.length > 0 && (
         <p className="rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-sm">
-          Nothing set for this day yet. <b>Copy previous day</b> fills everyone in one tap (each person&apos;s section and shift on their last
-          working day). Then mark week offs and change only who moves.
+          No assignments for this day.
         </p>
       )}
 
@@ -330,9 +351,10 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
             <ul className="divide-y rounded-2xl border bg-card">
               {shown.map((p) => {
                 const mine = teamOf[p.id] ?? [];
+                const byDefault = effective[p.id]?.byDefault ?? false;
                 const shift = shiftOf[p.id];
                 const isOff = off(p);
-                const usual = usualSection[p.id] && mine.length === 0 && !isOff ? sectionById.get(usualSection[p.id]) : undefined;
+                const home = (permanent[p.id] ?? []).map((id) => sectionById.get(id)).find(Boolean);
                 const missing = isOff ? null : mine.length === 0 && !shift ? "Not set" : mine.length === 0 ? "No section" : !shift ? "No shift" : null;
                 return (
                   <li
@@ -359,7 +381,20 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
                           </span>
                         )}
                       </span>
-                      {usual && <span className="hidden text-xs text-muted-foreground 2xl:block">Usually {usual.name}</span>}
+                      {home && (
+                        <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-emerald-700" data-testid="roster-permanent">
+                          <Pin className="size-3" /> {home.name} every day
+                          {!byDefault && mine[0] !== home.id && !isOff && <span className="text-muted-foreground">(moved for this day)</span>}
+                          <button
+                            type="button"
+                            onClick={() => stopPermanent(p)}
+                            className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                            data-testid="roster-permanent-stop"
+                          >
+                            Stop
+                          </button>
+                        </span>
+                      )}
                     </div>
                     <div className="flex min-w-0 flex-col gap-1.5">
                       <div role="group" aria-label={`${p.fullName} section`} className="flex flex-wrap gap-1">
@@ -370,14 +405,19 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
                             <button
                               key={s.id}
                               type="button"
-                              role={p.role === "TL" ? "checkbox" : "radio"}
+                              role="radio"
                               aria-checked={on}
                               onClick={() => tapSection(p, s.id)}
-                              title={usual?.id === s.id ? `On the old ${s.name} every-day list: tap to put them in the ${s.name} for this day` : undefined}
+                              title={
+                                on && byDefault
+                                  ? `${s.name} (permanent)`
+                                  : isPermanentSection(s.slug) && !on
+                                    ? `Assign to ${s.name} permanently`
+                                    : undefined
+                              }
                               className={cn(
                                 "flex h-9 min-w-[4.5rem] items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-colors",
                                 on ? tone.on : cn("bg-card hover:bg-muted", tone.chip),
-                                !on && usual?.id === s.id && "border-dashed border-current",
                                 isOff && "opacity-40",
                               )}
                             >
@@ -431,11 +471,6 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
               {shown.length === 0 && <li className="p-6 text-center text-sm text-muted-foreground">No one here.</li>}
             </ul>
           )}
-          <p className="text-xs text-muted-foreground">
-            Each tap saves. Tap a chosen option again to clear it. An associate works in one section a day; a TL can be in more than one (for
-            example Lobby and Gold as a common TL). Week off takes the person out of their section for the day. Staff count only the sections
-            they are in on the day.
-          </p>
         </div>
 
         {/* ------------- who is where ------------- */}
@@ -443,7 +478,6 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
           <div className="overflow-hidden rounded-2xl border bg-card xl:max-h-[calc(100dvh-2rem)] xl:overflow-y-auto">
             <div className="flex items-center justify-between gap-2 border-b px-3 py-2.5">
               <h2 className="font-semibold">Who&apos;s where</h2>
-              <span className="text-xs text-muted-foreground">Tap a name to change it</span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-sm" data-testid="who-where">

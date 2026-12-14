@@ -11,13 +11,20 @@ import { useAction } from "@/hooks/use-action";
 
 const digits = (v: string) => v.replace(/\D/g, "").slice(0, 4);
 
-export function ChangePinButton() {
+/** Opens the Change PIN form: an icon button (staff home), or with its label (`labelled`). */
+export function ChangePinButton({ labelled = false }: { labelled?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="outline" size="icon-lg" onClick={() => setOpen(true)} aria-label="Change PIN">
-        <KeyRound />
-      </Button>
+      {labelled ? (
+        <Button variant="outline" onClick={() => setOpen(true)} data-testid="change-pin">
+          <KeyRound /> Change PIN
+        </Button>
+      ) : (
+        <Button variant="outline" size="icon-lg" onClick={() => setOpen(true)} aria-label="Change PIN">
+          <KeyRound />
+        </Button>
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>{open && <ChangePinForm onClose={() => setOpen(false)} />}</DialogContent>
       </Dialog>

@@ -302,17 +302,12 @@ function EditForm({
               : "Edit closing stock"
             : "Edit opening stock"}
         </h2>
-        <p className="text-sm text-muted-foreground">
-          Change any quantity that was entered wrongly. Every edit is recorded
-          with your name.
-        </p>
         {merged && (
           <p
             className="rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-primary"
             role="status"
           >
-            Someone saved changes on another phone. Their new values are shown;
-            your own changes are kept.
+            Updated from another device
           </p>
         )}
       </div>

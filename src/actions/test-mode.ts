@@ -27,7 +27,7 @@ export async function setTestMode(input: { enabled: boolean }): Promise<ActionRe
     return {
       ok: true,
       message: enabled
-        ? "Test mode is on: staff can count any section at any time. Everything entered is kept apart as test data."
+        ? "Test mode on"
         : "Test mode is off: back to live rules and real data.",
     };
   });

@@ -126,6 +126,43 @@ export async function adjustClosing(
 }
 
 /**
+ * The sheet's checkbox: take the previous shift's shortage off each product's variance
+ * (on) or show the plain variance (off). Saved with the sheet; refused once locked.
+ */
+export async function setClosingCarry(input: ClosingTarget & { carry: boolean }): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertAdmin();
+    const t = target(input);
+    if (typeof input?.carry !== "boolean") throw new UserError("Invalid request. Reload the page and try again.");
+    const { closingSheets } = await dataTables();
+    const rows = await db
+      .insert(closingSheets)
+      .values({ businessDate: t.date, period: t.period, sheet: t.sheet, carryShortage: input.carry })
+      .onConflictDoUpdate({
+        target: [closingSheets.businessDate, closingSheets.period, closingSheets.sheet],
+        set: { carryShortage: input.carry, updatedAt: new Date() },
+        setWhere: isNull(closingSheets.lockedAt),
+      })
+      .returning({ id: closingSheets.id });
+    if (rows.length === 0) throw lockedError(t);
+    await dataAudit({
+      userId: session.userId,
+      action: "CLOSING_CARRY",
+      entityType: "closing_sheet",
+      entityId: rows[0].id,
+      newValue: { businessDate: t.date, period: periodInfo(t.period).title, sheet: SHEET_TITLE[t.sheet], carry: input.carry },
+    });
+    refresh();
+    return {
+      ok: true,
+      message: input.carry
+        ? "Previous shift shortage applied"
+        : "Previous shift shortage removed",
+    };
+  });
+}
+
+/**
  * Locks a closing sheet: its rows are kept exactly as shown (and downloaded) from now
  * on, its adjustments and Vista report can no longer change, and the staff counts of
  * its sections for the period's shift are closed, so staff can no longer edit them.
@@ -149,6 +186,7 @@ export async function lockClosingSheet(input: ClosingTarget): Promise<ActionResu
     const snapshot: ClosingSnapshot = {
       // Kept as shown; what the rows were worked out from is not needed once locked.
       rows: loc.rows.map((r) => ({ ...r, source: null })),
+      carry: loc.carry,
       staffNames: loc.staffNames,
       counted: loc.counted,
       // The Lobby report's figures the Kitchen sheet took (they stay off the Lobby sheet).
@@ -266,6 +304,6 @@ export async function unlockClosingSheet(input: ClosingTarget): Promise<ActionRe
       newValue: { businessDate: t.date, period: periodInfo(t.period).title, sheet: SHEET_TITLE[t.sheet] },
     });
     refresh();
-    return { ok: true, message: "Closing unlocked. The staff counts stay closed; reopen a count from its page if staff need to edit it." };
+    return { ok: true, message: "Closing unlocked" };
   });
 }
