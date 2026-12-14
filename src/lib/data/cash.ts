@@ -185,6 +185,8 @@ export type AdminCashRow = {
   recon: ReconView | null;
   /** Who this person's change cash went to (the latest handover that was not rejected). */
   changeTo?: string | null;
+  /** The receiver has not yet accepted or rejected this person's change cash: not ready to lock. */
+  changePending?: boolean;
 };
 
 /**

@@ -70,6 +70,7 @@ async function Cash({ searchParams }: Pick<PageProps<"/admin/cash">, "searchPara
             rows={rows.map((r) => ({
               ...r,
               changeTo: handovers.find((h) => h.declarationId === r.declaration?.id && h.status !== "REJECTED")?.to.fullName ?? null,
+              changePending: handovers.some((h) => h.declarationId === r.declaration?.id && h.status === "PENDING"),
             }))}
             approval={approval.enabled}
           />

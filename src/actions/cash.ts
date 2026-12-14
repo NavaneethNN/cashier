@@ -109,6 +109,21 @@ async function lockRequest(tx: Tx, requestId: string) {
   return r;
 }
 
+/**
+ * Locks a request's declaration, then the request itself: the same order the
+ * admin's lock and edit paths use (declaration first), so two people acting on
+ * one record at once wait for each other instead of deadlocking.
+ */
+async function lockRequestAndDeclaration(tx: Tx, requestId: string) {
+  const { cashRequests } = await dataTables();
+  const [peek] = await tx.select({ declarationId: cashRequests.declarationId }).from(cashRequests).where(eq(cashRequests.id, requestId));
+  if (!peek) throw new UserError("This request no longer exists. Reload the page.");
+  const d = await lockDeclaration(tx, peek.declarationId);
+  const req = await lockRequest(tx, requestId);
+  if (req.declarationId !== d.id) throw new UserError("This request changed. Reload the page.");
+  return { req, d };
+}
+
 const STALE = "This person's cash record changed since you opened the page. It has been refreshed: check the figures and try again.";
 
 /**
@@ -213,8 +228,7 @@ export async function approveCashEdit(input: { requestId: string }): Promise<Act
     const session = await assertStaff();
     const requestId = parsed(uuidSchema, input?.requestId);
     await withTransaction(async (tx) => {
-      const req = await lockRequest(tx, requestId);
-      const d = await lockDeclaration(tx, req.declarationId);
+      const { req, d } = await lockRequestAndDeclaration(tx, requestId);
       if (d.userId !== session.userId) throw new UserError("This request is not yours.");
       if (req.kind !== "EDIT" || req.status !== "PENDING" || d.status !== "EDIT_PENDING")
         throw new UserError("This request was withdrawn by the admin. Reload the page.");
@@ -255,8 +269,7 @@ export async function confirmCashLock(input: { requestId: string }): Promise<Act
     const session = await assertStaff();
     const requestId = parsed(uuidSchema, input?.requestId);
     await withTransaction(async (tx) => {
-      const req = await lockRequest(tx, requestId);
-      const d = await lockDeclaration(tx, req.declarationId);
+      const { req, d } = await lockRequestAndDeclaration(tx, requestId);
       if (d.userId !== session.userId) throw new UserError("This request is not yours.");
       if (d.status === "LOCKED") throw new UserError("The admin has already locked this record. Reload the page.");
       if (req.kind !== "LOCK" || req.status !== "PENDING" || d.status !== "LOCK_PENDING")
@@ -382,7 +395,12 @@ export async function saveVistaFigures(input: unknown): Promise<ActionResult<{ c
           expectedCashPaise: cash.value,
           expectedCardPaise: card.value,
           enteredBy: session.userId,
-        });
+        })
+          // Another admin may have saved this person's first figures a moment ago: last save wins.
+          .onConflictDoUpdate({
+            target: [cashReconciliations.userId, cashReconciliations.businessDate],
+            set: { expectedCashPaise: cash.value, expectedCardPaise: card.value, enteredBy: session.userId, updatedAt: new Date() },
+          });
       await dataAudit(
         {
           userId: session.userId,
@@ -480,11 +498,28 @@ function vistaFigures(fullName: string, r: { expectedCashPaise: number | null; e
   return { cash: r.expectedCashPaise, card: r.expectedCardPaise };
 }
 
+/**
+ * A change-cash handover the receiver has not answered yet may still be
+ * rejected, which changes this person's figures; their record waits for that.
+ */
+async function assertNoPendingChange(tx: Tx, d: { id: string; change: number; fullName: string }) {
+  if (d.change <= 0) return;
+  const { cashHandovers } = await dataTables();
+  const [pending] = await tx
+    .select({ id: cashHandovers.id })
+    .from(cashHandovers)
+    .where(and(eq(cashHandovers.declarationId, d.id), eq(cashHandovers.status, "PENDING")))
+    .limit(1);
+  if (pending)
+    throw new UserError(`${d.fullName}: the change cash they handed over has not been accepted yet. Lock after the receiver accepts or rejects it.`);
+}
+
 async function sendLock(tx: Tx, adminId: string, item: LockItem) {
   const { cashDeclarations, cashRequests } = await dataTables();
   const d = await lockDeclaration(tx, item.declarationId);
   if (d.version !== item.version) throw new UserError(STALE);
   if (d.status !== "SUBMITTED") throw new UserError(`${d.fullName}: a request is already waiting, or the record is locked.`);
+  await assertNoPendingChange(tx, d);
   const r = await lockRecon(tx, d.userId, d.businessDate);
   const vista = vistaFigures(d.fullName, r, item);
   const result = reconcile({ cash: d.cash, card: d.card }, { cash: vista.cash, card: vista.card });
@@ -536,6 +571,7 @@ async function lockNow(tx: Tx, adminId: string, item: LockItem, { skipLocked = f
   if (d.version !== item.version) throw new UserError(STALE);
   if (d.status === "EDIT_PENDING") throw new UserError(`${d.fullName}: a correction is waiting for their approval. It can be locked after they approve.`);
   if (d.status === "LOCKED") throw new UserError(`${d.fullName}: this record is already locked.`);
+  await assertNoPendingChange(tx, d);
   const r = await lockRecon(tx, d.userId, d.businessDate);
   const vista = vistaFigures(d.fullName, r, item);
   const result = reconcile({ cash: d.cash, card: d.card }, { cash: vista.cash, card: vista.card });
@@ -668,8 +704,7 @@ export async function cancelCashRequest(input: { requestId: string }): Promise<A
     const session = await assertAdmin();
     const requestId = parsed(uuidSchema, input?.requestId);
     await withTransaction(async (tx) => {
-      const req = await lockRequest(tx, requestId);
-      const d = await lockDeclaration(tx, req.declarationId);
+      const { req, d } = await lockRequestAndDeclaration(tx, requestId);
       if (req.status !== "PENDING") throw new UserError("The staff member already answered this request. Reload the page.");
       const now = new Date();
       await tx.update(cashRequests).set({ status: "CANCELLED", respondedAt: now }).where(eq(cashRequests.id, req.id));

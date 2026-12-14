@@ -190,6 +190,7 @@ function CashBoardInner({ date, rows, restore, approval }: { date: string; rows:
   const ready = rows.filter(
     (r) =>
       (r.declaration?.status === "SUBMITTED" || (!approval && r.declaration?.status === "LOCK_PENDING")) &&
+      !r.changePending &&
       r.recon?.expectedCash != null &&
       r.recon.expectedCard != null &&
       sameText(vista[r.userId]?.cash ?? "", serverText(r).cash) &&

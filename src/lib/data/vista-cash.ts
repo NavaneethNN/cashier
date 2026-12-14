@@ -126,7 +126,12 @@ export async function applyVistaCash(plan: VistaCashPlan, adminId: string): Prom
           expectedCashPaise: l.cash,
           expectedCardPaise: l.card,
           enteredBy: adminId,
-        });
+        })
+          // Another admin may have saved this person's first figures a moment ago: last save wins.
+          .onConflictDoUpdate({
+            target: [cashReconciliations.userId, cashReconciliations.businessDate],
+            set: { expectedCashPaise: l.cash, expectedCardPaise: l.card, enteredBy: adminId, updatedAt: new Date() },
+          });
       await dataAudit(
         {
           userId: adminId,
