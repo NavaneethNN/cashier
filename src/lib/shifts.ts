@@ -112,7 +112,7 @@ const dayMinute = (m: number) => (m < CUT_OVER ? m + 1440 : m);
 
 /**
  * When a shift starts and ends on a business date. A start before the day's
- * cut-over (4 AM) is in the early hours after that calendar date.
+ * cut-over (6 AM) is in the early hours after that calendar date.
  */
 export function shiftTimes(s: Pick<WorkShift, "startMinute" | "endMinute">, businessDate: string): { start: Date; end: Date } {
   const start = Date.parse(`${businessDate}T00:00:00Z`) - IST_OFFSET_MS + dayMinute(s.startMinute) * 60_000;

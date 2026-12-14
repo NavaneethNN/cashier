@@ -39,7 +39,7 @@ const hourFormatter = new Intl.DateTimeFormat("en-GB", {
 export function defaultCountShift(worksAs: string | null | undefined, now: Date = new Date()): CountShift {
   if (worksAs === "MORNING" || worksAs === "EVENING") return worksAs;
   const hour = Number(hourFormatter.format(now));
-  // The business day runs past midnight: the hours before the cut-over (4 AM) belong to
+  // The business day runs past midnight: the hours before the cut-over (6 AM) belong to
   // the evening shift; from the cut-over a new business day starts with its morning.
   return hour >= EVENING_FROM_HOUR || hour < BUSINESS_DAY_START_HOUR ? "EVENING" : "MORNING";
 }

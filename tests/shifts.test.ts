@@ -70,7 +70,7 @@ test("shift times are IST and a late end is the next calendar day", () => {
   const e = shiftTimes(evening, "2026-12-11");
   assert.equal(e.start.toISOString(), ist("2026-12-11T17:00:00").toISOString());
   assert.equal(e.end.toISOString(), ist("2026-12-12T03:00:00").toISOString());
-  // A shift starting after midnight, before the 4 AM cut-over, belongs to the night after the date.
+  // A shift starting after midnight, before the 6 AM cut-over, belongs to the night after the date.
   const night = shiftTimes(shift({ startMinute: 60, endMinute: 360 }), "2026-12-11");
   assert.equal(night.start.toISOString(), ist("2026-12-12T01:00:00").toISOString());
 });
@@ -84,7 +84,7 @@ test("closing times: cash defaults to the end of the business day, stock to no l
     closesAt(shift({ cashCloseMinutes: null }), "2026-12-11", "cash")!.toISOString(),
     businessDayEnd("2026-12-11").toISOString(),
   );
-  assert.equal(businessDayEnd("2026-12-11").toISOString(), ist("2026-12-12T04:00:00").toISOString());
+  assert.equal(businessDayEnd("2026-12-11").toISOString(), ist("2026-12-12T06:00:00").toISOString());
 });
 
 test("shifts sort by start from the cut-over", () => {
@@ -101,15 +101,16 @@ test("cash window: not yet, open, closed", () => {
   assert.equal(cashWindow(d, morning, null, ist("2026-12-11T12:00:00")).state, "OPEN");
   assert.equal(cashWindow(d, morning, null, ist("2026-12-11T19:59:00")).state, "OPEN");
   assert.equal(cashWindow(d, morning, null, ist("2026-12-11T20:00:00")).state, "CLOSED");
-  // An evening shift's window runs past the 4 AM cut-over.
+  // An evening shift's window runs past midnight, until 2 h after the shift ends.
   assert.equal(cashWindow(d, evening, null, ist("2026-12-12T04:30:00")).state, "OPEN");
   assert.equal(cashWindow(d, evening, null, ist("2026-12-12T05:00:00")).state, "CLOSED");
 });
 
 test("cash window: no shift is open all business day; week off never", () => {
   const d = "2026-12-11";
-  assert.equal(cashWindow(d, null, null, ist("2026-12-11T05:00:00")).state, "OPEN");
-  assert.equal(cashWindow(d, null, null, ist("2026-12-12T04:00:00")).state, "CLOSED");
+  assert.equal(cashWindow(d, null, null, ist("2026-12-11T07:00:00")).state, "OPEN");
+  assert.equal(cashWindow(d, null, null, ist("2026-12-12T05:59:00")).state, "OPEN");
+  assert.equal(cashWindow(d, null, null, ist("2026-12-12T06:00:00")).state, "CLOSED");
   assert.equal(cashWindow(d, WEEK_OFF, null, ist("2026-12-11T12:00:00")).state, "WEEK_OFF");
 });
 

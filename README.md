@@ -81,7 +81,7 @@ Excel exports and audit history.
   stop being able to enter things:
   - **Cash declaration closes** a chosen time after the shift ends (default
     2 h; or at the end of the business day). It opens when the shift starts. A
-    late shift can still declare after the 4 AM cut-over while its window is
+    late shift can still declare after the 6 AM cut-over while its window is
     open. In **Admin → Cash & Card** the admin sees each person's window and
     can **Reopen** it for 30 min – 4 h for someone who missed it.
   - **Stock entry closes** (counts, receipts, rejections) a chosen time after
@@ -415,7 +415,7 @@ so production data is never touched.
 | `DATABASE_URL` | yes | Pooled Neon connection string (app runtime) |
 | `DATABASE_URL_UNPOOLED` | for migrations | Direct Neon connection string |
 | `AUTH_SECRET` | yes | ≥ 32 chars, signs session cookies (`openssl rand -base64 32`) |
-| `BUSINESS_DAY_START_HOUR` | no | Business day cut-over hour in IST (default `4`) |
+| `BUSINESS_DAY_START_HOUR` | no | Business day cut-over hour in IST (default `6`, matching Vista's 6 AM – 6 AM reports) |
 | `SEED_ADMIN_PASSWORD` | seed only | Initial admin password (min 8 chars) |
 
 ### Scripts
@@ -585,8 +585,9 @@ without the locked-record triggers. Code reaches the active set through
 
 ## Business rules and assumptions
 
-- **Business date** is Asia/Kolkata with a 04:00 cut-over (configurable), so a
-  closing count after the last show (e.g. 01:30) belongs to the same day.
+- **Business date** is Asia/Kolkata with a 06:00 cut-over (configurable), the
+  same 6 AM – 6 AM day as Vista's reports, so a closing count or cash
+  declaration after the last show (e.g. 01:30 or 05:30) belongs to the same day.
   Staff can only count the current business date.
 - **Opening is optional.** The count page opens on the closing count; *Count
   opening stock first* switches to the opening count (and *Skip opening* back).

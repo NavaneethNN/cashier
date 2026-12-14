@@ -3,13 +3,17 @@
  * Asia/Kolkata. The UI shows dates as DD-MM-YYYY.
  *
  * A cinema's last show often ends after midnight, so the business day starts
- * at BUSINESS_DAY_START_HOUR (default 04:00 IST): a closing count made at
- * 01:30 still belongs to the previous business date.
+ * at BUSINESS_DAY_START_HOUR (default 06:00 IST, the same as Vista's reports,
+ * which run 6:00 AM till 6:00 AM): a closing count or cash declaration made at
+ * 01:30 or 05:30 still belongs to the previous business date.
  */
 export const BUSINESS_TIMEZONE = "Asia/Kolkata";
 
-const START_HOUR = Number(process.env.BUSINESS_DAY_START_HOUR ?? 4);
-export const BUSINESS_DAY_START_HOUR = Number.isInteger(START_HOUR) && START_HOUR >= 0 && START_HOUR < 12 ? START_HOUR : 4;
+/** Vista's business day starts at 6 AM; keep the app's day the same unless configured. */
+export const DEFAULT_BUSINESS_DAY_START_HOUR = 6;
+const START_HOUR = Number(process.env.BUSINESS_DAY_START_HOUR || DEFAULT_BUSINESS_DAY_START_HOUR);
+export const BUSINESS_DAY_START_HOUR =
+  Number.isInteger(START_HOUR) && START_HOUR >= 0 && START_HOUR < 12 ? START_HOUR : DEFAULT_BUSINESS_DAY_START_HOUR;
 
 /** Maximum span (inclusive) for range reports and exports. */
 export const MAX_RANGE_DAYS = 93;
