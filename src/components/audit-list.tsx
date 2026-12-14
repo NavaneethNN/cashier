@@ -38,6 +38,7 @@ const LABELS: Record<string, string> = {
   RECEIPTS_SAVED: "Receipt & Rejection",
   CASH_SUBMITTED: "Cash submitted",
   CASH_VISTA_SAVED: "Vista figures entered",
+  CASH_VISTA_UPLOADED: "Vista shift summary uploaded",
   CASH_EDIT_REQUESTED: "Cash correction sent",
   CASH_EDIT_APPROVED: "Cash correction approved",
   CASH_LOCK_REQUESTED: "Cash lock sent",
@@ -128,7 +129,9 @@ function summarize(row: AuditRow): string {
     case "CASH_SUBMITTED":
       return `${n.staff} · ${day(n.businessDate)} · cash ${rupees(n.cash)}, card ${rupees(n.card)}`
     case "CASH_VISTA_SAVED":
-      return `${n.staff} · ${day(n.businessDate)} · Vista cash ${rupees(o.vistaCash)} → ${rupees(n.vistaCash)}, card ${rupees(o.vistaCard)} → ${rupees(n.vistaCard)}`
+      return `${n.staff} · ${day(n.businessDate)} · Vista cash ${rupees(o.vistaCash)} → ${rupees(n.vistaCash)}, card ${rupees(o.vistaCard)} → ${rupees(n.vistaCard)}${n.source ? ` · from ${n.source}` : ""}`
+    case "CASH_VISTA_UPLOADED":
+      return `${day(n.businessDate)} · ${n.file} · ${n.filled} filled${(n.noStaff as unknown[] | undefined)?.length ? ` · no Staff ID for ${(n.noStaff as string[]).join(", ")}` : ""}`
     case "CASH_EDIT_REQUESTED":
     case "CASH_EDIT_APPROVED":
       return `${n.staff} · ${day(n.businessDate)} · cash ${rupees(o.cash)} → ${rupees(n.cash)}, card ${rupees(o.card)} → ${rupees(n.card)}`

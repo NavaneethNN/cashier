@@ -13,6 +13,7 @@ import { formatDateLong, getBusinessDate } from "@/lib/dates";
 import { parseDate, toQuery } from "@/lib/search-params";
 import { CashBoard } from "./cash-board";
 import { ChangeCashPanel } from "./change-cash-panel";
+import { VistaCashUpload } from "./vista-cash-upload";
 
 export const metadata: Metadata = { title: "Cash & card" };
 
@@ -46,13 +47,16 @@ async function Cash({ searchParams }: Pick<PageProps<"/admin/cash">, "searchPara
             </Link>
           )}
         </FilterForm>
-        <a
-          href={`/api/admin/cash/export${toQuery({ date })}`}
-          className={buttonVariants({ size: "lg", variant: "outline" })}
-          data-testid="cash-export"
-        >
-          <Download /> Download Excel
-        </a>
+        <div className="flex flex-wrap items-start gap-2">
+          {!future && <VistaCashUpload key={date} date={date} />}
+          <a
+            href={`/api/admin/cash/export${toQuery({ date })}`}
+            className={buttonVariants({ size: "lg", variant: "outline" })}
+            data-testid="cash-export"
+          >
+            <Download /> Download Excel
+          </a>
+        </div>
       </div>
       <h2 className="text-lg font-semibold">{formatDateLong(date)}</h2>
       {future ? (

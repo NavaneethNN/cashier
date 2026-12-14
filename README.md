@@ -238,6 +238,23 @@ Excel exports and audit history.
   submits). Differences and a plain sentence update live, e.g.
   *₹30 short in cash, ₹30 excess in card. Overall: no shortage.* (any
   difference counts: no tolerance). People who have not submitted are flagged.
+  - **Vista shift summary upload:** **Upload Vista shift summary** reads Vista's
+    *Cashier Shift Summary* (.xls/.xlsx) for the chosen date (the report must
+    start on that date and cover one day; Vista's day runs 6 AM–6 AM). Each
+    Vista user is matched to the staff member whose **Staff ID is their Vista
+    user number**. Vista cash = *Cash*; Vista card = *Credit Card* +
+    *PAYTMEDCWL*. Voucher, aggregator and online users (Swiggy/Zomato,
+    BookMyShow, Viben, web) are left out. Every user's rows are checked
+    against their total and every payment type against the report's Total
+    section, to the paisa; a file that does not add up is refused. A preview
+    lists each Vista user with the matched staff member, cash, card (with the
+    Credit Card + Paytm split), the result against their declaration and what
+    will happen. **Fill** then saves the figures in one go, under the same rules
+    as typing them: never for a locked record (a different Vista figure is only
+    reported), not while a request waits for the staff member, not on week off,
+    and not for negative amounts (enter those by hand). People on duty who are
+    not in the report are listed. Locking stays a separate step. Each filled
+    person and the upload itself are in the audit log. The file is not stored.
   - **Correcting a mistake:** only the admin can correct the notes, coins or
     card. The staff member gets an approval request — *An edit in cash
     denomination has been done. After the edits you have ₹X shortage. Do you
