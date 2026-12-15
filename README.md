@@ -76,8 +76,9 @@ Excel exports and audit history.
   offers: name, a short tag for duty sheets, start and end time (an end at or
   before the start is the next day), a colour and what the shift **works as**:
   *Morning* (counts the morning closing, morning duty slots), *Evening*
-  (evening closing, evening slots) or *Mid* (closing by the time of day, any
-  slot; a Mid-type TL fills every slot). Each shift also sets when staff on it
+  (evening closing, evening slots) or *Mid* (the morning closing only, as Mid
+  staff leave before the evening closing; any slot; a Mid-type TL fills every
+  slot). Each shift also sets when staff on it
   stop being able to enter things:
   - **Cash declaration closes** a chosen time after the shift ends (default
     2 h; or at the end of the business day). It opens when the shift starts. A

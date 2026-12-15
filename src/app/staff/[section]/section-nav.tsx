@@ -17,7 +17,18 @@ const href = (slug: string, task: SectionTask, shift: CountShift) =>
  * The two jobs at a section, kept apart: the closing count, and the receipts and
  * rejections (often entered by someone else). Plus the shift being worked on.
  */
-export function SectionNav({ slug, shift, task }: { slug: string; shift: CountShift; task: SectionTask }) {
+export function SectionNav({
+  slug,
+  shift,
+  choices = COUNT_SHIFTS,
+  task,
+}: {
+  slug: string;
+  shift: CountShift;
+  /** The closings this person may fill (a Mid shift: the morning one only). */
+  choices?: CountShift[];
+  task: SectionTask;
+}) {
   return (
     <div className="space-y-2">
       <nav aria-label="Task" className="grid grid-cols-2 gap-2">
@@ -42,8 +53,11 @@ export function SectionNav({ slug, shift, task }: { slug: string; shift: CountSh
           );
         })}
       </nav>
-      <nav aria-label="Shift" className="grid grid-cols-2 gap-1 rounded-xl border bg-muted/40 p-1">
-        {COUNT_SHIFTS.map((s) => (
+      <nav
+        aria-label="Shift"
+        className={cn("grid gap-1 rounded-xl border bg-muted/40 p-1", choices.length > 1 ? "grid-cols-2" : "grid-cols-1")}
+      >
+        {choices.map((s) => (
           <Link
             key={s}
             href={href(slug, task, s)}

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import ExcelJS from "exceljs";
-import { defaultCountShift, parseShiftParam, shiftParam } from "../src/lib/count-shift";
+import { allowedCountShifts, countShiftRefusal, defaultCountShift, parseShiftParam, shiftParam } from "../src/lib/count-shift";
 import { buildStockSheet } from "../src/lib/stock-sheet";
 import { VISTA_PRODUCTS } from "../src/lib/vista-products";
 import { combineFigures, periodInfo, VISTA_PERIODS } from "../src/lib/vista-period";
@@ -18,8 +18,25 @@ test("count shift: the roster's morning or evening shift wins", () => {
   assert.equal(defaultCountShift("EVENING", MORNING_TIME), "EVENING");
 });
 
-test("count shift: mid shift or no roster goes by the time of day", () => {
+test("count shift: mid shift fills the morning closing only, at any time of day", () => {
   assert.equal(defaultCountShift("MID", MORNING_TIME), "MORNING");
+  // 6:05 PM: Muquit's 15 Dec Lobby count went to the evening closing under the old time-of-day rule.
+  assert.equal(defaultCountShift("MID", at("2026-12-15T12:35:00Z")), "MORNING");
+  assert.equal(defaultCountShift("MID", NIGHT_TIME), "MORNING");
+  assert.deepEqual(allowedCountShifts("MID"), ["MORNING"]);
+  assert.equal(countShiftRefusal("MID", "MORNING"), null);
+  assert.match(countShiftRefusal("MID", "EVENING") ?? "", /morning closing only/);
+});
+
+test("count shift: other shifts may fill either closing", () => {
+  for (const worksAs of ["MORNING", "EVENING", null, undefined]) {
+    assert.deepEqual(allowedCountShifts(worksAs), ["MORNING", "EVENING"]);
+    assert.equal(countShiftRefusal(worksAs, "EVENING"), null);
+    assert.equal(countShiftRefusal(worksAs, "MORNING"), null);
+  }
+});
+
+test("count shift: no roster goes by the time of day", () => {
   assert.equal(defaultCountShift(undefined, MORNING_TIME), "MORNING");
   assert.equal(defaultCountShift(null, EVENING_TIME), "EVENING");
   assert.equal(defaultCountShift("WEEK_OFF", NIGHT_TIME), "EVENING");

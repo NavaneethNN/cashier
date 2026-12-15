@@ -7,7 +7,8 @@ import { addDays, BUSINESS_DAY_START_HOUR } from "./dates";
  * the shift works as. "Works as" is one of three fixed types, and it is what
  * the rest of the app follows:
  *  - stock: a Morning-type shift counts the morning closing, an Evening-type
- *    one the evening closing, a Mid-type one whichever the time of day says;
+ *    one the evening closing, a Mid-type one the morning closing only (it
+ *    leaves before the evening closing);
  *  - duty allocation: the slots a person can be put in, and the slots a TL
  *    may fill, are set per type.
  * The admin also chooses how long after the shift ends staff on it can still
@@ -17,7 +18,7 @@ import { addDays, BUSINESS_DAY_START_HOUR } from "./dates";
 /** What a shift works as. */
 export const SHIFTS = [
   { id: "MORNING", label: "Morning", short: "M", note: "Counts the morning closing · morning duty slots" },
-  { id: "MID", label: "Mid", short: "Mid", note: "Closing by the time of day · any duty slot (a Mid TL fills every slot)" },
+  { id: "MID", label: "Mid", short: "Mid", note: "Counts the morning closing only · any duty slot (a Mid TL fills every slot)" },
   { id: "EVENING", label: "Evening", short: "E", note: "Counts the evening closing · evening duty slots" },
 ] as const;
 

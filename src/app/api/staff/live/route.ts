@@ -5,6 +5,7 @@ import { getBusinessDate } from "@/lib/dates";
 import type { LiveStage, LiveWriteBody } from "@/lib/live-types";
 import { parseQuantity, toDbQuantity } from "@/lib/quantity";
 import { isCountShift } from "@/lib/count-shift";
+import { mayFillCountShift } from "@/lib/data/shifts";
 import { uuidSchema } from "@/lib/validation";
 import { isAdminRole } from "@/lib/roles";
 
@@ -74,6 +75,10 @@ export async function POST(request: NextRequest) {
 
   if (!STAGES.has(body.stage) || !isCountShift(body.shift) || !uuidSchema.safeParse(body.device).success || !Array.isArray(body.changes)) {
     return Response.json({ error: "Invalid body" }, { status: 400 });
+  }
+  // A Mid shift fills the morning closing only: no shared counting into the evening closing either.
+  if (!(await mayFillCountShift(access.session.userId, body.businessDate, body.shift))) {
+    return Response.json({ error: "Mid shift fills the morning closing only" }, { status: 403 });
   }
   if (body.changes.length > MAX_CHANGES) return Response.json({ error: "Too many changes" }, { status: 400 });
   if (body.claim !== undefined && body.claim !== null && !uuidSchema.safeParse(body.claim).success) {

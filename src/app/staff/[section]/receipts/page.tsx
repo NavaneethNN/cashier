@@ -33,7 +33,7 @@ async function Receipts({
   const query = await searchParams;
   const { session, section } = await requireCounter(slug);
   const businessDate = getBusinessDate();
-  const shift = await staffShift(query.shift, session.userId, businessDate);
+  const { shift, choices } = await staffShift(query.shift, session.userId, businessDate);
   const [products, movements, entry] = await Promise.all([
     getCountableProducts(section.id),
     getSectionMovements(section.id, businessDate, shift),
@@ -62,7 +62,7 @@ async function Receipts({
       </header>
 
       <main className="mx-auto w-full max-w-3xl flex-1 space-y-5 px-4 py-5 pb-36">
-        <SectionNav slug={section.slug} shift={shift} task="receipts" />
+        <SectionNav slug={section.slug} shift={shift} choices={choices} task="receipts" />
 
         <section className="rounded-2xl border bg-card p-4 sm:p-5">
           <p className="text-xs font-medium tracking-widest text-primary uppercase">

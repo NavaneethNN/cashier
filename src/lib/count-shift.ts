@@ -31,13 +31,29 @@ const hourFormatter = new Intl.DateTimeFormat("en-GB", {
 });
 
 /**
- * The closing a person's count belongs to: their roster shift's (a shift that
- * works as Morning or Evening); otherwise (a Mid-type shift, or not on the
- * roster) by the time of day: before 6 PM the morning closing, from 6 PM
- * through the night (until the business day's cut-over) the evening closing.
+ * The closings a person may fill. A Mid-type shift leaves before the evening
+ * closing, so it fills the morning closing only; everyone else may fill either.
+ */
+export function allowedCountShifts(worksAs: string | null | undefined): CountShift[] {
+  return worksAs === "MID" ? ["MORNING"] : COUNT_SHIFTS;
+}
+
+/** Why a closing is refused to a person's shift, or null when they may fill it. */
+export function countShiftRefusal(worksAs: string | null | undefined, countShift: CountShift): string | null {
+  if (allowedCountShifts(worksAs).includes(countShift)) return null;
+  return "Mid shift fills the morning closing only. The evening closing is for the Evening shift.";
+}
+
+/**
+ * The closing a person's count belongs to: their roster shift's (Morning or
+ * Evening; a Mid shift counts the morning closing, as it leaves before the
+ * evening one); not on the roster, by the time of day: before 6 PM the morning
+ * closing, from 6 PM through the night (until the business day's cut-over) the
+ * evening closing.
  */
 export function defaultCountShift(worksAs: string | null | undefined, now: Date = new Date()): CountShift {
   if (worksAs === "MORNING" || worksAs === "EVENING") return worksAs;
+  if (worksAs === "MID") return "MORNING";
   const hour = Number(hourFormatter.format(now));
   // The business day runs past midnight: the hours before the cut-over (6 AM) belong to
   // the evening shift; from the cut-over a new business day starts with its morning.

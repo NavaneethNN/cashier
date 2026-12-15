@@ -63,6 +63,7 @@ const LABELS: Record<string, string> = {
   TEST_MODE_OFF: "Test mode off",
   TEST_DATA_CLEARED: "Test data deleted",
   CLOSING_ADJUSTED: "Closing value adjusted",
+  CLOSING_MOVED: "Closing moved to another shift",
   CLOSING_LOCKED: "Closing locked",
   CLOSING_UNLOCKED: "Closing unlocked",
   CLOSING_CARRY: "Previous shift shortage",

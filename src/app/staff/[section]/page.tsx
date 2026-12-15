@@ -41,7 +41,7 @@ async function StaffDashboard({
   const { session, section } = await requireCounter(slug);
   const businessDate = getBusinessDate();
   // Stock is closed per shift: the one picked on screen, else the person's roster shift.
-  const shift = await staffShift(query.shift, session.userId, businessDate);
+  const { shift, choices } = await staffShift(query.shift, session.userId, businessDate);
   const [entry, products] = await Promise.all([
     getEntry(section.id, businessDate, shift),
     getCountableProducts(section.id),
@@ -112,7 +112,7 @@ async function StaffDashboard({
         </header>
 
         <main className="mx-auto w-full max-w-3xl flex-1 space-y-5 px-4 py-5 pb-36">
-          <SectionNav slug={section.slug} shift={shift} task="count" />
+          <SectionNav slug={section.slug} shift={shift} choices={choices} task="count" />
           <section className="rounded-2xl border bg-card p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>

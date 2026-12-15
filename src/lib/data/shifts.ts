@@ -6,6 +6,7 @@ import { staffShifts, workShifts } from "@/db/schema";
 import { UserError } from "@/lib/action";
 import { isTestMode } from "./mode";
 import { formatTime } from "@/lib/dates";
+import { countShiftRefusal } from "@/lib/count-shift";
 import { closesAt, countShiftClosesAt, isShift, isShiftColor, sortShifts, WEEK_OFF, type WorkShift } from "@/lib/shifts";
 
 /**
@@ -61,7 +62,8 @@ export async function getShiftUsage(): Promise<Record<string, { days: number; la
 
 /**
  * Refuses stock counts, receipts and rejections from someone whose shift's
- * stock window has closed (the admin can still make changes).
+ * stock window has closed, or for a closing their shift doesn't fill (a Mid
+ * shift: the evening closing). The admin can still make changes.
  */
 export async function assertStockOpen(
   userId: string,
@@ -69,8 +71,11 @@ export async function assertStockOpen(
   countShift?: "MORNING" | "EVENING",
   now: Date = new Date(),
 ): Promise<void> {
-  if (await isTestMode()) return;
   const [mine, shifts] = await Promise.all([getMyShift(userId, businessDate), getWorkShifts()]);
+  // Which closing a shift may fill holds in test mode too (only the time windows are lifted there).
+  const refusal = countShift ? countShiftRefusal(mine && mine !== WEEK_OFF ? mine.worksAs : null, countShift) : null;
+  if (refusal) throw new UserError(refusal);
+  if (await isTestMode()) return;
   if (mine && mine !== WEEK_OFF) {
     const at = closesAt(mine, businessDate, "stock");
     if (at && now > at) {
@@ -95,4 +100,10 @@ export async function getRosterShifts(businessDate: string): Promise<Record<stri
     getShiftMap(),
   ]);
   return Object.fromEntries(rows.flatMap((r) => (map.has(r.shift) ? [[r.userId, map.get(r.shift)!] as const] : [])));
+}
+
+/** Whether a person's roster shift may fill this closing (the live counting API's check). */
+export async function mayFillCountShift(userId: string, businessDate: string, countShift: "MORNING" | "EVENING"): Promise<boolean> {
+  const mine = await getMyShift(userId, businessDate);
+  return countShiftRefusal(mine && mine !== WEEK_OFF ? mine.worksAs : null, countShift) === null;
 }
