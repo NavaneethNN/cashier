@@ -1,5 +1,5 @@
 import { VISTA_GROUPS, vistaKey } from "./vista-products";
-import { normalizeExpression, parseAdjustment, parseQuantity } from "./quantity";
+import { formatQuantity, normalizeExpression, parseAdjustment, parseQuantity } from "./quantity";
 import { MILLI, type StockRow } from "./vista-sheet";
 
 /**
@@ -163,6 +163,26 @@ export type ClosingRow = StockRow & {
   changed: AdjustField[];
   /** What the row is worked out from (an open location sheet); null on a locked or overall sheet. */
   source: RowSource | null;
+  /**
+   * Overall sheet only: where its variance comes from, one entry per location that has
+   * a figure for the product. The entries' variances add up to the overall variance.
+   */
+  parts?: VariancePart[];
+};
+
+/** One location's share of an overall variance (see combineLocations). */
+export type VariancePart = {
+  /** "Gold", "Lobby + Lounge" or "Kitchen". */
+  location: string;
+  physical: number | null;
+  vistaClosing: number | null;
+  /** The previous shift's shortage taken off at this location (its box is ticked), else null. */
+  prevShortage: number | null;
+  /**
+   * Physical − Vista closing − the shortage taken off, a blank figure counting as 0 as
+   * it does in the overall sums. Equals the location's own variance once both are filled.
+   */
+  variance: number;
 };
 
 type FieldValue = number | string | null;
@@ -486,7 +506,7 @@ export function shownStaffFigures(rows: ClosingRow[]): StaffFigures {
  */
 export function combineLocations(
   locations: ClosingRow[][],
-  opts: { withVista: boolean; ready: boolean; carry?: boolean[] },
+  opts: { withVista: boolean; ready: boolean; carry?: boolean[]; labels?: string[] },
 ): ClosingRow[] {
   const carrying = opts.carry?.some(Boolean) ?? false;
   const [first] = locations;
@@ -514,6 +534,23 @@ export function combineLocations(
     const changed = ADJUST_FIELDS.filter((f) =>
       all.some((r) => isChanged(r, f)),
     );
+    // Each location's share of the variance, with the same blanks-as-0 sums as above.
+    const parts: VariancePart[] =
+      raw === null
+        ? []
+        : all.flatMap((r, k) => {
+            const taken = carrying && opts.carry![k] ? r.prevShortage : null;
+            if (r.physical === null && r.vistaClosing === null && taken === null) return [];
+            return [
+              {
+                location: opts.labels?.[k] ?? `Location ${k + 1}`,
+                physical: r.physical,
+                vistaClosing: r.vistaClosing,
+                prevShortage: taken,
+                variance: exact(m(r.physical) - m(r.vistaClosing) - m(taken)),
+              },
+            ];
+          });
     const out: ClosingRow = {
       slNo: row.slNo,
       group: row.group,
@@ -548,10 +585,24 @@ export function combineLocations(
       rejectionAdjusted: all.some((r) => r.rejectionAdjusted),
       changed,
       source: null,
+      parts,
     };
     out.total = totalOf(out);
     return out;
   });
+}
+
+/**
+ * One line saying where an overall variance comes from, e.g.
+ * "Short 1 in Lobby + Lounge, excess 1 in Gold" (balanced locations left out).
+ */
+export function varianceSummary(parts: Pick<VariancePart, "location" | "variance">[]): string {
+  const off = parts.filter((p) => p.variance !== 0);
+  if (off.length === 0) return "Balanced in every location";
+  const text = off
+    .map((p) => `${p.variance < 0 ? "short" : "excess"} ${formatQuantity(Math.abs(p.variance))} in ${p.location}`)
+    .join(", ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /**

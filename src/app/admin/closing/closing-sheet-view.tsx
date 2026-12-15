@@ -16,6 +16,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { createPortal } from "react-dom";
+import { Popover } from "@base-ui/react/popover";
 import { toast } from "sonner";
 import {
   ArrowDown,
@@ -28,6 +29,7 @@ import {
   CircleDashed,
   Clock,
   Download,
+  Info,
   Loader2,
   Lock,
   LockOpen,
@@ -54,6 +56,8 @@ import {
   summarize,
   type Tone,
   toneOf,
+  type VariancePart,
+  varianceSummary,
   withShortage,
 } from "@/lib/closing-sheet";
 import type { DayStatus } from "@/lib/constants";
@@ -650,6 +654,15 @@ function Grid({
         return;
       }
     }
+    // Enter (or Space) on an Overall variance opens where it comes from.
+    if ((e.key === "Enter" || e.key === " ") && at.col === COL.variance && data.kind === "overall") {
+      const trigger = box.current?.querySelector<HTMLElement>(`td[data-r="${at.row}"][data-c="${at.col}"] [data-variance-breakdown]`);
+      if (trigger) {
+        e.preventDefault();
+        trigger.click();
+        return;
+      }
+    }
     if (!move) return;
     const next = moveCell(at, move, bounds());
     // At the edge of the table, Tab moves on to the rest of the page as usual.
@@ -1013,7 +1026,15 @@ function Row({
           </span>
         ),
       )}
-      {td(COL.variance, CELL_TONE[tone], <VarianceCell row={row} tone={tone} maxAbs={maxAbs} />)}
+      {td(
+        COL.variance,
+        CELL_TONE[tone],
+        data.kind === "overall" && row.variance !== null && row.parts && row.parts.length > 0 ? (
+          <VarianceBreakdown row={row} parts={row.parts} tone={tone} maxAbs={maxAbs} />
+        ) : (
+          <VarianceCell row={row} tone={tone} maxAbs={maxAbs} />
+        ),
+      )}
       {field(COL.returnToStore, "returnToStore", undefined)}
       {field(
         COL.remarks,
@@ -1099,6 +1120,77 @@ function VarianceCell({ row, tone, maxAbs }: { row: ClosingRow; tone: Tone; maxA
         <span className="sr-only">{label}</span>
       </span>
     </span>
+  );
+}
+
+/** "Short 1" / "Excess 2" / "Balanced" for a variance. */
+const varianceWords = (v: number) => (v < 0 ? `Short ${q(-v)}` : v > 0 ? `Excess ${q(v)}` : "Balanced");
+
+/**
+ * The Overall sheet's variance: tapped or clicked (Enter on the selected cell), it shows
+ * each location's share (Physical − Vista closing, less the previous shift's shortage
+ * where that sheet's box is ticked), which add up to the overall variance.
+ */
+function VarianceBreakdown({ row, parts, tone, maxAbs }: { row: ClosingRow; parts: VariancePart[]; tone: Tone; maxAbs: number }) {
+  const summary = varianceSummary(parts);
+  return (
+    <Popover.Root>
+      <Popover.Trigger
+        tabIndex={-1}
+        data-variance-breakdown
+        data-testid={`closing-variance-${vistaKey(row.name)}`}
+        aria-label={`${row.name}: ${varianceWords(row.variance!)}. ${summary}. Show by location`}
+        className="-mx-1 -my-0.5 flex w-[calc(100%+0.5rem)] cursor-pointer items-center justify-end gap-1 rounded-md px-1 py-0.5 hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none data-[popup-open]:bg-black/10"
+      >
+        <Info className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+        <VarianceCell row={row} tone={tone} maxAbs={maxAbs} />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-[60]">
+          <Popover.Popup
+            className="w-72 max-w-[calc(100vw-1rem)] rounded-xl bg-popover p-3 text-left text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10 outline-none"
+            data-testid="closing-variance-breakdown"
+          >
+            <Popover.Title className="truncate text-sm font-semibold" title={row.name}>
+              {row.name}
+            </Popover.Title>
+            <Popover.Description className="mt-0.5 text-xs font-medium text-foreground">{summary}</Popover.Description>
+            <ul className="mt-2 divide-y rounded-lg border">
+              {parts.map((p) => {
+                const t: Tone = p.variance < 0 ? "short" : p.variance > 0 ? "excess" : "even";
+                return (
+                  <li key={p.location} className="flex items-start justify-between gap-3 px-2.5 py-2" data-testid="closing-variance-part">
+                    <span className="min-w-0">
+                      <span className="block font-medium">{p.location}</span>
+                      <span className="block text-[11px] leading-snug text-muted-foreground tabular-nums">
+                        Physical {p.physical === null ? "not counted" : q(p.physical)} − Vista {p.vistaClosing === null ? "blank" : q(p.vistaClosing)}
+                        {p.prevShortage !== null && <> − prev. shift {q(p.prevShortage)}</>}
+                      </span>
+                    </span>
+                    <span
+                      className={cn(
+                        "shrink-0 rounded-md px-1.5 py-0.5 text-xs font-semibold tabular-nums",
+                        t === "short" && "bg-red-600 text-white",
+                        t === "excess" && "bg-emerald-600 text-white",
+                        t === "even" && "border bg-white text-foreground",
+                      )}
+                    >
+                      {t === "even" ? "0" : signed(p.variance)}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-2 flex items-center justify-between gap-3 text-xs">
+              <span className="text-muted-foreground">Overall variance</span>
+              <span className="font-semibold tabular-nums">
+                {signed(row.variance!)} · {varianceWords(row.variance!)}
+              </span>
+            </p>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 

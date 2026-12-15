@@ -19,7 +19,7 @@ import {
 } from "@/lib/closing-sheet";
 import { type PeriodInfo, periodInfo, previousShift, receiptCheck, type ReceiptDiff, type VistaPeriod } from "@/lib/vista-period";
 import { VISTA_PRODUCTS } from "@/lib/vista-products";
-import { sheetLocation } from "@/lib/vista-sheet";
+import { sheetLocation, sheetTitle } from "@/lib/vista-sheet";
 
 /** The sections counted into each location's sheet. */
 export const LOCATION_SLUGS: Record<UploadSheet, string[]> = {
@@ -194,7 +194,7 @@ export async function getClosingPeriod(date: string, period: VistaPeriod, opts: 
     overall: {
       rows: combineLocations(
         locations.map((l) => l.rows),
-        { withVista, ready, carry: locations.map((l) => l.carry) },
+        { withVista, ready, carry: locations.map((l) => l.carry), labels: locations.map((l) => sheetTitle(l.key)) },
       ),
       location: sheetLocation("GOLD + LOBBY + LOUNGE + KITCHEN", { counted, waitingFor: waiting }),
       withVista,

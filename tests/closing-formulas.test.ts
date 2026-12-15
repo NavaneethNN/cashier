@@ -16,6 +16,7 @@ import {
   shortagesOf,
   summarize,
   toneOf,
+  varianceSummary,
   type Adjustments,
 } from "../src/lib/closing-sheet";
 import { buildStockSheet, FIRST_ROW } from "../src/lib/stock-sheet";
@@ -434,4 +435,42 @@ test("previous shift: the download has Prev. Shift Shortage before Variance; tic
   assert.equal(off.v(`L${r}`), "-2");
   assert.doesNotMatch(off.cell(`M${r}`), /L\d+/, "unticked: Variance is K − J");
   assert.equal(off.v(`M${r}`), "-2");
+});
+
+test("overall variance: each location's share adds up to it, with the ticked shortages taken off where they are", () => {
+  const gold = carryShortage(applyAdjustments([vistaRow({ physical: 12, variance: 1 })], {}, true), lastShift(-2), true);
+  const lobby = carryShortage(applyAdjustments([vistaRow({ physical: 10, variance: -1 })], {}, true), lastShift(-1), false);
+  const kitchen = applyAdjustments([vistaRow({ physical: null, vistaClosing: null, variance: null, inReport: false })], {}, true);
+  const labels = ["Gold", "Lobby + Lounge", "Kitchen"];
+  const [mixed] = combineLocations([gold, lobby, kitchen], { withVista: true, ready: true, carry: [true, false, false], labels });
+  assert.equal(mixed.variance, 2, "(12 + 10) − (11 + 11) − (−2)");
+  assert.deepEqual(
+    mixed.parts?.map((p) => [p.location, p.physical, p.vistaClosing, p.prevShortage, p.variance]),
+    [
+      ["Gold", 12, 11, -2, 3],
+      ["Lobby + Lounge", 10, 11, null, -1],
+    ],
+    "Kitchen has no figure for it, so it is left out; Lobby's box is off, so nothing is taken off there",
+  );
+  assert.equal(mixed.parts!.reduce((a, p) => a + p.variance, 0), mixed.variance);
+  assert.equal(mixed.parts![0].variance, gold[0].variance, "the share is the location's own variance");
+  assert.equal(varianceSummary(mixed.parts!), "Excess 3 in Gold, short 1 in Lobby + Lounge");
+
+  const [none] = combineLocations([gold, lobby, kitchen], { withVista: true, ready: true, carry: [false, false, false], labels });
+  assert.deepEqual(none.parts?.map((p) => [p.prevShortage, p.variance]), [[null, 1], [null, -1]], "no box ticked: nothing taken off");
+  assert.equal(none.variance, 0);
+  assert.equal(varianceSummary(none.parts!), "Excess 1 in Gold, short 1 in Lobby + Lounge");
+  assert.equal(varianceSummary([{ location: "Gold", variance: 0 }]), "Balanced in every location");
+});
+
+test("overall variance: a location not counted counts its Vista closing as short; no Vista, no breakdown", () => {
+  const gold = applyAdjustments([vistaRow({ physical: 11, variance: 0 })], {}, true);
+  const lobby = applyAdjustments([vistaRow({ physical: null, variance: null })], {}, true);
+  const [all] = combineLocations([gold, lobby], { withVista: true, ready: true, labels: ["Gold", "Lobby + Lounge"] });
+  assert.equal(all.variance, -11);
+  assert.deepEqual(all.parts?.map((p) => [p.location, p.physical, p.variance]), [["Gold", 11, 0], ["Lobby + Lounge", null, -11]]);
+  assert.equal(varianceSummary(all.parts!), "Short 11 in Lobby + Lounge");
+  const [noVista] = combineLocations([gold, lobby], { withVista: false, ready: true });
+  assert.equal(noVista.variance, null);
+  assert.deepEqual(noVista.parts, []);
 });
