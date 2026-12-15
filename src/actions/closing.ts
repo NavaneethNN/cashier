@@ -163,6 +163,56 @@ export async function setClosingCarry(input: ClosingTarget & { carry: boolean })
 }
 
 /**
+ * The Overall sheet's checkbox: ticks or unticks the Prev. shift shortage checkbox of
+ * every location sheet (Gold, Lobby + Lounge, Kitchen) at once, since the overall
+ * variance takes off what the location sheets take off. Locked sheets are left as they
+ * were locked; refused when every sheet is locked.
+ */
+export async function setOverallCarry(input: { date: string; period: VistaPeriod; carry: boolean }): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertAdmin();
+    if (!isoDateSchema.safeParse(input?.date).success || !isVistaPeriod(input?.period) || typeof input?.carry !== "boolean")
+      throw new UserError("Invalid request. Reload the page and try again.");
+    const { date, period, carry } = input;
+    const { closingSheets } = await dataTables();
+    const sheets = Object.keys(SHEET_TITLE) as UploadSheet[];
+    const changed = await withTransaction(async (tx) => {
+      const done: { sheet: UploadSheet; id: string }[] = [];
+      for (const sheet of sheets) {
+        const rows = await tx
+          .insert(closingSheets)
+          .values({ businessDate: date, period, sheet, carryShortage: carry })
+          .onConflictDoUpdate({
+            target: [closingSheets.businessDate, closingSheets.period, closingSheets.sheet],
+            set: { carryShortage: carry, updatedAt: new Date() },
+            setWhere: isNull(closingSheets.lockedAt),
+          })
+          .returning({ id: closingSheets.id });
+        if (rows[0]) done.push({ sheet, id: rows[0].id });
+      }
+      return done;
+    });
+    if (changed.length === 0)
+      throw new UserError(`Every ${periodInfo(period).title.toLowerCase()} sheet is locked. Unlock a sheet to change it.`);
+    for (const c of changed)
+      await dataAudit({
+        userId: session.userId,
+        action: "CLOSING_CARRY",
+        entityType: "closing_sheet",
+        entityId: c.id,
+        newValue: { businessDate: date, period: periodInfo(period).title, sheet: SHEET_TITLE[c.sheet], carry, from: "Overall" },
+      });
+    refresh();
+    const skipped = sheets.filter((s) => !changed.some((c) => c.sheet === s)).map((s) => SHEET_TITLE[s]);
+    const base = carry ? "Previous shift shortage applied" : "Previous shift shortage removed";
+    return {
+      ok: true,
+      message: skipped.length ? `${base}. ${skipped.join(" and ")} ${skipped.length === 1 ? "is locked, so it stays as it was" : "are locked, so they stay as they were"}.` : `${base} on every sheet`,
+    };
+  });
+}
+
+/**
  * Locks a closing sheet: its rows are kept exactly as shown (and downloaded) from now
  * on, its adjustments and Vista report can no longer change, and the staff counts of
  * its sections for the period's shift are closed, so staff can no longer edit them.

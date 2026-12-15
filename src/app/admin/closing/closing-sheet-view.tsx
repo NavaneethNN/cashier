@@ -37,7 +37,7 @@ import {
   Search,
 } from "lucide-react";
 import { cn } from "cn";
-import { adjustClosing, lockClosingSheet, setClosingCarry, unlockClosingSheet } from "@/actions/closing";
+import { adjustClosing, lockClosingSheet, setClosingCarry, setOverallCarry, unlockClosingSheet } from "@/actions/closing";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useAction } from "@/hooks/use-action";
@@ -272,9 +272,15 @@ export function ClosingSheetView({ data: served }: { data: SheetViewData }) {
   );
   // The checkbox moves the variances at once too, while it saves.
   const [carry, setCarry] = useOptimistic(served.kind === "location" ? served.carry : false);
+  // The Overall checkbox ticks every open location sheet's box; it shows the new state while it saves.
+  const [overallCarry, setOverallCarryShown] = useOptimistic<boolean | null>(null);
   const carryAction = useAction((on: boolean) => {
+    if (served.kind === "overall") {
+      setOverallCarryShown(on);
+      return setOverallCarry({ date: served.date, period: served.period, carry: on });
+    }
     setCarry(on);
-    return setClosingCarry({ date: served.date, period: served.period, sheet: served.kind === "location" ? served.sheet : "gold", carry: on });
+    return setClosingCarry({ date: served.date, period: served.period, sheet: served.sheet, carry: on });
   });
   const data = useMemo<SheetViewData>(
     () =>
@@ -324,7 +330,7 @@ export function ClosingSheetView({ data: served }: { data: SheetViewData }) {
 
   return (
     <ApplyEdit.Provider value={applyEdit}>
-    <CarryToggle.Provider value={{ pending: carryAction.pending, set: (on) => void carryAction.run(on) }}>
+    <CarryToggle.Provider value={{ pending: carryAction.pending, shown: overallCarry, set: (on) => void carryAction.run(on) }}>
     <section className="space-y-4" data-testid="closing-sheet">
       {data.kind === "location" ? <LocationHeader data={data} /> : <OverallHeader data={data} />}
 
@@ -368,7 +374,11 @@ const NO_ADJUSTMENTS: Adjustments = {};
 /** Applies an edit to the table at once (inside the transition that saves it). */
 const ApplyEdit = createContext<(edit: Edit) => void>(() => {});
 /** Ticks or unticks the sheet's Prev. shift shortage checkbox. */
-const CarryToggle = createContext<{ pending: boolean; set: (on: boolean) => void }>({ pending: false, set: () => {} });
+const CarryToggle = createContext<{ pending: boolean; shown: boolean | null; set: (on: boolean) => void }>({
+  pending: false,
+  shown: null,
+  set: () => {},
+});
 
 /**
  * Shows the sheet over the whole window. Esc leaves full screen, except when it is
@@ -786,7 +796,7 @@ function headOf(c: (typeof COLUMNS)[number], data: SheetViewData): { sub?: strin
     return {
       sub: data.kind === "location" ? "shortage" : on ? `taken off: ${data.carry.join(", ")}` : "shortage",
       title: `Shortage on ${from} (Physical − Vista closing, shortages only). Its Vista closing is this shift's Vista opening, so the same shortage shows again here unless it is taken off. ${
-        data.kind === "location" ? "Tick to take it off each variance." : "Taken off where a sheet's box is ticked."
+        data.kind === "location" ? "Tick to take it off each variance." : "Taken off where a sheet's box is ticked. Tick here to take it off on every open sheet."
       }`,
     };
   }
@@ -801,10 +811,36 @@ function headOf(c: (typeof COLUMNS)[number], data: SheetViewData): { sub?: strin
   return { sub: c.sub, title: c.formula ? `Formula: ${c.formula}` : undefined };
 }
 
-/** The Prev. shift shortage header: the sheet's checkbox (a location sheet, while open), else its label. */
+/**
+ * The Prev. shift shortage header: the sheet's checkbox. On the Overall sheet it ticks
+ * every open location sheet's box at once; it shows ticked when every sheet's box is,
+ * and half ticked when only some are.
+ */
 function CarryHead({ data }: { data: SheetViewData }) {
   const toggle = useContext(CarryToggle);
-  if (data.kind !== "location") return <>Prev. shift</>;
+  if (data.kind !== "location") {
+    const all = data.carry.length === data.locations.length;
+    const checked = toggle.shown ?? all;
+    const mixed = toggle.shown === null && data.carry.length > 0 && !all;
+    const label = "Take the previous shift's shortage off each variance on every open sheet";
+    return (
+      <label className="inline-flex cursor-pointer items-center gap-1.5" title={label}>
+        <input
+          type="checkbox"
+          checked={checked}
+          ref={(el) => {
+            if (el) el.indeterminate = mixed;
+          }}
+          disabled={data.locked || toggle.pending}
+          onChange={(e) => toggle.set(mixed ? true : e.target.checked)}
+          aria-label={label}
+          className="size-4 cursor-pointer accent-primary disabled:cursor-not-allowed"
+          data-testid="closing-overall-carry"
+        />
+        Prev. shift
+      </label>
+    );
+  }
   return (
     <label className="inline-flex cursor-pointer items-center gap-1.5" title="Take the previous shift's shortage off each variance">
       <input
