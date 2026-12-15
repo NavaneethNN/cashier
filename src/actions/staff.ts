@@ -14,7 +14,7 @@ import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { revokeUserSessions } from "@/lib/auth/session";
 import { isStaffAccount } from "@/lib/data/staff-filter";
 import { canManageRole, ROLE_LABEL } from "@/lib/roles";
-import { staffIdClashes } from "@/lib/staff-ids";
+import { autoStaffIds, staffIdClashes } from "@/lib/staff-ids";
 import {
   fieldErrorsOf,
   pinSchema,
@@ -47,9 +47,11 @@ function checkManage(session: AdminSession, ...roles: Role[]) {
 /** Most people added in one go. */
 const MAX_ADD = 50;
 
+/** A person's Staff ID: their Vista user ID, or blank to get one automatically. */
+const newStaffIdSchema = z.union([z.literal("").transform(() => null), staffIdSchema], { error: "Vista ID must be 4 digits, or blank for an automatic one" });
 const addSchema = z.object({
   people: z
-    .array(z.object({ fullName: staffNameSchema, username: staffIdSchema, role: staffRoleSchema }))
+    .array(z.object({ fullName: staffNameSchema, username: newStaffIdSchema.optional().transform((v) => v ?? null), role: staffRoleSchema }))
     .min(1, "Add at least one person")
     .max(MAX_ADD, `Add at most ${MAX_ADD} people at a time`),
 });
@@ -57,25 +59,30 @@ const addSchema = z.object({
 export type AddedStaff = { fullName: string; username: string; role: AccountRole };
 
 /**
- * Adds TLs, associates and (the admin only) duty officers, any number at once (all or none). Only their Staff IDs are
- * given out: no PIN is made; each person chooses their own the first time they sign in.
- * Field errors are keyed `people.<row>.<field>`.
+ * Adds TLs, associates and (the admin only) duty officers, any number at once (all or none). Each person's Staff ID
+ * is their Vista user ID, so they sign in to both with the same number; a blank one gets an automatic ID
+ * (autoStaffIds: 8001 upwards, numbers Vista doesn't give). No PIN is made; each person chooses their own the first
+ * time they sign in. Field errors are keyed `people.<row>.<field>`.
  */
 export async function addStaff(input: z.input<typeof addSchema>): Promise<ActionResult<{ added: AddedStaff[] }>> {
   return runAction(async () => {
     const session = await assertAdmin();
     const { people } = parse(addSchema, input);
     checkManage(session, ...people.map((p) => p.role));
-    const ids = people.map((p) => p.username);
-    const taken = await db.select({ username: users.username }).from(users).where(inArray(users.username, ids));
-    const clashes = staffIdClashes(ids, new Set(taken.map((t) => t.username)));
-    if (clashes.size > 0)
+    const typed = people.flatMap((p, i) => (p.username ? [{ i, id: p.username }] : []));
+    const taken = new Set((await db.select({ username: users.username }).from(users)).map((t) => t.username));
+    const typedClashes = staffIdClashes(typed.map((t) => t.id), taken);
+    if (typedClashes.size > 0)
       throw new UserError(
-        clashes.size === 1 ? "A Staff ID cannot be used. Change it and try again." : "Some Staff IDs cannot be used. Change them and try again.",
-        Object.fromEntries([...clashes].map(([i, message]) => [`people.${i}.username`, message])),
+        typedClashes.size === 1 ? "A Vista ID is already in use. Change it and try again." : "Some Vista IDs cannot be used. Change them and try again.",
+        Object.fromEntries([...typedClashes].map(([k, message]) => [`people.${typed[k].i}.username`, message])),
       );
+    // Blank IDs: automatic ones, never one already in use or typed for someone else in this list.
+    const auto = autoStaffIds([...taken, ...typed.map((t) => t.id)], people.length - typed.length);
+    if (auto.length < people.length - typed.length) throw new UserError("No free Staff ID is left for an automatic one.");
+    const ids = people.map((p) => p.username ?? auto.shift()!);
 
-    const rows = people.map((p) => ({ id: randomUUID(), username: p.username, fullName: p.fullName, role: p.role, passwordHash: null }));
+    const rows = people.map((p, i) => ({ id: randomUUID(), username: ids[i], fullName: p.fullName, role: p.role, passwordHash: null }));
     // One transaction: everyone is added, or nobody (e.g. an ID taken a moment ago).
     await atomic([
       db.insert(users).values(rows),
@@ -90,27 +97,32 @@ export async function addStaff(input: z.input<typeof addSchema>): Promise<Action
       ),
     ]);
     refresh();
-    return { ok: true, data: { added: people.map((p) => ({ fullName: p.fullName, username: p.username, role: p.role })) } };
+    return { ok: true, data: { added: rows.map((r) => ({ fullName: r.fullName, username: r.username, role: r.role })) } };
   });
 }
 
-const updateSchema = z.object({ userId: uuidSchema, fullName: staffNameSchema, role: staffRoleSchema });
+const updateSchema = z.object({ userId: uuidSchema, fullName: staffNameSchema, role: staffRoleSchema, username: staffIdSchema.optional() });
 
 export async function updateStaff(input: z.input<typeof updateSchema>): Promise<ActionResult> {
   return runAction(async () => {
     const session = await assertAdmin();
     const data = parse(updateSchema, input);
     const [current] = await db
-      .select({ fullName: users.fullName, role: users.role })
+      .select({ fullName: users.fullName, role: users.role, username: users.username })
       .from(users)
       .where(and(eq(users.id, data.userId), ne(users.role, "ADMIN")));
     if (!current) throw new UserError("Staff member not found.");
     checkManage(session, current.role, data.role);
-    if (current.fullName === data.fullName && current.role === data.role) throw new UserError("Nothing changed.");
+    const username = data.username ?? current.username;
+    if (current.fullName === data.fullName && current.role === data.role && current.username === username) throw new UserError("Nothing changed.");
+    if (username !== current.username) {
+      const [clash] = await db.select({ fullName: users.fullName }).from(users).where(eq(users.username, username));
+      if (clash) throw new UserError("That Staff ID is already in use.", { username: `Already used by ${clash.fullName}` });
+    }
 
     await db
       .update(users)
-      .set({ fullName: data.fullName, role: data.role })
+      .set({ fullName: data.fullName, role: data.role, username })
       .where(and(eq(users.id, data.userId), manageable(session)));
     // The role is part of the signed session; sign them in again so their access matches.
     if (current.role !== data.role) await revokeUserSessions(data.userId);
@@ -120,10 +132,11 @@ export async function updateStaff(input: z.input<typeof updateSchema>): Promise<
       entityType: "user",
       entityId: data.userId,
       oldValue: current,
-      newValue: { fullName: data.fullName, role: data.role },
+      newValue: { fullName: data.fullName, role: data.role, username },
     });
     refresh();
-    return { ok: true, message: `${data.fullName} saved (${ROLE_LABEL[data.role]}).` };
+    const idNote = username !== current.username ? ` Their Staff ID is now ${username}; they sign in with it and their same PIN.` : "";
+    return { ok: true, message: `${data.fullName} saved (${ROLE_LABEL[data.role]}).${idNote}` };
   });
 }
 

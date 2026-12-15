@@ -15,7 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { useAction } from "@/hooks/use-action";
 import { STAFF_NAME_MAX } from "@/lib/constants";
 import { clearDraft, loadDraft, saveDraft, useHasDraft } from "@/lib/drafts";
-import { nextStaffIds } from "@/lib/staff-ids";
+import { splitVistaUser } from "@/lib/staff-ids";
 
 type Role = "TL" | "ASSOCIATE" | "DUTY_OFFICER";
 export type StaffRow = {
@@ -40,13 +40,14 @@ const ManagesOfficers = createContext(false);
 /** The roles this viewer can give, in picker order. */
 const rolesFor = (officers: boolean): Role[] => (officers ? ["ASSOCIATE", "TL", "DUTY_OFFICER"] : ["ASSOCIATE", "TL"]);
 const ROLE_NAME: Record<Role, string> = { ASSOCIATE: "Associate", TL: "TL", DUTY_OFFICER: "Duty officer" };
-/** Add staff columns: #, name, Staff ID, role (wider with three roles), remove. */
+/** Add staff columns: #, name, Vista ID, role (wider with three roles), remove. */
 const ADD_COLUMNS = {
   2: "sm:grid-cols-[1.5rem_1fr_6rem_10.5rem_2.25rem]",
   3: "sm:grid-cols-[1.5rem_1fr_6rem_17rem_2.25rem]",
 } as const;
 
 const FIRST_SIGN_IN = "PIN is set at first sign-in.";
+const AUTO_HINT = "Leave the Vista ID blank to get an automatic ID.";
 
 export function StaffManager({ staff, takenIds, managesOfficers }: { staff: StaffRow[]; takenIds: string[]; managesOfficers: boolean }) {
   const [adding, setAdding] = useState(false);
@@ -291,9 +292,11 @@ function isNewRows(v: unknown): v is NewRow[] {
 }
 
 /**
- * Adds any number of people at once: a name, a Staff ID (the next free one, filled in;
- * it can be changed) and a role per row. Pasting several lines of names makes a row for
- * each; Enter goes to the next row. Rows left without a name are skipped. Nothing is
+ * Adds any number of people at once: a name, a Vista ID and a role per row. The Vista ID
+ * (their Vista user ID) becomes their Staff ID, so they sign in to both with one number;
+ * left blank, the server gives an automatic one (8001 upwards). Pasting several lines makes
+ * a row for each, and a line copied from Vista ("GOKUL S (6022)") fills both name and
+ * Vista ID; Enter goes to the next row. Rows left without a name are skipped. Nothing is
  * saved until "Add"; until then the rows stay on this device.
  */
 function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => void }) {
@@ -302,7 +305,7 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
   const [rows, setRows] = useState<NewRow[]>(() => {
     const draft = loadDraft<unknown>(ADD_DRAFT);
     if (isNewRows(draft)) return draft.map((r) => (roles.includes(r.role) ? r : { ...r, role: "ASSOCIATE" as const }));
-    return [{ key: rowKey(), fullName: "", username: nextStaffIds(takenIds, 1)[0] ?? "", role: "ASSOCIATE" }];
+    return [{ key: rowKey(), fullName: "", username: "", role: "ASSOCIATE" }];
   });
   const [errors, setErrors] = useState<Record<string, RowErrors>>({});
   const [pending, setPending] = useState(false);
@@ -328,11 +331,14 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
     focusNext.current = null;
   });
 
-  /** New rows after `index` with the next free Staff IDs. */
-  const insertRows = (current: NewRow[], index: number, names: string[]): NewRow[] => {
+  const taken = useMemo(() => new Set(takenIds), [takenIds]);
+
+  /** New rows after `index`: a name and, when the line gives one, its Vista ID. */
+  const insertRows = (current: NewRow[], index: number, lines: string[]): NewRow[] => {
     const room = MAX_ADD - current.length;
-    const ids = nextStaffIds([...takenIds, ...current.map((r) => r.username)], Math.min(names.length, room));
-    const fresh = ids.map((username, i) => ({ key: rowKey(), fullName: names[i], username, role: current[index]?.role ?? "ASSOCIATE" }) satisfies NewRow);
+    const fresh = lines
+      .slice(0, Math.max(room, 0))
+      .map((line) => ({ key: rowKey(), ...splitVistaUser(line), role: current[index]?.role ?? "ASSOCIATE" }) satisfies NewRow);
     return [...current.slice(0, index + 1), ...fresh, ...current.slice(index + 1)];
   };
 
@@ -350,11 +356,6 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
   const addRow = (after: number = rows.length - 1) => {
     if (rows.length >= MAX_ADD) return;
     const next = insertRows(rows, after, [""]);
-    // No free Staff ID left: nothing was added.
-    if (next.length === rows.length) {
-      toast.error("No free Staff ID is left.");
-      return;
-    }
     setRows(next);
     focusRow(next[after + 1].key);
   };
@@ -368,15 +369,14 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
     });
   };
 
-  /** Fresh Staff IDs for every row (e.g. after an ID was taken meanwhile). */
-  const renumber = () => {
-    const ids = nextStaffIds(takenIds, rows.length);
-    setRows((rs) => rs.map((r, i) => ({ ...r, username: ids[i] ?? r.username })));
+  /** Blank Vista IDs (automatic ones) for the rows whose ID cannot be used. */
+  const autoIds = () => {
+    setRows((rs) => rs.map((r) => (errors[r.key]?.username || taken.has(r.username) ? { ...r, username: "" } : r)));
     setErrors((e) => Object.fromEntries(Object.entries(e).map(([k, v]) => [k, { ...v, username: undefined }])));
   };
 
   const people = rows.filter((r) => r.fullName.trim());
-  const idErrors = Object.values(errors).some((e) => e.username);
+  const idErrors = Object.values(errors).some((e) => e.username) || people.some((r) => taken.has(r.username));
 
   async function submit() {
     if (people.length === 0) {
@@ -418,13 +418,16 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
     >
       <DialogHeader>
         <DialogTitle>Add staff</DialogTitle>
-        <DialogDescription>Paste a list to add several people. {FIRST_SIGN_IN}</DialogDescription>
+        <DialogDescription>
+          Type each person&apos;s Vista user ID so they sign in to both apps with the same number. {AUTO_HINT} Paste a list to add
+          several people (lines copied from Vista fill the ID too). {FIRST_SIGN_IN}
+        </DialogDescription>
       </DialogHeader>
 
       <div className={cn("hidden gap-2 px-1 text-xs font-medium text-muted-foreground sm:grid", columns)}>
         <span>#</span>
         <span>Full name</span>
-        <span>Staff ID</span>
+        <span>Vista ID</span>
         <span>Role</span>
         <span />
       </div>
@@ -468,7 +471,8 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
                     if (lines.length < 2) return;
                     e.preventDefault();
                     const [first, ...rest] = row.fullName.trim() ? ["", ...lines] : lines;
-                    const base = rows.map((r) => (r.key === row.key && first ? { ...r, fullName: first } : r));
+                    const head = first ? splitVistaUser(first) : null;
+                    const base = rows.map((r) => (r.key === row.key && head ? { ...r, fullName: head.fullName, username: head.username || r.username } : r));
                     const next = insertRows(base, i, rest);
                     setRows(next);
                     if (next.length - rows.length < rest.length) toast.error(`At most ${MAX_ADD} people at a time: the rest were left out.`);
@@ -478,16 +482,17 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
               </div>
               <div className="relative grid gap-1">
                 <span className="pointer-events-none absolute top-0 left-2.5 flex h-10 items-center text-xs text-muted-foreground sm:hidden" aria-hidden>
-                  ID
+                  Vista
                 </span>
                 <Input
-                  className="h-10 pl-8 font-mono tracking-widest sm:pl-2.5"
+                  className="h-10 pl-12 font-mono tracking-widest placeholder:font-sans placeholder:tracking-normal sm:pl-2.5"
                   inputMode="numeric"
                   pattern="\d{4}"
                   maxLength={4}
                   value={row.username}
-                  aria-label={`Staff ID ${i + 1}`}
-                  aria-invalid={Boolean(err.username)}
+                  placeholder="Auto"
+                  aria-label={`Vista ID ${i + 1}`}
+                  aria-invalid={Boolean(err.username) || taken.has(row.username)}
                   autoComplete="off"
                   onChange={(e) => update(row.key, { username: e.target.value.replace(/\D/g, "").slice(0, 4) })}
                   onKeyDown={(e) => {
@@ -498,7 +503,7 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
                     else if (row.fullName.trim()) addRow(i);
                   }}
                 />
-                {err.username && <p className="text-xs text-destructive">{err.username}</p>}
+                {(err.username || taken.has(row.username)) && <p className="text-xs text-destructive">{err.username ?? "Already in use"}</p>}
               </div>
               <div className="flex items-start gap-2">
                 <div
@@ -543,8 +548,8 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
           <Plus /> Add another
         </Button>
         {idErrors && (
-          <Button type="button" variant="outline" onClick={renumber}>
-            <CircleAlert /> Use free Staff IDs
+          <Button type="button" variant="outline" onClick={autoIds}>
+            <CircleAlert /> Use automatic IDs
           </Button>
         )}
         <span className="text-xs text-muted-foreground">
@@ -663,7 +668,7 @@ function SetOfficerPin({ staff, onClose }: { staff: StaffRow; onClose: () => voi
 }
 
 function EditStaff({ staff, onClose }: { staff: StaffRow; onClose: () => void }) {
-  const [form, setForm] = useState({ fullName: staff.fullName, role: staff.role });
+  const [form, setForm] = useState({ fullName: staff.fullName, role: staff.role, username: staff.username });
   const action = useAction(updateStaff);
   return (
     <form
@@ -689,6 +694,23 @@ function EditStaff({ staff, onClose }: { staff: StaffRow; onClose: () => void })
           autoFocus
         />
       </Field>
+      <Field label="Staff ID (Vista user ID)" error={action.fieldErrors.username}>
+        <Input
+          className="h-11 font-mono tracking-widest"
+          inputMode="numeric"
+          autoComplete="off"
+          pattern="[0-9]{4}"
+          maxLength={4}
+          value={form.username}
+          onChange={(e) => setForm({ ...form, username: e.target.value.replace(/\D/g, "").slice(0, 4) })}
+          required
+        />
+      </Field>
+      {form.username !== staff.username && (
+        <p className="-mt-2 text-xs text-muted-foreground" data-testid="staff-id-change-note">
+          They will sign in with {form.username || "the new ID"} and keep their PIN.
+        </p>
+      )}
       <div className="grid gap-1.5">
         <p className="text-sm font-medium">Role</p>
         <RolePicker value={form.role} onChange={(role) => setForm({ ...form, role })} />

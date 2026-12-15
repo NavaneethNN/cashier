@@ -391,9 +391,13 @@ with each section's status and team-mates. `/staff/<section>` only opens for
 people on that section on today's roster, except on their week off; the check is
 repeated on every page, action and live update.
 The admin adds staff in **Admin → Staff → Add staff**: any number at once (one
-row per person: name, Staff ID, Associate, TL or (the admin only) Duty officer; pasting a list of names makes a
-row for each, Enter goes to the next row, unsaved rows stay on the device). Each
-row gets the next free Staff ID (it can be changed); no PIN is made. Staff choose
+row per person: name, Vista ID, Associate, TL or (the admin only) Duty officer; pasting a list of names makes a
+row for each, and a line copied from Vista such as `GOKUL S (6022)` fills the Vista ID too; Enter goes to the next
+row, unsaved rows stay on the device). The **Vista ID** is the person's Vista user ID and becomes their Staff ID, so
+they sign in to both apps with the same number (the cash Vista upload matches people by it too). Left blank, the
+person gets an automatic Staff ID: the lowest free one from 8001 to 8999, a block Vista doesn't give out, so it
+never takes a future Vista user ID. **Edit** can change a Staff ID later (for example once someone gets a Vista
+ID); they keep their PIN and sign in with the new number. No PIN is made. Staff choose
 their own PIN the first time they sign in: Staff ID (confirmed by their first name, as
 above), then the PIN they want (any 4 digits), then the same PIN again.
 Until then the Staff page shows *PIN not set*, so ask new staff
