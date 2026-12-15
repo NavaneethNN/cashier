@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { CalendarOff, ChevronLeft, Clock, Lock } from "lucide-react";
+import { CalendarOff, CheckCircle2, ChevronLeft, Clock, Lock } from "lucide-react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { Brand } from "@/components/brand";
 import { Breakdown, CashStatusBadge, ResultTable } from "@/components/cash";
@@ -80,7 +80,7 @@ async function StaffCash() {
   return (
     <>
       {/* Pick up the admin's requests, and the window opening or being reopened, without a reload. */}
-      {(waiting || (!current && window.state !== "WEEK_OFF")) && <AutoRefresh seconds={waiting ? 15 : 30} />}
+      {(waiting || (!current && window.state !== "WEEK_OFF" && window.state !== "NOT_IN_VISTA")) && <AutoRefresh seconds={waiting ? 15 : 30} />}
       <section>
         <p className="text-xs font-medium tracking-widest text-primary uppercase">Cash & card · {formatDateLong(date)}</p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight">{isToday ? "Today's cash" : `Cash for ${formatDate(date)}`}</h1>
@@ -123,6 +123,10 @@ async function StaffCash() {
         ) : (
           <DayCard day={current} today={isToday} handovers={handovers} />
         )
+      ) : window.state === "NOT_IN_VISTA" ? (
+        <Notice icon={CheckCircle2} testId="cash-not-in-vista" title="No declaration needed">
+          You did not take any cash or card in Vista on {formatDate(date)}, so there is nothing to declare. If you did bill, tell the admin.
+        </Notice>
       ) : window.state === "WEEK_OFF" ? (
         <Notice icon={CalendarOff} testId="cash-week-off" title="Week off" />
       ) : window.state === "NOT_YET" ? (

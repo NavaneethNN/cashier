@@ -169,6 +169,13 @@
       "when": 1797220671457,
       "tag": "0023_duty_officer",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797229760550,
+      "tag": "0024_cash_vista_reports",
+      "breakpoints": true
     }
   ]
 }

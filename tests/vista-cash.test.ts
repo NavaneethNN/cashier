@@ -102,3 +102,29 @@ test("shift summary: amounts finer than a paisa are refused", () => {
   g[0].rows[3] = [null, "Cash", 17594.765];
   assert.throws(() => parseShiftSummary(g), /rupees and paise/);
 });
+
+test("saved report: only staff who took cash or card must declare", async () => {
+  const { reportLines, mustDeclare, linesOf, tookMoney } = await import("../src/lib/vista-cash");
+  const line = (vistaId: string, userId: string | null, cash: number, card: number) => ({
+    vistaId,
+    vistaName: vistaId,
+    staff: userId ? { userId, fullName: userId } : null,
+    cash,
+    card,
+    creditCard: card,
+    paytm: 0,
+    other: [],
+    previous: null,
+    declared: null,
+    action: "fill" as const,
+  });
+  const lines = reportLines({ lines: [line("1", "a", 100, 0), line("2", "b", 0, 0), line("3", null, 50, 50), line("4", "d", 0, -20)] });
+  // Zero cash and card is left out; a refund (negative) still counts as taking money.
+  assert.deepEqual(lines.map((l) => l.vistaId), ["1", "3", "4"]);
+  assert.deepEqual([...mustDeclare(lines)].sort(), ["a", "d"]);
+  assert.equal(tookMoney({ cash: 0, card: 0 }), false);
+  // Read back from JSON: malformed entries are ignored.
+  const back = linesOf(JSON.parse(JSON.stringify([...lines, { nope: 1 }, null])));
+  assert.deepEqual(back, lines);
+  assert.deepEqual(linesOf("x"), []);
+});

@@ -237,7 +237,27 @@ Excel exports and audit history.
   ~0.7 s after typing stops, with a *Saved* mark; allowed before the person
   submits). Differences and a plain sentence update live, e.g.
   *₹30 short in cash, ₹30 excess in card. Overall: no shortage.* (any
-  difference counts: no tolerance). People who have not submitted are flagged.
+  difference counts: no tolerance).
+  - **Who must declare.** Not everyone bills every day. Until the day's Vista
+    shift summary is uploaded, the page lists only the staff who have declared
+    (or have Vista figures typed in); *Show everyone on duty* adds the rest of
+    the roster for typing figures by hand. Once the report is saved, only the
+    staff in it **with cash or card** must declare: the list, the *Not submitted*
+    count and the Excel cover just them, and anyone else who already declared is
+    shown apart (*Not in the Vista report*). Staff not in the report are told on
+    their phone *No declaration needed* (home card: *Not needed · no billing in
+    Vista*), and the server refuses a declaration from them; the admin is asked
+    to fix the Staff ID and upload again if someone did bill. Vista users with no
+    staff account (no one has that Vista user number as Staff ID) are listed
+    under the report. Test mode follows the same rule.
+  - **The page:** the date, the Vista report (or a prompt to upload it), four
+    totals (declared, Vista, net difference with how many are short / excess /
+    balanced, and submitted with a progress bar), filters (All, Not submitted,
+    To lock, Short, Excess, Locked) and one row per person: Cash and Card each
+    with Declared, Vista and Difference (− short in red, + excess in amber,
+    green when balanced), the Net, and Details. A coloured bar on the left of
+    each row shows the net result. On phones each person is a card with a small
+    Cash / Card table.
   - **Vista shift summary upload:** **Upload Vista shift summary** reads Vista's
     *Cashier Shift Summary* (.xls/.xlsx) for the chosen date (the report must
     start on that date and cover one day; Vista's day runs 6 AM–6 AM). Each
@@ -249,12 +269,15 @@ Excel exports and audit history.
     section, to the paisa; a file that does not add up is refused. A preview
     lists each Vista user with the matched staff member, cash, card (with the
     Credit Card + Paytm split), the result against their declaration and what
-    will happen. **Fill** then saves the figures in one go, under the same rules
+    will happen. **Save** stores the report for the date (who must declare,
+    `cash_vista_reports`; an upload for the same date replaces it) and fills the
+    figures in one go, under the same rules
     as typing them: never for a locked record (a different Vista figure is only
     reported), not while a request waits for the staff member, not on week off,
     and not for negative amounts (enter those by hand). People on duty who are
-    not in the report are listed. Locking stays a separate step. Each filled
-    person and the upload itself are in the audit log. The file is not stored.
+    not in the report are listed (they need not declare). Locking stays a
+    separate step. Each filled person and the upload itself are in the audit
+    log. The file itself is not stored, only what it says.
   - **Correcting a mistake:** only the admin can correct the notes, coins or
     card. The staff member gets an approval request — *An edit in cash
     denomination has been done. After the edits you have ₹X shortage. Do you
@@ -280,8 +303,15 @@ Excel exports and audit history.
       database triggers refuse it.
   - Staff see the Vista figures only inside a request and, once locked, in
     their history (every past day, read-only with a lock icon). They never see
-    anyone else's records. A day summary (declared, Vista, net result) and an
-    Excel export (reconciliation + notes and coins) are on the admin page.
+    anyone else's records.
+  - **Download Excel** has the same people as the page (once the report is in,
+    the staff in it, then anyone else who declared, apart): the Vista report it
+    follows, a day summary, then one row per person with Declared, Vista and
+    Difference for cash and card, Net and a plain result, frozen header and
+    filters. Differences are coloured: **shortage red, excess amber, balanced
+    green**, not submitted grey; the Net and the total are in a stronger shade.
+    Vista users with no staff account are listed under it. A second sheet has
+    each person's notes and coins.
   - **Change cash.** A Morning or Mid shift person closing their cash can enter
     **Change cash** (an amount) and choose who on the **Evening shift** (any
     section, from that day's Duty Roster) it goes to. It is part of their cash:

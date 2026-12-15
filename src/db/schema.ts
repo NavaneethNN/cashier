@@ -730,6 +730,23 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
   );
 
   /**
+   * Vista's Cashier Shift Summary for a business date, as the admin last
+   * confirmed it (Admin → Cash & card → Upload). `lines` holds every Vista user
+   * with cash or card: [{ vistaId, vistaName, userId (null: no staff with that
+   * Staff ID), cash, card, creditCard, paytm }] in paise. Once a date has a
+   * report, only the staff in it with cash or card must declare: the list, the
+   * reminders and the Excel follow it, and others are told they need not.
+   */
+  const cashVistaReports = pgTable("cash_vista_reports", {
+    businessDate: date("business_date", { mode: "string" }).primaryKey(),
+    fileName: varchar("file_name", { length: 255 }).notNull(),
+    period: varchar("period", { length: 120 }).notNull(),
+    lines: jsonb("lines").notNull(),
+    uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+    uploadedAt: timestamp("uploaded_at", { withTimezone: true }).notNull().defaultNow(),
+  });
+
+  /**
    * The admin lets someone declare cash after their shift's window closed
    * (until `until`).
    */
@@ -762,6 +779,7 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     cashLockNotices,
     cashHandovers,
     cashReopenings,
+    cashVistaReports,
   };
 }
 
@@ -781,6 +799,7 @@ export const {
   cashLockNotices,
   cashHandovers,
   cashReopenings,
+  cashVistaReports,
 } = realTables;
 
 /** Test mode's copy of the data tables. */
@@ -801,6 +820,7 @@ export const {
   cashLockNotices: testCashLockNotices,
   cashHandovers: testCashHandovers,
   cashReopenings: testCashReopenings,
+  cashVistaReports: testCashVistaReports,
 } = testTables;
 
 /** One set of data tables (real or test); both have the same columns. */

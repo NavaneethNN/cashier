@@ -3,7 +3,23 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, BellRing, Check, ChevronDown, Loader2, Lock, LockKeyhole, PencilLine, Send, ShieldCheck, Undo2, X } from "lucide-react";
+import {
+  BellRing,
+  Check,
+  ChevronDown,
+  Loader2,
+  Lock,
+  LockKeyhole,
+  MonitorCheck,
+  PencilLine,
+  Scale,
+  Send,
+  ShieldCheck,
+  Undo2,
+  Users,
+  Wallet,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 import { cancelCashRequest, reopenCash, requestCashEdit, requestCashLock, requestCashLockAll, saveVistaFigures } from "@/actions/cash";
@@ -23,6 +39,7 @@ import {
   editRequestMessage,
   formatRupees,
   parseDeclaration,
+  outcome,
   parseOptionalAmount,
   reconcile,
   summarize,
@@ -45,7 +62,8 @@ const sameText = (a: string, b: string) => {
   return pa.ok && pb.ok ? pa.value === pb.value : a === b;
 };
 
-const COLS = "lg:grid-cols-[minmax(10rem,1.5fr)_repeat(4,minmax(6.5rem,1fr))_repeat(3,minmax(6rem,1fr))_6.5rem]";
+/** Wide screens: Staff | Cash declared, Vista, difference | Card declared, Vista, difference | Net | actions. */
+const COLS = "xl:grid-cols-[minmax(10rem,1.4fr)_repeat(2,minmax(5.5rem,1fr)_minmax(6.5rem,1fr)_minmax(5.5rem,1fr))_minmax(7rem,1fr)_4.5rem]";
 
 const subscribeNoop = () => () => {};
 /** Vista figures typed on this device and not saved yet, by staff member. */
@@ -53,13 +71,25 @@ const vistaDraftKey = (date: string) => `vista:${date}`;
 const fixDraftKey = (declarationId: string) => `cash-fix:${declarationId}`;
 
 /** `approval`: Settings → staff OK before locking (on: Lock sends a request; off: Lock locks now and tells the staff member). */
-export function CashBoard(props: { date: string; rows: AdminCashRow[]; approval: boolean }) {
+export function CashBoard(props: { date: string; rows: AdminCashRow[]; approval: boolean; hasReport: boolean }) {
   // Rendered again after hydration, with this device's unsaved Vista figures.
   const hydrated = useSyncExternalStore(subscribeNoop, () => true, () => false);
   return <CashBoardInner key={hydrated ? "client" : "server"} restore={hydrated} {...props} />;
 }
 
-function CashBoardInner({ date, rows, restore, approval }: { date: string; rows: AdminCashRow[]; restore: boolean; approval: boolean }) {
+function CashBoardInner({
+  date,
+  rows,
+  restore,
+  approval,
+  hasReport,
+}: {
+  date: string;
+  rows: AdminCashRow[];
+  restore: boolean;
+  approval: boolean;
+  hasReport: boolean;
+}) {
   const router = useRouter();
   const coarse = useCoarsePointer();
 
@@ -176,16 +206,26 @@ function CashBoardInner({ date, rows, restore, approval }: { date: string; rows:
   const busy = Object.values(saveState).includes("saving") || editing !== null || fixing || active !== null;
 
   // Day summary from saved figures.
+  const results = new Map(
+    rows.flatMap((r) =>
+      r.declaration && r.recon?.expectedCash != null && r.recon.expectedCard != null
+        ? [[r.userId, reconcile(r.declaration, { cash: r.recon.expectedCash, card: r.recon.expectedCard })] as const]
+        : [],
+    ),
+  );
   const declared = rows.filter((r) => r.declaration);
   const totalCash = declared.reduce((s, r) => s + r.declaration!.cash, 0);
   const totalCard = declared.reduce((s, r) => s + r.declaration!.card, 0);
-  const withVista = rows.filter((r) => r.recon?.expectedCash != null && r.recon.expectedCard != null);
-  const vistaCash = withVista.reduce((s, r) => s + r.recon!.expectedCash!, 0);
-  const vistaCard = withVista.reduce((s, r) => s + r.recon!.expectedCard!, 0);
-  const compared = rows.filter((r) => r.declaration && r.recon?.expectedCash != null && r.recon.expectedCard != null);
-  const net = compared.reduce((s, r) => s + reconcile(r.declaration!, { cash: r.recon!.expectedCash!, card: r.recon!.expectedCard! }).overall, 0);
-  const missing = rows.filter((r) => !r.declaration);
-  const locked = rows.filter((r) => r.declaration?.status === "LOCKED").length;
+  const vistaCash = rows.reduce((s, r) => s + (r.recon?.expectedCash ?? 0), 0);
+  const vistaCard = rows.reduce((s, r) => s + (r.recon?.expectedCard ?? 0), 0);
+  const net = [...results.values()].reduce((s, x) => s + x.overall, 0);
+  const tally = { short: 0, excess: 0, balanced: 0 };
+  for (const x of results.values()) tally[outcome(x.overall)]++;
+  // With a Vista report, the people in it must declare; anyone else listed declared anyway.
+  const expected = hasReport ? rows.filter((r) => r.vista) : rows;
+  const submitted = expected.filter((r) => r.declaration).length;
+  const locked = expected.filter((r) => r.declaration?.status === "LOCKED").length;
+  const waiting = expected.filter((r) => !r.declaration).length;
   // With staff OK off, a lock request sent earlier (still waiting) can be locked now too.
   const ready = rows.filter(
     (r) =>
@@ -196,81 +236,164 @@ function CashBoardInner({ date, rows, restore, approval }: { date: string; rows:
       sameText(vista[r.userId]?.card ?? "", serverText(r).card),
   );
 
+  const [filter, setFilter] = useState<Filter>("all");
+  const inFilter = (r: AdminCashRow, f: Filter) => {
+    const res = results.get(r.userId);
+    switch (f) {
+      case "waiting":
+        return !r.declaration;
+      case "review":
+        return !!r.declaration && r.declaration.status !== "LOCKED";
+      case "short":
+        return res?.overallOutcome === "short";
+      case "excess":
+        return res?.overallOutcome === "excess";
+      case "locked":
+        return r.declaration?.status === "LOCKED";
+      default:
+        return true;
+    }
+  };
+  const shown = rows.filter((r) => inFilter(r, filter) || r.userId === open || r.userId === editing);
+  const main = hasReport ? shown.filter((r) => r.vista) : shown;
+  const extra = hasReport ? shown.filter((r) => !r.vista) : [];
+  const person = (r: AdminCashRow) => (
+    <Person
+      key={r.userId}
+      row={r}
+      date={date}
+      vista={vista[r.userId] ?? { cash: "", card: "" }}
+      saveState={saveState[r.userId]}
+      ready={restore}
+      coarse={coarse}
+      inputId={inputId}
+      active={active}
+      open={open === r.userId}
+      editing={editing === r.userId}
+      approval={approval}
+      onToggle={() => setOpen((o) => (o === r.userId ? null : r.userId))}
+      onEditing={(on) => setEditing(on ? r.userId : null)}
+      onFocusField={(field) => setActive({ userId: r.userId, field })}
+      onBlurField={() => setActive(null)}
+      onChange={(field, text) => changeVista(r.userId, field, text)}
+    />
+  );
+
   return (
     <div className={cn("space-y-4", docked && DOCKED_KEYPAD_SPACE)}>
       <AutoRefresh seconds={20} paused={busy} />
 
-      <section className="grid gap-3 rounded-2xl border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4" data-testid="cash-day-summary">
-        <Stat label="Declared" value={formatRupees(totalCash + totalCard)} hint={`Cash ${formatRupees(totalCash)} · Card ${formatRupees(totalCard)}`} />
-        <Stat label="Vista" value={formatRupees(vistaCash + vistaCard)} hint={`Cash ${formatRupees(vistaCash)} · Card ${formatRupees(vistaCard)}`} />
-        <div>
-          <p className="text-xs text-muted-foreground">Net result ({compared.length} compared)</p>
-          <div className="mt-1">{compared.length ? <OutcomeBadge diff={net} className="h-7 text-sm" /> : <span className="text-muted-foreground">—</span>}</div>
-        </div>
-        <Stat
-          label="Status"
-          value={`${declared.length} of ${rows.length} submitted`}
-          hint={`${locked} locked${missing.length ? ` · ${missing.length} not submitted` : ""}`}
-        />
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" data-testid="cash-day-summary">
+        <Tile icon={Wallet} label="Declared by staff" value={formatRupees(totalCash + totalCard)}>
+          <Split cash={totalCash} card={totalCard} />
+        </Tile>
+        <Tile icon={MonitorCheck} label="Vista" value={formatRupees(vistaCash + vistaCard)}>
+          <Split cash={vistaCash} card={vistaCard} />
+        </Tile>
+        <Tile
+          icon={Scale}
+          label="Net difference"
+          value={results.size ? outcomeText(net) : "—"}
+          valueClass={results.size ? OUTCOME_TEXT[outcome(net)] : "text-muted-foreground"}
+          testId="cash-net"
+        >
+          {results.size ? (
+            <span className="flex flex-wrap gap-x-3 gap-y-0.5">
+              <span className="text-destructive">{tally.short} short</span>
+              <span className="text-warning">{tally.excess} excess</span>
+              <span className="text-success">{tally.balanced} balanced</span>
+            </span>
+          ) : (
+            "Shown once declarations and Vista figures are in"
+          )}
+        </Tile>
+        <Tile icon={Users} label={hasReport ? "Submitted (in Vista)" : "Submitted"} value={hasReport ? `${submitted} of ${expected.length}` : String(submitted)} testId="cash-progress">
+          {hasReport && expected.length > 0 && (
+            <span className="mb-1.5 flex h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+              <span className="bg-success" style={{ width: `${(locked / expected.length) * 100}%` }} />
+              <span className="bg-primary" style={{ width: `${((submitted - locked) / expected.length) * 100}%` }} />
+            </span>
+          )}
+          {locked} locked{hasReport ? ` · ${waiting} waiting` : ""}
+        </Tile>
       </section>
 
-      {missing.length > 0 && (
-        <p className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive" data-testid="cash-missing">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-          Not submitted yet: {missing.map((r) => r.fullName).join(", ")}
-        </p>
-      )}
-
-      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground" data-testid="cash-lock-mode">
-        {approval ? <ShieldCheck className="size-4 shrink-0" /> : <BellRing className="size-4 shrink-0" />}
-        {approval ? "Staff confirmation required before locking" : "Direct lock"}
-        <Link href="/admin/settings" className="text-primary hover:underline">
-          Settings
-        </Link>
-      </p>
-
-      {ready.length > 0 && <LockAll date={date} ready={ready} approval={approval} onDone={() => router.refresh()} />}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1 rounded-xl border bg-card p-1" role="tablist" aria-label="Show" data-testid="cash-filter">
+          {FILTERS.filter((f) => f.id !== "waiting" || hasReport).map((f) => {
+            const n = rows.filter((r) => inFilter(r, f.id)).length;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                role="tab"
+                aria-selected={filter === f.id}
+                onClick={() => setFilter(f.id)}
+                data-testid={`cash-filter-${f.id}`}
+                className={cn(
+                  "inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground",
+                  filter === f.id && "bg-primary/10 text-primary hover:text-primary",
+                )}
+              >
+                {f.label}
+                <span className="rounded-md bg-muted px-1.5 text-xs tabular-nums text-muted-foreground">{n}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            href="/admin/settings"
+            className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+            data-testid="cash-lock-mode"
+            title="Change in Settings"
+          >
+            {approval ? <ShieldCheck className="size-4 shrink-0" /> : <BellRing className="size-4 shrink-0" />}
+            {approval ? "Staff confirm before locking" : "Direct lock"}
+          </Link>
+          {ready.length > 0 && <LockAll date={date} ready={ready} approval={approval} onDone={() => router.refresh()} />}
+        </div>
+      </div>
 
       {rows.length === 0 ? (
-        <p className="rounded-2xl border border-dashed p-8 text-center text-muted-foreground">
-          No one on duty
-        </p>
+        <div className="rounded-2xl border border-dashed bg-card p-10 text-center" data-testid="cash-empty">
+          <p className="font-medium">{hasReport ? "No one took cash or card in the Vista report" : "No declarations yet"}</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {hasReport ? "Nobody needs to declare for this date." : "Staff declarations for this date will appear here."}
+          </p>
+        </div>
       ) : (
         // No overflow-hidden here: it would stop the correction's totals bar from sticking.
-        <div className="rounded-2xl border bg-card">
-          <div className={cn("hidden gap-3 rounded-t-2xl border-b bg-muted/50 px-4 py-2 text-xs font-medium text-muted-foreground lg:grid", COLS)}>
-            <span>Staff</span>
-            <span className="text-right">Declared cash</span>
-            <span className="text-right">Declared card</span>
-            <span>Vista cash</span>
-            <span>Vista card</span>
-            <span className="text-right">Cash diff</span>
-            <span className="text-right">Card diff</span>
-            <span className="text-right">Overall</span>
-            <span />
+        <div className="rounded-2xl border bg-card shadow-xs">
+          <div className="hidden rounded-t-2xl border-b bg-muted/40 text-xs font-medium text-muted-foreground xl:block">
+            <div className={cn("grid gap-x-2 px-4 pt-2", COLS)}>
+              <span />
+              <span className="col-span-3 border-b pb-1 text-center">Cash</span>
+              <span className="col-span-3 border-b pb-1 text-center">Card</span>
+              <span />
+              <span />
+            </div>
+            <div className={cn("grid gap-x-2 px-4 py-2", COLS)}>
+              <span>Staff</span>
+              <span className="text-right">Declared</span>
+              <span className="text-right">Vista</span>
+              <span className="text-right" title="Declared − Vista: − short, + excess">Difference</span>
+              <span className="text-right">Declared</span>
+              <span className="text-right">Vista</span>
+              <span className="text-right" title="Declared − Vista: − short, + excess">Difference</span>
+              <span className="text-right">Net</span>
+              <span />
+            </div>
           </div>
           <ul className="divide-y">
-            {rows.map((r) => (
-              <Person
-                key={r.userId}
-                row={r}
-                date={date}
-                vista={vista[r.userId] ?? { cash: "", card: "" }}
-                saveState={saveState[r.userId]}
-                ready={restore}
-                coarse={coarse}
-                inputId={inputId}
-                active={active}
-                open={open === r.userId}
-                editing={editing === r.userId}
-                approval={approval}
-                onToggle={() => setOpen((o) => (o === r.userId ? null : r.userId))}
-                onEditing={(on) => setEditing(on ? r.userId : null)}
-                onFocusField={(field) => setActive({ userId: r.userId, field })}
-                onBlurField={() => setActive(null)}
-                onChange={(field, text) => changeVista(r.userId, field, text)}
-              />
-            ))}
+            {main.map(person)}
+            {extra.length > 0 && (
+              <li className="bg-muted/40 px-4 py-2 text-xs text-muted-foreground" data-testid="cash-extra-heading">
+                <span className="font-medium text-foreground">Not in the Vista report</span> · declared, but took no cash or card in Vista
+              </li>
+            )}
+            {extra.map(person)}
+            {shown.length === 0 && <li className="p-8 text-center text-sm text-muted-foreground">Nobody here.</li>}
           </ul>
         </div>
       )}
@@ -294,16 +417,55 @@ function CashBoardInner({ date, rows, restore, approval }: { date: string; rows:
   );
 }
 
+type Filter = "all" | "waiting" | "review" | "short" | "excess" | "locked";
+const FILTERS: { id: Filter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "waiting", label: "Not submitted" },
+  { id: "review", label: "To lock" },
+  { id: "short", label: "Short" },
+  { id: "excess", label: "Excess" },
+  { id: "locked", label: "Locked" },
+];
+
+const OUTCOME_TEXT = { short: "text-destructive", excess: "text-warning", balanced: "text-success" } as const;
+const outcomeText = (diff: number) => (diff === 0 ? "Balanced" : `${formatRupees(Math.abs(diff))} ${outcome(diff)}`);
+
 /** Vista figures can be typed until a request is sent (and never once locked). */
 const vistaEditable = (r: AdminCashRow) => (!r.declaration && !r.weekOff) || r.declaration?.status === "SUBMITTED";
 
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function Tile({
+  icon: Icon,
+  label,
+  value,
+  valueClass,
+  testId,
+  children,
+}: {
+  icon: typeof Wallet;
+  label: string;
+  value: string;
+  valueClass?: string;
+  testId?: string;
+  children?: React.ReactNode;
+}) {
   return (
-    <div>
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="text-lg font-semibold tabular-nums">{value}</p>
-      {hint && <p className="text-xs text-muted-foreground tabular-nums">{hint}</p>}
+    <div className="rounded-2xl border bg-card p-4 shadow-xs" data-testid={testId}>
+      <p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+        <Icon className="size-4" aria-hidden />
+        {label}
+      </p>
+      <p className={cn("mt-1.5 text-2xl font-semibold tracking-tight tabular-nums", valueClass)}>{value}</p>
+      {children && <div className="mt-1 text-xs text-muted-foreground tabular-nums">{children}</div>}
     </div>
+  );
+}
+
+function Split({ cash, card }: { cash: number; card: number }) {
+  return (
+    <span className="flex flex-wrap gap-x-3">
+      <span>Cash {formatRupees(cash)}</span>
+      <span>Card {formatRupees(card)}</span>
+    </span>
   );
 }
 
@@ -357,9 +519,17 @@ function Person({
 
   const vistaInput = (field: Field) => {
     const p = field === "cash" ? cash : card;
+    // Locked or waiting for the staff member: the saved figure, as text.
+    if (!editable) {
+      const saved = field === "cash" ? row.recon?.expectedCash : row.recon?.expectedCard;
+      return (
+        <span className="text-right tabular-nums" data-testid={`vista-${field}-${slug}`}>
+          {saved == null ? <span className="text-muted-foreground/60">—</span> : formatRupees(saved)}
+        </span>
+      );
+    }
     return (
-      <div className="space-y-0.5">
-        <span className="text-xs text-muted-foreground lg:hidden">Vista {field}</span>
+      <div className="min-w-0">
         <Input
           id={inputId(row.userId, field)}
           value={vista[field]}
@@ -371,7 +541,7 @@ function Person({
           aria-invalid={p.ok ? undefined : true}
           data-testid={`vista-${field}-${slug}`}
           className={cn(
-            "h-10 text-right tabular-nums",
+            "h-9 text-right tabular-nums",
             active?.userId === row.userId && active.field === field && coarse && "ring-2 ring-primary",
           )}
           onFocus={() => onFocusField(field)}
@@ -384,48 +554,73 @@ function Person({
   };
 
   return (
-    <li data-person data-testid={`cash-row-${slug}`} className={cn(!d && "bg-destructive/5")}>
-      <div className={cn("grid grid-cols-2 items-center gap-x-3 gap-y-2 px-4 py-3", COLS)}>
-        <div className="col-span-2 min-w-0 lg:col-span-1">
-          <p className="truncate font-medium">{row.fullName}</p>
-          <p className="text-xs text-muted-foreground">
-            {row.username}
+    <li data-person data-testid={`cash-row-${slug}`} className="relative">
+      {result && <span aria-hidden className={cn("absolute inset-y-0 left-0 w-1", ACCENT[result.overallOutcome])} />}
+      <div className={cn("grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-3 px-4 py-3 xl:py-2.5", COLS)}>
+        <div className="min-w-0">
+          <p className="truncate font-medium" title={row.fullName}>
+            {row.fullName}
+          </p>
+          <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" title={row.shift ? shiftHours(row.shift) : undefined}>
+            <CashStatusBadge status={d?.status ?? null} className="h-5 shrink-0 px-1.5 text-[11px] [&_svg]:size-3" />
+            <span className="tabular-nums">{row.username}</span>
+            {row.shift && (
+              <>
+                <span aria-hidden>·</span>
+                <span className={cn("size-2 shrink-0 rounded-full", colorOf(row.shift.color).dot)} aria-hidden />
+                <span className="truncate xl:hidden 2xl:inline">{row.shift.name}</span>
+              </>
+            )}
             {row.weekOff ? " · Week off" : !row.shift && " · not on the roster"}
           </p>
-          {row.shift && (
-            <p className="flex items-center gap-1.5 text-xs text-muted-foreground" title={shiftHours(row.shift)}>
-              <span className={cn("size-2 shrink-0 rounded-full", colorOf(row.shift.color).dot)} aria-hidden />
-              {row.shift.name} · {shiftHours(row.shift)}
-            </p>
-          )}
-          <CashStatusBadge status={d?.status ?? null} className="mt-1" />
         </div>
-        <Amount label="Declared cash" value={d?.cash ?? null} testId={`declared-cash-${slug}`} />
-        <Amount label="Declared card" value={d?.card ?? null} testId={`declared-card-${slug}`} />
-        {vistaInput("cash")}
-        {vistaInput("card")}
-        <Diff label="Cash diff" diff={result?.cashDiff ?? null} testId={`diff-cash-${slug}`} />
-        <Diff label="Card diff" diff={result?.cardDiff ?? null} testId={`diff-card-${slug}`} />
-        <Diff label="Overall" diff={result?.overall ?? null} testId={`diff-overall-${slug}`} />
-        <div className="col-span-2 flex items-center justify-between gap-2 lg:col-span-1 lg:flex-col lg:items-end">
+
+        {/* Phones: net and details at the top right. Wide screens: their own columns at the end. */}
+        <div className="col-start-2 row-start-1 flex items-center gap-1.5 xl:hidden">
+          {result ? <OutcomeBadge diff={result.overall} /> : null}
+        </div>
+
+        {/* Phones: a small Cash / Card table. Wide screens: the cells join the row's columns. */}
+        <div className="col-span-2 grid grid-cols-[2.75rem_repeat(3,minmax(0,1fr))] items-center gap-x-2 gap-y-1.5 text-sm xl:contents">
+          <span className="text-xs text-muted-foreground xl:hidden" />
+          <span className="text-right text-xs text-muted-foreground xl:hidden">Declared</span>
+          <span className="text-right text-xs text-muted-foreground xl:hidden">Vista</span>
+          <span className="text-right text-xs text-muted-foreground xl:hidden">Difference</span>
+          <span className="text-xs font-medium text-muted-foreground xl:hidden">Cash</span>
+          <Amount value={d?.cash ?? null} testId={`declared-cash-${slug}`} />
+          {vistaInput("cash")}
+          <Diff diff={result?.cashDiff ?? null} testId={`diff-cash-${slug}`} />
+          <span className="text-xs font-medium text-muted-foreground xl:hidden">Card</span>
+          <Amount value={d?.card ?? null} testId={`declared-card-${slug}`} />
+          {vistaInput("card")}
+          <Diff diff={result?.cardDiff ?? null} testId={`diff-card-${slug}`} />
+        </div>
+
+        <div className="hidden text-right xl:block" data-testid={`diff-overall-${slug}`}>
+          {result ? <OutcomeBadge diff={result.overall} /> : <span className="text-muted-foreground/60">—</span>}
+        </div>
+        <div className="col-span-2 flex items-center justify-between gap-2 xl:col-span-1 xl:justify-end">
           <SaveBadge state={saveState} />
           {d && (
-            <Button variant="outline" size="sm" onClick={onToggle} aria-expanded={open} data-testid={`details-${slug}`}>
-              Details <ChevronDown className={cn("transition-transform", open && "rotate-180")} />
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onToggle}
+              aria-expanded={open}
+              aria-label={`Details for ${row.fullName}`}
+              data-testid={`details-${slug}`}
+              className="ml-auto xl:ml-0"
+            >
+              <span className="xl:sr-only">Details</span>
+              <ChevronDown className={cn("transition-transform", open && "rotate-180")} />
             </Button>
           )}
         </div>
-        <p className="col-span-full text-sm" data-testid={`summary-${slug}`}>
-          {!d ? (
+        {!d && (
+          <p className="col-span-full -mt-1 text-xs" data-testid={`summary-${slug}`}>
             <NotSubmitted row={row} date={date} />
-          ) : result ? (
-            <span className={cn(result.overallOutcome === "short" ? "text-destructive" : result.overallOutcome === "excess" ? "text-warning" : "text-success", "font-medium")}>
-              {result.summary}
-            </span>
-          ) : (
-            <span className="text-muted-foreground">Awaiting Vista figures</span>
-          )}
-        </p>
+          </p>
+        )}
       </div>
       {(open || hasFix) && d && (
         <Details
@@ -455,15 +650,16 @@ function NotSubmitted({ row, date }: { row: AdminCashRow; date: string }) {
   const canReopen = date <= today && date >= addDays(today, -1) && !row.weekOff;
   const when =
     w.state === "NOT_YET" && w.opensAt
-      ? `Opens at ${formatClock(row.shift!.startMinute)}.`
+      ? `Declaration opens at ${formatClock(row.shift!.startMinute)}`
       : w.state === "OPEN"
-        ? `${w.reopenedUntil ? "Reopened: can" : "Can"} declare until ${formatTime(w.closesAt)}.`
+        ? `${w.reopenedUntil ? "Reopened: can" : "Can"} declare until ${formatTime(w.closesAt)}`
         : w.state === "CLOSED"
-          ? `Closed at ${formatTime(w.closesAt)}.`
-          : "";
+          ? `Declaration closed at ${formatTime(w.closesAt)}`
+          : w.state === "WEEK_OFF"
+            ? "On week off in the roster: change the roster so they can declare"
+            : "";
   return (
-    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <span className="font-medium text-destructive">Not submitted yet.</span>
+    <span className="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1">
       {when && (
         <span className="text-muted-foreground" data-testid={`cash-window-${row.username}`}>
           {when}
@@ -492,7 +688,7 @@ function NotSubmitted({ row, date }: { row: AdminCashRow; date: string }) {
             </Button>
           </span>
         ) : (
-          <Button size="sm" variant="outline" onClick={() => setChoosing(true)} data-testid={`reopen-${row.username}`}>
+          <Button size="xs" variant="outline" onClick={() => setChoosing(true)} data-testid={`reopen-${row.username}`}>
             <Undo2 /> {w.reopenedUntil ? "Extend" : "Reopen"}
           </Button>
         ))}
@@ -500,23 +696,33 @@ function NotSubmitted({ row, date }: { row: AdminCashRow; date: string }) {
   );
 }
 
-function Amount({ label, value, testId }: { label: string; value: number | null; testId: string }) {
+const ACCENT = { short: "bg-destructive", excess: "bg-warning", balanced: "bg-success" } as const;
+
+function Amount({ value, testId }: { value: number | null; testId: string }) {
   return (
-    <div className="lg:text-right">
-      <span className="block text-xs text-muted-foreground lg:hidden">{label}</span>
-      <span className="font-medium tabular-nums" data-testid={testId}>
-        {value === null ? "—" : formatRupees(value)}
-      </span>
-    </div>
+    <span className="text-right font-medium tabular-nums" data-testid={testId}>
+      {value === null ? <span className="text-muted-foreground/60">—</span> : formatRupees(value)}
+    </span>
   );
 }
 
-function Diff({ label, diff, testId }: { label: string; diff: number | null; testId: string }) {
+/** Declared − Vista as a signed amount: − short (red), + excess (amber), Balanced (green). */
+function Diff({ diff, testId }: { diff: number | null; testId: string }) {
+  if (diff === null)
+    return (
+      <span className="text-right text-muted-foreground/60" data-testid={testId}>
+        —
+      </span>
+    );
+  const o = outcome(diff);
   return (
-    <div className="lg:text-right" data-testid={testId}>
-      <span className="block text-xs text-muted-foreground lg:hidden">{label}</span>
-      {diff === null ? <span className="text-muted-foreground">—</span> : <OutcomeBadge diff={diff} />}
-    </div>
+    <span
+      className={cn("text-right text-sm font-medium whitespace-nowrap tabular-nums", OUTCOME_TEXT[o])}
+      title={o === "balanced" ? "Balanced" : `${formatRupees(Math.abs(diff))} ${o}`}
+      data-testid={testId}
+    >
+      {o === "balanced" ? "Balanced" : `${o === "short" ? "−" : "+"}${formatRupees(Math.abs(diff))}`}
+    </span>
   );
 }
 
@@ -529,9 +735,14 @@ function SaveBadge({ state }: { state?: SaveState }) {
     invalid: { icon: <X className="size-3.5" />, text: "Check amount", cls: "text-destructive" },
   }[state];
   return (
-    <span className={cn("inline-flex items-center gap-1 text-xs font-medium", map.cls)} aria-live="polite" data-testid="vista-save-state">
+    <span
+      className={cn("inline-flex items-center gap-1 text-xs font-medium", map.cls)}
+      aria-live="polite"
+      title={map.text}
+      data-testid="vista-save-state"
+    >
       {map.icon}
-      {map.text}
+      <span className={cn(state === "saved" && "xl:sr-only")}>{map.text}</span>
     </span>
   );
 }
@@ -815,14 +1026,13 @@ function LockAll({ date, ready, approval, onDone }: { date: string; ready: Admin
   const action = useAction(requestCashLockAll);
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
-        <p className="text-sm">
-          <span className="font-medium">{ready.length}</span> ready to lock ({approval ? "submitted" : "submitted or waiting for OK"}, Vista figures saved).
-        </p>
-        <Button onClick={() => setOpen(true)} data-testid="lock-all">
-          <Lock /> Lock all ready
-        </Button>
-      </div>
+      <Button
+        onClick={() => setOpen(true)}
+        data-testid="lock-all"
+        title={`Submitted${approval ? "" : " or waiting for OK"}, with Vista figures saved`}
+      >
+        <Lock /> Lock all ready ({ready.length})
+      </Button>
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}

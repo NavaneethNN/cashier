@@ -8,7 +8,8 @@ import { businessDayEnd, closesAt, shiftTimes, WEEK_OFF, type WorkShift } from "
 export type CashWindow = {
   businessDate: string;
   shift: WorkShift | null;
-  state: "OPEN" | "NOT_YET" | "CLOSED" | "WEEK_OFF";
+  /** NOT_IN_VISTA: the day's Vista report is in and this person took no cash or card in it (set by getCashDay). */
+  state: "OPEN" | "NOT_YET" | "CLOSED" | "WEEK_OFF" | "NOT_IN_VISTA";
   opensAt: Date | null;
   /** When it closes (or closed), counting a reopening. */
   closesAt: Date;

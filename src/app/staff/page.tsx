@@ -142,7 +142,9 @@ async function StaffHome() {
                     ? cashDay.businessDate === today
                       ? "Submitted"
                       : `Submitted · ${formatDate(cashDay.businessDate)}`
-                    : cashDay.state === "WEEK_OFF"
+                    : cashDay.state === "NOT_IN_VISTA"
+                      ? "Not needed · no billing in Vista"
+                      : cashDay.state === "WEEK_OFF"
                       ? "Week off"
                       : cashDay.state === "NOT_YET"
                         ? `Opens ${formatClock(cashDay.shift!.startMinute)}`
@@ -150,7 +152,9 @@ async function StaffHome() {
                           ? `Closed ${formatTime(cashDay.closesAt)}`
                           : `Due by ${formatTime(cashDay.closesAt)}`}
             </p>
-            <CashStatusBadge status={cash.waiting ?? (cash.lockedNotice ? "LOCKED" : cashStatus)} className="mt-1.5" />
+            {(cash.waiting || cash.lockedNotice || cashStatus || cashDay.state !== "NOT_IN_VISTA") && (
+              <CashStatusBadge status={cash.waiting ?? (cash.lockedNotice ? "LOCKED" : cashStatus)} className="mt-1.5" />
+            )}
           </div>
           <ChevronRight className="size-5 text-muted-foreground" />
         </Link>

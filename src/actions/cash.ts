@@ -147,6 +147,8 @@ export async function submitCash(input: { businessDate: string; figures: unknown
     const shift = day.shift?.name ?? "";
     if (day.state === "WEEK_OFF")
       throw new UserError("You are on week off today, so you cannot declare cash and card. Ask the admin to change your shift if you worked.");
+    if (day.state === "NOT_IN_VISTA")
+      throw new UserError("You are not in Vista's shift summary for this day, so there is no cash and card to declare. If you did bill, tell the admin.");
     if (day.state === "NOT_YET")
       throw new UserError(`Cash declaration opens when your ${shift} shift starts, at ${formatClock(day.shift!.startMinute)}.`);
     if (day.state === "CLOSED")

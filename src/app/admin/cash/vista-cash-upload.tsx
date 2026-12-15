@@ -20,7 +20,7 @@ const STATUS: Record<VistaCashAction, { label: string; done?: string; tone: "fil
   "week-off": { label: "Week off", tone: "warn" },
   negative: { label: "Negative amount · enter by hand", tone: "warn" },
   inactive: { label: "Account disabled", tone: "warn" },
-  nothing: { label: "Not on duty", tone: "muted" },
+  nothing: { label: "No cash or card", tone: "muted" },
   "no-staff": { label: "No matching Staff ID", tone: "muted" },
 };
 const ORDER: VistaCashAction[] = ["fill", "locked-differs", "pending", "negative", "week-off", "inactive", "unchanged", "locked", "nothing", "no-staff"];
@@ -35,7 +35,7 @@ const TONE = {
  * Upload Vista's Cashier Shift Summary for the day: shows who matches (Staff ID =
  * Vista user number) and what changes, then fills the Vista cash and card figures.
  */
-export function VistaCashUpload({ date }: { date: string }) {
+export function VistaCashUpload({ date, replace = false }: { date: string; replace?: boolean }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -61,7 +61,9 @@ export function VistaCashUpload({ date }: { date: string }) {
       }
       setPlan(data);
       if (apply) {
-        toast.success(data.applied ? `Vista figures filled for ${data.applied} ${data.applied === 1 ? "person" : "people"}` : "No figures changed");
+        toast.success(
+          `Vista report saved${data.applied ? ` · figures filled for ${data.applied} ${data.applied === 1 ? "person" : "people"}` : ""}`,
+        );
         router.refresh();
       }
     } catch {
@@ -77,6 +79,7 @@ export function VistaCashUpload({ date }: { date: string }) {
     setFile(null);
   };
   const toFill = plan?.lines.filter((l) => l.action === "fill").length ?? 0;
+  const declaring = plan?.lines.filter((l) => l.staff && (l.cash !== 0 || l.card !== 0)).length ?? 0;
   const done = plan?.applied !== undefined;
 
   return (
@@ -96,8 +99,8 @@ export function VistaCashUpload({ date }: { date: string }) {
         }}
         disabled={busy}
       />
-      <Button size="lg" variant="outline" onClick={() => input.current?.click()} disabled={busy} data-testid="vista-cash-upload">
-        {busy && !plan ? <Loader2 className="animate-spin" /> : <Upload />} Upload Vista shift summary
+      <Button size="lg" variant={replace ? "outline" : "default"} onClick={() => input.current?.click()} disabled={busy} data-testid="vista-cash-upload">
+        {busy && !plan ? <Loader2 className="animate-spin" /> : <Upload />} {replace ? "Replace report" : "Upload Vista shift summary"}
       </Button>
       {error && (
         <p className="flex max-w-md items-start gap-1.5 text-sm text-destructive" role="alert" data-testid="vista-cash-error">
@@ -139,9 +142,13 @@ export function VistaCashUpload({ date }: { date: string }) {
                   </tbody>
                 </table>
               </div>
+              <p className="rounded-lg bg-muted px-3 py-2 text-sm" data-testid="vista-cash-declaring">
+                Once saved, only the <b>{declaring}</b> {declaring === 1 ? "person" : "people"} with cash or card in this report must declare.
+                Everyone else is told they need not.
+              </p>
               {plan.notInReport.length > 0 && (
                 <p className="text-sm" data-testid="vista-cash-missing">
-                  <span className="font-medium">On duty, not in the report:</span>{" "}
+                  <span className="font-medium">On duty but not in the report (need not declare):</span>{" "}
                   {plan.notInReport.map((p) => `${p.fullName} (${p.username})`).join(", ")}
                 </p>
               )}
@@ -162,9 +169,9 @@ export function VistaCashUpload({ date }: { date: string }) {
                 <Button variant="outline" onClick={close} disabled={busy}>
                   Cancel
                 </Button>
-                <Button onClick={() => file && void send(file, true)} disabled={busy || toFill === 0} data-testid="vista-cash-apply">
+                <Button onClick={() => file && void send(file, true)} disabled={busy} data-testid="vista-cash-apply">
                   {busy && <Loader2 className="animate-spin" />}
-                  {toFill ? `Fill ${toFill} ${toFill === 1 ? "person" : "people"}` : "Nothing to fill"}
+                  {toFill ? `Save & fill ${toFill} ${toFill === 1 ? "person" : "people"}` : "Save report"}
                 </Button>
               </>
             )}

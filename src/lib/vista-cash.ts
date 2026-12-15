@@ -242,3 +242,69 @@ export type VistaCashPlan = {
   /** Set once applied: how many people's figures were written. */
   applied?: number;
 };
+
+/* ------------------------------------------------------------------ */
+/* The saved report: who must declare                                  */
+/* ------------------------------------------------------------------ */
+
+/** One Vista user of a saved report (paise). `userId` is null when no staff account has their Vista user number as Staff ID. */
+export type VistaReportLine = {
+  vistaId: string;
+  vistaName: string;
+  userId: string | null;
+  cash: number;
+  card: number;
+  creditCard: number;
+  paytm: number;
+};
+
+/** A saved Cashier Shift Summary for one business date. */
+export type VistaReportView = {
+  businessDate: string;
+  fileName: string;
+  period: string;
+  lines: VistaReportLine[];
+  uploadedAt: Date;
+  uploadedBy: string | null;
+};
+
+/** Took cash or card in Vista: the people who must declare once the report is in. */
+export const tookMoney = (l: Pick<VistaReportLine, "cash" | "card">) => l.cash !== 0 || l.card !== 0;
+
+/** The lines saved for a plan: every Vista user who handles money and took some. */
+export const reportLines = (plan: Pick<VistaCashPlan, "lines">): VistaReportLine[] =>
+  plan.lines.filter(tookMoney).map((l) => ({
+    vistaId: l.vistaId,
+    vistaName: l.vistaName,
+    userId: l.staff?.userId ?? null,
+    cash: l.cash,
+    card: l.card,
+    creditCard: l.creditCard,
+    paytm: l.paytm,
+  }));
+
+/** Staff who must declare for a saved report (matched to a staff account and took money). */
+export const mustDeclare = (lines: VistaReportLine[]) =>
+  new Set(lines.filter((l) => l.userId !== null && tookMoney(l)).map((l) => l.userId!));
+
+/** Read a report's lines back from JSON, ignoring anything malformed. */
+export function linesOf(raw: unknown): VistaReportLine[] {
+  if (!Array.isArray(raw)) return [];
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  return raw.flatMap((x) => {
+    if (!x || typeof x !== "object") return [];
+    const l = x as Record<string, unknown>;
+    if (typeof l.vistaId !== "string") return [];
+    return [
+      {
+        vistaId: l.vistaId,
+        vistaName: typeof l.vistaName === "string" ? l.vistaName : l.vistaId,
+        userId: typeof l.userId === "string" ? l.userId : null,
+        cash: n(l.cash),
+        card: n(l.card),
+        creditCard: n(l.creditCard),
+        paytm: n(l.paytm),
+      },
+    ];
+  });
+}
