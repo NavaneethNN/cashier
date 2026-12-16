@@ -1,10 +1,17 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { useSelectedLayoutSegment } from "next/navigation";
 import { Suspense } from "react";
-import { Activity, Boxes, CalendarClock, Clock, FileSpreadsheet, FlaskConical, LayoutDashboard, LayoutGrid, ScrollText, Settings, Users, Wallet } from "lucide-react";
+import { Activity, Boxes, Loader2, CalendarClock, Clock, FileSpreadsheet, FlaskConical, LayoutDashboard, LayoutGrid, ScrollText, Settings, Users, Wallet } from "lucide-react";
 import { cn } from "cn";
+import type { LucideIcon } from "lucide-react";
+
+/** The link's icon, swapped for a spinner while the page it opens is loading. */
+function NavIcon({ icon: Icon, className }: { icon: LucideIcon; className?: string }) {
+  const { pending } = useLinkStatus();
+  return pending ? <Loader2 className={cn(className, "animate-spin text-primary")} aria-hidden /> : <Icon className={className} aria-hidden />;
+}
 
 /** `segment` is the first path segment under /admin (null for the dashboard). */
 export const ADMIN_NAV = [
@@ -63,7 +70,7 @@ function SidebarLinks({ current }: { current: Current }) {
               active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
             )}
           >
-            <Icon className={cn("size-4", active && "text-primary")} />
+            <NavIcon icon={Icon} className={cn("size-4", active && "text-primary")} />
             {label}
           </Link>
         );
@@ -88,7 +95,7 @@ function MobileLinks({ current }: { current: Current }) {
               active ? "border-primary/40 bg-primary/10 text-primary" : "text-muted-foreground",
             )}
           >
-            <Icon className="size-3.5" />
+            <NavIcon icon={Icon} className="size-3.5" />
             {label}
           </Link>
         );

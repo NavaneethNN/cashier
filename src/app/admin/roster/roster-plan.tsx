@@ -13,6 +13,7 @@ import type { RosterRange } from "@/lib/data/roster";
 import { addDays, formatDate } from "@/lib/dates";
 import { datesBetween, dayHeading, displayName, MAX_RANGE_DAYS, type PlanCell, planGroups, sectionTone, sharedNames, weekStart } from "@/lib/roster";
 import { colorOf, shiftHours, WEEK_OFF } from "@/lib/shifts";
+import { startNavigationProgress } from "@/components/navigation-progress";
 
 type Props = {
   today: string;
@@ -42,7 +43,10 @@ export function RosterPlan({ today, from, to, minDate, maxDate, range }: Props) 
   const { dates, staff, sections, shifts, cells } = range;
   const days = dates.length;
 
-  const go = (f: string, t: string) => router.push(`/admin/roster?view=plan&from=${f}&to=${t}`);
+  const go = (f: string, t: string) => {
+    startNavigationProgress();
+    router.push(`/admin/roster?view=plan&from=${f}&to=${t}`);
+  };
   const editable = (d: string) => d >= minDate && d <= maxDate;
   const editableDates = dates.filter(editable);
   const sectionById = new Map(sections.map((s) => [s.id, s]));

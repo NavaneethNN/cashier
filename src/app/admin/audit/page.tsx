@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
-import { Skeleton } from "@/components/ui/skeleton";
+import { TableSkeleton } from "@/components/skeletons";
 import { AUDIT_ACTIONS, AUDIT_ENTITIES } from "@/lib/audit";
 import { requireAdmin } from "@/lib/auth/dal";
 import { AUDIT_PAGE_SIZE, getAuditLogs } from "@/lib/data/audit";
@@ -37,7 +37,7 @@ export default function AuditPage({ searchParams }: PageProps<"/admin/audit">) {
   return (
     <>
       <PageHeader title="Audit Logs" />
-      <Suspense fallback={<Skeleton className="h-[420px] rounded-2xl" />}>
+      <Suspense fallback={<TableSkeleton rows={8} />}>
         <Audit searchParams={searchParams} />
       </Suspense>
     </>

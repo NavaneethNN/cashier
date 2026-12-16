@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
+import { TableSkeleton } from "@/components/skeletons";
 import { requireAdmin } from "@/lib/auth/dal";
 import { getCountableCounts } from "@/lib/data/products";
 import { getSections } from "@/lib/data/sections";
@@ -17,7 +17,7 @@ export default function SectionsPage() {
       <PageHeader
         title="Section Management"
       />
-      <Suspense fallback={<Skeleton className="h-80 rounded-2xl" />}>
+      <Suspense fallback={<TableSkeleton rows={5} columns={4} />}>
         <Sections />
       </Suspense>
     </>

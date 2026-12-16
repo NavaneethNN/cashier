@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
-import { Skeleton } from "@/components/ui/skeleton";
+import { TableSkeleton } from "@/components/skeletons";
 import { requireAdmin } from "@/lib/auth/dal";
 import { getShiftUsage, getWorkShifts } from "@/lib/data/shifts";
 import { getBusinessDate } from "@/lib/dates";
@@ -15,7 +15,7 @@ export default function ShiftsPage() {
       <PageHeader
         title="Shifts"
       />
-      <Suspense fallback={<Skeleton className="h-96 rounded-2xl" />}>
+      <Suspense fallback={<TableSkeleton rows={5} columns={4} />}>
         <Shifts />
       </Suspense>
     </>

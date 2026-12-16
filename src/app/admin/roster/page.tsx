@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { CalendarDays, CalendarRange } from "lucide-react";
 import { cn } from "cn";
 import { PageHeader } from "@/components/page-header";
-import { Skeleton } from "@/components/ui/skeleton";
+import { TableSkeleton } from "@/components/skeletons";
 import { requireAdmin } from "@/lib/auth/dal";
 import { getActiveStaff, getRoster, getStaffTeams } from "@/lib/data/allocation";
 import { getPermanentStaff, getRosterRange } from "@/lib/data/roster";
@@ -23,7 +23,7 @@ export default function RosterPage({ searchParams }: PageProps<"/admin/roster">)
       <PageHeader
         title="Duty Roster"
       />
-      <Suspense fallback={<Skeleton className="h-96 rounded-2xl" />}>
+      <Suspense fallback={<TableSkeleton rows={6} columns={6} />}>
         <Roster searchParams={searchParams} />
       </Suspense>
     </>

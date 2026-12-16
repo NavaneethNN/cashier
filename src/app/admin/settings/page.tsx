@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
-import { Skeleton } from "@/components/ui/skeleton";
+import { FormSkeleton } from "@/components/skeletons";
 import { requireAdmin } from "@/lib/auth/dal";
 import { getAdminPasswordChangedAt } from "@/lib/data/accounts";
 import { getCashLockApproval } from "@/lib/data/cash";
@@ -15,7 +15,7 @@ export default function SettingsPage() {
   return (
     <>
       <PageHeader title="Settings" />
-      <Suspense fallback={<Skeleton className="h-96 rounded-2xl" />}>
+      <Suspense fallback={<FormSkeleton />}>
         <Settings />
       </Suspense>
     </>

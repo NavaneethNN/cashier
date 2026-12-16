@@ -7,7 +7,7 @@ import { AuditList } from "@/components/audit-list";
 import { CloseEntryButton, ReopenEntryButton } from "@/components/close-stock-buttons";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { TableSkeleton } from "@/components/skeletons";
 import { requireAdmin } from "@/lib/auth/dal";
 import { dayStatus } from "@/lib/constants";
 import { getEntityHistory } from "@/lib/data/audit";
@@ -23,7 +23,7 @@ export const metadata: Metadata = { title: "Stock count" };
 
 export default function EntryPage({ params }: PageProps<"/admin/closing/counts/[entryId]">) {
   return (
-    <Suspense fallback={<Skeleton className="h-[480px] rounded-2xl" />}>
+    <Suspense fallback={<TableSkeleton rows={9} />}>
       <EntryDetail params={params} />
     </Suspense>
   );

@@ -118,3 +118,7 @@
   20%, 60% { transform: translateX(-6px); }
   40%, 80% { transform: translateX(6px); }
 }
+/* Loading placeholders: a light sweep across the skeleton blocks. */
+@keyframes skeleton-shimmer {
+  100% { transform: translateX(100%); }
+}

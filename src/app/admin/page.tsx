@@ -8,6 +8,7 @@ import { CloseDayButton, CloseEntryButton } from "@/components/close-stock-butto
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { CardGridSkeleton } from "@/components/skeletons";
 import { requireAdmin } from "@/lib/auth/dal";
 import { dayStatus } from "@/lib/constants";
 import { COUNT_SHIFTS, type CountShift, SHIFT_LABEL } from "@/lib/count-shift";
@@ -227,11 +228,7 @@ function CardsSkeleton() {
   return (
     <div className="space-y-4">
       <Skeleton className="h-16 w-full max-w-md rounded-xl" />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {Array.from({ length: 4 }, (_, i) => (
-          <Skeleton key={i} className="h-64 rounded-2xl" />
-        ))}
-      </div>
+      <CardGridSkeleton />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
-import { Skeleton } from "@/components/ui/skeleton";
+import { TableSkeleton } from "@/components/skeletons";
 import { requireAdmin } from "@/lib/auth/dal";
 import { getAllAssignments, getAllProducts, getUnits } from "@/lib/data/products";
 import { getSections } from "@/lib/data/sections";
@@ -16,7 +16,7 @@ export default function ProductsPage({ searchParams }: PageProps<"/admin/product
       <PageHeader
         title="Product Management"
       />
-      <Suspense fallback={<Skeleton className="h-[480px] rounded-2xl" />}>
+      <Suspense fallback={<TableSkeleton rows={9} />}>
         <Products searchParams={searchParams} />
       </Suspense>
     </>

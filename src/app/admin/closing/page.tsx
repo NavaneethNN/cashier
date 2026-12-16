@@ -6,7 +6,7 @@ import { cn } from "cn";
 import { PageHeader } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { TableSkeleton } from "@/components/skeletons";
 import { requireAdmin } from "@/lib/auth/dal";
 import { sheetRows } from "@/lib/closing-sheet";
 import { getClosingPeriod, type ClosingLocation } from "@/lib/data/closing";
@@ -35,7 +35,7 @@ export default function ClosingPage({ searchParams }: PageProps<"/admin/closing"
       <PageHeader
         title="Stock Closing"
       />
-      <Suspense fallback={<Skeleton className="h-[560px] rounded-2xl" />}>
+      <Suspense fallback={<TableSkeleton rows={10} columns={6} />}>
         <Closing searchParams={searchParams} />
       </Suspense>
     </>

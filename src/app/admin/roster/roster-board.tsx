@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { addDays, formatDateLong } from "@/lib/dates";
 import { displayName, effectiveSections, isPermanentSection, nextSections, type RosterPerson, sectionTone, sharedNames, whoWhere } from "@/lib/roster";
 import { colorOf, type RosterEntry, shiftHours, WEEK_OFF, type WorkShift } from "@/lib/shifts";
+import { startNavigationProgress } from "@/components/navigation-progress";
 
 type Section = { id: string; slug: string; name: string };
 
@@ -63,7 +64,10 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
   /** Phones show one panel at a time. */
   const [view, setView] = useState<"set" | "table">("set");
   const [flash, setFlash] = useState<string | null>(null);
-  const go = (d: string) => router.push(`/admin/roster?date=${d}`);
+  const go = (d: string) => {
+    startNavigationProgress();
+    router.push(`/admin/roster?date=${d}`);
+  };
   const pending = Object.values(saving).some((n) => n > 0);
   // Warn before closing the page while a tap is still saving.
   useEffect(() => {

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import { Filter } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { SubmitButton } from "@/components/submit-button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { NativeSelect } from "@/components/ui/native-select"
@@ -15,9 +15,9 @@ export function FilterForm({ children, action }: { children: ReactNode; action?:
   return (
     <form method="get" action={action} className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-3">
       {children}
-      <Button type="submit" size="lg" variant="secondary">
+      <SubmitButton size="lg" variant="secondary">
         <Filter /> Apply
-      </Button>
+      </SubmitButton>
     </form>
   )
 }

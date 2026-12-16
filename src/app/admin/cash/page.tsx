@@ -5,7 +5,7 @@ import { Download, FileSpreadsheet, TriangleAlert, Users } from "lucide-react";
 import { DateInput, FilterForm } from "@/components/filters";
 import { PageHeader } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { TableSkeleton } from "@/components/skeletons";
 import { requireAdmin } from "@/lib/auth/dal";
 import { type CashBoardData, getCashBoard, getCashLockApproval } from "@/lib/data/cash";
 import { getDayHandovers } from "@/lib/data/change-cash";
@@ -21,7 +21,7 @@ export default function AdminCashPage({ searchParams }: PageProps<"/admin/cash">
   return (
     <>
       <PageHeader title="Cash & card" description="Each person's declared cash and card against Vista, with shortages and excesses." />
-      <Suspense fallback={<Skeleton className="h-96 rounded-2xl" />}>
+      <Suspense fallback={<TableSkeleton rows={6} columns={6} />}>
         <Cash searchParams={searchParams} />
       </Suspense>
     </>

@@ -5,7 +5,7 @@ import { DateInput, FilterForm, SectionSelect } from "@/components/filters";
 import { PageHeader } from "@/components/page-header";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
+import { TableSkeleton } from "@/components/skeletons";
 import { requireAdmin } from "@/lib/auth/dal";
 import { getSections } from "@/lib/data/sections";
 import { getStaffActivity } from "@/lib/data/stock";
@@ -20,7 +20,7 @@ export default function ActivityPage({ searchParams }: PageProps<"/admin/activit
       <PageHeader
         title="Staff Activity"
       />
-      <Suspense fallback={<Skeleton className="h-[420px] rounded-2xl" />}>
+      <Suspense fallback={<TableSkeleton rows={8} />}>
         <Activity searchParams={searchParams} />
       </Suspense>
     </>
