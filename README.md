@@ -5,7 +5,8 @@ Daily opening and closing stock counts for the four KG Cinemas sections
 Excel exports and audit history.
 
 - **Duty officers** sign in like staff (Staff ID + own PIN) and use the admin
-  area with the admin's powers, except managing other duty officers.
+  area with the admin's powers, except managing other duty officers. They also
+  declare their own cash and card (**Admin → My Cash**, no stock counting).
 - **Staff** (TLs and associates) each sign in with their own 4-digit Staff ID
   and a 4-digit PIN they choose themselves, on a large keypad, and count the sections they are
   allocated to that day. The **closing** count alone completes the day; an
@@ -315,6 +316,28 @@ Excel exports and audit history.
        the status stays in their history.
     The giver's record locks on its own schedule; each step is audited, and the
     Excel export shows the change cash and who it went to.
+  - **Cash history.** Staff open **Full history** on their Cash & card page
+    (`/staff/cash/history`): Today, Yesterday, This month (the default), Last
+    month, or any From–To dates (up to 93 days; one day = the same date twice).
+    It shows the shortage (and on how many days), the excess, balanced days and
+    the overall result, with cash and card apart, then each day. Only **locked**
+    days are added up, and Vista figures show only for locked days. The Cash &
+    card page shows *This month so far* and the last five days.
+    **Admin → Cash & Card → History** (`/admin/cash/history`) has the same
+    ranges for everyone: one row per person (declared and locked days,
+    shortage, excess, overall, days not locked or never declared; biggest
+    shortage first, with totals), or one person's days with declared, Vista,
+    differences and status (results of days not locked yet show *so far*).
+    **Download Excel** gives a People sheet and a Days sheet for the same filter.
+  - **Duty officers' own cash.** Duty officers who bill in Vista declare their
+    cash in **Admin → My Cash** the same way staff do (notes, coins, card), with
+    no stock counting. They are not on the roster, so the window is open all
+    business day (and closes when it ends at 6 AM); they never give or take
+    change cash. Nobody reconciles, corrects, locks or reopens their own cash:
+    the admin or another duty officer does (their row on the cash page says
+    *Your own cash* and is read-only for them), and a Vista upload by a duty
+    officer leaves their own line for someone else. The dashboard shows their
+    cash status for the day, and My Cash has their history.
 - **Test mode** (Admin → Test Mode) lets everyone try the app without touching
   real records. While it is on, every active staff member can sign in and count
   any section they choose (Gold, Lobby, Lounge…), declare cash and card, and
@@ -371,20 +394,23 @@ takes username and password.
 | Role         | Signs in with          | Can                                                        | Lands on  |
 | ------------ | ---------------------- | ---------------------------------------------------------- | --------- |
 | Admin        | Username + password    | Admin area, staff (duty officers too), duty roster         | `/admin`  |
-| Duty officer | Staff ID + own PIN     | Everything the admin can, except managing duty officers    | `/admin`  |
+| Duty officer | Staff ID + own PIN     | Everything the admin can, except managing duty officers; declares own cash (My Cash) | `/admin`  |
 | TL           | Staff ID + own PIN     | Counting their sections for the day                        | `/staff`  |
 | Associate    | Staff ID + own PIN     | Counting their section for the day                         | `/staff`  |
 
 **Duty officers** use the admin pages and can do everything the admin does (stock
 closing, cash, roster, staff, settings, test mode); their changes are audited under
 their own name. They are not floor staff: they are not on the Duty Roster, don't
-count stock, declare cash or take change cash, and `/staff` sends them to `/admin`.
+count stock or take change cash, and `/staff` sends them to `/admin`. They do
+declare their own cash and card in **Admin → My Cash** (see Cash & card above),
+and someone else reconciles and locks it.
 Only the admin adds a duty officer (Add staff → **Duty officer**) or changes,
 disables or resets one; on the Staff page a duty officer sees other duty officers
 as *managed by the admin*. **Reset all PINs** covers TLs and associates only. A
 duty officer changes their PIN in **Settings → Your PIN** (the admin password form
 is the admin's alone). Role checks go through `src/lib/roles.ts` (`isAdminRole`,
-`isStaffRole`, `canManageRole`); staff lists use `isStaffAccount()`.
+`isStaffRole`, `declaresCash`, `canManageRole`); staff lists use `isStaffAccount()`,
+cash lists `isCashAccount()`.
 
 `/staff` shows the person's section and shift for today from the Duty Roster,
 with each section's status and team-mates. `/staff/<section>` only opens for

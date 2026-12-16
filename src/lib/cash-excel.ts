@@ -2,7 +2,8 @@ import "server-only";
 import ExcelJS from "exceljs";
 import { CASH_STATUS_LABEL, COINS, NOTES, noteLabel, type Outcome, outcome } from "./cash";
 import { buildCashSheet, type CashSheetLine, sheetTotals } from "./cash-sheet";
-import type { AdminCashRow } from "./data/cash";
+import { currentResult, type HistoryDay, type HistorySummary, lockedResult, summarizeByPerson, summarizeHistory } from "./cash-history";
+import type { AdminCashRow, HistoryPerson } from "./data/cash";
 import type { VistaReportView } from "./vista-cash";
 import { formatDate, formatDateTime } from "./dates";
 import { BORDER, FONT, headerRow, styleDataRow, titleBlock } from "./excel";
@@ -202,3 +203,120 @@ export async function buildCashWorkbook(
 }
 
 export const cashFileName = (date: string) => `Cash-Card_${formatDate(date)}.xlsx`;
+
+/* ------------------------------------------------------------------ */
+/* Cash history over a range                                           */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Cash closing history over a range: a "People" sheet (each person's shortage,
+ * excess and overall over locked days, biggest shortage first, with totals) and a
+ * "Days" sheet (every person-day: declared, Vista, differences and status).
+ */
+export async function buildCashHistoryWorkbook({
+  label,
+  from,
+  to,
+  days,
+  people,
+}: {
+  label: string;
+  from: string;
+  to: string;
+  days: HistoryDay[];
+  people: HistoryPerson[];
+}): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "KG Cinemas Stock Management System";
+  wb.created = new Date();
+  const name = new Map(people.map((p) => [p.userId, p]));
+  const title = (sheet: string) => [
+    `KG Cinemas — Cash History (${sheet})`,
+    `${label} · ${formatDate(from)} to ${formatDate(to)}`,
+    "Only locked days are added up. Overall = declared − Vista (cash and card together): below zero is a shortage.",
+    `Generated ${formatDateTime(new Date())} (IST)`,
+  ];
+
+  // People
+  const ws = wb.addWorksheet("People", { pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+  const labels = ["S.No", "Name", "Staff ID", "Role", "Declared days", "Locked days", "Short days", "Shortage", "Excess days", "Excess", "Cash net", "Card net", "Overall", "Not locked", "Not declared"];
+  ws.columns = [7, 26, 10, 14, 10, 10, 10, 14, 10, 14, 14, 14, 14, 11, 11].map((width) => ({ width }));
+  titleBlock(ws, title("people"), labels.length);
+  const header = headerRow(ws, labels);
+  ws.views = [{ state: "frozen", ySplit: header, xSplit: 2 }];
+  ws.autoFilter = { from: { row: header, column: 1 }, to: { row: header, column: labels.length } };
+  const money = [8, 10, 11, 12, 13];
+  const byPerson = summarizeByPerson(days);
+  const rows = [...byPerson]
+    .map(([id, s]) => ({ p: name.get(id), s }))
+    .sort((a, b) => a.s.net - b.s.net || (a.p?.fullName ?? "").localeCompare(b.p?.fullName ?? ""));
+  const line = (s: HistorySummary) => [s.declared, s.locked, s.shortDays, rs(s.shortage), s.excessDays, rs(s.excess), rs(s.cashNet), rs(s.cardNet), s.locked ? rs(s.net) : null, s.waiting, s.notDeclared];
+  rows.forEach(({ p, s }, i) => {
+    const row = ws.addRow([i + 1, p?.fullName ?? "", p?.username ?? "", p?.officer ? "Duty officer" : "Staff", ...line(s)]);
+    styleDataRow(row, i % 2 === 1, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+    for (const c of money) row.getCell(c).numFmt = MONEY;
+    if (s.shortage) row.getCell(8).font = { name: FONT, size: 11, bold: true, color: { argb: OUTCOME_STYLE.short.color } };
+    if (s.excess) row.getCell(10).font = { name: FONT, size: 11, bold: true, color: { argb: OUTCOME_STYLE.excess.color } };
+    if (s.locked) {
+      paint(row.getCell(11), s.cashNet, false);
+      paint(row.getCell(12), s.cardNet, false);
+      paint(row.getCell(13), s.net);
+    }
+  });
+  const all = summarizeHistory(days);
+  const total = ws.addRow(["", `Total · ${rows.length} ${rows.length === 1 ? "person" : "people"}`, "", "", ...line(all)]);
+  total.eachCell({ includeEmpty: true }, (cell, col) => {
+    cell.font = { name: FONT, size: 11, bold: true };
+    cell.border = BORDER;
+    cell.fill = solid("FFEDEDED");
+    if (money.includes(col)) {
+      cell.numFmt = MONEY;
+      cell.alignment = { horizontal: "right" };
+    }
+  });
+  if (all.locked) paint(total.getCell(13), all.net);
+
+  // Days
+  const dws = wb.addWorksheet("Days", { pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+  const dLabels = ["Date", "Name", "Staff ID", "Status", "Declared cash", "Declared card", "Vista cash", "Vista card", "Cash diff", "Card diff", "Overall", "Counted"];
+  dws.columns = [12, 26, 10, 20, 15, 15, 15, 15, 14, 14, 14, 10].map((width) => ({ width }));
+  titleBlock(dws, title("days"), dLabels.length);
+  const dHeader = headerRow(dws, dLabels);
+  dws.views = [{ state: "frozen", ySplit: dHeader, xSplit: 2 }];
+  dws.autoFilter = { from: { row: dHeader, column: 1 }, to: { row: dHeader, column: dLabels.length } };
+  const dMoney = [5, 6, 7, 8, 9, 10, 11];
+  [...days]
+    .sort((a, b) => b.businessDate.localeCompare(a.businessDate) || (name.get(a.userId)?.fullName ?? "").localeCompare(name.get(b.userId)?.fullName ?? ""))
+    .forEach((d, i) => {
+      const p = name.get(d.userId);
+      const r = currentResult(d);
+      const counted = lockedResult(d) !== null;
+      const row = dws.addRow([
+        formatDate(d.businessDate),
+        p?.fullName ?? "",
+        p?.username ?? "",
+        d.status ? CASH_STATUS_LABEL[d.status] : "NOT DECLARED",
+        d.status ? rs(d.cash) : null,
+        d.status ? rs(d.card) : null,
+        rs(d.vistaCash),
+        rs(d.vistaCard),
+        rs(r?.cashDiff),
+        rs(r?.cardDiff),
+        rs(r?.overall),
+        counted ? "Yes" : "No",
+      ]);
+      styleDataRow(row, i % 2 === 1, dMoney);
+      for (const c of dMoney) row.getCell(c).numFmt = MONEY;
+      if (r && counted) {
+        paint(row.getCell(9), r.cashDiff, false);
+        paint(row.getCell(10), r.cardDiff, false);
+        paint(row.getCell(11), r.overall);
+      }
+      if (!d.status) row.getCell(4).font = { name: FONT, size: 11, bold: true, color: { argb: OUTCOME_STYLE.short.color } };
+    });
+
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+export const cashHistoryFileName = (from: string, to: string, who?: string) =>
+  `Cash-History_${who ? `${who.replace(/[^\w-]+/g, "")}_` : ""}${formatDate(from)}${from === to ? "" : `_to_${formatDate(to)}`}.xlsx`;

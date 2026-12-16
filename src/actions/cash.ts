@@ -9,7 +9,7 @@ import { dataTables, isTestMode } from "@/lib/data/mode";
 import { appSettings, users } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { auditInto, auditStatement, auditTable, dataAudit } from "@/lib/audit";
-import { assertAdmin, assertStaff } from "@/lib/auth/dal";
+import { assertAdmin, assertCashDeclarer } from "@/lib/auth/dal";
 import {
   cashTotal,
   DENOMINATIONS,
@@ -27,7 +27,7 @@ import { canGiveChange } from "@/lib/change-cash";
 import { getChangeReceivers } from "@/lib/data/change-cash";
 import { formatClock, formatDuration, type Shift, WEEK_OFF } from "@/lib/shifts";
 import { uuidSchema } from "@/lib/validation";
-import { isStaffRole } from "@/lib/roles";
+import { declaresCash, isStaffRole } from "@/lib/roles";
 
 const text = z.string().max(400);
 const declarationSchema = z.object({
@@ -124,6 +124,15 @@ async function lockRequestAndDeclaration(tx: Tx, requestId: string) {
   return { req, d };
 }
 
+/**
+ * Nobody reconciles, corrects, locks or reopens their own cash: a duty officer's record is
+ * handled by the admin or another duty officer.
+ */
+const OWN_CASH = "This is your own cash. The admin or another duty officer reconciles and locks it.";
+function assertNotOwn(sessionUserId: string, recordUserId: string) {
+  if (sessionUserId === recordUserId) throw new UserError(OWN_CASH);
+}
+
 const STALE = "This person's cash record changed since you opened the page. It has been refreshed: check the figures and try again.";
 
 /**
@@ -153,8 +162,11 @@ async function changeReceiver(giverId: string, businessDate: string, worksAs: Sh
 export async function submitCash(input: { businessDate: string; figures: unknown }): Promise<ActionResult> {
   return runAction(async () => {
     const { cashDeclarations, cashDeclarationDenominations, cashHandovers } = await dataTables();
-    const session = await assertStaff();
+    const session = await assertCashDeclarer();
     const f = figuresFrom(input?.figures);
+    // Change cash goes from a Morning / Mid person to an Evening person on the roster: duty officers are on neither.
+    if (f.change > 0 && !isStaffRole(session.role))
+      throw new UserError("Duty officers don't hand over change cash. Leave Change cash empty.", { change: "Not for duty officers" });
     const changeTo = f.change > 0 ? parsed(declarationSchema, input?.figures).changeTo : undefined;
     const day = await getCashDay(session.userId);
     if (input?.businessDate !== day.businessDate)
@@ -227,7 +239,7 @@ export async function submitCash(input: { businessDate: string; figures: unknown
 export async function approveCashEdit(input: { requestId: string }): Promise<ActionResult> {
   return runAction(async () => {
     const { cashDeclarations, cashDeclarationDenominations, cashRequests } = await dataTables();
-    const session = await assertStaff();
+    const session = await assertCashDeclarer();
     const requestId = parsed(uuidSchema, input?.requestId);
     await withTransaction(async (tx) => {
       const { req, d } = await lockRequestAndDeclaration(tx, requestId);
@@ -268,7 +280,7 @@ export async function approveCashEdit(input: { requestId: string }): Promise<Act
 export async function confirmCashLock(input: { requestId: string }): Promise<ActionResult> {
   return runAction(async () => {
     const { cashDeclarations, cashReconciliations, cashRequests } = await dataTables();
-    const session = await assertStaff();
+    const session = await assertCashDeclarer();
     const requestId = parsed(uuidSchema, input?.requestId);
     await withTransaction(async (tx) => {
       const { req, d } = await lockRequestAndDeclaration(tx, requestId);
@@ -329,7 +341,7 @@ export async function confirmCashLock(input: { requestId: string }): Promise<Act
 export async function dismissCashLockNotice(input: { declarationId: string }): Promise<ActionResult> {
   return runAction(async () => {
     const { cashLockNotices } = await dataTables();
-    const session = await assertStaff();
+    const session = await assertCashDeclarer();
     const declarationId = parsed(uuidSchema, input?.declarationId);
     await db
       .update(cashLockNotices)
@@ -356,6 +368,7 @@ export async function saveVistaFigures(input: unknown): Promise<ActionResult<{ c
     const { cashDeclarations, cashReconciliations } = await dataTables();
     const session = await assertAdmin();
     const v = parsed(vistaSchema, input);
+    assertNotOwn(session.userId, v.userId);
     if (!isIsoDate(v.businessDate) || v.businessDate > getBusinessDate()) throw new UserError("Pick a valid business date.");
     const cash = parseOptionalAmount(v.cash);
     const card = parseOptionalAmount(v.card);
@@ -367,7 +380,7 @@ export async function saveVistaFigures(input: unknown): Promise<ActionResult<{ c
     const weekOff = !(await isTestMode()) && (await getRoster(v.businessDate))[v.userId] === WEEK_OFF;
     const saved = await withTransaction(async (tx) => {
       const [person] = await tx.select({ role: users.role, fullName: users.fullName }).from(users).where(eq(users.id, v.userId));
-      if (!person || !isStaffRole(person.role)) throw new UserError("Unknown staff member.");
+      if (!person || !declaresCash(person.role)) throw new UserError("Unknown staff member.");
       const [d] = await tx
         .select({ id: cashDeclarations.id, status: cashDeclarations.status })
         .from(cashDeclarations)
@@ -436,6 +449,7 @@ export async function requestCashEdit(input: unknown): Promise<ActionResult> {
     const typed = figuresFrom(v.figures);
     await withTransaction(async (tx) => {
       const d = await lockDeclaration(tx, v.declarationId);
+      assertNotOwn(session.userId, d.userId);
       if (d.version !== v.version) throw new UserError(STALE);
       // The admin corrects notes, coins and card; the change cash handed over stays as it is.
       const f = { counts: typed.counts, card: typed.card, cash: cashTotal(typed.counts) + d.change };
@@ -519,6 +533,7 @@ async function assertNoPendingChange(tx: Tx, d: { id: string; change: number; fu
 async function sendLock(tx: Tx, adminId: string, item: LockItem) {
   const { cashDeclarations, cashRequests } = await dataTables();
   const d = await lockDeclaration(tx, item.declarationId);
+  assertNotOwn(adminId, d.userId);
   if (d.version !== item.version) throw new UserError(STALE);
   if (d.status !== "SUBMITTED") throw new UserError(`${d.fullName}: a request is already waiting, or the record is locked.`);
   await assertNoPendingChange(tx, d);
@@ -570,6 +585,7 @@ async function lockNow(tx: Tx, adminId: string, item: LockItem, { skipLocked = f
   const d = await lockDeclaration(tx, item.declarationId);
   // "Lock all ready": someone who pressed OK on an earlier lock request a moment ago is already done.
   if (skipLocked && d.status === "LOCKED") return null;
+  assertNotOwn(adminId, d.userId);
   if (d.version !== item.version) throw new UserError(STALE);
   if (d.status === "EDIT_PENDING") throw new UserError(`${d.fullName}: a correction is waiting for their approval. It can be locked after they approve.`);
   if (d.status === "LOCKED") throw new UserError(`${d.fullName}: this record is already locked.`);
@@ -707,6 +723,7 @@ export async function cancelCashRequest(input: { requestId: string }): Promise<A
     const requestId = parsed(uuidSchema, input?.requestId);
     await withTransaction(async (tx) => {
       const { req, d } = await lockRequestAndDeclaration(tx, requestId);
+      assertNotOwn(session.userId, d.userId);
       if (req.status !== "PENDING") throw new UserError("The staff member already answered this request. Reload the page.");
       const now = new Date();
       await tx.update(cashRequests).set({ status: "CANCELLED", respondedAt: now }).where(eq(cashRequests.id, req.id));
@@ -755,6 +772,7 @@ export async function reopenCash(input: unknown): Promise<ActionResult> {
     const { cashDeclarations, cashReopenings } = await dataTables();
     const session = await assertAdmin();
     const v = parsed(reopenSchema, input);
+    assertNotOwn(session.userId, v.userId);
     const today = getBusinessDate();
     if (!isIsoDate(v.businessDate) || v.businessDate > today || v.businessDate < addDays(today, -1))
       throw new UserError("Cash can be reopened for today or yesterday only.");
@@ -766,7 +784,7 @@ export async function reopenCash(input: unknown): Promise<ActionResult> {
         .where(and(eq(cashDeclarations.userId, v.userId), eq(cashDeclarations.businessDate, v.businessDate))),
       getMyShift(v.userId, v.businessDate),
     ]);
-    if (!person || !isStaffRole(person.role)) throw new UserError("Unknown staff member.");
+    if (!person || !declaresCash(person.role)) throw new UserError("Unknown staff member.");
     if (declared) throw new UserError(`${person.fullName} has already declared for this day.`);
     if (entry === WEEK_OFF) throw new UserError(`${person.fullName} is on week off that day. Change the roster first.`);
     const until = new Date(Date.now() + v.minutes * 60_000);

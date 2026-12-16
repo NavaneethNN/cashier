@@ -10,7 +10,7 @@ import { canCountOnRoster, isPermanentSection, rosterOnly } from "@/lib/roster";
 import { isTestMode } from "@/lib/data/mode";
 import { getBusinessDate } from "@/lib/dates";
 import { WEEK_OFF } from "@/lib/shifts";
-import { type AdminRole, isAdminRole, type StaffRole, usesPin } from "@/lib/roles";
+import { type AdminRole, declaresCash, isAdminRole, type StaffRole, usesPin } from "@/lib/roles";
 import { SESSION_COOKIE, canAllocate, homePath, verifyToken } from "./token";
 
 type Base = { sessionId: string; userId: string; username: string; fullName: string };
@@ -115,6 +115,17 @@ export async function requireStaff(): Promise<StaffSession> {
   return session as StaffSession;
 }
 
+/** Someone who declares their own cash: a TL, an associate or a duty officer (never the admin). */
+export type CashSession = StaffSession | (Base & { role: "DUTY_OFFICER" });
+
+/** For pages: a TL, associate or duty officer session (their own cash), or a redirect to their home. */
+export async function requireCashDeclarer(): Promise<CashSession> {
+  const session = await getSession();
+  if (!session) redirect(SIGNED_OUT);
+  if (!declaresCash(session.role)) redirect(sessionHome(session));
+  return session as CashSession;
+}
+
 /** For pages: admin or TL (duty allocation), or a redirect. */
 export async function requireAllocator(): Promise<Session> {
   const session = await getSession();
@@ -150,6 +161,13 @@ export async function assertStaff(): Promise<StaffSession> {
   const session = await getSession();
   if (!session || isAdminRole(session.role)) throw new AuthorizationError();
   return session as StaffSession;
+}
+
+/** For actions on one's own cash: TLs, associates and duty officers (never the admin). */
+export async function assertCashDeclarer(): Promise<CashSession> {
+  const session = await getSession();
+  if (!session || !declaresCash(session.role)) throw new AuthorizationError();
+  return session as CashSession;
 }
 
 /** For actions on one's own PIN: TLs, associates and duty officers (everyone but the admin). */

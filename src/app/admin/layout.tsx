@@ -14,7 +14,9 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r bg-sidebar p-4 lg:flex">
         <Brand className="px-1" />
         <div className="mt-8 flex-1">
-          <SidebarNav />
+          <Suspense fallback={<SidebarNav />}>
+            <RoleNav kind="sidebar" />
+          </Suspense>
         </div>
         <div className="space-y-3 border-t pt-4">
           <p className="px-1 text-xs text-muted-foreground">
@@ -33,12 +35,20 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
             <Brand />
             <LogoutButton iconOnly />
           </div>
-          <MobileNav />
+          <Suspense fallback={<MobileNav />}>
+            <RoleNav kind="mobile" />
+          </Suspense>
         </header>
         <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 p-4 sm:p-6 lg:p-8">{children}</main>
       </div>
     </div>
   );
+}
+
+/** The nav, with "My Cash" for a duty officer (they declare their own cash). */
+async function RoleNav({ kind }: { kind: "sidebar" | "mobile" }) {
+  const officer = (await getSession())?.role === "DUTY_OFFICER";
+  return kind === "sidebar" ? <SidebarNav officer={officer} /> : <MobileNav officer={officer} />;
 }
 
 /** The admin, or the duty officer by name. */

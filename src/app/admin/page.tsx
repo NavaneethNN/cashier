@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ArrowRight, Download, FileSpreadsheet } from "lucide-react";
+import { ArrowRight, Banknote, Download, FileSpreadsheet } from "lucide-react";
 import { DateInput, FilterForm } from "@/components/filters";
 import { PageHeader } from "@/components/page-header";
 import { CloseDayButton, CloseEntryButton } from "@/components/close-stock-buttons";
@@ -9,13 +9,15 @@ import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CardGridSkeleton } from "@/components/skeletons";
+import { CashStatusBadge } from "@/components/cash";
 import { requireAdmin } from "@/lib/auth/dal";
+import { getCashHome } from "@/lib/data/cash";
 import { dayStatus } from "@/lib/constants";
 import { COUNT_SHIFTS, type CountShift, SHIFT_LABEL } from "@/lib/count-shift";
 import { getCountableCounts } from "@/lib/data/products";
 import { getSections } from "@/lib/data/sections";
 import { getEntrySummaries, type EntrySummary } from "@/lib/data/stock";
-import { formatDateLong, formatDateTime, getBusinessDate } from "@/lib/dates";
+import { formatDate, formatDateLong, formatDateTime, getBusinessDate } from "@/lib/dates";
 import { parseDate, toQuery } from "@/lib/search-params";
 
 export const metadata: Metadata = { title: "Admin dashboard" };
@@ -24,10 +26,53 @@ export default function AdminDashboardPage({ searchParams }: PageProps<"/admin">
   return (
     <>
       <PageHeader title="Dashboard" />
+      <Suspense fallback={null}>
+        <MyCashBanner />
+      </Suspense>
       <Suspense fallback={<CardsSkeleton />}>
         <Dashboard searchParams={searchParams} />
       </Suspense>
     </>
+  );
+}
+
+/** A duty officer's own cash for the day: one tap to declare it (Admin → My Cash). Nothing for the admin. */
+async function MyCashBanner() {
+  const session = await requireAdmin();
+  if (session.role !== "DUTY_OFFICER") return null;
+  const { day, status, waiting, lockedNotice } = await getCashHome(session.userId);
+  const action = waiting !== null || lockedNotice !== null;
+  const text = action
+    ? waiting === "EDIT_PENDING"
+      ? "A correction to your cash needs your OK"
+      : waiting === "LOCK_PENDING"
+        ? "Your final cash figures need your OK"
+        : "Your cash was locked: see the result"
+    : status
+      ? `Declared for ${formatDate(day.businessDate)}`
+      : day.state === "OPEN"
+        ? `Declare your cash for ${formatDate(day.businessDate)}`
+        : day.state === "NOT_IN_VISTA"
+          ? "No cash to declare today"
+          : `Cash for ${formatDate(day.businessDate)}`;
+  return (
+    <Link
+      href="/admin/my-cash"
+      className={`flex items-center justify-between gap-3 rounded-2xl border p-4 transition-colors hover:bg-muted/40 ${action ? "border-warning/50 bg-warning/10" : "bg-card"}`}
+      data-testid="my-cash-banner"
+    >
+      <span className="flex min-w-0 items-center gap-3">
+        <Banknote className="size-5 shrink-0 text-primary" aria-hidden />
+        <span className="min-w-0">
+          <span className="block text-sm font-medium">My cash</span>
+          <span className="block text-sm text-muted-foreground">{text}</span>
+        </span>
+      </span>
+      <span className="flex shrink-0 items-center gap-2">
+        {status && <CashStatusBadge status={status} />}
+        <ArrowRight className="size-4 text-muted-foreground" aria-hidden />
+      </span>
+    </Link>
   );
 }
 

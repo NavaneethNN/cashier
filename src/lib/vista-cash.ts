@@ -210,7 +210,9 @@ export type VistaCashAction =
   /** No staff account has this Vista user number as its Staff ID. */
   | "no-staff"
   /** Not on duty that day and nothing taken: nothing to record. */
-  | "nothing";
+  | "nothing"
+  /** The uploader's own line (a duty officer): another duty officer or the admin fills it. */
+  | "own";
 
 export type VistaCashLine = {
   vistaId: string;

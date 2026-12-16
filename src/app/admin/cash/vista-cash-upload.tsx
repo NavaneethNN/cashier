@@ -21,9 +21,10 @@ const STATUS: Record<VistaCashAction, { label: string; done?: string; tone: "fil
   negative: { label: "Negative amount · enter by hand", tone: "warn" },
   inactive: { label: "Account disabled", tone: "warn" },
   nothing: { label: "No cash or card", tone: "muted" },
+  own: { label: "Your own · another officer fills it", tone: "warn" },
   "no-staff": { label: "No matching Staff ID", tone: "muted" },
 };
-const ORDER: VistaCashAction[] = ["fill", "locked-differs", "pending", "negative", "week-off", "inactive", "unchanged", "locked", "nothing", "no-staff"];
+const ORDER: VistaCashAction[] = ["fill", "locked-differs", "pending", "negative", "week-off", "inactive", "unchanged", "locked", "nothing", "own", "no-staff"];
 const TONE = {
   fill: "bg-primary/10 text-primary border-primary/30",
   ok: "bg-success/10 text-success border-success/30",

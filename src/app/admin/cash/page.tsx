@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { Download, FileSpreadsheet, TriangleAlert, Users } from "lucide-react";
+import { Download, FileSpreadsheet, History, TriangleAlert, Users } from "lucide-react";
 import { DateInput, FilterForm } from "@/components/filters";
 import { PageHeader } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
@@ -29,7 +29,7 @@ export default function AdminCashPage({ searchParams }: PageProps<"/admin/cash">
 }
 
 async function Cash({ searchParams }: Pick<PageProps<"/admin/cash">, "searchParams">) {
-  await requireAdmin();
+  const session = await requireAdmin();
   const today = getBusinessDate();
   const params = await searchParams;
   const date = parseDate(params.date, today);
@@ -55,6 +55,9 @@ async function Cash({ searchParams }: Pick<PageProps<"/admin/cash">, "searchPara
         </FilterForm>
         <div className="flex flex-wrap items-start gap-2">
           {!future && <VistaCashUpload key={date} date={date} />}
+          <Link href="/admin/cash/history" className={buttonVariants({ size: "lg", variant: "outline" })} data-testid="cash-history-link">
+            <History /> History
+          </Link>
           <a
             href={`/api/admin/cash/export${toQuery({ date })}`}
             className={buttonVariants({ size: "lg", variant: "outline" })}
@@ -76,6 +79,7 @@ async function Cash({ searchParams }: Pick<PageProps<"/admin/cash">, "searchPara
             date={date}
             rows={rows.map((r) => ({
               ...r,
+              own: r.userId === session.userId,
               changeTo: handovers.find((h) => h.declarationId === r.declaration?.id && h.status !== "REJECTED")?.to.fullName ?? null,
               changePending: handovers.some((h) => h.declarationId === r.declaration?.id && h.status === "PENDING"),
             }))}

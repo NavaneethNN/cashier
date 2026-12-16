@@ -6,7 +6,7 @@ import { dataAudit } from "@/lib/audit";
 import { getRoster } from "@/lib/data/allocation";
 import { getDayCash } from "@/lib/data/cash";
 import { dataTables, isTestMode } from "@/lib/data/mode";
-import { isStaffAccount } from "@/lib/data/staff-filter";
+import { isCashAccount } from "@/lib/data/staff-filter";
 import { WEEK_OFF } from "@/lib/shifts";
 import { handlesMoney, reportLines, type ShiftSummary, type VistaCashAction, type VistaCashLine, type VistaCashPlan } from "@/lib/vista-cash";
 
@@ -16,7 +16,8 @@ import { handlesMoney, reportLines, type ShiftSummary, type VistaCashAction, typ
  * user number, and their Vista cash and card figures are filled in, under the
  * same rules as typing them (never for a locked record or while a request waits).
  */
-export async function planVistaCash(summary: ShiftSummary, date: string, fileName: string): Promise<VistaCashPlan> {
+/** `uploaderId`: the person uploading; a duty officer's own line is never filled by them (see "own"). */
+export async function planVistaCash(summary: ShiftSummary, date: string, fileName: string, uploaderId?: string): Promise<VistaCashPlan> {
   const money = summary.cashiers.filter(handlesMoney);
   const ids = money.map((c) => c.vistaId);
   const [board, roster, testMode, staff] = await Promise.all([
@@ -27,7 +28,7 @@ export async function planVistaCash(summary: ShiftSummary, date: string, fileNam
       ? db
           .select({ id: users.id, fullName: users.fullName, username: users.username, isActive: users.isActive })
           .from(users)
-          .where(and(inArray(users.username, ids), isStaffAccount()))
+          .where(and(inArray(users.username, ids), isCashAccount()))
       : [],
   ]);
 
@@ -39,7 +40,9 @@ export async function planVistaCash(summary: ShiftSummary, date: string, fileNam
     const same = previous?.cash === c.cash && previous?.card === c.card;
     const action: VistaCashAction = !s
       ? "no-staff"
-      : !s.isActive
+      : s.id === uploaderId
+        ? "own"
+        : !s.isActive
         ? "inactive"
         : c.cash < 0 || c.card < 0
           ? "negative"
@@ -103,6 +106,11 @@ export async function applyVistaCash(plan: VistaCashPlan, adminId: string): Prom
     for (const l of lines) {
       if (l.action !== "fill" || !l.staff) continue;
       const userId = l.staff.userId;
+      // Nobody fills their own Vista figures (a duty officer who bills): another officer or the admin does.
+      if (userId === adminId) {
+        l.action = "own";
+        continue;
+      }
       const [d] = await tx
         .select({ id: cashDeclarations.id, status: cashDeclarations.status })
         .from(cashDeclarations)

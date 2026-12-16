@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
     if (summary.from !== date)
       return error(`This report starts on ${day(summary.from)}, not ${day(date)}. Choose that date or export the report for this one.`, 400);
     if (summary.to > addDays(date, 1)) return error(`This report covers more than one day (${summary.period}). Export it for a single business day.`, 400);
-    const plan = await planVistaCash(summary, date, file.name);
+    const plan = await planVistaCash(summary, date, file.name, session.userId);
     return Response.json(apply ? await applyVistaCash(plan, session.userId) : plan, { headers: NO_STORE });
   } catch (e) {
     if (e instanceof ShiftSummaryError || e instanceof SpreadsheetError) return error(e.message, 400);

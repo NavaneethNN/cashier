@@ -3,7 +3,7 @@
 import Link, { useLinkStatus } from "next/link";
 import { useSelectedLayoutSegment } from "next/navigation";
 import { Suspense } from "react";
-import { Activity, Boxes, Loader2, CalendarClock, Clock, FileSpreadsheet, FlaskConical, LayoutDashboard, LayoutGrid, ScrollText, Settings, Users, Wallet } from "lucide-react";
+import { Activity, Boxes, Loader2, CalendarClock, Clock, FileSpreadsheet, FlaskConical, LayoutDashboard, LayoutGrid, Banknote, ScrollText, Settings, Users, Wallet } from "lucide-react";
 import { cn } from "cn";
 import type { LucideIcon } from "lucide-react";
 
@@ -29,24 +29,29 @@ export const ADMIN_NAV = [
   { href: "/admin/settings", segment: "settings", label: "Settings", icon: Settings },
 ] as const;
 
+/** Duty officers only: their own cash closing (no stock counting), placed right after the dashboard. */
+const MY_CASH = { href: "/admin/my-cash", segment: "my-cash", label: "My Cash", icon: Banknote } as const;
+
+const navFor = (officer: boolean) => (officer ? [ADMIN_NAV[0], MY_CASH, ...ADMIN_NAV.slice(1)] : ADMIN_NAV);
+
 type Current = string | null | undefined;
 
 /**
  * The active highlight depends on the URL, which is runtime data on dynamic
  * routes, so the links render in the static shell and the highlight streams in.
  */
-export function SidebarNav() {
+export function SidebarNav({ officer = false }: { officer?: boolean }) {
   return (
-    <Suspense fallback={<SidebarLinks current={undefined} />}>
-      <WithSegment render={(current) => <SidebarLinks current={current} />} />
+    <Suspense fallback={<SidebarLinks current={undefined} officer={officer} />}>
+      <WithSegment render={(current) => <SidebarLinks current={current} officer={officer} />} />
     </Suspense>
   );
 }
 
-export function MobileNav() {
+export function MobileNav({ officer = false }: { officer?: boolean }) {
   return (
-    <Suspense fallback={<MobileLinks current={undefined} />}>
-      <WithSegment render={(current) => <MobileLinks current={current} />} />
+    <Suspense fallback={<MobileLinks current={undefined} officer={officer} />}>
+      <WithSegment render={(current) => <MobileLinks current={current} officer={officer} />} />
     </Suspense>
   );
 }
@@ -55,10 +60,10 @@ function WithSegment({ render }: { render: (current: Current) => React.ReactNode
   return render(useSelectedLayoutSegment());
 }
 
-function SidebarLinks({ current }: { current: Current }) {
+function SidebarLinks({ current, officer }: { current: Current; officer: boolean }) {
   return (
     <nav className="grid gap-1" aria-label="Admin">
-      {ADMIN_NAV.map(({ href, segment, label, icon: Icon }) => {
+      {navFor(officer).map(({ href, segment, label, icon: Icon }) => {
         const active = current === segment;
         return (
           <Link
@@ -80,10 +85,10 @@ function SidebarLinks({ current }: { current: Current }) {
 }
 
 /** Horizontal, scrollable nav for small screens. */
-function MobileLinks({ current }: { current: Current }) {
+function MobileLinks({ current, officer }: { current: Current; officer: boolean }) {
   return (
     <nav className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-2 [scrollbar-width:none]" aria-label="Admin">
-      {ADMIN_NAV.map(({ href, segment, label, icon: Icon }) => {
+      {navFor(officer).map(({ href, segment, label, icon: Icon }) => {
         const active = current === segment;
         return (
           <Link

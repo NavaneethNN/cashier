@@ -235,6 +235,7 @@ function CashBoardInner({
   // With staff OK off, a lock request sent earlier (still waiting) can be locked now too.
   const ready = rows.filter(
     (r) =>
+      !r.own &&
       (r.declaration?.status === "SUBMITTED" || (!approval && r.declaration?.status === "LOCK_PENDING")) &&
       !r.changePending &&
       r.recon?.expectedCash != null &&
@@ -428,8 +429,8 @@ function CashBoardInner({
   );
 }
 
-/** Vista figures can be typed until a request is sent (and never once locked). */
-const vistaEditable = (r: AdminCashRow) => (!r.declaration && !r.weekOff) || r.declaration?.status === "SUBMITTED";
+/** Vista figures can be typed until a request is sent (and never once locked), never by the person themselves. */
+const vistaEditable = (r: AdminCashRow) => !r.own && ((!r.declaration && !r.weekOff) || r.declaration?.status === "SUBMITTED");
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
@@ -541,11 +542,20 @@ function Person({
                   </span>
                 </>
               ) : (
-                <span>· {row.weekOff ? "Week off" : "not on the roster"}</span>
+                <span>· {row.officer ? "Duty officer" : row.weekOff ? "Week off" : "not on the roster"}</span>
               )}
             </p>
             <div className="mt-1.5 flex flex-wrap gap-1">
               <CashStatusBadge status={d?.status ?? null} />
+              {row.own && (
+                <span
+                  className="inline-flex h-6 items-center rounded-full border border-primary/30 bg-primary/10 px-2 text-xs font-medium text-primary"
+                  data-testid={`own-cash-${slug}`}
+                  title="The admin or another duty officer reconciles and locks it"
+                >
+                  Your own cash
+                </span>
+              )}
               {report && !row.vista && (
                 <span
                   className="inline-flex h-6 items-center rounded-full border border-warning/30 bg-warning/10 px-2 text-xs font-medium text-warning"
@@ -637,7 +647,7 @@ function NotSubmitted({ row, date }: { row: AdminCashRow; date: string }) {
   const [choosing, setChoosing] = useState(false);
   const w = row.window;
   const today = getBusinessDate();
-  const canReopen = date <= today && date >= addDays(today, -1) && !row.weekOff;
+  const canReopen = !row.own && date <= today && date >= addDays(today, -1) && !row.weekOff;
   const when =
     w.state === "NOT_YET" && w.opensAt
       ? `Opens at ${formatClock(row.shift!.startMinute)}.`
@@ -781,6 +791,7 @@ function Details({
               ? `Awaiting ${row.fullName}'s approval`
               : `Awaiting ${row.fullName}'s confirmation`}
           </span>
+          {!row.own && (
           <span className="flex flex-wrap gap-2">
             {!approval && d.pending.kind === "LOCK" && savedVista && (
               <Button size="sm" onClick={() => setConfirmLock(true)} data-testid={`lock-now-${slug}`}>
@@ -799,6 +810,7 @@ function Details({
               {cancel.pending ? <Loader2 className="animate-spin" /> : <Undo2 />} Withdraw request
             </Button>
           </span>
+          )}
         </div>
       ) : null}
 
@@ -833,7 +845,11 @@ function Details({
         </div>
       </div>
 
-      {d.status === "SUBMITTED" &&
+      {d.status === "SUBMITTED" && row.own ? (
+        <p className="text-sm text-muted-foreground" data-testid={`own-cash-note-${slug}`}>
+          This is your own cash, so the admin or another duty officer enters its Vista figures, corrects it and locks it.
+        </p>
+      ) : d.status === "SUBMITTED" &&
         (editing ? (
           <Correction row={row} vistaCash={row.recon?.expectedCash ?? null} vistaCard={row.recon?.expectedCard ?? null} onClose={() => onEditing(false)} />
         ) : (

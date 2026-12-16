@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { and, asc, desc, eq, exists, gte, inArray, isNull, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gte, inArray, isNull, lte, ne, or } from "drizzle-orm";
 import { db } from "@/db";
 import { dataTables, isTestMode } from "@/lib/data/mode";
 import { appSettings, cashReconciliations, users } from "@/db/schema";
@@ -10,8 +10,10 @@ import { type CashWindow, cashWindow } from "@/lib/cash-window";
 import { businessDayEnd, WEEK_OFF, type WorkShift } from "@/lib/shifts";
 import { getRoster } from "./allocation";
 import { getMyShift, getShiftMap } from "./shifts";
-import { isStaffRole } from "@/lib/roles";
+import { declaresCash } from "@/lib/roles";
 import { linesOf, mustDeclare, type VistaReportLine, type VistaReportView } from "@/lib/vista-cash";
+import type { HistoryDay } from "@/lib/cash-history";
+import { isCashAccount } from "./staff-filter";
 
 /* ------------------------------------------------------------------ */
 /* Admin → Settings: staff OK before locking                           */
@@ -193,6 +195,10 @@ export type AdminCashRow = {
   userId: string;
   fullName: string;
   username: string;
+  /** A duty officer (declares cash like staff, never on the roster). */
+  officer: boolean;
+  /** The signed-in duty officer's own record: someone else reconciles and locks it (set by the admin page). */
+  own?: boolean;
   /** Roster shift that day; null when not on the roster (declared anyway). */
   shift: WorkShift | null;
   /** When this person can declare (for someone who has not yet). */
@@ -231,13 +237,14 @@ export async function getDayCash(businessDate: string, alsoIds: string[] = []): 
     .from(users)
     .where(inArray(users.id, ids));
   return people
-    .filter((p) => isStaffRole(p.role))
+    .filter((p) => declaresCash(p.role))
     .map((p) => {
       const r = recons.find((x) => x.userId === p.id);
       return {
         userId: p.id,
         fullName: p.fullName,
         username: p.username,
+        officer: p.role === "DUTY_OFFICER",
         shift: shifts.get(p.id) ?? null,
         weekOff: roster[p.id] === WEEK_OFF,
         window: cashWindow(
@@ -402,4 +409,96 @@ export async function getCashHome(
     waiting: rows.find((r) => r.status === "EDIT_PENDING" || r.status === "LOCK_PENDING")?.status ?? null,
     lockedNotice: notice?.businessDate ?? null,
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* Cash closing history                                                */
+/* ------------------------------------------------------------------ */
+
+export type HistoryPerson = { userId: string; fullName: string; username: string; officer: boolean; isActive: boolean };
+
+/**
+ * Cash closing history over business days `from`..`to`: every declaration, with
+ * its Vista figures. `userId` limits it to one person. `withUndeclared` adds people
+ * whose Vista figures were entered but who never declared (the admin's view).
+ * Vista figures of days that are not locked come back too: callers that show
+ * staff their own history must use them only for locked days.
+ */
+export async function getCashHistory({
+  from,
+  to,
+  userId,
+  withUndeclared = false,
+}: {
+  from: string;
+  to: string;
+  userId?: string;
+  withUndeclared?: boolean;
+}): Promise<{ days: HistoryDay[]; people: HistoryPerson[] }> {
+  const { cashDeclarations, cashReconciliations } = await dataTables();
+  const inRange = <T extends typeof cashDeclarations | typeof cashReconciliations>(t: T) =>
+    and(gte(t.businessDate, from), lte(t.businessDate, to), userId ? eq(t.userId, userId) : undefined);
+  const [declared, recons] = await Promise.all([
+    db
+      .select({
+        userId: cashDeclarations.userId,
+        businessDate: cashDeclarations.businessDate,
+        status: cashDeclarations.status,
+        cash: cashDeclarations.cashTotalPaise,
+        card: cashDeclarations.cardTotalPaise,
+      })
+      .from(cashDeclarations)
+      .where(inRange(cashDeclarations)),
+    db
+      .select({
+        userId: cashReconciliations.userId,
+        businessDate: cashReconciliations.businessDate,
+        vistaCash: cashReconciliations.expectedCashPaise,
+        vistaCard: cashReconciliations.expectedCardPaise,
+      })
+      .from(cashReconciliations)
+      .where(inRange(cashReconciliations)),
+  ]);
+  const key = (u: string, d: string) => `${u}|${d}`;
+  const vista = new Map(recons.map((r) => [key(r.userId, r.businessDate), r]));
+  const days: HistoryDay[] = declared.map((d) => {
+    const r = vista.get(key(d.userId, d.businessDate));
+    return { ...d, vistaCash: r?.vistaCash ?? null, vistaCard: r?.vistaCard ?? null };
+  });
+  if (withUndeclared) {
+    const seen = new Set(declared.map((d) => key(d.userId, d.businessDate)));
+    for (const r of recons) {
+      // Only someone Vista says took money: an all-zero line needs no declaration.
+      if (seen.has(key(r.userId, r.businessDate)) || (!r.vistaCash && !r.vistaCard)) continue;
+      days.push({ userId: r.userId, businessDate: r.businessDate, status: null, cash: 0, card: 0, vistaCash: r.vistaCash, vistaCard: r.vistaCard });
+    }
+  }
+  const ids = [...new Set(days.map((d) => d.userId))];
+  const people = ids.length
+    ? (
+        await db
+          .select({ userId: users.id, fullName: users.fullName, username: users.username, role: users.role, isActive: users.isActive })
+          .from(users)
+          .where(inArray(users.id, ids))
+      )
+        .filter((p) => declaresCash(p.role))
+        .map(({ role, ...p }) => ({ ...p, officer: role === "DUTY_OFFICER" }))
+        .sort((a, b) => a.fullName.localeCompare(b.fullName))
+    : [];
+  const known = new Set(people.map((p) => p.userId));
+  return {
+    days: days.filter((d) => known.has(d.userId)).sort((a, b) => b.businessDate.localeCompare(a.businessDate)),
+    people,
+  };
+}
+
+/** Everyone who declares cash (for the admin's person filter): active first, by name. */
+export async function getCashPeople(): Promise<HistoryPerson[]> {
+  const rows = await db
+    .select({ userId: users.id, fullName: users.fullName, username: users.username, role: users.role, isActive: users.isActive })
+    .from(users)
+    .where(isCashAccount());
+  return rows
+    .map(({ role, ...p }) => ({ ...p, officer: role === "DUTY_OFFICER" }))
+    .sort((a, b) => Number(b.isActive) - Number(a.isActive) || a.fullName.localeCompare(b.fullName));
 }
