@@ -13,7 +13,7 @@ import {
   rowField,
   rowSource,
   sheetRows,
-  shortagesOf,
+  differencesOf,
   summarize,
   toneOf,
   varianceSummary,
@@ -327,8 +327,8 @@ test("a sheet locked before the Kitchen products were added still reads back, th
   assert.equal(readSnapshot({ rows: [...old.slice(1), { ...old[0], name: "NOT A PRODUCT" }] }, VISTA_PRODUCTS), null);
 });
 
-// Previous shift shortage: the Vista opening is the previous shift's Vista closing, so a
-// shortage there shows again here unless the sheet's checkbox takes it off.
+// Previous shift difference: the Vista opening is the previous shift's Vista closing, so a
+// shortage or excess there shows again here unless the sheet's checkbox takes it off.
 
 test("previous shift: Evening follows today's Morning; Morning and Full day follow yesterday's Evening", () => {
   assert.deepEqual(previousShift("2026-12-14", "evening"), { date: "2026-12-14", period: "morning" });
@@ -338,8 +338,8 @@ test("previous shift: Evening follows today's Morning; Morning and Full day foll
   assert.deepEqual(previousShift("2028-03-01", "day"), { date: "2028-02-29", period: "evening" });
 });
 
-test("previous shift: only shortages carry, from the raw variance even when that sheet carried too", () => {
-  const prev = shortagesOf([
+test("previous shift: shortages and excesses carry, from the raw variance even when that sheet carried too", () => {
+  const prev = differencesOf([
     { name: "VEG PUFF", rawVariance: -2, variance: 0 },
     { name: "COKE", rawVariance: 3, variance: 3 },
     { name: "POPCORN", rawVariance: 0, variance: 0 },
@@ -347,12 +347,12 @@ test("previous shift: only shortages carry, from the raw variance even when that
     // Saved before the column existed: no rawVariance, its variance was raw.
     { name: "PEPSI", variance: -0.5 } as { name: string; rawVariance: number | null; variance: number | null },
   ]);
-  assert.deepEqual([...prev.values()].sort(), [-0.5, -2].sort());
+  assert.deepEqual(Object.fromEntries(prev), { "veg puff": -2, coke: 3, pepsi: -0.5 });
   assert.equal(carryShortage(applyAdjustments([vistaRow()], {}, true), prev, false)[0].prevShortage, -2, "matched by name");
 });
 
 // The previous shift with VEG PUFF short by `qty` (negative).
-const lastShift = (qty: number) => shortagesOf([{ name: "VEG PUFF", rawVariance: qty, variance: qty }]);
+const lastShift = (qty: number) => differencesOf([{ name: "VEG PUFF", rawVariance: qty, variance: qty }]);
 
 test("previous shift: unticked shows the shortage and leaves Variance alone; ticked takes it off, exactly", () => {
   const rows = applyAdjustments([vistaRow(), vistaRow({ name: "COKE", slNo: 2 })], {}, true);
@@ -362,7 +362,7 @@ test("previous shift: unticked shows the shortage and leaves Variance alone; tic
   assert.equal(off.variance, -2, "unticked: the overall variance");
   assert.equal(off.rawVariance, -2);
   assert.equal(toneOf(off), "short");
-  assert.equal(offCoke.prevShortage, null, "no shortage last shift: blank");
+  assert.equal(offCoke.prevShortage, null, "no difference last shift: blank");
   const [on, onCoke] = carryShortage(rows, prev, true);
   assert.equal(on.variance, 0, "ticked: −2 − (−2)");
   assert.equal(on.rawVariance, -2, "the raw variance is kept");
@@ -375,7 +375,7 @@ test("previous shift: unticked shows the shortage and leaves Variance alone; tic
   assert.equal(blank.prevShortage, -2);
 });
 
-test("previous shift: the overall sheet takes off only the shortages of the locations that carry", () => {
+test("previous shift: the overall sheet takes off only the differences of the locations that carry", () => {
   const gold = carryShortage(applyAdjustments([vistaRow()], {}, true), lastShift(-2), true);
   const lobby = carryShortage(applyAdjustments([vistaRow()], {}, true), lastShift(-1), false);
   const [mixed] = combineLocations([gold, lobby], { withVista: true, ready: true, carry: [true, false] });
@@ -400,7 +400,43 @@ test("previous shift: a locked sheet reads back its raw variance, shortage and c
   assert.equal(old?.rows[0].prevShortage, null);
 });
 
-test("previous shift: the download has Prev. Shift Shortage before Variance; ticked, Variance is K − J − L", async () => {
+// One product through several shifts: Vista closing and Physical each shift, ticked.
+function shifts(steps: { vista: number; physical: number }[]) {
+  let prev = new Map<string, number>();
+  return steps.map(({ vista, physical }) => {
+    const [row] = carryShortage(applyAdjustments([vistaRow({ vistaClosing: vista, physical, variance: physical - vista })], {}, true), prev, true);
+    prev = differencesOf([row]);
+    return { carried: row.prevShortage, variance: row.variance };
+  });
+}
+
+test("previous shift: a shortage carries whole until Vista is corrected; each shift shows only its own change", () => {
+  // 5 missing in shift 1, 3 more in shift 2, none in shift 3, 2 more in shift 4.
+  const r = shifts([{ vista: 100, physical: 95 }, { vista: 80, physical: 72 }, { vista: 60, physical: 52 }, { vista: 40, physical: 30 }]);
+  assert.deepEqual(r, [
+    { carried: null, variance: -5 },
+    { carried: -5, variance: -3 },
+    { carried: -8, variance: 0 },
+    { carried: -8, variance: -2 },
+  ]);
+});
+
+test("previous shift: a miscount corrects itself; an excess carries so a later loss is not hidden", () => {
+  // Shift 1 counts 5 short by mistake; shift 2 counts right: +5 shows, then nothing carries.
+  assert.deepEqual(shifts([{ vista: 100, physical: 95 }, { vista: 80, physical: 80 }, { vista: 60, physical: 60 }]), [
+    { carried: null, variance: -5 },
+    { carried: -5, variance: 5 },
+    { carried: null, variance: 0 },
+  ]);
+  // Vista 2 too low in shift 1, 3 go missing in shift 2: shift 2 is 3 short, not 1.
+  assert.deepEqual(shifts([{ vista: 100, physical: 102 }, { vista: 80, physical: 79 }, { vista: 60, physical: 59 }]), [
+    { carried: null, variance: 2 },
+    { carried: 2, variance: -3 },
+    { carried: -1, variance: 0 },
+  ]);
+});
+
+test("previous shift: the download has Prev. Shift Difference before Variance; ticked, Variance is K − J − L", async () => {
   const names = VISTA_PRODUCTS;
   const rows = carryShortage(
     applyAdjustments(
@@ -423,7 +459,7 @@ test("previous shift: the download has Prev. Shift Shortage before Variance; tic
   };
   const r = FIRST_ROW + names.indexOf("VEG PUFF");
   const on = await sheet(true);
-  assert.match(on.cell("L3"), /Prev\. Shift Shortage/);
+  assert.match(on.cell("L3"), /Prev\. Shift Difference/);
   assert.match(on.cell("M3"), /Variance/);
   assert.equal(on.v(`L${r}`), "-2");
   assert.match(on.cell(`M${r}`), new RegExp(`<f>[^<]*-IF\\(J${r}="",0,J${r}\\)-IF\\(L${r}="",0,L${r}\\)\\)</f>`));
@@ -431,7 +467,7 @@ test("previous shift: the download has Prev. Shift Shortage before Variance; tic
   assert.equal(on.cell(`L${r + 1}`).includes("<v>"), false, "no shortage last shift: blank");
 
   const off = await sheet(false);
-  assert.match(off.cell("L3"), /Prev\. Shift Shortage/, "unticked: the column is still shown");
+  assert.match(off.cell("L3"), /Prev\. Shift Difference/, "unticked: the column is still shown");
   assert.equal(off.v(`L${r}`), "-2");
   assert.doesNotMatch(off.cell(`M${r}`), /L\d+/, "unticked: Variance is K − J");
   assert.equal(off.v(`M${r}`), "-2");

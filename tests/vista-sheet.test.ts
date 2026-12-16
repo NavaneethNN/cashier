@@ -330,7 +330,7 @@ test("stock sheet: expected format, values, formulas and their results", async (
       "Sales",
       "Vista Closing",
       "Physical Closing",
-      "Prev. Shift Shortage",
+      "Prev. Shift Difference",
       "Variance",
       "Return to Store",
       "Remarks",

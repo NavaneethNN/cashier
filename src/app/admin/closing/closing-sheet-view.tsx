@@ -75,7 +75,7 @@ type Base = {
   date: string;
   period: VistaPeriod;
   periodTitle: string;
-  /** The shift whose shortages show in Prev. shift shortage, e.g. "Evening 13-12-2026". */
+  /** The shift whose differences show in Prev. shift difference, e.g. "Evening 13-12-2026". */
   previous: string;
   rows: ClosingRow[];
   downloadHref: string;
@@ -88,9 +88,9 @@ export type SheetViewData =
       title: string;
       /** The admin's saved changes, from which the rows are worked out again on every edit. */
       adjustments: Adjustments;
-      /** The sheet's checkbox: the previous shift's shortage is taken off each variance. */
+      /** The sheet's checkbox: the previous shift's difference is taken off each variance. */
       carry: boolean;
-      /** The previous shift's same sheet is locked (else its shortages may still change). */
+      /** The previous shift's same sheet is locked (else its differences may still change). */
       previousLocked: boolean;
       ready: boolean;
       waitingFor: string[];
@@ -112,7 +112,7 @@ export type SheetViewData =
   | (Base & {
       kind: "overall";
       locked: boolean;
-      /** The sheets whose checkbox is on (their shortages are taken off the overall variance). */
+      /** The sheets whose checkbox is on (their differences are taken off the overall variance). */
       carry: string[];
       withVista: boolean;
       ready: boolean;
@@ -166,7 +166,7 @@ const BAR_TONE: Record<Tone, string> = {
  * (which make up Received with the report's Receipt) and the staff's Receipt and
  * Rejection beside the figures they are checked against. Every column can be changed
  * (`field`) but Total and Variance, the sheet's formulas, which follow the figures they
- * are made of, and Prev. shift shortage, which comes from the previous shift's sheet
+ * are made of, and Prev. shift difference, which comes from the previous shift's sheet
  * (its header holds the sheet's checkbox that takes it off the variance).
  */
 const COLUMNS: { key: string; label: string; sub?: string; staff?: boolean; className?: string; field?: AdjustField; formula?: string }[] = [
@@ -181,7 +181,7 @@ const COLUMNS: { key: string; label: string; sub?: string; staff?: boolean; clas
   { key: "sales", label: "Sales", field: "sales" },
   { key: "vistaClosing", label: "Vista", sub: "closing", field: "vistaClosing" },
   { key: "physical", label: "Physical", sub: "closing", className: "min-w-24", field: "physical" },
-  { key: "prevShortage", label: "Prev. shift", sub: "shortage", className: "min-w-28" },
+  { key: "prevShortage", label: "Prev. shift", sub: "difference", className: "min-w-28" },
   { key: "variance", label: "Variance", sub: "= Physical − Vista", className: "min-w-28", formula: "Physical closing − Vista closing" },
   { key: "returnToStore", label: "Return", sub: "to store", field: "returnToStore" },
   { key: "remarks", label: "Remarks", className: "min-w-44 text-left", field: "note" },
@@ -377,7 +377,7 @@ type Edit = { key: string; value: number | string | null; reset: boolean };
 const NO_ADJUSTMENTS: Adjustments = {};
 /** Applies an edit to the table at once (inside the transition that saves it). */
 const ApplyEdit = createContext<(edit: Edit) => void>(() => {});
-/** Ticks or unticks the sheet's Prev. shift shortage checkbox. */
+/** Ticks or unticks the sheet's Prev. shift difference checkbox. */
 const CarryToggle = createContext<{ pending: boolean; shown: boolean | null; set: (on: boolean) => void }>({
   pending: false,
   shown: null,
@@ -798,17 +798,17 @@ function groupRows(rows: ClosingRow[]) {
   return out;
 }
 
-/** Some shortage of the previous shift is taken off this sheet's variances. */
+/** Some difference of the previous shift is taken off this sheet's variances. */
 const carrying = (data: SheetViewData) => (data.kind === "location" ? data.carry : data.carry.length > 0);
 
-/** A column's header sub-line and tooltip; Prev. shift shortage and Variance follow the checkbox. */
+/** A column's header sub-line and tooltip; Prev. shift difference and Variance follow the checkbox. */
 function headOf(c: (typeof COLUMNS)[number], data: SheetViewData): { sub?: string; title?: string } {
   const on = carrying(data);
   if (c.key === "prevShortage") {
     const from = data.kind === "location" ? `the ${data.previous} ${data.title} sheet` : `the ${data.previous} sheets`;
     return {
-      sub: data.kind === "location" ? "shortage" : on ? `taken off: ${data.carry.join(", ")}` : "shortage",
-      title: `Shortage on ${from} (Physical − Vista closing, shortages only). Its Vista closing is this shift's Vista opening, so the same shortage shows again here unless it is taken off. ${
+      sub: data.kind === "location" ? "difference" : on ? `taken off: ${data.carry.join(", ")}` : "difference",
+      title: `Difference on ${from} (Physical − Vista closing: shortage −, excess +). Its Vista closing is this shift's Vista opening, so the same difference shows again here unless it is taken off. ${
         data.kind === "location" ? "Tick to take it off each variance." : "Taken off where a sheet's box is ticked. Tick here to take it off on every open sheet."
       }`,
     };
@@ -818,14 +818,14 @@ function headOf(c: (typeof COLUMNS)[number], data: SheetViewData): { sub?: strin
       sub: "= Physical − Vista − Prev.",
       title:
         data.kind === "location"
-          ? "Formula: Physical closing − Vista closing − Prev. shift shortage"
-          : `Formula: Physical closing − Vista closing − Prev. shift shortage of ${data.carry.join(", ")}`,
+          ? "Formula: Physical closing − Vista closing − Prev. shift difference"
+          : `Formula: Physical closing − Vista closing − Prev. shift difference of ${data.carry.join(", ")}`,
     };
   return { sub: c.sub, title: c.formula ? `Formula: ${c.formula}` : undefined };
 }
 
 /**
- * The Prev. shift shortage header: the sheet's checkbox. On the Overall sheet it ticks
+ * The Prev. shift difference header: the sheet's checkbox. On the Overall sheet it ticks
  * every open location sheet's box at once; it shows ticked when every sheet's box is,
  * and half ticked when only some are.
  */
@@ -835,7 +835,7 @@ function CarryHead({ data }: { data: SheetViewData }) {
     const all = data.carry.length === data.locations.length;
     const checked = toggle.shown ?? all;
     const mixed = toggle.shown === null && data.carry.length > 0 && !all;
-    const label = "Take the previous shift's shortage off each variance on every open sheet";
+    const label = "Take the previous shift's difference off each variance on every open sheet";
     return (
       <label className="inline-flex cursor-pointer items-center gap-1.5" title={label}>
         <input
@@ -855,13 +855,13 @@ function CarryHead({ data }: { data: SheetViewData }) {
     );
   }
   return (
-    <label className="inline-flex cursor-pointer items-center gap-1.5" title="Take the previous shift's shortage off each variance">
+    <label className="inline-flex cursor-pointer items-center gap-1.5" title="Take the previous shift's difference off each variance">
       <input
         type="checkbox"
         checked={data.carry}
         disabled={data.lock !== null || toggle.pending}
         onChange={(e) => toggle.set(e.target.checked)}
-        aria-label="Take the previous shift's shortage off each variance"
+        aria-label="Take the previous shift's difference off each variance"
         className="size-4 cursor-pointer accent-primary disabled:cursor-not-allowed"
         data-testid="closing-carry"
       />
@@ -870,14 +870,14 @@ function CarryHead({ data }: { data: SheetViewData }) {
   );
 }
 
-/** Where Prev. shift shortage comes from, when that sheet is still open (its figures can change). */
+/** Where Prev. shift difference comes from, when that sheet is still open (its figures can change). */
 function PreviousNote({ data }: { data: SheetViewData }) {
   if (data.kind !== "location" || data.lock || data.previousLocked) return null;
   return (
     <p className="flex items-start gap-1.5 border-b bg-amber-50 px-3 py-1.5 text-xs text-amber-900" data-testid="closing-prev-open">
       <Clock className="mt-0.5 size-3.5 shrink-0" />
       <span>
-        {data.previous} {data.title} sheet is not locked; previous shift shortages may change.
+        {data.previous} {data.title} sheet is not locked; previous shift differences may change.
       </span>
     </p>
   );
@@ -1021,7 +1021,7 @@ function Row({
         row.prevShortage === null ? (
           <span className="text-muted-foreground">—</span>
         ) : (
-          <span title={carrying(data) ? "Taken off the variance" : "Not taken off the variance"} className={cn(carrying(data) && "font-medium text-red-700")}>
+          <span title={carrying(data) ? "Taken off the variance" : "Not taken off the variance"} className={cn(carrying(data) && cn("font-medium", row.prevShortage < 0 ? "text-red-700" : "text-emerald-700"))}>
             {q(row.prevShortage)}
           </span>
         ),
@@ -1128,7 +1128,7 @@ const varianceWords = (v: number) => (v < 0 ? `Short ${q(-v)}` : v > 0 ? `Excess
 
 /**
  * The Overall sheet's variance: tapped or clicked (Enter on the selected cell), it shows
- * each location's share (Physical − Vista closing, less the previous shift's shortage
+ * each location's share (Physical − Vista closing, less the previous shift's difference
  * where that sheet's box is ticked), which add up to the overall variance.
  */
 function VarianceBreakdown({ row, parts, tone, maxAbs }: { row: ClosingRow; parts: VariancePart[]; tone: Tone; maxAbs: number }) {

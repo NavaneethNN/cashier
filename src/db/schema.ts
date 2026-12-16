@@ -526,7 +526,7 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
       period: varchar("period", { length: 10 }).notNull(),
       sheet: varchar("sheet", { length: 20 }).notNull(),
       adjustments: jsonb("adjustments").notNull().default(sql`'{}'::jsonb`),
-      /** Subtract the previous shift's shortage from each product's variance (the sheet's checkbox). */
+      /** Subtract the previous shift's difference from each product's variance (the sheet's checkbox). */
       carryShortage: boolean("carry_shortage").notNull().default(false),
       lockedAt: timestamp("locked_at", { withTimezone: true }),
       lockedBy: uuid("locked_by").references(() => users.id, { onDelete: "set null" }),

@@ -66,7 +66,7 @@ const LABELS: Record<string, string> = {
   CLOSING_MOVED: "Closing moved to another shift",
   CLOSING_LOCKED: "Closing locked",
   CLOSING_UNLOCKED: "Closing unlocked",
-  CLOSING_CARRY: "Previous shift shortage",
+  CLOSING_CARRY: "Previous shift difference",
   VISTA_UPLOADED: "Vista report uploaded",
 }
 

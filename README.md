@@ -173,7 +173,7 @@ Excel exports and audit history.
   SANDWICH SLICE BREAD, NEW BUN SPL and NACHOSPACK; Overall: all 48), with every
   column of the closing sheet (Opening, Transfers, Adjustments, Receipt, Complimentary,
   Wastage, Rejection, Total, Sales, Vista closing, Physical closing, Prev. shift
-  shortage, Variance, Return to store, Remarks). Transfers is Vista's Received (the report's Receipt + Transfers +
+  difference, Variance, Return to store, Remarks). Transfers is Vista's Received (the report's Receipt + Transfers +
   Adjustments, so older uploads show it too; Vista's Receipt column is always 0 in the
   reports, so it has no column of its own). Receipt and Rejection are the staff's,
   marked where they differ from Vista's figures. Physical closing is filled from the
@@ -186,16 +186,22 @@ Excel exports and audit history.
   second click edits any figure column and the note in Remarks; Total (Opening +
   Transfers) and Variance (Physical − Vista closing) are formulas, and Vista closing
   moves with Opening, Transfers, Adjustments, Sales and Wastage unless a value is
-  typed in it. **Prev. shift shortage:** a shift's Vista opening is the previous
+  typed in it. **Prev. shift difference:** a shift's Vista opening is the previous
   shift's Vista closing (Morning and Full day follow yesterday's Evening; Evening
-  follows today's Morning), so a shortage there shows again in this shift's
-  variance. The column shows the previous shift's shortage of the same sheet
-  (Physical − Vista closing there, shortages only, from that sheet as it is now; a
-  note says when it is not locked yet). One checkbox in its header, off by default,
-  takes it off every variance of the sheet: Variance = Physical − Vista closing −
-  Prev. shift shortage. Unticked, the plain variance is shown. The choice is
+  follows today's Morning), so a shortage or excess there shows again in this
+  shift's variance. The column shows the previous shift's difference of the same
+  sheet (its raw Physical − Vista closing: shortage −, excess +, from that sheet as
+  it is now; a note says when it is not locked yet). Raw, not that shift's final
+  variance: it is the whole gap Vista does not know about, so it keeps carrying
+  until Vista is corrected. One checkbox in its header, off by default, takes it
+  off every variance of the sheet: Variance = Physical − Vista closing − Prev.
+  shift difference, so each shift shows only what changed during it (5 short, then
+  3 more: the second shift carries −5 and shows −3, the third carries −8 and shows
+  0 if nothing else is missing; a miscount shows as the opposite figure next shift
+  and then stops carrying). Unticked, the plain variance is shown. The choice is
   audited, kept when the sheet is locked, and the Overall takes off only the
-  shortages of the sheets that have it ticked. The download always has the column
+  differences of the sheets that have it ticked. The Overall sheet's own box ticks
+  or unticks every open location sheet at once (half ticked when only some are). The download always has the column
   (L, before Variance); ticked, Variance is K − J − L, else K − J.
   Every figure is exact to 3 decimals, and the dependent cells change
   as soon as a value is entered, before it is saved. Enter saves and moves down, Esc
@@ -533,7 +539,7 @@ Stock closing: `closing_sheets` (one per business date, period and sheet: `gold`
 `lobby-lounge` or `kitchen`, as for `vista_uploads`) holds
 the admin's changes as JSON (quantity or blank, keyed by product for Physical
 closing and by `receipt:` / `rejection:` + product for the staff Receipt and
-Rejection), whether the previous shift's shortage is taken off (`carry_shortage`),
+Rejection), whether the previous shift's difference is taken off (`carry_shortage`),
 and,
 once locked, who locked it and a snapshot of the rows as they were shown (the
 Kitchen's also lists the products it took from the Lobby report).

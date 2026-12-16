@@ -14,7 +14,7 @@ import {
   combineLocations,
   readAdjustments,
   readSnapshot,
-  shortagesOf,
+  differencesOf,
   shownStaffFigures,
 } from "@/lib/closing-sheet";
 import { type PeriodInfo, periodInfo, previousShift, receiptCheck, type ReceiptDiff, type VistaPeriod } from "@/lib/vista-period";
@@ -55,7 +55,7 @@ export type ClosingLocation = {
   /** Kitchen: products whose figures come from the Lobby report; Lobby: its products shown on the Kitchen sheet. */
   lobbyKitchen: string[];
   lock: ClosingLock | null;
-  /** The checkbox: the previous shift's shortage is taken off each variance. */
+  /** The checkbox: the previous shift's difference is taken off each variance. */
   carry: boolean;
   /** The previous shift's same sheet is locked (else its figures may still change). */
   previousLocked: boolean;
@@ -121,7 +121,7 @@ const lockedSnapshot = (record: SheetRecord | undefined): ClosingSnapshot | null
 /**
  * A period's Stock Closing: each location's sheet with the admin's adjustments applied
  * (or, once locked, exactly as it was locked), and the overall sheet adding them. Each
- * open sheet also gets the previous shift's shortages (its same sheet as it is now),
+ * open sheet also gets the previous shift's differences (its same sheet as it is now),
  * taken off the variance when the sheet's checkbox is on; `previous: false` skips that
  * (used to read the previous shift itself).
  */
@@ -152,7 +152,7 @@ export async function getClosingPeriod(date: string, period: VistaPeriod, opts: 
     const prevLoc = previous?.locations.find((l) => l.key === loc.key);
     const live = carryShortage(
       applyAdjustments(loc.rows, adjustments, loc.sheet.ready, loc.staff),
-      prevLoc ? shortagesOf(prevLoc.rows) : new Map(),
+      prevLoc ? differencesOf(prevLoc.rows) : new Map(),
       carry,
     );
     const rows = snapshot ? snapshot.rows : live;

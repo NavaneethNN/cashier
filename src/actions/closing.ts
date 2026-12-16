@@ -126,7 +126,7 @@ export async function adjustClosing(
 }
 
 /**
- * The sheet's checkbox: take the previous shift's shortage off each product's variance
+ * The sheet's checkbox: take the previous shift's difference off each product's variance
  * (on) or show the plain variance (off). Saved with the sheet; refused once locked.
  */
 export async function setClosingCarry(input: ClosingTarget & { carry: boolean }): Promise<ActionResult> {
@@ -156,14 +156,14 @@ export async function setClosingCarry(input: ClosingTarget & { carry: boolean })
     return {
       ok: true,
       message: input.carry
-        ? "Previous shift shortage applied"
-        : "Previous shift shortage removed",
+        ? "Previous shift difference applied"
+        : "Previous shift difference removed",
     };
   });
 }
 
 /**
- * The Overall sheet's checkbox: ticks or unticks the Prev. shift shortage checkbox of
+ * The Overall sheet's checkbox: ticks or unticks the Prev. shift difference checkbox of
  * every location sheet (Gold, Lobby + Lounge, Kitchen) at once, since the overall
  * variance takes off what the location sheets take off. Locked sheets are left as they
  * were locked; refused when every sheet is locked.
@@ -204,7 +204,7 @@ export async function setOverallCarry(input: { date: string; period: VistaPeriod
       });
     refresh();
     const skipped = sheets.filter((s) => !changed.some((c) => c.sheet === s)).map((s) => SHEET_TITLE[s]);
-    const base = carry ? "Previous shift shortage applied" : "Previous shift shortage removed";
+    const base = carry ? "Previous shift difference applied" : "Previous shift difference removed";
     return {
       ok: true,
       message: skipped.length ? `${base}. ${skipped.join(" and ")} ${skipped.length === 1 ? "is locked, so it stays as it was" : "are locked, so they stay as they were"}.` : `${base} on every sheet`,

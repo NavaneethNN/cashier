@@ -15,12 +15,12 @@ import { STOCK_SHEET_TEMPLATE_BASE64 } from "./stock-sheet-template";
  *   D Opening Stock, E Received, G Wastage, I Sales, J Vista Closing (from Vista,
  *   or as the admin changed them), F Complimentary and N Return to Store (blank
  *   unless the admin filled them), K Physical Closing (the staff counts, or the
- *   admin's), L Prev. Shift Shortage (the previous shift's shortage of the product,
+ *   admin's), L Prev. Shift Difference (the previous shift's difference of the product,
  *   carried into this shift's Vista opening), O Remarks (the sheet's remark and the
  *   admin's note); H Total and M Variance are the sheet's own formulas:
  *     H = D + E          (written as the template's formula; blank when D:G and I are empty)
  *     M = K − J          (blank until a physical closing is entered)
- *     M = K − J − L      (when the sheet takes the previous shift's shortage off)
+ *     M = K − J − L      (when the sheet takes the previous shift's difference off)
  * The template has no column L of its own: it is inserted before its Variance, which
  * moves to M with Return to Store (N) and Remarks (O).
  * Each formula's value is also written (as Excel would calculate it), so the sheet
@@ -42,7 +42,7 @@ export type StockSheetRow = {
   returnToStore?: number | null;
   /** The admin's note, written into Remarks after the remark. */
   note?: string | null;
-  /** The previous shift's shortage of the product (below zero), or blank. */
+  /** The previous shift's difference of the product (shortage below zero, excess above), or blank. */
   prevShortage?: number | null;
 };
 
@@ -118,7 +118,7 @@ const colLetters = (n: number): string => (n <= 26 ? String.fromCharCode(64 + n)
 const INSERTED = colNumber("L");
 
 /**
- * The template with a new column L (Prev. Shift Shortage) before its Variance: cells,
+ * The template with a new column L (Prev. Shift Difference) before its Variance: cells,
  * column widths, merges and the used range from L on move one column right (Variance
  * to M, Return to Store to N, Remarks to O). No formula refers to those columns, so the
  * formulas stay as they are.
@@ -141,7 +141,7 @@ function insertShortageColumn(xml: string): string {
   out = out.replace(/<c r="K(\d+)"([^>]*?)(\/>|>[\s\S]*?<\/c>)/g, (cell: string, row: string, attrs: string) => {
     const style = /\ss="(\d+)"/.exec(attrs)?.[1];
     const next = `<c r="L${row}"${style ? ` s="${style}"` : ""}/>`;
-    if (row === "3") return `${cell}<c r="L3"${style ? ` s="${style}"` : ""} t="inlineStr"><is><t>Prev. Shift Shortage</t></is></c>`;
+    if (row === "3") return `${cell}<c r="L3"${style ? ` s="${style}"` : ""} t="inlineStr"><is><t>Prev. Shift Difference</t></is></c>`;
     return cell + next;
   });
   return out;
@@ -218,7 +218,7 @@ export async function buildStockSheet(opts: {
   staffNames: string[];
   /** One row per product of this sheet, in Sl. No order, with its group. */
   rows: StockSheetRow[];
-  /** Variance takes the previous shift's shortage off (M = K − J − L). */
+  /** Variance takes the previous shift's difference off (M = K − J − L). */
   carry?: boolean;
 }): Promise<Buffer> {
   if (opts.rows.length === 0) throw new Error("The sheet has no products");
