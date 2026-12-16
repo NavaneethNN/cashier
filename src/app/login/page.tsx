@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { Clapperboard } from "lucide-react";
+import { BrandLogo } from "@/components/brand";
 import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -19,9 +19,7 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
           className="pointer-events-none absolute inset-0 hidden opacity-[0.07] [background-image:linear-gradient(white_1px,transparent_1px),linear-gradient(90deg,white_1px,transparent_1px)] [background-size:48px_48px] lg:block"
         />
         <div className="relative flex items-center gap-3">
-          <span className="grid size-10 place-items-center rounded-lg bg-white/10 ring-1 ring-white/20">
-            <Clapperboard className="size-5" aria-hidden />
-          </span>
+          <BrandLogo eager className="size-12 lg:size-16" />
           <span className="leading-tight">
             <span className="block text-sm font-semibold tracking-[0.2em]">KG CINEMAS</span>
             <span className="block text-xs text-white/60">Operations</span>
