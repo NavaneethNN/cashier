@@ -17,6 +17,7 @@ import { formatClock, shiftHours } from "@/lib/shifts";
 import { CashForm } from "./cash-form";
 import { type ChangeCashItem, ChangeCashInbox } from "./change-cash";
 import { EditRequest, LockedNotice, LockRequest } from "./requests";
+import { MyVouchers } from "./vouchers";
 
 /**
  * One person's own cash & card: today's declaration (or why there is none), the
@@ -82,7 +83,7 @@ export async function CashScreen({ session, historyHref }: { session: CashSessio
       {otherRequests.map((d) => (
         <div key={d.id} className="space-y-2">
           <p className="text-sm font-medium">For {formatDateLong(d.businessDate)}</p>
-          {d.status === "EDIT_PENDING" ? <EditRequest request={d.pending!} change={d.change} /> : <LockRequest request={d.pending!} />}
+          {d.status === "EDIT_PENDING" ? <EditRequest request={d.pending!} change={d.change} voucher={d.voucher} /> : <LockRequest request={d.pending!} />}
         </div>
       ))}
 
@@ -94,7 +95,7 @@ export async function CashScreen({ session, historyHref }: { session: CashSessio
         unseen(current) ? (
           <LockedNotice day={current} today={isToday} />
         ) : current.status === "EDIT_PENDING" && current.pending ? (
-          <EditRequest request={current.pending} change={current.change} />
+          <EditRequest request={current.pending} change={current.change} voucher={current.voucher} />
         ) : current.status === "LOCK_PENDING" && current.pending ? (
           <LockRequest request={current.pending} />
         ) : (
@@ -300,9 +301,10 @@ function DayCard({
           Change cash {formatRupees(h.amount)} from <b>{h.from.fullName}</b> · {HANDOVER_LABEL[h.status].receiver}
         </p>
       ))}
+      {day.vouchers.length > 0 && <MyVouchers vouchers={day.vouchers} canResend={day.status === "SUBMITTED"} />}
       <details className="mt-2 text-sm">
         <summary className="cursor-pointer text-xs text-muted-foreground">Notes and coins</summary>
-        <Breakdown className="mt-2" counts={day.counts} card={day.card} change={day.change} changeTo={gave?.to.fullName} />
+        <Breakdown className="mt-2" counts={day.counts} card={day.card} change={day.change} changeTo={gave?.to.fullName} voucher={day.voucher} />
       </details>
     </article>
   );

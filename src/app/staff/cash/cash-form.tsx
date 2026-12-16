@@ -44,6 +44,11 @@ function CashFormInner({ userId, businessDate, restore, receivers, holding = [] 
           coins: d.coins ?? "",
           card: d.card ?? "",
           ...(receivers ? { change: d.change ?? "", changeTo: receivers.some((r) => r.id === d.changeTo) ? d.changeTo : "" } : {}),
+          vouchers: Array.isArray(d.vouchers)
+            ? d.vouchers
+                .filter((x) => x && typeof x === "object")
+                .map((x) => ({ amount: typeof x.amount === "string" ? x.amount : "", photoId: typeof x.photoId === "string" ? x.photoId : "" }))
+            : [],
         };
     } catch {}
     return EMPTY_DECLARATION;
@@ -53,7 +58,7 @@ function CashFormInner({ userId, businessDate, restore, receivers, holding = [] 
   const action = useAction(submitCash);
   const onKeypadChange = useCallback((open: boolean) => setKeypad(open), []);
 
-  const empty = Object.values(value.notes).every((t) => !t.trim()) && !value.coins.trim() && !value.card.trim() && !value.change?.trim();
+  const empty = Object.values(value.notes).every((t) => !t.trim()) && !value.coins.trim() && !value.card.trim() && !value.change?.trim() && !value.vouchers?.length;
   useEffect(() => {
     if (!restore) return;
     try {
@@ -95,6 +100,7 @@ function CashFormInner({ userId, businessDate, restore, receivers, holding = [] 
       )}
       <DeclarationEditor
         changeCash={receivers ? { receivers } : undefined}
+        vouchers
         value={value}
         onChange={(v) => {
           setValue(v);
@@ -137,10 +143,22 @@ function CashFormInner({ userId, businessDate, restore, receivers, holding = [] 
       >
         {parsed.ok && (
           <div className="max-h-[50dvh] overflow-y-auto" data-testid="cash-confirm">
-            <Breakdown counts={parsed.figures.counts} card={parsed.figures.card} change={parsed.figures.change} changeTo={receiver?.fullName} />
+            <Breakdown
+              counts={parsed.figures.counts}
+              card={parsed.figures.card}
+              change={parsed.figures.change}
+              changeTo={receiver?.fullName}
+              voucher={parsed.figures.voucher}
+            />
             {parsed.figures.change > 0 && receiver && (
               <p className="mt-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
                 {receiver.fullName} will be asked to accept {formatRupees(parsed.figures.change)} change cash.
+              </p>
+            )}
+            {parsed.figures.vouchers.length > 0 && (
+              <p className="mt-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs" data-testid="cash-confirm-vouchers">
+                {parsed.figures.vouchers.length === 1 ? "1 voucher" : `${parsed.figures.vouchers.length} vouchers`} (
+                {formatRupees(parsed.figures.voucher)}) will be checked by the duty officer. A rejected voucher is taken off your cash.
               </p>
             )}
             <p className="mt-2 flex justify-between rounded-lg bg-muted px-3 py-2 font-semibold tabular-nums">

@@ -143,7 +143,7 @@ test("declaration: parsed on the server, totals computed (never trusted)", () =>
 test("live totals while typing: invalid fields count as 0", async () => {
   const { liveTotals, isTotalsValid } = await import("../src/lib/cash");
   const v = { notes: { "50000": "2", "20000": "1.5", "1000": "3+2" }, coins: "12.50", card: "100+" };
-  assert.deepEqual(liveTotals(v), { cash: 100000 + 5000 + 1250, coins: 1250, card: 0, change: 0 });
+  assert.deepEqual(liveTotals(v), { cash: 100000 + 5000 + 1250, coins: 1250, card: 0, change: 0, voucher: 0 });
   assert.equal(isTotalsValid(v), false);
   assert.equal(isTotalsValid({ notes: {}, coins: "", card: "" }), true);
 });
@@ -161,7 +161,7 @@ test("change cash is part of the cash total and has its own field error", async 
   assert.ok(none.ok && none.figures.change === 0);
   const bad = parseDeclaration({ notes: {}, coins: "", card: "", change: "12.345" });
   assert.ok(!bad.ok && "change" in bad.errors);
-  assert.deepEqual(liveTotals({ notes: { "10000": "5" }, coins: "", card: "", change: "500" }), { cash: 100000, coins: 0, card: 0, change: 50000 });
+  assert.deepEqual(liveTotals({ notes: { "10000": "5" }, coins: "", card: "", change: "500" }), { cash: 100000, coins: 0, card: 0, change: 50000, voucher: 0 });
 });
 
 test("only Morning and Mid shifts give change cash; Evening receives it", async () => {

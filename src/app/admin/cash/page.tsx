@@ -13,6 +13,7 @@ import { formatDateLong, formatDateTime, getBusinessDate } from "@/lib/dates";
 import { parseDate, toQuery } from "@/lib/search-params";
 import { CashBoard } from "./cash-board";
 import { ChangeCashPanel } from "./change-cash-panel";
+import { VouchersPanel } from "./vouchers-panel";
 import { VistaCashUpload } from "./vista-cash-upload";
 
 export const metadata: Metadata = { title: "Cash & card" };
@@ -74,6 +75,7 @@ async function Cash({ searchParams }: Pick<PageProps<"/admin/cash">, "searchPara
       ) : (
         <>
           <ChangeCashPanel handovers={handovers} />
+          <VouchersPanel rows={rows} />
           <CashBoard
             key={date}
             date={date}
@@ -82,6 +84,7 @@ async function Cash({ searchParams }: Pick<PageProps<"/admin/cash">, "searchPara
               own: r.userId === session.userId,
               changeTo: handovers.find((h) => h.declarationId === r.declaration?.id && h.status !== "REJECTED")?.to.fullName ?? null,
               changePending: handovers.some((h) => h.declarationId === r.declaration?.id && h.status === "PENDING"),
+              voucherPending: r.declaration?.vouchers.some((v) => v.status === "PENDING") ?? false,
             }))}
             approval={approval.enabled}
             report={report !== null}

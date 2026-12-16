@@ -11,7 +11,7 @@ import type { CashRequestView, StaffCashDay } from "@/lib/data/cash";
 import { formatDate, formatDateTime } from "@/lib/dates";
 
 /** The admin corrected the figures: the staff member sees what changed, the Vista figures and the result, then approves. */
-export function EditRequest({ request, change = 0 }: { request: CashRequestView; change?: number }) {
+export function EditRequest({ request, change = 0, voucher = 0 }: { request: CashRequestView; change?: number; voucher?: number }) {
   const router = useRouter();
   const action = useAction(approveCashEdit);
   const r = reconcile({ cash: request.cash, card: request.card }, { cash: request.expectedCash, card: request.expectedCard });
@@ -28,7 +28,7 @@ export function EditRequest({ request, change = 0 }: { request: CashRequestView;
         {editRequestMessage(r.overall)}
       </p>
       {request.changes && (
-        <Breakdown counts={request.changes.after.counts} card={request.changes.after.card} compare={request.changes.before} change={change} />
+        <Breakdown counts={request.changes.after.counts} card={request.changes.after.card} compare={request.changes.before} change={change} voucher={voucher} />
       )}
       <ResultTable cash={request.cash} card={request.card} vistaCash={request.expectedCash} vistaCard={request.expectedCard} testId="cash-edit-result" />
       <p className="text-sm text-muted-foreground">{EDIT_AGREEMENT}</p>

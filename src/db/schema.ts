@@ -563,6 +563,12 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
        * the cash total, which is notes + coins + this, compared with Vista.
        */
       changeOutPaise: paise("change_out_paise").notNull().default(0),
+      /**
+       * Vouchers taken instead of cash (each with a live photo, see
+       * cash_vouchers): part of the cash total too. A voucher the duty officer
+       * or admin rejects is taken off here and off the cash total.
+       */
+      voucherPaise: paise("voucher_paise").notNull().default(0),
       submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
       /** Bumped on every change, so nobody acts on figures they have not seen. */
       version: integer("version").notNull().default(1),
@@ -574,6 +580,10 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
       check("cash_declarations_cash_nonneg", sql`${t.cashTotalPaise} >= 0`),
       check("cash_declarations_card_nonneg", sql`${t.cardTotalPaise} >= 0`),
       check("cash_declarations_change_nonneg", sql`${t.changeOutPaise} >= 0 AND ${t.changeOutPaise} <= ${t.cashTotalPaise}`),
+      check(
+        "cash_declarations_voucher_nonneg",
+        sql`${t.voucherPaise} >= 0 AND ${t.changeOutPaise} + ${t.voucherPaise} <= ${t.cashTotalPaise}`,
+      ),
     ],
   );
 
@@ -730,6 +740,71 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
   );
 
   /**
+   * A live camera photo of a voucher (JPEG, base64), taken in the app's own
+   * camera screen: there is no file picker. Uploaded as soon as it is taken
+   * (so a draft only keeps its id); attached to a voucher when the cash is
+   * submitted. Kept apart so lists never load the image.
+   */
+  const cashVoucherPhotos = pgTable(
+    "cash_voucher_photos",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      uploadedBy: uuid("uploaded_by")
+        .notNull()
+        .references(() => users.id, { onDelete: "restrict" }),
+      mime: varchar("mime", { length: 40 }).notNull(),
+      bytes: integer("bytes").notNull(),
+      width: integer("width"),
+      height: integer("height"),
+      data: text("data").notNull(),
+      createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [
+      index("cash_voucher_photos_uploader_idx").on(t.uploadedBy, t.createdAt),
+      check("cash_voucher_photos_bytes", sql`${t.bytes} > 0 AND ${t.bytes} <= 1048576`),
+    ],
+  );
+
+  /**
+   * A voucher a staff member took instead of cash: its amount (part of their
+   * cash total) and a live photo. PENDING until a duty officer or the admin
+   * VERIFIES it or REJECTS it (with a note; the amount is then taken off the
+   * cash total). After a rejection the staff member can send a new photo,
+   * which makes it PENDING again (the old photo is kept in `previous_photo_ids`).
+   * A record cannot be locked while a voucher is pending.
+   */
+  const cashVouchers = pgTable(
+    "cash_vouchers",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      declarationId: uuid("declaration_id")
+        .notNull()
+        .references(() => cashDeclarations.id, { onDelete: "cascade" }),
+      userId: uuid("user_id")
+        .notNull()
+        .references(() => users.id, { onDelete: "restrict" }),
+      businessDate: date("business_date", { mode: "string" }).notNull(),
+      amountPaise: paise("amount_paise").notNull(),
+      photoId: uuid("photo_id")
+        .notNull()
+        .references(() => cashVoucherPhotos.id, { onDelete: "restrict" }),
+      previousPhotoIds: jsonb("previous_photo_ids").$type<string[]>().notNull().default([]),
+      status: varchar("status", { length: 10 }).notNull().default("PENDING"),
+      note: varchar("note", { length: 300 }),
+      verifiedBy: uuid("verified_by").references(() => users.id, { onDelete: "restrict" }),
+      verifiedAt: timestamp("verified_at", { withTimezone: true }),
+      ...timestamps,
+    },
+    (t) => [
+      index("cash_vouchers_declaration_idx").on(t.declarationId),
+      index("cash_vouchers_date_idx").on(t.businessDate),
+      uniqueIndex("cash_vouchers_photo_unique").on(t.photoId),
+      check("cash_vouchers_amount_pos", sql`${t.amountPaise} > 0`),
+      check("cash_vouchers_status_check", sql`${t.status} IN ('PENDING', 'VERIFIED', 'REJECTED')`),
+    ],
+  );
+
+  /**
    * Vista's Cashier Shift Summary for a business date, as the admin last
    * confirmed it (Admin → Cash & card → Upload). `lines` holds every Vista user
    * with cash or card: [{ vistaId, vistaName, userId (null: no staff with that
@@ -780,6 +855,8 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     cashHandovers,
     cashReopenings,
     cashVistaReports,
+    cashVoucherPhotos,
+    cashVouchers,
   };
 }
 
@@ -800,6 +877,8 @@ export const {
   cashHandovers,
   cashReopenings,
   cashVistaReports,
+  cashVoucherPhotos,
+  cashVouchers,
 } = realTables;
 
 /** Test mode's copy of the data tables. */
@@ -821,6 +900,8 @@ export const {
   cashHandovers: testCashHandovers,
   cashReopenings: testCashReopenings,
   cashVistaReports: testCashVistaReports,
+  cashVoucherPhotos: testCashVoucherPhotos,
+  cashVouchers: testCashVouchers,
 } = testTables;
 
 /** One set of data tables (real or test); both have the same columns. */

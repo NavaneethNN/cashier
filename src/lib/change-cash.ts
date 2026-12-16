@@ -1,6 +1,7 @@
 /**
  * Change cash (client-safe, pure). When a Morning or Mid shift person closes
- * their cash they may hand change cash to someone on an Evening shift:
+ * their cash they may hand change cash to any staff member (any section;
+ * people on an Evening shift that day are listed first):
  *
  *  PENDING   sent; the evening person accepts or rejects it
  *  ACCEPTED  they hold it, and return it when they close their own cash
@@ -22,7 +23,7 @@ export type HandoverStatus = (typeof HANDOVER_STATUSES)[number];
 /** What each side sees for a status. */
 export const HANDOVER_LABEL: Record<HandoverStatus, { giver: string; receiver: string; admin: string }> = {
   PENDING: { giver: "Waiting for them to accept", receiver: "Waiting for you to accept", admin: "Not accepted yet" },
-  ACCEPTED: { giver: "Accepted: they hold it", receiver: "With you: return it when you close your cash", admin: "Accepted, with the evening person" },
+  ACCEPTED: { giver: "Accepted: they hold it", receiver: "With you: return it when you close your cash", admin: "Accepted: they hold it" },
   REJECTED: { giver: "Rejected", receiver: "You rejected it", admin: "Rejected" },
   RETURNED: { giver: "Returned: waiting for the admin", receiver: "Cash closed: waiting for the admin", admin: "Cash closed: accept it" },
   CONFIRMED: { giver: "Handed over and closed", receiver: "Closed by the admin", admin: "Closed" },

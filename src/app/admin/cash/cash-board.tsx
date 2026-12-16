@@ -238,6 +238,7 @@ function CashBoardInner({
       !r.own &&
       (r.declaration?.status === "SUBMITTED" || (!approval && r.declaration?.status === "LOCK_PENDING")) &&
       !r.changePending &&
+      !r.voucherPending &&
       r.recon?.expectedCash != null &&
       r.recon.expectedCard != null &&
       sameText(vista[r.userId]?.cash ?? "", serverText(r).cash) &&
@@ -826,9 +827,10 @@ function Details({
               compare={d.pending.changes.before}
               change={d.change}
               changeTo={row.changeTo ?? undefined}
+              voucher={d.voucher}
             />
           ) : (
-            <Breakdown counts={d.counts} card={d.card} change={d.change} changeTo={row.changeTo ?? undefined} />
+            <Breakdown counts={d.counts} card={d.card} change={d.change} changeTo={row.changeTo ?? undefined} voucher={d.voucher} />
           )}
         </div>
         <div className="rounded-xl border bg-card p-3">
@@ -914,8 +916,10 @@ function Correction({
   const action = useAction(requestCashEdit);
   const onKeypadChange = useCallback((o: boolean) => setKeypad(o), []);
   const typed = parseDeclaration(value);
-  // The change cash handed over is part of the cash; the correction edits notes, coins and card only.
-  const parsed = typed.ok ? { ok: true as const, figures: { ...typed.figures, cash: typed.figures.cash + d.change, change: d.change } } : typed;
+  // The change cash handed over and the vouchers are part of the cash; the correction edits notes, coins and card only.
+  const parsed = typed.ok
+    ? { ok: true as const, figures: { ...typed.figures, cash: typed.figures.cash + d.change + d.voucher, change: d.change, voucher: d.voucher } }
+    : typed;
   const changed =
     parsed.ok && (parsed.figures.card !== d.card || Object.entries(parsed.figures.counts).some(([k, n]) => (d.counts[Number(k)] ?? 0) !== n));
   const both = vistaCash !== null && vistaCard !== null;
@@ -949,7 +953,12 @@ function Correction({
       )}
       {d.change > 0 && (
         <p className="rounded-lg bg-muted px-3 py-2 text-sm" data-testid="correction-change">
-          Excludes {formatRupees(d.change)} change cash handed to {row.changeTo ?? "the evening shift"}.
+          Excludes {formatRupees(d.change)} change cash handed to {row.changeTo ?? "another staff member"}.
+        </p>
+      )}
+      {d.voucher > 0 && (
+        <p className="rounded-lg bg-muted px-3 py-2 text-sm" data-testid="correction-voucher">
+          Excludes {formatRupees(d.voucher)} in vouchers (checked separately).
         </p>
       )}
       <DeclarationEditor
@@ -997,6 +1006,7 @@ function Correction({
               compare={{ counts: d.counts, card: d.card }}
               change={d.change}
               changeTo={row.changeTo ?? undefined}
+              voucher={d.voucher}
             />
             <ResultTable cash={parsed.figures.cash} card={parsed.figures.card} vistaCash={vistaCash!} vistaCard={vistaCard!} />
           </div>

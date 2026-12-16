@@ -295,9 +295,10 @@ Excel exports and audit history.
     anyone else's records. A day summary (declared, Vista, net result) and an
     Excel export (reconciliation + notes and coins) are on the admin page.
   - **Change cash.** A Morning or Mid shift person closing their cash can enter
-    **Change cash** (an amount) and choose who on the **Evening shift** (any
-    section, from that day's Duty Roster) it goes to. It is part of their cash:
-    notes + coins + change cash is compared with Vista. Then:
+    **Change cash** (an amount) and choose who it goes to: any active staff
+    member of any section. People on an **Evening shift** in that day's Duty
+    Roster are listed first, then everyone else. It is part of their cash:
+    notes + coins + change cash + vouchers is compared with Vista. Then:
     1. The evening person gets a request (home card and Cash & card page) and
        **Accepts** — agreeing: *I have received ₹X change cash from Name (ID). I
        will return it when I close my cash at the end of my shift.* — or
@@ -338,6 +339,23 @@ Excel exports and audit history.
     *Your own cash* and is read-only for them), and a Vista upload by a duty
     officer leaves their own line for someone else. The dashboard shows their
     cash status for the day, and My Cash has their history.
+  - **Vouchers.** Anyone closing their cash can add **vouchers** taken instead
+    of cash: each one's amount and a **live photo** taken in the app's own
+    camera screen (there is no file picker or gallery upload; the browser asks
+    to allow the camera the first time). The amounts are part of their cash
+    total. Then:
+    1. The duty officer or admin sees the day's vouchers in **Cash & Card**,
+       opens each photo, and **Verifies** it or **Rejects** it with a reason.
+       Nobody checks their own voucher.
+    2. Rejected (only while the record is Submitted): the amount is taken off
+       the staff member's cash total. They can **send a new photo**, which puts
+       it back in their cash and waits to be checked again.
+    3. A record can't be locked (or included in *Lock all ready*) while one of
+       its vouchers is waiting to be checked.
+    Photos are stored in the database (JPEG, at most 1 MB, served only to the
+    duty officer, the admin and the person who took it). Photos never put on a
+    voucher are deleted after 3 days. Each check is audited, and the Excel
+    export has a Vouchers column.
 - **Test mode** (Admin → Test Mode) lets everyone try the app without touching
   real records. While it is on, every active staff member can sign in and count
   any section they choose (Gold, Lobby, Lounge…), declare cash and card, and

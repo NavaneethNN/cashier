@@ -11,6 +11,7 @@ import { businessDayEnd, WEEK_OFF, type WorkShift } from "@/lib/shifts";
 import { getRoster } from "./allocation";
 import { getMyShift, getShiftMap } from "./shifts";
 import { declaresCash } from "@/lib/roles";
+import type { VoucherStatus } from "@/lib/vouchers";
 import { linesOf, mustDeclare, type VistaReportLine, type VistaReportView } from "@/lib/vista-cash";
 import type { HistoryDay } from "@/lib/cash-history";
 import { isCashAccount } from "./staff-filter";
@@ -56,17 +57,35 @@ export type DeclarationView = {
   userId: string;
   businessDate: string;
   status: CashStatus;
-  /** Notes + coins + change cash. */
+  /** Notes + coins + change cash + vouchers not rejected. */
   cash: number;
   card: number;
-  /** Change cash handed to an evening person (part of `cash`). */
+  /** Change cash handed to another staff member (part of `cash`). */
   change: number;
+  /** Vouchers that count (not rejected): part of `cash`. */
+  voucher: number;
+  /** Every voucher on this declaration, oldest first. */
+  vouchers: VoucherView[];
   counts: Record<number, number>;
   submittedAt: Date;
   version: number;
   pending: CashRequestView | null;
   /** Locked by the admin without the staff member's OK: when they were told, and when they pressed OK. */
   notice: { createdAt: Date; seenAt: Date | null } | null;
+};
+
+/** A voucher as staff and the duty officer see it. The photo is fetched separately by its id. */
+export type VoucherView = {
+  id: string;
+  amount: number;
+  status: VoucherStatus;
+  note: string | null;
+  photoId: string;
+  /** Earlier photos (each rejected), oldest first. */
+  previousPhotoIds: string[];
+  verifiedBy: string | null;
+  verifiedAt: Date | null;
+  createdAt: Date;
 };
 
 export type ReconView = {
@@ -95,7 +114,7 @@ function changesOf(raw: unknown): EditChanges | null {
 }
 
 async function load(where: ReturnType<typeof and>, order: "asc" | "desc" = "desc"): Promise<DeclarationView[]> {
-  const { cashDeclarations, cashDeclarationDenominations, cashRequests, cashLockNotices } = await dataTables();
+  const { cashDeclarations, cashDeclarationDenominations, cashRequests, cashLockNotices, cashVouchers } = await dataTables();
   const rows = await db
     .select()
     .from(cashDeclarations)
@@ -103,13 +122,30 @@ async function load(where: ReturnType<typeof and>, order: "asc" | "desc" = "desc
     .orderBy(order === "desc" ? desc(cashDeclarations.businessDate) : asc(cashDeclarations.businessDate));
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
-  const [lines, pending, notices] = await Promise.all([
+  const [lines, pending, notices, vouchers] = await Promise.all([
     db.select().from(cashDeclarationDenominations).where(inArray(cashDeclarationDenominations.declarationId, ids)),
     db
       .select()
       .from(cashRequests)
       .where(and(inArray(cashRequests.declarationId, ids), eq(cashRequests.status, "PENDING"))),
     db.select().from(cashLockNotices).where(inArray(cashLockNotices.declarationId, ids)),
+    db
+      .select({
+        id: cashVouchers.id,
+        declarationId: cashVouchers.declarationId,
+        amount: cashVouchers.amountPaise,
+        status: cashVouchers.status,
+        note: cashVouchers.note,
+        photoId: cashVouchers.photoId,
+        previousPhotoIds: cashVouchers.previousPhotoIds,
+        verifiedBy: users.fullName,
+        verifiedAt: cashVouchers.verifiedAt,
+        createdAt: cashVouchers.createdAt,
+      })
+      .from(cashVouchers)
+      .leftJoin(users, eq(users.id, cashVouchers.verifiedBy))
+      .where(inArray(cashVouchers.declarationId, ids))
+      .orderBy(asc(cashVouchers.createdAt), asc(cashVouchers.id)),
   ]);
   return rows.map((r) => {
     const req = pending.find((p) => p.declarationId === r.id);
@@ -122,6 +158,20 @@ async function load(where: ReturnType<typeof and>, order: "asc" | "desc" = "desc
       cash: r.cashTotalPaise,
       card: r.cardTotalPaise,
       change: r.changeOutPaise,
+      voucher: r.voucherPaise,
+      vouchers: vouchers
+        .filter((v) => v.declarationId === r.id)
+        .map((v) => ({
+          id: v.id,
+          amount: v.amount,
+          status: v.status as VoucherStatus,
+          note: v.note,
+          photoId: v.photoId,
+          previousPhotoIds: v.previousPhotoIds ?? [],
+          verifiedBy: v.verifiedBy,
+          verifiedAt: v.verifiedAt,
+          createdAt: v.createdAt,
+        })),
       counts: fullCounts(
         lines.filter((l) => l.declarationId === r.id).map((l) => ({ denomination: l.denominationPaise, count: l.count })),
       ),
@@ -211,6 +261,8 @@ export type AdminCashRow = {
   changeTo?: string | null;
   /** The receiver has not yet accepted or rejected this person's change cash: not ready to lock. */
   changePending?: boolean;
+  /** A voucher of theirs has not been checked yet: not ready to lock. */
+  voucherPending?: boolean;
   /** Their line in the day's saved Vista report (null: not in it, or no report yet). */
   vista?: VistaReportLine | null;
 };

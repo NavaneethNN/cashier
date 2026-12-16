@@ -54,6 +54,9 @@ const LABELS: Record<string, string> = {
   CHANGE_CASH_CONFIRMED: "Change cash closed",
   CHANGE_CASH_SENT_BACK: "Change cash sent back",
   CHANGE_CASH_PUT_BACK: "Change cash put back",
+  VOUCHER_VERIFIED: "Voucher verified",
+  VOUCHER_REJECTED: "Voucher rejected",
+  VOUCHER_RESENT: "Voucher photo sent again",
   SHIFT_CREATED: "Shift added",
   SHIFT_UPDATED: "Shift edited",
   SHIFT_ARCHIVED: "Shift archived",
@@ -128,7 +131,7 @@ function summarize(row: AuditRow): string {
     case "RECEIPTS_SAVED":
       return `${n.section} · ${day(n.businessDate)} · ${(n.changes as unknown[] | undefined)?.length ?? 0} product(s)`
     case "CASH_SUBMITTED":
-      return `${n.staff} · ${day(n.businessDate)} · cash ${rupees(n.cash)}, card ${rupees(n.card)}`
+      return `${n.staff} · ${day(n.businessDate)} · cash ${rupees(n.cash)}, card ${rupees(n.card)}${n.voucher ? ` · incl. ${rupees(n.voucher)} vouchers` : ""}`
     case "CASH_VISTA_SAVED":
       return `${n.staff} · ${day(n.businessDate)} · Vista cash ${rupees(o.vistaCash)} → ${rupees(n.vistaCash)}, card ${rupees(o.vistaCard)} → ${rupees(n.vistaCard)}${n.source ? ` · from ${n.source}` : ""}`
     case "CASH_VISTA_UPLOADED":
@@ -154,6 +157,12 @@ function summarize(row: AuditRow): string {
       return [`${n.staff} → ${n.to}`, day(n.businessDate), rupees(n.amount), n.note ? `“${n.note}”` : "", n.after ?? ""].filter(Boolean).join(" · ")
     case "CHANGE_CASH_PUT_BACK":
       return `${n.staff} · ${day(n.businessDate)} · ${rupees(o.change)} put back in their notes`
+    case "VOUCHER_VERIFIED":
+      return `${n.staff} · ${day(n.businessDate)} · ${rupees(n.amount)}`
+    case "VOUCHER_REJECTED":
+      return `${n.staff} · ${day(n.businessDate)} · ${rupees(n.amount)} · “${n.note}” · cash ${rupees(o.cash)} → ${rupees(n.cash)}`
+    case "VOUCHER_RESENT":
+      return `${n.staff} · ${day(n.businessDate)} · ${rupees(n.amount)} · cash ${rupees(o.cash)} → ${rupees(n.cash)}`
     case "SHIFT_CREATED":
     case "SHIFT_ARCHIVED":
     case "SHIFT_RESTORED":

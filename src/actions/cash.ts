@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { atomic, db, type Tx, withTransaction } from "@/db";
@@ -28,6 +28,7 @@ import { getChangeReceivers } from "@/lib/data/change-cash";
 import { formatClock, formatDuration, type Shift, WEEK_OFF } from "@/lib/shifts";
 import { uuidSchema } from "@/lib/validation";
 import { declaresCash, isStaffRole } from "@/lib/roles";
+import { MAX_VOUCHERS } from "@/lib/vouchers";
 
 const text = z.string().max(400);
 const declarationSchema = z.object({
@@ -36,6 +37,7 @@ const declarationSchema = z.object({
   card: text,
   change: text.optional(),
   changeTo: z.string().max(40).optional(),
+  vouchers: z.array(z.object({ amount: text, photoId: z.string().max(40) })).max(MAX_VOUCHERS * 2).optional(),
 });
 const versionSchema = z.number().int().positive();
 
@@ -82,6 +84,7 @@ async function lockDeclaration(tx: Tx, declarationId: string) {
       cash: cashDeclarations.cashTotalPaise,
       card: cashDeclarations.cardTotalPaise,
       change: cashDeclarations.changeOutPaise,
+      voucher: cashDeclarations.voucherPaise,
       version: cashDeclarations.version,
     })
     .from(cashDeclarations)
@@ -136,9 +139,9 @@ function assertNotOwn(sessionUserId: string, recordUserId: string) {
 const STALE = "This person's cash record changed since you opened the page. It has been refreshed: check the figures and try again.";
 
 /**
- * The evening person chosen for change cash: the giver's shift must hand change
- * over (Morning / Mid) and the receiver must be on an Evening shift that day
- * (test mode: anyone). Errors point at the form's change fields.
+ * The person chosen for change cash: the giver's shift must hand change
+ * over (Morning / Mid) and the receiver must be an active staff member
+ * of any section (not themselves). Errors point at the form's change fields.
  */
 async function changeReceiver(giverId: string, businessDate: string, worksAs: Shift | null, changeTo: string | undefined) {
   if (!(await isTestMode()) && !canGiveChange(worksAs))
@@ -146,8 +149,32 @@ async function changeReceiver(giverId: string, businessDate: string, worksAs: Sh
   if (!changeTo) throw new UserError("Choose who you are giving the change cash to.", { changeTo: "Choose a person" });
   const receiver = (await getChangeReceivers(giverId, businessDate)).find((r) => r.id === changeTo);
   if (!receiver)
-    throw new UserError("That person is not on an Evening shift today. Choose someone from the list.", { changeTo: "Choose again" });
+    throw new UserError("That person can't take change cash today. Choose someone from the list.", { changeTo: "Choose again" });
   return receiver;
+}
+
+/**
+ * The photos chosen for vouchers: each taken by this person with the app's
+ * camera screen and not yet on any voucher.
+ */
+async function assertVoucherPhotos(userId: string, vouchers: { photoId: string }[]) {
+  if (vouchers.length === 0) return;
+  const { cashVoucherPhotos, cashVouchers } = await dataTables();
+  const ids = vouchers.map((v) => v.photoId);
+  const [photos, used] = await Promise.all([
+    db
+      .select({ id: cashVoucherPhotos.id })
+      .from(cashVoucherPhotos)
+      .where(and(inArray(cashVoucherPhotos.id, ids), eq(cashVoucherPhotos.uploadedBy, userId))),
+    db.select({ id: cashVouchers.photoId }).from(cashVouchers).where(inArray(cashVouchers.photoId, ids)),
+  ]);
+  const ok = new Set(photos.map((p) => p.id));
+  const taken = new Set(used.map((u) => u.id));
+  const errors: Record<string, string> = {};
+  vouchers.forEach((v, i) => {
+    if (!ok.has(v.photoId) || taken.has(v.photoId)) errors[`voucherPhoto:${i}`] = "Take the photo again.";
+  });
+  if (Object.keys(errors).length) throw new UserError("A voucher photo could not be found. Take it again.", errors);
 }
 
 /* ------------------------------------------------------------------ */
@@ -161,7 +188,7 @@ async function changeReceiver(giverId: string, businessDate: string, worksAs: Sh
  */
 export async function submitCash(input: { businessDate: string; figures: unknown }): Promise<ActionResult> {
   return runAction(async () => {
-    const { cashDeclarations, cashDeclarationDenominations, cashHandovers } = await dataTables();
+    const { cashDeclarations, cashDeclarationDenominations, cashHandovers, cashVouchers } = await dataTables();
     const session = await assertCashDeclarer();
     const f = figuresFrom(input?.figures);
     // Change cash goes from a Morning / Mid person to an Evening person on the roster: duty officers are on neither.
@@ -181,6 +208,7 @@ export async function submitCash(input: { businessDate: string; figures: unknown
     if (day.state === "CLOSED")
       throw new UserError(`Cash declaration for your ${shift} shift closed at ${formatTime(day.closesAt)}. Ask the admin to reopen it.`);
     const receiver = f.change > 0 ? await changeReceiver(session.userId, input.businessDate, day.shift?.worksAs ?? null, changeTo) : null;
+    await assertVoucherPhotos(session.userId, f.vouchers);
     const id = randomUUID();
     const audits = await auditTable();
     await atomic([
@@ -191,8 +219,22 @@ export async function submitCash(input: { businessDate: string; figures: unknown
         cashTotalPaise: f.cash,
         cardTotalPaise: f.card,
         changeOutPaise: f.change,
+        voucherPaise: f.voucher,
       }),
       db.insert(cashDeclarationDenominations).values(lineRows(id, f.counts)),
+      ...(f.vouchers.length
+        ? [
+            db.insert(cashVouchers).values(
+              f.vouchers.map((v) => ({
+                declarationId: id,
+                userId: session.userId,
+                businessDate: input.businessDate,
+                amountPaise: v.amount,
+                photoId: v.photoId,
+              })),
+            ),
+          ]
+        : []),
       auditInto(audits, {
         userId: session.userId,
         action: "CASH_SUBMITTED",
@@ -204,6 +246,7 @@ export async function submitCash(input: { businessDate: string; figures: unknown
           ...figuresJson(f.counts, f.card),
           cash: f.cash,
           ...(receiver ? { change: f.change, changeTo: receiver.fullName } : {}),
+          ...(f.vouchers.length ? { voucher: f.voucher, vouchers: f.vouchers.length } : {}),
         },
       }),
       ...(receiver
@@ -226,11 +269,15 @@ export async function submitCash(input: { businessDate: string; figures: unknown
         : []),
     ]);
     refresh();
+    const vouchers = f.vouchers.length
+      ? ` ${f.vouchers.length === 1 ? "Your voucher" : `Your ${f.vouchers.length} vouchers`} (${formatRupees(f.voucher)}) will be checked by the duty officer.`
+      : "";
     return {
       ok: true,
-      message: receiver
-        ? `Submitted: cash ${formatRupees(f.cash)} (incl. ${formatRupees(f.change)} change cash for ${receiver.fullName}), card ${formatRupees(f.card)}. ${receiver.fullName} has been asked to accept the change cash.`
-        : `Submitted: cash ${formatRupees(f.cash)}, card ${formatRupees(f.card)}.`,
+      message:
+        (receiver
+          ? `Submitted: cash ${formatRupees(f.cash)} (incl. ${formatRupees(f.change)} change cash for ${receiver.fullName}), card ${formatRupees(f.card)}. ${receiver.fullName} has been asked to accept the change cash.`
+          : `Submitted: cash ${formatRupees(f.cash)}, card ${formatRupees(f.card)}.`) + vouchers,
     };
   });
 }
@@ -249,7 +296,7 @@ export async function approveCashEdit(input: { requestId: string }): Promise<Act
       const after = (req.changes as { after?: { counts?: Record<string, number>; card?: number } } | null)?.after;
       const counts = fullCounts(Object.entries(after?.counts ?? {}).map(([k, v]) => ({ denomination: Number(k), count: Number(v) })));
       const card = Number(after?.card ?? NaN);
-      if (cashTotal(counts) + d.change !== req.cashPaise || card !== req.cardPaise) throw new Error("cash request snapshot mismatch");
+      if (cashTotal(counts) + d.change + d.voucher !== req.cashPaise || card !== req.cardPaise) throw new Error("cash request snapshot mismatch");
       const before = await linesOf(tx, d.id);
       const now = new Date();
       await tx.delete(cashDeclarationDenominations).where(eq(cashDeclarationDenominations.declarationId, d.id));
@@ -451,8 +498,8 @@ export async function requestCashEdit(input: unknown): Promise<ActionResult> {
       const d = await lockDeclaration(tx, v.declarationId);
       assertNotOwn(session.userId, d.userId);
       if (d.version !== v.version) throw new UserError(STALE);
-      // The admin corrects notes, coins and card; the change cash handed over stays as it is.
-      const f = { counts: typed.counts, card: typed.card, cash: cashTotal(typed.counts) + d.change };
+      // The admin corrects notes, coins and card; the change cash handed over and the vouchers stay as they are.
+      const f = { counts: typed.counts, card: typed.card, cash: cashTotal(typed.counts) + d.change + d.voucher };
       if (d.status !== "SUBMITTED") throw new UserError("A request is already waiting for this person, or the record is locked.");
       const r = await lockRecon(tx, d.userId, d.businessDate);
       if (r?.expectedCashPaise == null || r.expectedCardPaise == null)
@@ -516,18 +563,26 @@ function vistaFigures(fullName: string, r: { expectedCashPaise: number | null; e
 
 /**
  * A change-cash handover the receiver has not answered yet may still be
- * rejected, which changes this person's figures; their record waits for that.
+ * rejected, and a voucher not yet checked may still be rejected: either
+ * changes this person's figures, so their record waits for it.
  */
-async function assertNoPendingChange(tx: Tx, d: { id: string; change: number; fullName: string }) {
-  if (d.change <= 0) return;
-  const { cashHandovers } = await dataTables();
-  const [pending] = await tx
-    .select({ id: cashHandovers.id })
-    .from(cashHandovers)
-    .where(and(eq(cashHandovers.declarationId, d.id), eq(cashHandovers.status, "PENDING")))
+async function assertNoPendingChange(tx: Tx, d: { id: string; change: number; voucher: number; fullName: string }) {
+  const { cashHandovers, cashVouchers } = await dataTables();
+  if (d.change > 0) {
+    const [pending] = await tx
+      .select({ id: cashHandovers.id })
+      .from(cashHandovers)
+      .where(and(eq(cashHandovers.declarationId, d.id), eq(cashHandovers.status, "PENDING")))
+      .limit(1);
+    if (pending)
+      throw new UserError(`${d.fullName}: the change cash they handed over has not been accepted yet. Lock after the receiver accepts or rejects it.`);
+  }
+  const [voucher] = await tx
+    .select({ id: cashVouchers.id })
+    .from(cashVouchers)
+    .where(and(eq(cashVouchers.declarationId, d.id), eq(cashVouchers.status, "PENDING")))
     .limit(1);
-  if (pending)
-    throw new UserError(`${d.fullName}: the change cash they handed over has not been accepted yet. Lock after the receiver accepts or rejects it.`);
+  if (voucher) throw new UserError(`${d.fullName}: a voucher has not been checked yet. Verify or reject it, then lock.`);
 }
 
 async function sendLock(tx: Tx, adminId: string, item: LockItem) {

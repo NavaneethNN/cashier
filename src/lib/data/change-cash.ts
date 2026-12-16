@@ -5,7 +5,7 @@ import { users } from "@/db/schema";
 import { STAFF_CASH_HISTORY_DAYS } from "@/lib/cash";
 import { canReceiveChange, type HandoverStatus } from "@/lib/change-cash";
 import { addDays, getBusinessDate } from "@/lib/dates";
-import { dataTables, isTestMode } from "@/lib/data/mode";
+import { dataTables } from "@/lib/data/mode";
 import { getRosterShifts } from "./shifts";
 import { isStaffAccount } from "@/lib/data/staff-filter";
 
@@ -29,27 +29,38 @@ export type HandoverView = {
   giverSeenAt: Date | null;
 };
 
-/** Someone the change cash can be handed to: on an Evening shift that day. */
-export type Receiver = HandoverPerson & { shiftName: string | null };
+/**
+ * Someone the change cash can be handed to: any active staff member, of any
+ * section. `shiftName` is their roster shift that day (null when the roster
+ * has none); `evening` is true when that shift works as Evening.
+ */
+export type Receiver = HandoverPerson & { shiftName: string | null; evening: boolean };
 
 /**
- * Who a giver can hand change cash to on a day: active staff on a shift that
- * works as Evening (not on week off), never themselves. Test mode: any active
- * staff member.
+ * Who a giver can hand change cash to on a day: every active staff member
+ * (TL or associate, any section, any shift), never themselves. People on an
+ * Evening shift that day come first, then everyone else, each by name.
+ *
+ * (It used to list only people rostered on an Evening shift. The roster often
+ * has one Evening person or none, so the list showed a single name.)
  */
 export async function getChangeReceivers(giverId: string, businessDate: string): Promise<Receiver[]> {
-  const [shifts, test, people] = await Promise.all([
+  const [shifts, people] = await Promise.all([
     getRosterShifts(businessDate),
-    isTestMode(),
     db
-      .select({ id: users.id, fullName: users.fullName, username: users.username, role: users.role, isActive: users.isActive })
+      .select({ id: users.id, fullName: users.fullName, username: users.username })
       .from(users)
       .where(and(eq(users.isActive, true), isStaffAccount(), ne(users.id, giverId))),
   ]);
   return people
-    .filter((p) => test || canReceiveChange(shifts[p.id]?.worksAs))
-    .map((p) => ({ id: p.id, fullName: p.fullName, username: p.username, shiftName: shifts[p.id]?.name ?? null }))
-    .sort((a, b) => a.fullName.localeCompare(b.fullName));
+    .map((p) => ({
+      id: p.id,
+      fullName: p.fullName,
+      username: p.username,
+      shiftName: shifts[p.id]?.name ?? null,
+      evening: canReceiveChange(shifts[p.id]?.worksAs),
+    }))
+    .sort((a, b) => Number(b.evening) - Number(a.evening) || a.fullName.localeCompare(b.fullName));
 }
 
 async function load(where: SQL | undefined): Promise<HandoverView[]> {

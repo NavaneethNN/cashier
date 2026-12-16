@@ -7,6 +7,7 @@
  * zero an excess, and zero is balanced (no tolerance: every paisa counts).
  */
 import { normalizeExpression } from "./quantity";
+import { MAX_VOUCHERS, type VoucherInput } from "./vouchers";
 
 /** Notes counted by staff, in paise, largest first. ₹2000 is not accepted. */
 export const NOTES = [50000, 20000, 10000, 5000, 2000, 1000] as const;
@@ -233,11 +234,30 @@ export function fullCounts(lines: { denomination: number; count: number }[]): Re
 
 /**
  * A declaration as typed. `change` (Morning / Mid shifts) is the change cash
- * handed to an evening person (`changeTo`, a user id): it is part of the cash.
+ * handed to another staff member (`changeTo`, a user id): it is part of the
+ * cash. `vouchers` are vouchers taken instead of cash, each with its amount
+ * and the id of its live photo: part of the cash too.
  */
-export type DeclarationInput = { notes: Record<string, string>; coins: string; card: string; change?: string; changeTo?: string };
-/** `cash` is notes + coins + change cash; `change` is the change cash alone. */
-export type DeclarationFigures = { counts: Record<number, number>; cash: number; card: number; change: number };
+export type DeclarationInput = {
+  notes: Record<string, string>;
+  coins: string;
+  card: string;
+  change?: string;
+  changeTo?: string;
+  vouchers?: VoucherInput[];
+};
+/**
+ * `cash` is notes + coins + change cash + vouchers; `change` is the change
+ * cash alone, `voucher` the vouchers' total and `vouchers` each one.
+ */
+export type DeclarationFigures = {
+  counts: Record<number, number>;
+  cash: number;
+  card: number;
+  change: number;
+  voucher: number;
+  vouchers: { amount: number; photoId: string }[];
+};
 export type FieldErrors = Record<string, string>;
 
 /**
@@ -264,10 +284,44 @@ export function parseDeclaration(input: unknown): { ok: true; figures: Declarati
   if (!card.ok) errors.card = card.error;
   const change = parseAmount(raw.change ?? "");
   if (!change.ok) errors.change = change.error;
+  const vouchers = parseVouchers(raw.vouchers, errors);
   if (Object.keys(errors).length || !card.ok || !change.ok) return { ok: false, errors };
-  const cash = cashTotal(counts) + change.value;
+  const voucher = vouchers.reduce((s, v) => s + v.amount, 0);
+  const cash = cashTotal(counts) + change.value + voucher;
   if (cash > MAX_PAISE) return { ok: false, errors: { form: "The cash total is too large." } };
-  return { ok: true, figures: { counts, cash, card: card.value, change: change.value } };
+  return { ok: true, figures: { counts, cash, card: card.value, change: change.value, voucher, vouchers } };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The vouchers as typed: each needs an amount above zero and a photo. Errors
+ * go on "voucher:<i>" (the amount) and "voucherPhoto:<i>" (the photo).
+ */
+function parseVouchers(raw: unknown, errors: FieldErrors): { amount: number; photoId: string }[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    errors.form = "Invalid vouchers.";
+    return [];
+  }
+  if (raw.length > MAX_VOUCHERS) {
+    errors.form = `Add at most ${MAX_VOUCHERS} vouchers.`;
+    return [];
+  }
+  const out: { amount: number; photoId: string }[] = [];
+  const seen = new Set<string>();
+  raw.forEach((v: unknown, i) => {
+    const item = (v ?? {}) as Partial<VoucherInput>;
+    const amount = parseAmount(typeof item.amount === "string" ? item.amount : "");
+    if (!amount.ok) errors[`voucher:${i}`] = amount.error;
+    else if (amount.value <= 0) errors[`voucher:${i}`] = "Enter the voucher amount.";
+    const photoId = typeof item.photoId === "string" ? item.photoId : "";
+    if (!UUID.test(photoId)) errors[`voucherPhoto:${i}`] = "Take a photo of the voucher.";
+    else if (seen.has(photoId)) errors[`voucherPhoto:${i}`] = "Take a new photo for this voucher.";
+    seen.add(photoId);
+    if (amount.ok && amount.value > 0 && UUID.test(photoId)) out.push({ amount: amount.value, photoId: photoId.toLowerCase() });
+  });
+  return out;
 }
 
 /** Figures → the text the form fields show (the change cash is not edited there). */
@@ -279,8 +333,8 @@ export function declarationText(f: { counts: Record<number, number>; card: numbe
   };
 }
 
-/** Totals while typing: invalid fields count as 0 (the form shows their errors). `cash` includes the change cash. */
-export function liveTotals(v: DeclarationInput): { cash: number; coins: number; card: number; change: number } {
+/** Totals while typing: invalid fields count as 0 (the form shows their errors). `cash` includes the change cash and vouchers. */
+export function liveTotals(v: DeclarationInput): { cash: number; coins: number; card: number; change: number; voucher: number } {
   let notes = 0;
   for (const d of NOTES) {
     const p = parseCount(v.notes[String(d)] ?? "");
@@ -291,7 +345,12 @@ export function liveTotals(v: DeclarationInput): { cash: number; coins: number; 
   const change = parseAmount(v.change ?? "");
   const c = coins.ok ? coins.value : 0;
   const ch = change.ok ? change.value : 0;
-  return { cash: notes + c + ch, coins: c, card: card.ok ? card.value : 0, change: ch };
+  let voucher = 0;
+  for (const x of v.vouchers ?? []) {
+    const p = parseAmount(x.amount);
+    if (p.ok) voucher += p.value;
+  }
+  return { cash: notes + c + ch + voucher, coins: c, card: card.ok ? card.value : 0, change: ch, voucher };
 }
 
 /** True when every field parses. */

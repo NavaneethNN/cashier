@@ -165,7 +165,7 @@ export async function resendChangeCash(input: unknown): Promise<ActionResult> {
         .where(and(eq(cashHandovers.fromUserId, session.userId), eq(cashHandovers.businessDate, h.businessDate), ne(cashHandovers.status, "REJECTED")));
       if (!d || d.change !== h.amountPaise || active) throw new UserError(GONE);
       const receiver = (await getChangeReceivers(session.userId, h.businessDate)).find((r) => r.id === v.toUserId);
-      if (!receiver) throw new UserError("That person is not on an Evening shift that day. Choose someone from the list.");
+      if (!receiver) throw new UserError("That person can't take change cash. Choose someone from the list.");
       await tx.insert(cashHandovers).values({
         declarationId: h.declarationId,
         businessDate: h.businessDate,

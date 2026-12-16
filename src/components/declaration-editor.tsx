@@ -3,7 +3,12 @@
 import { useEffect, useState } from "react";
 import { cn } from "cn";
 import { applyKey, DockedKeypad, type KeypadKey, revealAboveKeypad, useCoarsePointer } from "@/components/keypad";
+import { Camera, Plus, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { VoucherCamera } from "@/components/voucher-camera";
+import { VoucherPhoto } from "@/components/voucher-photo";
+import { MAX_VOUCHERS } from "@/lib/vouchers";
 import {
   type DeclarationInput,
   formatRupees,
@@ -17,13 +22,14 @@ import {
 } from "@/lib/cash";
 import { isExpression } from "@/lib/quantity";
 
-type FieldKey = `n:${number}` | "coins" | "card" | "change";
+type FieldKey = `n:${number}` | "coins" | "card" | "change" | `v:${number}`;
 const BASE_FIELDS: FieldKey[] = [...NOTES.map((d) => `n:${d}` as const), "coins", "card"];
 
 function fieldText(v: DeclarationInput, key: FieldKey): string {
   if (key === "coins") return v.coins;
   if (key === "card") return v.card;
   if (key === "change") return v.change ?? "";
+  if (key.startsWith("v:")) return v.vouchers?.[Number(key.slice(2))]?.amount ?? "";
   return v.notes[key.slice(2)] ?? "";
 }
 
@@ -31,17 +37,51 @@ function withField(v: DeclarationInput, key: FieldKey, text: string): Declaratio
   if (key === "coins") return { ...v, coins: text };
   if (key === "card") return { ...v, card: text };
   if (key === "change") return { ...v, change: text };
+  if (key.startsWith("v:")) {
+    const i = Number(key.slice(2));
+    return { ...v, vouchers: (v.vouchers ?? []).map((x, j) => (j === i ? { ...x, amount: text } : x)) };
+  }
   return { ...v, notes: { ...v.notes, [key.slice(2)]: text } };
 }
 
 const fieldLabel = (key: FieldKey) =>
-  key === "coins" ? "Coins (amount)" : key === "card" ? "Card total" : key === "change" ? "Change cash" : `${noteLabel(Number(key.slice(2)))} notes`;
+  key === "coins"
+    ? "Coins (amount)"
+    : key === "card"
+      ? "Card total"
+      : key === "change"
+        ? "Change cash"
+        : key.startsWith("v:")
+          ? `Voucher ${Number(key.slice(2)) + 1} amount`
+          : `${noteLabel(Number(key.slice(2)))} notes`;
 
 /** Someone change cash can be handed to. */
-export type ChangeReceiver = { id: string; fullName: string; username: string; shiftName: string | null };
+export type ChangeReceiver = { id: string; fullName: string; username: string; shiftName: string | null; evening: boolean };
+
+/**
+ * The options of a "who gets the change cash" select: people on an Evening
+ * shift that day first, then every other staff member (any section).
+ */
+export function ReceiverOptions({ receivers }: { receivers: ChangeReceiver[] }) {
+  const evening = receivers.filter((r) => r.evening);
+  const others = receivers.filter((r) => !r.evening);
+  const option = (r: ChangeReceiver) => (
+    <option key={r.id} value={r.id}>
+      {r.fullName} · ID {r.username}
+      {r.shiftName ? ` · ${r.shiftName}` : ""}
+    </option>
+  );
+  return (
+    <>
+      <option value="">Choose a person…</option>
+      {evening.length > 0 && <optgroup label="On the Evening shift today">{evening.map(option)}</optgroup>}
+      {others.length > 0 && <optgroup label={evening.length > 0 ? "Other staff" : "All staff"}>{others.map(option)}</optgroup>}
+    </>
+  );
+}
 
 /** Server field-error key for an editor field. */
-const errorKey = (key: FieldKey) => (key.startsWith("n:") ? `note:${key.slice(2)}` : key);
+const errorKey = (key: FieldKey) => (key.startsWith("n:") ? `note:${key.slice(2)}` : key.startsWith("v:") ? `voucher:${key.slice(2)}` : key);
 
 /**
  * Cash by note (₹500 × count = amount, live), coins and the card total, with
@@ -59,6 +99,7 @@ export function DeclarationEditor({
   onKeypadChange,
   idPrefix = "cash",
   changeCash,
+  vouchers,
 }: {
   value: DeclarationInput;
   onChange: (next: DeclarationInput) => void;
@@ -70,10 +111,18 @@ export function DeclarationEditor({
   revealTop?: number;
   onKeypadChange?: (open: boolean) => void;
   idPrefix?: string;
-  /** Morning / Mid shifts: the Change cash field and who it goes to (people on an Evening shift). */
+  /** Morning / Mid shifts: the Change cash field and who it goes to (any staff member, Evening shift first). */
   changeCash?: { receivers: ChangeReceiver[] };
+  /** The Vouchers section: each voucher's amount and a live photo taken with the app's camera (no file upload). */
+  vouchers?: boolean;
 }) {
-  const FIELDS: FieldKey[] = changeCash ? [...BASE_FIELDS, "change"] : BASE_FIELDS;
+  const voucherList = vouchers ? (value.vouchers ?? []) : [];
+  const FIELDS: FieldKey[] = [
+    ...BASE_FIELDS,
+    ...(changeCash ? (["change"] as const) : []),
+    ...voucherList.map((_, i) => `v:${i}` as const),
+  ];
+  const [camera, setCamera] = useState<number | null>(null);
   const coarse = useCoarsePointer();
   const [active, setActive] = useState<FieldKey | null>(null);
   const docked = coarse && active !== null && !disabled;
@@ -139,6 +188,11 @@ export function DeclarationEditor({
               {formatRupees(totals.cash)}
             </dd>
             {totals.change > 0 && <dd className="text-[11px] leading-tight text-muted-foreground">incl. {formatRupees(totals.change)} change</dd>}
+            {totals.voucher > 0 && (
+              <dd className="text-[11px] leading-tight text-muted-foreground" data-testid={`${idPrefix}-total-voucher`}>
+                incl. {formatRupees(totals.voucher)} vouchers
+              </dd>
+            )}
           </div>
           <div>
             <dt className="text-xs text-muted-foreground">Card total</dt>
@@ -235,7 +289,7 @@ export function DeclarationEditor({
               <span className="mb-1 block text-sm font-medium">Given to</span>
               {changeCash.receivers.length === 0 ? (
                 <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning" data-testid={`${idPrefix}-change-nobody`}>
-                  No one on the Evening shift today
+                  No other active staff to give it to
                 </p>
               ) : (
                 <select
@@ -249,19 +303,109 @@ export function DeclarationEditor({
                   aria-label="Change cash given to"
                   data-testid={`${idPrefix}-change-to`}
                 >
-                  <option value="">Choose the Evening shift person…</option>
-                  {changeCash.receivers.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.fullName} · ID {r.username}
-                      {r.shiftName ? ` · ${r.shiftName}` : ""}
-                    </option>
-                  ))}
+                  <ReceiverOptions receivers={changeCash.receivers} />
                 </select>
               )}
               {errors.changeTo && <span className="mt-1 block text-xs text-destructive">{errors.changeTo}</span>}
               <span className="mt-1 block text-xs text-muted-foreground">They will be asked to accept it.</span>
             </label>
           )}
+        </section>
+      )}
+
+      {vouchers && (
+        <section className="rounded-2xl border bg-card p-3 sm:p-4" data-testid={`${idPrefix}-voucher-section`}>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h2 className="text-sm font-medium text-muted-foreground">Vouchers</h2>
+            {voucherList.length > 0 && (
+              <span className="text-sm font-semibold tabular-nums">{formatRupees(totals.voucher)}</span>
+            )}
+          </div>
+          {voucherList.length === 0 && (
+            <p className="mb-2 text-sm text-muted-foreground">Took a voucher instead of cash? Add it with its amount and a photo.</p>
+          )}
+          <ul className="space-y-2">
+            {voucherList.map((x, i) => {
+              const key = `v:${i}` as const;
+              const photoError = errors[`voucherPhoto:${i}`];
+              return (
+                <li key={i} data-row className="rounded-xl border p-2.5" data-testid={`${idPrefix}-voucher-${i}`}>
+                  <div className="flex items-start gap-3">
+                    {x.photoId ? (
+                      <VoucherPhoto photoId={x.photoId} label={`Voucher ${i + 1}`} />
+                    ) : (
+                      <span className="flex size-16 shrink-0 items-center justify-center rounded-lg border border-dashed text-muted-foreground">
+                        <Camera className="size-5" />
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <label htmlFor={id(key)} className="block">
+                        <span className="mb-1 block text-xs font-medium text-muted-foreground">Voucher {i + 1} amount</span>
+                        {input(key, "w-full")}
+                      </label>
+                      {errorOf(key) && <span className="block text-xs text-destructive">{errorOf(key)}</span>}
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={x.photoId ? "outline" : "default"}
+                          disabled={disabled}
+                          onClick={() => setCamera(i)}
+                          data-testid={`${idPrefix}-voucher-${i}-camera`}
+                        >
+                          <Camera /> {x.photoId ? "Retake photo" : "Take photo"}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={disabled}
+                          onClick={() => onChange({ ...value, vouchers: voucherList.filter((_, j) => j !== i) })}
+                          data-testid={`${idPrefix}-voucher-${i}-remove`}
+                        >
+                          <Trash2 /> Remove
+                        </Button>
+                      </div>
+                      {(photoError || !x.photoId) && (
+                        <span className={cn("block text-xs", photoError ? "text-destructive" : "text-warning")}>
+                          {photoError ?? "A photo of the voucher is needed."}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          {voucherList.length < MAX_VOUCHERS && (
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              className="mt-2 h-11 w-full"
+              disabled={disabled}
+              onClick={() => {
+                onChange({ ...value, vouchers: [...voucherList, { amount: "", photoId: "" }] });
+                setCamera(voucherList.length);
+              }}
+              data-testid={`${idPrefix}-voucher-add`}
+            >
+              <Plus /> Add voucher
+            </Button>
+          )}
+          <p className="mt-2 text-xs text-muted-foreground">
+            Vouchers count in your cash total. The duty officer checks each photo; a rejected voucher is taken off your cash.
+          </p>
+          <VoucherCamera
+            open={camera !== null}
+            onOpenChange={(o) => !o && setCamera(null)}
+            title={camera !== null ? `Photo of voucher ${camera + 1}` : undefined}
+            onDone={(photoId) => {
+              const i = camera;
+              if (i === null) return;
+              onChange({ ...value, vouchers: (value.vouchers ?? []).map((x, j) => (j === i ? { ...x, photoId } : x)) });
+            }}
+          />
         </section>
       )}
 

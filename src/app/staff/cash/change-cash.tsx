@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRightLeft, CheckCircle2, Coins, HandCoins, Loader2, Undo2, XCircle } from "lucide-react";
 import { dismissChangeCashNotice, putBackChangeCash, resendChangeCash, respondChangeCash, returnChangeCash } from "@/actions/change-cash";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import type { ChangeReceiver } from "@/components/declaration-editor";
+import { type ChangeReceiver, ReceiverOptions } from "@/components/declaration-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAction } from "@/hooks/use-action";
@@ -292,7 +292,7 @@ function Rejected({
           “{h.rejectNote}”
         </p>
       )}
-      <p className="text-sm">The change cash is still part of your cash. Hand it to another Evening shift person, or put it back with your notes.</p>
+      <p className="text-sm">The change cash is still part of your cash. Hand it to someone else, or put it back with your notes.</p>
       <div className="grid gap-2 sm:grid-cols-2">
         <Button size="lg" className="h-12" disabled={receivers.length === 0} onClick={() => setDialog("resend")} data-testid="change-resend">
           <ArrowRightLeft /> Give to someone else
@@ -328,15 +328,7 @@ function Rejected({
           aria-label="Give the change cash to"
           data-testid="change-resend-to"
         >
-          <option value="">Choose the Evening shift person…</option>
-          {receivers
-            .filter((r) => r.id !== h.to.id)
-            .map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.fullName} · ID {r.username}
-                {r.shiftName ? ` · ${r.shiftName}` : ""}
-              </option>
-            ))}
+          <ReceiverOptions receivers={receivers.filter((r) => r.id !== h.to.id)} />
         </select>
       </ConfirmDialog>
       {putBack && (
