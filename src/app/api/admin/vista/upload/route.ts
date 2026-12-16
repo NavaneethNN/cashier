@@ -3,13 +3,15 @@ import { getSession } from "@/lib/auth/dal";
 import { dataAudit } from "@/lib/audit";
 import { isClosingLocked, kitchenHoldsLobbyReport, saveVistaUploadUnlessLocked } from "@/lib/data/closing";
 import { isIsoDate } from "@/lib/dates";
+import { getVistaUploads } from "@/lib/data/vista";
 import {
+  continuityOf,
   matchReport,
   parseCostOfSalesReport,
   ReportError,
   type VistaUploadResult,
 } from "@/lib/vista-report";
-import { isVistaPeriod, periodInfo } from "@/lib/vista-period";
+import { isVistaPeriod, periodInfo, previousShift } from "@/lib/vista-period";
 import { isUploadSheet, sheetTitle, wrongLocation } from "@/lib/vista-sheet";
 import { readSpreadsheet, SpreadsheetError } from "@/lib/xlsx-read";
 import { isAdminRole } from "@/lib/roles";
@@ -90,6 +92,10 @@ export async function POST(request: NextRequest) {
         "None of the Stock Closing Sheet products is in this report. Check that it is the Cost of Sales Report for the right location.",
         400,
       );
+    // Does this report follow on from the previous shift's? (Warnings only.)
+    const prev = previousShift(date, period);
+    const prevRows = (await getVistaUploads(prev.date)).get(`${prev.period}:${key}`)?.rows ?? null;
+    const continuity = continuityOf(match.rows, prevRows);
     const refused = await saveVistaUploadUnlessLocked({
       date,
       sheet: key,
@@ -104,7 +110,15 @@ export async function POST(request: NextRequest) {
       userId: session.userId,
       action: "VISTA_UPLOADED",
       entityType: "closing_sheet",
-      newValue: { businessDate: date, period: periodInfo(period).title, sheet: location, fileName: file.name.slice(0, 255) },
+      newValue: {
+        businessDate: date,
+        period: periodInfo(period).title,
+        sheet: location,
+        fileName: file.name.slice(0, 255),
+        reportPeriod: report.reportPeriod,
+        ...(continuity.noSales ? { noSales: true } : {}),
+        ...(continuity.openingDiffers.length ? { openingDiffers: continuity.openingDiffers.length } : {}),
+      },
     }).catch((e) => console.error("[vista upload] audit failed", e));
     const result: VistaUploadResult = {
       title,
@@ -112,6 +126,7 @@ export async function POST(request: NextRequest) {
       fileName: file.name,
       location: report.location,
       reportDate: report.reportDate,
+      reportPeriod: report.reportPeriod,
       printedAt: report.printedAt,
       items: report.items.length,
       matched: match.rows.length - match.notInReport.length,
@@ -119,6 +134,9 @@ export async function POST(request: NextRequest) {
       mismatched: match.mismatched,
       negative: match.negative,
       stocktake: match.stocktake,
+      noSales: continuity.noSales,
+      previous: prevRows ? `${periodInfo(prev.period).label} ${prev.date.split("-").reverse().join("-")}` : null,
+      openingDiffers: continuity.openingDiffers,
     };
     return Response.json(result, { headers: { "Cache-Control": "private, no-store" } });
   } catch (e) {

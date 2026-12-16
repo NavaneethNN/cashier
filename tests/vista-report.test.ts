@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import ExcelJS from "exceljs";
 import { VISTA_PRODUCTS } from "../src/lib/vista-products";
 import {
+  continuityOf,
   matchReport,
   parseCostOfSalesReport,
   quantityMilli,
@@ -214,6 +215,7 @@ test("report: received = receipt + transfers + adjustments; header lines read wh
   ]);
   assert.equal(report.location, "GOLD");
   assert.equal(report.reportDate, "2026-12-09");
+  assert.equal(report.reportPeriod, "09-12-2026 06:00 AM – 09-12-2026 06:10 PM");
   const m = matchReport(report);
   const b = m.rows.find((r) => r.name === "BROWINE")!;
   assert.equal(b.received, -9);
@@ -333,4 +335,31 @@ test("the closing guide's acceptance test on the sample export (local only)", { 
   assert.deepEqual(m.mismatched, []);
   assert.deepEqual(m.negative, ["PRINTED BURGER & S/W BOX"]);
   assert.deepEqual(m.stocktake, []);
+});
+
+test("report continuity: the opening must be the previous shift's Vista closing, and a shift has sales", () => {
+  // Gold, 15 Dec: the evening report started after the evening's sales.
+  const morning = [
+    { name: "VEDICA BISLERI", vistaClosing: 178 },
+    { name: "ZERO COKE TIN", vistaClosing: 43 },
+    { name: "MONSTER", vistaClosing: 71 },
+    { name: "VEG PUFF", vistaClosing: null },
+  ];
+  const lateEvening = [
+    { name: "VEDICA BISLERI", inReport: true, opening: 163, sales: 0 },
+    { name: "ZERO COKE TIN", inReport: true, opening: 36, sales: 0 },
+    { name: "MONSTER", inReport: true, opening: 71, sales: 0 },
+    { name: "VEG PUFF", inReport: false, opening: null, sales: null },
+  ];
+  assert.deepEqual(continuityOf(lateEvening, morning), { noSales: true, openingDiffers: ["VEDICA BISLERI", "ZERO COKE TIN"] });
+  // The right period: opening = morning closing, some sales.
+  const evening = [
+    { name: "VEDICA BISLERI", inReport: true, opening: 178, sales: 15 },
+    { name: "zero  coke tin", inReport: true, opening: 43.0, sales: 7 },
+    { name: "MONSTER", inReport: true, opening: 71, sales: 0 },
+  ];
+  assert.deepEqual(continuityOf(evening, morning), { noSales: false, openingDiffers: [] });
+  // No previous upload: only the sales check.
+  assert.deepEqual(continuityOf(lateEvening, null), { noSales: true, openingDiffers: [] });
+  assert.deepEqual(continuityOf([], morning), { noSales: false, openingDiffers: [] });
 });

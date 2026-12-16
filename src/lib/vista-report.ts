@@ -64,6 +64,8 @@ export type CostOfSalesReport = {
   location: string | null;
   /** The report period's start date (YYYY-MM-DD), when the export includes it. */
   reportDate: string | null;
+  /** The report period as printed, e.g. "09-12-2026 06:00 AM – 09-12-2026 06:10 PM". */
+  reportPeriod: string | null;
   /** When Vista printed the report ("DD-MM-YYYY HH:MM:SS"), when found. */
   printedAt: string | null;
   items: ReportItem[];
@@ -105,6 +107,7 @@ export type VistaUploadResult = {
   fileName: string;
   location: string | null;
   reportDate: string | null;
+  reportPeriod: string | null;
   printedAt: string | null;
   /** Report item rows read. */
   items: number;
@@ -114,6 +117,12 @@ export type VistaUploadResult = {
   mismatched: string[];
   negative: string[];
   stocktake: string[];
+  /** Every product in the report has no sales: the period probably misses the shift. */
+  noSales: boolean;
+  /** The previous shift whose Vista closing the opening was compared with, e.g. "Morning 15-12-2026". */
+  previous: string | null;
+  /** Products whose opening is not the previous shift's Vista closing. */
+  openingDiffers: string[];
 };
 
 export class ReportError extends Error {
@@ -163,6 +172,7 @@ function parseGrid(grid: Grid): CostOfSalesReport | null {
   const items: ReportItem[] = [];
   let location: string | null = null;
   let reportDate: string | null = null;
+  let reportPeriod: string | null = null;
   let printedAt: string | null = null;
   let firstItemRow = -1;
 
@@ -192,6 +202,8 @@ function parseGrid(grid: Grid): CostOfSalesReport | null {
     const joined = cells.join("  ");
     const from = /From:\s*(?:\w+,\s*)?(\d{1,2}-\d{1,2}-\d{4})/i.exec(joined);
     if (from && !reportDate) reportDate = ddmmyyyyToIso(from[1]);
+    const span = /From:\s*(?:\w+,\s*)?(\d{1,2}-\d{1,2}-\d{4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?)?)\s+(?:Until|To):\s*(?:\w+,\s*)?(\d{1,2}-\d{1,2}-\d{4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?)?)/i.exec(joined);
+    if (span && !reportPeriod) reportPeriod = `${span[1].trim()} – ${span[2].trim()}`;
     const loc = /Stock Location:\s*(.+?)(?:\s+Item Type:|$)/i.exec(joined);
     if (loc && !location) location = loc[1].trim();
     if (/Cost of Sales Report/i.test(joined)) {
@@ -211,7 +223,7 @@ function parseGrid(grid: Grid): CostOfSalesReport | null {
     if (labelRows.length >= 2 && labelRows[1].r === labelRows[0].r + 1)
       location = text(labelRows[0].cells[0]);
   }
-  return { sheetName: grid.name, location, reportDate, printedAt, items };
+  return { sheetName: grid.name, location, reportDate, reportPeriod, printedAt, items };
 }
 
 /** Finds the Cost of Sales report in the workbook's sheets. */
@@ -312,4 +324,28 @@ export function matchReport(report: CostOfSalesReport, products: string[] = VIST
       `Two stock records in the report for the same product, so nothing was saved. Check them in Vista: ${conflicts.join("; ")}.`,
     );
   return out;
+}
+
+/**
+ * Checks that a shift's report follows on from the previous shift's: each product's
+ * opening should be the previous shift's Vista closing (same sheet), and a shift
+ * normally has some sales. Either failing usually means the report's From / Until
+ * times in Vista miss the shift. Warnings only: the report is still saved.
+ */
+export function continuityOf(
+  rows: Pick<StockFigures, "name" | "inReport" | "opening" | "sales">[],
+  previous: { name: string; vistaClosing: number | null }[] | null,
+): { noSales: boolean; openingDiffers: string[] } {
+  const inReport = rows.filter((r) => r.inReport);
+  const noSales = inReport.length > 0 && inReport.every((r) => !r.sales);
+  const closing = new Map((previous ?? []).map((p) => [vistaKey(p.name), p.vistaClosing]));
+  const openingDiffers = previous
+    ? inReport
+        .filter((r) => {
+          const c = closing.get(vistaKey(r.name));
+          return r.opening != null && c != null && Math.round(r.opening * MILLI) !== Math.round(c * MILLI);
+        })
+        .map((r) => r.name)
+    : [];
+  return { noSales, openingDiffers };
 }

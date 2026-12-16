@@ -70,7 +70,9 @@ export function VistaUpload({
       }
       setResult(data);
       router.refresh();
-      toast.success(`${data.title}: filled ${data.matched}, missing ${data.notInReport.length}.`);
+      if (data.noSales || data.openingDiffers?.length)
+        toast.warning(`${data.title}: saved, but ${data.noSales ? "the report has no sales" : `the opening differs from the ${data.previous} closing`}. Check the report's period.`);
+      else toast.success(`${data.title}: filled ${data.matched}, missing ${data.notInReport.length}.`);
     } catch {
       setError("Could not reach the server. Check your connection and try again.");
     } finally {
@@ -79,8 +81,15 @@ export function VistaUpload({
     }
   }
 
+  const examples = (names: string[]) => `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}`;
   const warnings = result
     ? [
+        result.noSales
+          ? `No sales in this report: every product's Sales is 0. Check the From / Until times in Vista${result.reportPeriod ? ` (this report: ${result.reportPeriod})` : ""}.`
+          : null,
+        result.openingDiffers?.length
+          ? `Opening is not the ${result.previous} Vista closing for ${result.openingDiffers.length} product${result.openingDiffers.length === 1 ? "" : "s"} (${examples(result.openingDiffers)}). The report should start when the ${result.previous} report ended.`
+          : null,
         result.mismatched.length
           ? `Opening + Received − Sales − Wastage does not equal Vista Closing: ${result.mismatched.join(", ")}`
           : null,
@@ -138,6 +147,7 @@ export function VistaUpload({
           <p className="font-medium" data-testid={`vista-summary-${period}-${sheet}`}>
             Filled {result.matched} · Missing {result.notInReport.length} · Warnings {warnings.length}
           </p>
+          {result.reportPeriod && <p className="text-muted-foreground" data-testid={`vista-period-${period}-${sheet}`}>Report period: {result.reportPeriod}</p>}
           <p className="text-muted-foreground">
             {result.fileName} · {result.items} report items
             {result.printedAt && ` · printed ${result.printedAt}`}

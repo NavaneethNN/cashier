@@ -167,7 +167,11 @@ Excel exports and audit history.
 - **Stock closing.** In **Admin → Stock Closing** the admin picks a date, a period
   (morning, evening, full day; no clock times are shown) and a sheet (Gold, Lobby +
   Lounge, Kitchen, Overall). Each sheet shows its staff counts, an upload button for its
-  Vista Cost of Sales report and one table of the sheet's products in the sheet's own
+  Vista Cost of Sales report (after an upload it shows the period Vista printed and
+  warns, while still saving it, when no product has any sales or when products'
+  opening is not the previous shift's Vista closing of the same sheet: both mean the
+  report's From / Until times miss the shift; the evening report should start when the
+  morning one ended) and one table of the sheet's products in the sheet's own
   order (Gold and Lobby + Lounge: the 43 products; Kitchen: its own 17, as on the
   Kitchen paper sheet, including the 5 Kitchen-only products PARATHA, PIZZA BASE,
   SANDWICH SLICE BREAD, NEW BUN SPL and NACHOSPACK; Overall: all 48), with every
