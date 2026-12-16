@@ -15,7 +15,7 @@ import { getCashHome } from "@/lib/data/cash";
 import { dayStatus } from "@/lib/constants";
 import { COUNT_SHIFTS, type CountShift, SHIFT_LABEL } from "@/lib/count-shift";
 import { getCountableCounts } from "@/lib/data/products";
-import { getSections } from "@/lib/data/sections";
+import { getStockSections } from "@/lib/data/sections";
 import { getEntrySummaries, type EntrySummary } from "@/lib/data/stock";
 import { formatDate, formatDateLong, formatDateTime, getBusinessDate } from "@/lib/dates";
 import { parseDate, toQuery } from "@/lib/search-params";
@@ -81,7 +81,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
   const today = getBusinessDate();
   const date = parseDate((await searchParams).date, today);
   const [sections, summaries, counts] = await Promise.all([
-    getSections(),
+    getStockSections(),
     getEntrySummaries(date, date),
     getCountableCounts(),
   ]);

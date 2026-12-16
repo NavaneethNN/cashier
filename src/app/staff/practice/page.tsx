@@ -6,7 +6,7 @@ import { Brand } from "@/components/brand";
 import { LogoutButton } from "@/components/logout-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireStaff } from "@/lib/auth/dal";
-import { getSections } from "@/lib/data/sections";
+import { getStockSections } from "@/lib/data/sections";
 
 export const metadata: Metadata = { title: "Practice counting" };
 
@@ -54,7 +54,7 @@ export default function PracticeMenuPage() {
 
 async function PracticeSections() {
   await requireStaff();
-  const sections = (await getSections()).filter((s) => s.isActive);
+  const sections = (await getStockSections()).filter((s) => s.isActive);
   if (sections.length === 0) {
     return (
       <div className="flex items-start gap-3 rounded-2xl border border-dashed p-5">

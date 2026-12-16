@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { TableSkeleton } from "@/components/skeletons";
 import { requireAdmin } from "@/lib/auth/dal";
+import { countsStock } from "@/lib/constants";
 import { getCountableCounts } from "@/lib/data/products";
 import { getSections } from "@/lib/data/sections";
 import { SectionEditButton } from "./section-edit";
@@ -41,17 +42,25 @@ async function Sections() {
         </thead>
         <tbody className="divide-y">
           {sections.map((s) => {
+            const stock = countsStock(s.slug);
             return (
-              <tr key={s.id}>
-                <td className="px-4 py-3 font-medium">{s.name}</td>
-                <td className="px-4 py-3 font-mono text-xs text-muted-foreground">/staff/{s.slug}</td>
+              <tr key={s.id} data-testid={`section-row-${s.slug}`}>
+                <td className="px-4 py-3 font-medium">
+                  {s.name}
+                  {!stock && <span className="block text-xs font-normal text-muted-foreground">Cash declaration only · no stock counting</span>}
+                </td>
+                <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{stock ? `/staff/${s.slug}` : "/staff/cash"}</td>
                 <td className="px-4 py-3">
                   <Badge variant={s.isActive ? "secondary" : "destructive"}>{s.isActive ? "Active" : "Inactive"}</Badge>
                 </td>
                 <td className="px-4 py-3 text-right tabular-nums">
-                  <Link href={`/admin/products?tab=${s.slug}`} className="text-primary hover:underline">
-                    {counts.get(s.id) ?? 0}
-                  </Link>
+                  {stock ? (
+                    <Link href={`/admin/products?tab=${s.slug}`} className="text-primary hover:underline">
+                      {counts.get(s.id) ?? 0}
+                    </Link>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
                 </td>
                 <td className="px-4 py-3 text-right">
                   <SectionEditButton section={s} />

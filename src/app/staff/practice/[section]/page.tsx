@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireStaff } from "@/lib/auth/dal";
 import { getCountableProducts } from "@/lib/data/products";
-import { getCountOrder, getSections } from "@/lib/data/sections";
+import { getCountOrder, getStockSections } from "@/lib/data/sections";
 import { getBusinessDate } from "@/lib/dates";
 import { PracticeSession } from "./practice-session";
 
@@ -30,7 +30,7 @@ async function Practice({
 }: Pick<PageProps<"/staff/practice/[section]">, "params">) {
   const session = await requireStaff();
   const { section: slug } = await params;
-  const section = (await getSections()).find(
+  const section = (await getStockSections()).find(
     (s) => s.slug === slug && s.isActive,
   );
   if (!section) redirect("/staff/practice");

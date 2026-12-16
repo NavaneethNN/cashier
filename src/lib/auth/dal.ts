@@ -7,6 +7,7 @@ import { db } from "@/db";
 import { sectionAssignments, sections, sectionStaff, sessions, staffDayTeams, staffShifts, users } from "@/db/schema";
 import { countableSectionIds } from "@/lib/allocation";
 import { canCountOnRoster, isPermanentSection, rosterOnly } from "@/lib/roster";
+import { countsStock } from "@/lib/constants";
 import { isTestMode } from "@/lib/data/mode";
 import { getBusinessDate } from "@/lib/dates";
 import { WEEK_OFF } from "@/lib/shifts";
@@ -54,14 +55,17 @@ export const getSession = cache(async (): Promise<Session | null> => {
  * it is their week off. Days before the roster took over (ROSTER_ONLY_FROM)
  * keep what the old duty sheets and the Kitchen's every-day list gave.
  * In test mode: every active section (staff pick one).
+ * Cash-only sections (the Box Office) are never counting sections: people
+ * there only declare cash, so they get no counting page, receipts or live counts.
  */
 export const getCountingSections = cache(async (userId: string, businessDate: string): Promise<CountingSection[]> => {
   if (await isTestMode()) {
-    return db
+    const all = await db
       .select({ id: sections.id, slug: sections.slug, name: sections.name, countOrder: sections.countOrder })
       .from(sections)
       .where(eq(sections.isActive, true))
       .orderBy(asc(sections.name));
+    return all.filter((s) => countsStock(s.slug));
   }
   // One query: every active section, with whether the roster (or, before it took over, the day's
   // sheets / the Kitchen's every-day list) places this person there, and whether the day is their week off.
@@ -89,7 +93,9 @@ export const getCountingSections = cache(async (userId: string, businessDate: st
           .map((r) => r.id),
       )
     : countableSectionIds(rows, weekOff);
-  return rows.filter((r) => allowed.has(r.id)).map(({ id, slug, name, countOrder }) => ({ id, slug, name, countOrder }));
+  return rows
+    .filter((r) => allowed.has(r.id) && countsStock(r.slug))
+    .map(({ id, slug, name, countOrder }) => ({ id, slug, name, countOrder }));
 });
 
 /** Clears a stale/revoked cookie and returns to the login page. */

@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/page-header";
 import { TableSkeleton } from "@/components/skeletons";
 import { requireAdmin } from "@/lib/auth/dal";
 import { getAllAssignments, getAllProducts, getUnits } from "@/lib/data/products";
-import { getSections } from "@/lib/data/sections";
+import { getStockSections } from "@/lib/data/sections";
 import { one } from "@/lib/search-params";
 import { ProductManager } from "./product-manager";
 
@@ -26,7 +26,7 @@ export default function ProductsPage({ searchParams }: PageProps<"/admin/product
 async function Products({ searchParams }: Pick<PageProps<"/admin/products">, "searchParams">) {
   await requireAdmin();
   const [sections, products, assignments, units, sp] = await Promise.all([
-    getSections(),
+    getStockSections(),
     getAllProducts(),
     getAllAssignments(),
     getUnits(),

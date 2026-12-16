@@ -18,6 +18,7 @@
 import { isShift, type Shift, SHIFT_IDS } from "./shifts";
 import type { Role } from "../db/schema";
 import { isAdminRole } from "./roles";
+import { countsStock } from "./constants";
 
 export type GridRole = { id: string; label: string };
 export type GridRow = {
@@ -84,13 +85,13 @@ export function sheetKindOf(sheetId: string, sections: SectionRef[]): SheetKind 
 /**
  * Sections the admin staffs for every day instead of the daily sheets: every
  * counting section other than the teams (Lobby, Gold) and the Lounge, i.e. the
- * Kitchen. Its people (section_staff) count it every day except their week off,
+ * Kitchen (never a cash-only section such as the Box Office). Its people (section_staff) count it every day except their week off,
  * until the admin changes the list; TLs do not allocate it.
  */
 export function fixedSections(sections: SectionRef[]): SectionRef[] {
   const teams = new Set(teamSections(sections).map((t) => t.section.id));
   const lounge = findLounge(sections);
-  return sections.filter((s) => !teams.has(s.id) && s.id !== lounge?.id);
+  return sections.filter((s) => !teams.has(s.id) && s.id !== lounge?.id && countsStock(s.slug));
 }
 
 /**

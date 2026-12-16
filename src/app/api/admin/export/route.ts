@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { getSession } from "@/lib/auth/dal";
-import { getSections } from "@/lib/data/sections";
+import { getStockSections } from "@/lib/data/sections";
 import { getMovementsBetween } from "@/lib/data/movements";
 import { getEntriesWithItems } from "@/lib/data/stock";
 import { daySpan, isIsoDate, MAX_RANGE_DAYS } from "@/lib/dates";
@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
     return Response.json({ error: `Date range is limited to ${MAX_RANGE_DAYS} days` }, { status: 400 });
   }
 
-  const allSections = await getSections();
+  const allSections = await getStockSections();
   const slug = params.get("section");
   const section = slug ? allSections.find((s) => s.slug === slug) : undefined;
   if (slug && !section) return Response.json({ error: "Unknown section" }, { status: 400 });

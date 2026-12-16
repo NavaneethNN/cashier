@@ -1,7 +1,8 @@
 /**
  * The daily roster is where all allocation happens: for each day the admin
- * puts every person in a section (Lobby, Lounge, Gold, Kitchen) and on a
- * shift, or on week off. Who may count a section on a day comes straight
+ * puts every person in a section (Lobby, Lounge, Gold, Box Office, Kitchen)
+ * and on a shift, or on week off. The Box Office counts no stock: being on duty
+ * there only lets the person declare cash & card. Who may count a section on a day comes straight
  * from it (pure helpers, shared by the server and the roster board).
  */
 import { WEEK_OFF } from "./shifts";
@@ -15,8 +16,8 @@ export const ROSTER_ONLY_FROM = "2026-12-14";
 
 export const rosterOnly = (businessDate: string) => businessDate >= ROSTER_ONLY_FROM;
 
-/** The order sections are offered on the roster: Lobby and its Lounge together, then Gold, then the Kitchen. */
-const ROSTER_SLUG_ORDER = ["lobby", "lounge", "gold", "kitchen"];
+/** The order sections are offered on the roster: Lobby and its Lounge together, then Gold and its Box Office, then the Kitchen. */
+const ROSTER_SLUG_ORDER = ["lobby", "lounge", "gold", "box-office", "kitchen"];
 
 /** Section chip colours on the roster and in the who-is-where table (by slug; others get grey). */
 export const SECTION_TONES: Record<string, { chip: string; on: string; dot: string; soft: string }> = {
@@ -24,11 +25,12 @@ export const SECTION_TONES: Record<string, { chip: string; on: string; dot: stri
   lounge: { chip: "text-violet-700", on: "border-violet-500 bg-violet-500 text-white", dot: "bg-violet-500", soft: "border-violet-200 bg-violet-50" },
   gold: { chip: "text-amber-700", on: "border-amber-500 bg-amber-500 text-white", dot: "bg-amber-500", soft: "border-amber-200 bg-amber-50" },
   kitchen: { chip: "text-emerald-700", on: "border-emerald-600 bg-emerald-600 text-white", dot: "bg-emerald-600", soft: "border-emerald-200 bg-emerald-50" },
+  "box-office": { chip: "text-fuchsia-700", on: "border-fuchsia-600 bg-fuchsia-600 text-white", dot: "bg-fuchsia-600", soft: "border-fuchsia-200 bg-fuchsia-50" },
 };
 const GREY = { chip: "text-slate-700", on: "border-slate-600 bg-slate-600 text-white", dot: "bg-slate-500", soft: "border-slate-200 bg-slate-50" };
 export const sectionTone = (slug: string) => SECTION_TONES[slug] ?? GREY;
 
-/** Active sections in roster order (Lobby, Lounge, Gold, Kitchen, then any other). */
+/** Active sections in roster order (Lobby, Lounge, Gold, Box Office, Kitchen, then any other). */
 export function rosterSections<T extends { slug: string; name: string; isActive?: boolean }>(sections: readonly T[]): T[] {
   const rank = (slug: string) => {
     const i = ROSTER_SLUG_ORDER.indexOf(slug);

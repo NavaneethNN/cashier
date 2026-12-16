@@ -10,7 +10,7 @@ import { products, sectionProducts } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { auditStatement, type AuditEvent } from "@/lib/audit";
 import { assertAdmin } from "@/lib/auth/dal";
-import { getSections } from "@/lib/data/sections";
+import { getStockSections } from "@/lib/data/sections";
 import { pairKey, planAssignments } from "@/lib/section-assignments";
 import { pgArray } from "@/lib/sql-arrays";
 import { unassignStatement } from "@/lib/unassign-product";
@@ -31,7 +31,7 @@ function parse<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
 }
 
 async function sectionNames(ids: string[]): Promise<Map<string, string>> {
-  const all = new Map((await getSections()).map((s) => [s.id, s.name]));
+  const all = new Map((await getStockSections()).map((s) => [s.id, s.name]));
   if (ids.some((id) => !all.has(id))) throw new UserError("Unknown section selected.");
   return all;
 }

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { CalendarClock, ChevronRight, ClipboardCheck, Info, FlaskConical, PackagePlus, Wallet } from "lucide-react";
+import { CalendarClock, ChevronRight, ClipboardCheck, Info, FlaskConical, PackagePlus, Ticket, Wallet } from "lucide-react";
 import { CashStatusBadge } from "@/components/cash";
 import { getCashHome } from "@/lib/data/cash";
 import { getHandoverHome } from "@/lib/data/change-cash";
@@ -10,7 +10,7 @@ import { LogoutButton } from "@/components/logout-button";
 import { StatusBadge } from "@/components/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getCountingSections, requireStaff } from "@/lib/auth/dal";
-import { DAY_STATUS_LABEL, dayStatus } from "@/lib/constants";
+import { countsStock, DAY_STATUS_LABEL, dayStatus } from "@/lib/constants";
 import { COUNT_SHIFTS, type CountShift } from "@/lib/count-shift";
 import { getNames } from "@/lib/data/allocation";
 import { getTestMode } from "@/lib/data/mode";
@@ -64,11 +64,15 @@ async function StaffHome() {
   const cashAction = cash.waiting !== null || cash.lockedNotice !== null || changeText !== null;
   const cashDay = cash.day;
   // From the roster's people per section (which also places permanent Kitchen staff with nothing set for the day).
-  const mySections = rosterSections(sections.filter((s) => (people.get(s.id) ?? []).includes(session.userId))).map((s) => s.name);
+  const myRoster = rosterSections(sections.filter((s) => (people.get(s.id) ?? []).includes(session.userId)));
+  const mySections = myRoster.map((s) => s.name);
+  // Cash-only sections (the Box Office): on duty there, the person declares cash & card and counts no stock.
+  const cashOnly = myRoster.filter((s) => !countsStock(s.slug));
+  const onlyCash = counting.length === 0 && cashOnly.length > 0;
   const weekOff = mine === WEEK_OFF;
   const shift = mine && mine !== WEEK_OFF ? mine : null;
   const stockCloses = shift && !testMode ? closesAt(shift, today, "stock") : null;
-  const mateIds = counting.flatMap((s) => people.get(s.id) ?? []).filter((id) => id !== session.userId);
+  const mateIds = [...counting, ...cashOnly].flatMap((s) => people.get(s.id) ?? []).filter((id) => id !== session.userId);
   const names = await getNames([...new Set(mateIds)]);
   /** "Aron (M)": a team-mate with the short tag of their shift. */
   const mate = (id: string) => {
@@ -160,13 +164,29 @@ async function StaffHome() {
         </Link>
 
         <section className="space-y-2">
-          <h2 className="text-sm font-medium text-muted-foreground">Count stock</h2>
+          <h2 className="text-sm font-medium text-muted-foreground">{onlyCash ? "Today's duty" : "Count stock"}</h2>
           {testMode && (
             <p className="rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-sm" data-testid="test-mode-pick">
               <b>Test mode</b> · all sections open
             </p>
           )}
-          {counting.length === 0 ? (
+          {onlyCash ? (
+            <ul className="grid gap-2">
+              {cashOnly.map((s) => {
+                const mates = (people.get(s.id) ?? []).filter((id) => id !== session.userId).map(mate).filter(Boolean);
+                return (
+                  <li key={s.id} className="flex items-start gap-3 rounded-2xl border bg-card p-4" data-testid={`cash-only-${s.slug}`}>
+                    <Ticket className="mt-0.5 size-6 shrink-0 text-primary" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-lg font-semibold">{s.name}</p>
+                      <p className="text-sm text-muted-foreground">No stock counting. Declare your cash & card above.</p>
+                      <p className="mt-0.5 truncate text-sm text-muted-foreground">{mates.length ? `With ${mates.join(", ")}` : "Only you"}</p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : counting.length === 0 ? (
             <div className="flex items-start gap-3 rounded-2xl border border-dashed p-5">
               <Info className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
               <div>

@@ -3,7 +3,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { sections } from "@/db/schema";
-import { SECTION_SLUG_ORDER } from "@/lib/constants";
+import { countsStock, SECTION_SLUG_ORDER } from "@/lib/constants";
 
 export type SectionInfo = { id: string; name: string; slug: string; isActive: boolean };
 
@@ -25,8 +25,12 @@ export async function getSections(): Promise<SectionInfo[]> {
   return rows.sort((a, b) => rank(a.slug) - rank(b.slug) || a.name.localeCompare(b.name));
 }
 
-export async function getSectionBySlug(slug: string): Promise<SectionInfo | undefined> {
-  return (await getSections()).find((s) => s.slug === slug);
+/**
+ * The sections where stock is counted, in canonical order: every section but the
+ * cash-only ones (the Box Office). Use this for products, counts, closing and exports.
+ */
+export async function getStockSections(): Promise<SectionInfo[]> {
+  return (await getSections()).filter((s) => countsStock(s.slug));
 }
 
 /** A section's staff-chosen counting order (product ids). */

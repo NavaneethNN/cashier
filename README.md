@@ -2,7 +2,8 @@
 
 Daily opening and closing stock counts for the four KG Cinemas sections
 (**Gold, Lobby, Kitchen, Lounge**), with an admin area for products, reports,
-Excel exports and audit history.
+Excel exports and audit history. A fifth section, the **Box Office**, counts no
+stock: its staff only declare cash & card.
 
 - **Duty officers** sign in like staff (Staff ID + own PIN) and use the admin
   area with the admin's powers, except managing other duty officers. They also
@@ -37,7 +38,7 @@ Excel exports and audit history.
   phone while you edit are merged in, keeping your own changes.
 - **Duty Roster: all allocation is done here.** The admin, as duty officer,
   sets everyone's duty in **Admin → Duty Roster**: a section (**Lobby**,
-  **Lounge**, **Gold** or **Kitchen**) and a shift (the shifts set up in
+  **Lounge**, **Gold**, **Box Office** or **Kitchen**) and a shift (the shifts set up in
   **Admin → Shifts**), or **Week off**, which clears the person's section for
   that day (their home page says *Week off today*). Rows always show the Staff
   ID, so two people with the same name cannot be mixed up. Days can be set from
@@ -45,6 +46,15 @@ Excel exports and audit history.
   - **One section at a time.** Nobody, TLs included, can be in two sections on
     the same day: picking a section replaces the old one, and the server refuses
     two (copies keep one section per person too).
+  - **Box Office: cash declaration only.** People put in the Box Office are on
+    duty like everyone else (so they declare cash & card at the end of their
+    shift, change cash included), but they count no stock: their home page shows
+    *Box Office · No stock counting* instead of a count card, `/staff/box-office`
+    has no counting page, and the server refuses counts, receipts and live
+    counting for it. The Box Office has no products, is not on the dashboard,
+    Products, Stock Closing, staff counts, Activity, practice counting or the
+    stock Excel export. Which sections are cash-only is set in code
+    (`CASH_ONLY_SLUGS` in `src/lib/constants.ts`; migration 0025 adds the section).
   - **Kitchen staff are permanent.** Putting someone in the Kitchen makes the
     Kitchen their section every day: on any day with nothing else set they show
     as Kitchen (marked with a pin) and can count it. Moving them on one day only
@@ -460,7 +470,7 @@ Requirements: Node.js 20.9+ (22 recommended) and a Neon project.
 npm install
 cp .env.example .env.local      # fill in the values (see below)
 npm run db:migrate              # create tables
-npm run db:seed                 # 4 sections + the admin account (SEED_ADMIN_PASSWORD)
+npm run db:seed                 # 4 sections, the Box Office + the admin account (SEED_ADMIN_PASSWORD)
 npm run dev                     # http://localhost:3000
 ```
 
@@ -539,7 +549,7 @@ src/
                            staff, roster, allocation)
   app/login                Staff ID + PIN keypad, admin sign-in
   app/staff                staff home: shift, today's sections and duties
-  app/staff/[section]      one reusable counting page for all four sections
+  app/staff/[section]      one reusable counting page for all four counting sections (not the Box Office)
   app/staff/cash           cash & card declaration, approval / lock requests, history
   app/allocation           hidden duty sheet board (the route redirects to the Duty Roster)
   app/admin/*              dashboard, duty roster, staff, products, sections, stock closing (+ staff counts), cash & card, activity, audit, settings

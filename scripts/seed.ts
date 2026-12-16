@@ -11,10 +11,13 @@ const SECTIONS = [
   { name: "Lobby", slug: "lobby" },
   { name: "Kitchen", slug: "kitchen" },
   { name: "Lounge", slug: "lounge" },
+  // Cash declaration only: no stock counting (see CASH_ONLY_SLUGS in src/lib/constants.ts).
+  { name: "Box Office", slug: "box-office" },
 ] as const;
 
 /**
- * Idempotent seed: creates the four sections and the admin account.
+ * Idempotent seed: creates the sections (four counting sections and the cash-only
+ * Box Office) and the admin account.
  * The admin keeps their password unless --reset-passwords is passed.
  */
 async function main() {

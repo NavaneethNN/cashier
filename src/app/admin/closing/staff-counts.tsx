@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { dayStatus } from "@/lib/constants";
 import { type CountShift, SHIFT_LABEL } from "@/lib/count-shift";
 import { getMovementsForDate, lastEntry, type Movement } from "@/lib/data/movements";
-import { getSections } from "@/lib/data/sections";
+import { getStockSections } from "@/lib/data/sections";
 import { getEntrySummaries, type EntrySummary } from "@/lib/data/stock";
 import { addDays, formatTime } from "@/lib/dates";
 import { formatQuantity } from "@/lib/quantity";
@@ -21,7 +21,7 @@ import { toQuery } from "@/lib/search-params";
  */
 export async function StaffCounts({ date, shifts }: { date: string; shifts: CountShift[] }) {
   const [sections, summaries, movements] = await Promise.all([
-    getSections(),
+    getStockSections(),
     getEntrySummaries(date, date),
     getMovementsForDate(date),
   ]);

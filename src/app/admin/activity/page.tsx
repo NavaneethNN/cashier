@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TableSkeleton } from "@/components/skeletons";
 import { requireAdmin } from "@/lib/auth/dal";
-import { getSections } from "@/lib/data/sections";
+import { getStockSections } from "@/lib/data/sections";
 import { getStaffActivity } from "@/lib/data/stock";
 import { addDays, formatDate, formatDateTime } from "@/lib/dates";
 import { one, parseRange } from "@/lib/search-params";
@@ -33,7 +33,7 @@ async function Activity({ searchParams }: Pick<PageProps<"/admin/activity">, "se
   // Default to the last 7 days.
   const today = parseRange({}).to;
   const range = parseRange(sp.from || sp.to ? sp : { from: addDays(today, -6), to: today });
-  const sections = await getSections();
+  const sections = await getStockSections();
   const section = sections.find((s) => s.slug === one(sp.section));
   const name = (one(sp.name) ?? "").trim().slice(0, 80);
   const feed = await getStaffActivity(range.from, range.to, { sectionId: section?.id, staffName: name || undefined });

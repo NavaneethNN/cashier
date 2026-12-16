@@ -39,6 +39,7 @@ const TONES: Record<string, { fill: string; band: string; ink: string }> = {
   lounge: { fill: "#EDE9FE", band: "#DDD6FE", ink: "#5B21B6" },
   gold: { fill: "#FEF3C7", band: "#FDE68A", ink: "#92400E" },
   kitchen: { fill: "#D1FAE5", band: "#A7F3D0", ink: "#065F46" },
+  "box-office": { fill: "#FAE8FF", band: "#F5D0FE", ink: "#86198F" },
 };
 const GREY_TONE = { fill: "#F1F5F9", band: "#E2E8F0", ink: "#334155" };
 const tone = (slug: string | undefined) => {
