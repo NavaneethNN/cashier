@@ -29,7 +29,7 @@ export function LoginForm() {
 
   return (
     <div className="space-y-6">
-      <div role="tablist" aria-label="Account type" className="grid grid-cols-2 rounded-lg bg-muted p-1">
+      <div role="tablist" aria-label="Account type" className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
         {(
           [
             ["staff", "Staff"],
@@ -44,7 +44,7 @@ export function LoginForm() {
             onClick={() => setMode(m)}
             data-testid={`login-mode-${m}`}
             className={cn(
-              "h-9 rounded-md text-sm font-medium transition-colors",
+              "h-11 rounded-lg text-sm font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/40",
               mode === m ? "bg-card text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -65,7 +65,7 @@ export function LoginForm() {
 function ErrorBox({ error }: { error?: string | null }) {
   if (!error) return null;
   return (
-    <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+    <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
       <AlertCircle className="mt-0.5 size-4 shrink-0" />
       <span>{error}</span>
     </div>
@@ -217,8 +217,8 @@ function StaffLogin({ state, action, pending }: FormProps) {
 
       {step === "confirm" && who ? (
         <div className="space-y-4" data-testid="staff-id-confirm" aria-live="polite">
-          <div className="flex items-center gap-3 rounded-lg border bg-card p-4">
-            <span className="grid size-11 shrink-0 place-items-center rounded-full bg-primary/10 text-lg font-semibold text-primary">
+          <div className="flex items-center gap-3 rounded-xl border bg-card p-4">
+            <span className="grid size-12 shrink-0 place-items-center rounded-full bg-primary/10 text-lg font-semibold text-primary">
               {who.name.charAt(0).toUpperCase()}
             </span>
             <div className="min-w-0">
@@ -230,10 +230,10 @@ function StaffLogin({ state, action, pending }: FormProps) {
               </p>
             </div>
           </div>
-          <Button size="lg" className="h-12 w-full text-base" onClick={confirmed} data-testid="staff-id-yes" autoFocus>
+          <Button size="lg" className="h-12 w-full rounded-xl text-base" onClick={confirmed} data-testid="staff-id-yes" autoFocus>
             Continue
           </Button>
-          <Button size="lg" variant="ghost" className="h-11 w-full" onClick={startAgain} data-testid="staff-id-no">
+          <Button size="lg" variant="ghost" className="h-12 w-full rounded-xl text-muted-foreground" onClick={startAgain} data-testid="staff-id-no">
             <ArrowLeft /> Use a different Staff ID
           </Button>
         </div>
@@ -252,7 +252,7 @@ function StaffLogin({ state, action, pending }: FormProps) {
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-2" aria-label="Number pad">
+          <div className="grid grid-cols-3 gap-2.5" aria-label="Number pad">
             {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
               <PadKey key={d} onPress={() => press(d)} disabled={busy}>
                 {d}
@@ -272,7 +272,7 @@ function StaffLogin({ state, action, pending }: FormProps) {
             <button
               type="button"
               onClick={startAgain}
-              className="mx-auto flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+              className="mx-auto flex h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/40"
               data-testid="staff-start-again"
             >
               <ArrowLeft className="size-4" /> {who ? `Not ${who.name}?` : "Change Staff ID"}
@@ -306,8 +306,8 @@ function DigitBoxes({
       aria-label={`${label}: ${value.length} of 4 digits entered`}
       aria-current={active ? "true" : undefined}
       className={cn(
-        "rounded-lg border bg-card p-2.5 text-left transition-colors",
-        active ? "border-primary ring-2 ring-primary/20" : "opacity-70",
+        "rounded-xl border bg-card p-2.5 text-left transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/40",
+        active ? "border-primary ring-2 ring-primary/20" : "bg-muted/40 text-muted-foreground",
         shake && "animate-[shake_0.35s_ease-in-out]",
       )}
     >
@@ -317,7 +317,7 @@ function DigitBoxes({
           <span
             key={i}
             className={cn(
-              "flex h-10 flex-1 items-center justify-center rounded-md border bg-background font-mono text-xl font-semibold",
+              "flex h-11 flex-1 items-center justify-center rounded-lg border bg-background font-mono text-xl font-semibold text-foreground",
               i === value.length && active ? "border-primary" : "border-border",
             )}
           >
@@ -359,7 +359,7 @@ function PadKey({
       }}
       disabled={disabled}
       aria-label={label ?? String(children)}
-      className="flex h-14 touch-manipulation items-center justify-center rounded-lg border bg-card text-2xl font-medium shadow-xs select-none transition-colors hover:bg-muted active:bg-primary/15 disabled:opacity-50"
+      className="flex h-14 touch-manipulation items-center justify-center rounded-xl border bg-card text-2xl font-medium tabular-nums shadow-xs select-none transition-colors hover:bg-muted active:bg-primary/15 outline-none focus-visible:ring-3 focus-visible:ring-ring/40 disabled:opacity-50"
     >
       {children}
     </button>
@@ -381,7 +381,7 @@ function AdminLogin({ state, action, pending }: FormProps) {
           spellCheck={false}
           required
           defaultValue={state.username && !STAFF_ID.test(state.username) ? state.username : ""}
-          className="h-11 text-base"
+          className="h-12 rounded-xl px-3.5 text-base"
           aria-invalid={Boolean(state.error)}
           autoFocus
         />
@@ -396,14 +396,14 @@ function AdminLogin({ state, action, pending }: FormProps) {
             type={showPassword ? "text" : "password"}
             autoComplete="current-password"
             required
-            className="h-11 pr-12 text-base"
+            className="h-12 rounded-xl px-3.5 pr-12 text-base"
             aria-invalid={Boolean(state.error)}
           />
           <Button
             type="button"
             variant="ghost"
             size="icon-lg"
-            className="absolute top-1/2 right-1.5 -translate-y-1/2"
+            className="absolute top-1/2 right-1.5 size-10 -translate-y-1/2 rounded-lg text-muted-foreground"
             onClick={() => setShowPassword((v) => !v)}
             aria-label={showPassword ? "Hide password" : "Show password"}
             aria-pressed={showPassword}
@@ -413,7 +413,7 @@ function AdminLogin({ state, action, pending }: FormProps) {
         </div>
       </div>
 
-      <Button type="submit" className="h-11 w-full text-base" disabled={pending}>
+      <Button type="submit" className="h-12 w-full rounded-xl text-base" disabled={pending}>
         {pending ? <Loader2 className="animate-spin" /> : <LogIn />}
         {pending ? "Signing in…" : "Sign in"}
       </Button>

@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { BrandLogo } from "@/components/brand";
@@ -5,38 +6,43 @@ import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: "Sign in" };
 
+/**
+ * The sign-in page is plain white with neutral grey surfaces and borders (set for
+ * this page only); buttons, highlights and focus rings keep the app's blue so the
+ * page matches the admin and staff screens.
+ */
+const NEUTRAL = {
+  "--background": "oklch(1 0 0)",
+  "--foreground": "oklch(0.2 0 0)",
+  "--card": "oklch(1 0 0)",
+  "--card-foreground": "oklch(0.2 0 0)",
+  "--secondary": "oklch(0.965 0 0)",
+  "--secondary-foreground": "oklch(0.2 0 0)",
+  "--muted": "oklch(0.965 0 0)",
+  "--muted-foreground": "oklch(0.45 0 0)",
+  "--accent": "oklch(0.955 0 0)",
+  "--accent-foreground": "oklch(0.2 0 0)",
+  "--border": "oklch(0.91 0 0)",
+  "--input": "oklch(0.87 0 0)",
+} as CSSProperties;
+
 export default function LoginPage({ searchParams }: PageProps<"/login">) {
   return (
-    <main className="grid flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-      {/* Brand panel: a full column on desktop, a header band on phones. */}
-      <section className="relative overflow-hidden bg-slate-950 px-5 py-5 text-white lg:flex lg:flex-col lg:justify-between lg:px-12 lg:py-12">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_0%,oklch(0.55_0.16_248/0.45),transparent_55%),radial-gradient(circle_at_100%_100%,oklch(0.55_0.16_248/0.25),transparent_50%)]"
-        />
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 hidden opacity-[0.07] [background-image:linear-gradient(white_1px,transparent_1px),linear-gradient(90deg,white_1px,transparent_1px)] [background-size:48px_48px] lg:block"
-        />
-        <div className="relative flex items-center gap-3">
-          <BrandLogo eager className="size-12 lg:size-16" />
-          <span className="leading-tight">
-            <span className="block text-sm font-semibold tracking-[0.2em]">KG CINEMAS</span>
-            <span className="block text-xs text-white/60">Operations</span>
-          </span>
-        </div>
-        <div className="relative hidden max-w-md space-y-4 lg:block">
-          <h1 className="text-4xl leading-tight font-semibold tracking-tight">Stock &amp; Cash Management</h1>
-          <p className="text-base text-white/60">Stock closing, cash reconciliation and duty rosters.</p>
-        </div>
-        <p className="relative hidden text-xs text-white/40 lg:block">© KG Cinemas · Authorised personnel only</p>
-      </section>
+    <main style={NEUTRAL} className="flex flex-1 flex-col bg-background text-foreground">
+      <div className="mx-auto flex w-full max-w-[26rem] flex-1 flex-col px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:justify-center sm:py-12">
+        {/* Logo row on phones, centred above the card on larger screens. */}
+        <header className="flex items-center gap-3 sm:flex-col sm:text-center">
+          <BrandLogo eager className="size-11 sm:size-16" />
+          <div className="leading-tight">
+            <p className="text-sm font-semibold tracking-[0.18em]">KG CINEMAS</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">Stock &amp; Cash Management</p>
+          </div>
+        </header>
 
-      <section className="flex items-start justify-center px-5 py-8 sm:items-center sm:py-12">
-        <div className="w-full max-w-sm space-y-6">
+        <div className="mt-7 space-y-6 sm:mt-8 sm:rounded-2xl sm:border sm:bg-card sm:p-8 sm:shadow-[0_1px_2px_rgb(0_0_0/0.04),0_12px_32px_-16px_rgb(0_0_0/0.14)]">
           <div className="space-y-1">
-            <h2 className="text-2xl font-semibold tracking-tight">Sign in</h2>
-            <p className="text-sm text-muted-foreground">Stock &amp; Cash Management</p>
+            <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
+            <p className="text-sm text-muted-foreground">Choose your account type to continue.</p>
           </div>
           {/* Only the notice depends on the URL; the form stays in the static shell
               so it is never swapped out while someone is typing. */}
@@ -44,9 +50,12 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
             <ExpiredNotice searchParams={searchParams} />
           </Suspense>
           <LoginForm />
-          <p className="text-center text-xs text-muted-foreground lg:hidden">Authorised personnel only</p>
         </div>
-      </section>
+
+        <footer className="mt-auto pt-8 text-center text-xs text-muted-foreground sm:mt-6 sm:pt-0">
+          Authorised personnel only · © KG Cinemas
+        </footer>
+      </div>
     </main>
   );
 }
@@ -55,8 +64,8 @@ async function ExpiredNotice({ searchParams }: Pick<PageProps<"/login">, "search
   const { expired } = await searchParams;
   if (!expired) return null;
   return (
-    <p role="status" className="rounded-lg border bg-muted px-3 py-2.5 text-sm text-muted-foreground">
-      Session expired. Sign in again.
+    <p role="status" className="rounded-lg border bg-muted px-3 py-2.5 text-sm text-foreground">
+      Your session expired. Please sign in again.
     </p>
   );
 }
