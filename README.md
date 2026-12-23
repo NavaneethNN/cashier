@@ -60,8 +60,8 @@ stock: its staff only declare cash & card.
     as Kitchen (marked with a pin) and can count it. Moving them on one day only
     changes that day; *Stop* (on the One day view) ends the permanent Kitchen.
     Week off still wins.
-  - **One day** view: one row per person, one tap for the section and one for
-    the shift; each tap saves at once. **Who's where** sits beside the list (on
+  - **One day** view: opens on today. One row per person, one tap for the
+    section and one for the shift; each tap saves at once. **Who's where** sits beside the list (on
     a phone, its own tab): sections against shifts with every name in its cell,
     plus who is not set and who is on week off. Filter chips, a search by name
     or Staff ID, a progress bar (*X of N set*), day arrows with *Today* /

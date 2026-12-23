@@ -11,7 +11,7 @@ import { getPermanentStaff, getRosterRange } from "@/lib/data/roster";
 import { getSections } from "@/lib/data/sections";
 import { getWorkShifts } from "@/lib/data/shifts";
 import { addDays, getBusinessDate, isIsoDate } from "@/lib/dates";
-import { datesBetween, MAX_RANGE_DAYS, ROSTER_FUTURE_DAYS, ROSTER_PAST_DAYS, rosterSections, weekStart } from "@/lib/roster";
+import { datesBetween, MAX_RANGE_DAYS, ROSTER_FUTURE_DAYS, ROSTER_PAST_DAYS, rosterDayDate, rosterSections, weekStart } from "@/lib/roster";
 import { RosterBoard } from "./roster-board";
 import { RosterPlan } from "./roster-plan";
 
@@ -56,9 +56,7 @@ async function Roster({ searchParams }: Pick<PageProps<"/admin/roster">, "search
     );
   }
 
-  const raw = one(sp.date);
-  const asked = raw && isIsoDate(raw) ? raw : addDays(today, 1);
-  const date = asked < minDate || asked > maxDate ? addDays(today, 1) : asked;
+  const date = rosterDayDate(one(sp.date), today);
   const [staff, teams, shifts, sections, workShifts, permanent] = await Promise.all([
     getActiveStaff(),
     getStaffTeams(date),

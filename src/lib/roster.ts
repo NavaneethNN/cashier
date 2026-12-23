@@ -5,6 +5,7 @@
  * there only lets the person declare cash & card. Who may count a section on a day comes straight
  * from it (pure helpers, shared by the server and the roster board).
  */
+import { isIsoDate } from "./dates";
 import { WEEK_OFF } from "./shifts";
 
 /**
@@ -87,6 +88,16 @@ export function datesBetween(from: string, to: string): string[] {
   const out: string[] = [];
   for (let d = from; d <= to && out.length <= 400; d = isoPlus(d, 1)) out.push(d);
   return out;
+}
+
+/**
+ * The day the One day view shows: the date asked for when it is a real date in
+ * the window (yesterday to two months ahead), otherwise today. It opens on
+ * today, so what the admin sees first is the roster staff are working to now.
+ */
+export function rosterDayDate(asked: string | undefined, today: string): string {
+  if (!isIsoDate(asked)) return today;
+  return asked < isoPlus(today, -ROSTER_PAST_DAYS) || asked > isoPlus(today, ROSTER_FUTURE_DAYS) ? today : asked;
 }
 
 /** "Mon" … "Sun" and "15 Dec" for a column heading. */

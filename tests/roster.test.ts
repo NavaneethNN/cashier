@@ -9,6 +9,7 @@ import {
   isPermanentSection,
   nextSections,
   planGroups,
+  rosterDayDate,
   type PlanCell,
   rosterOnly,
   rosterSections,
@@ -135,4 +136,19 @@ test("names two people share show their Staff ID", () => {
   const shared = sharedNames([{ fullName: "John" }, { fullName: "john " }, { fullName: "Asha" }]);
   assert.equal(displayName({ fullName: "John", code: "1005" }, shared), "John (1005)");
   assert.equal(displayName({ fullName: "Asha", code: "1001" }, shared), "Asha");
+});
+
+test("rosterDayDate: the One day view opens on today", () => {
+  const today = "2026-12-23";
+  assert.equal(rosterDayDate(undefined, today), today);
+  assert.equal(rosterDayDate("", today), today);
+  // A date in the window (yesterday to two months ahead) is kept.
+  assert.equal(rosterDayDate("2026-12-22", today), "2026-12-22");
+  assert.equal(rosterDayDate("2026-12-24", today), "2026-12-24");
+  assert.equal(rosterDayDate("2027-02-23", today), "2027-02-23");
+  // A bad date, or one outside the window, falls back to today.
+  assert.equal(rosterDayDate("2026-12-21", today), today);
+  assert.equal(rosterDayDate("2027-02-24", today), today);
+  assert.equal(rosterDayDate("2026-02-30", today), today);
+  assert.equal(rosterDayDate("tomorrow", today), today);
 });
