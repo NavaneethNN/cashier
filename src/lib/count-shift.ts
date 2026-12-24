@@ -31,17 +31,19 @@ const hourFormatter = new Intl.DateTimeFormat("en-GB", {
 });
 
 /**
- * The closings a person may fill. A Mid-type shift leaves before the evening
- * closing, so it fills the morning closing only; everyone else may fill either.
+ * The closings a person may fill. A Morning or Mid-type shift fills the morning
+ * closing only (the evening closing is the Evening shift's, and a Mid shift
+ * leaves before it); an Evening shift, or someone not on the roster, may fill either.
  */
 export function allowedCountShifts(worksAs: string | null | undefined): CountShift[] {
-  return worksAs === "MID" ? ["MORNING"] : COUNT_SHIFTS;
+  return worksAs === "MORNING" || worksAs === "MID" ? ["MORNING"] : COUNT_SHIFTS;
 }
 
 /** Why a closing is refused to a person's shift, or null when they may fill it. */
 export function countShiftRefusal(worksAs: string | null | undefined, countShift: CountShift): string | null {
   if (allowedCountShifts(worksAs).includes(countShift)) return null;
-  return "Mid shift fills the morning closing only. The evening closing is for the Evening shift.";
+  const who = worksAs === "MID" ? "Mid" : "Morning";
+  return `${who} shift fills the morning closing only. The evening closing is for the Evening shift.`;
 }
 
 /**

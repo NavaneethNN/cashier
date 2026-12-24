@@ -28,8 +28,16 @@ test("count shift: mid shift fills the morning closing only, at any time of day"
   assert.match(countShiftRefusal("MID", "EVENING") ?? "", /morning closing only/);
 });
 
-test("count shift: other shifts may fill either closing", () => {
-  for (const worksAs of ["MORNING", "EVENING", null, undefined]) {
+test("count shift: morning shift fills the morning closing only", () => {
+  // 24 Dec: Jithendiraa (Morning, Lobby) was shown the Evening tab after his morning submit.
+  assert.deepEqual(allowedCountShifts("MORNING"), ["MORNING"]);
+  assert.equal(countShiftRefusal("MORNING", "MORNING"), null);
+  assert.match(countShiftRefusal("MORNING", "EVENING") ?? "", /^Morning shift fills the morning closing only/);
+  assert.match(countShiftRefusal("MID", "EVENING") ?? "", /^Mid shift/);
+});
+
+test("count shift: evening shift, or no roster, may fill either closing", () => {
+  for (const worksAs of ["EVENING", null, undefined]) {
     assert.deepEqual(allowedCountShifts(worksAs), ["MORNING", "EVENING"]);
     assert.equal(countShiftRefusal(worksAs, "EVENING"), null);
     assert.equal(countShiftRefusal(worksAs, "MORNING"), null);

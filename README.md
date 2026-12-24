@@ -86,8 +86,9 @@ stock: its staff only declare cash & card.
 - **Shifts (Admin → Shifts).** The admin sets up the shifts the roster
   offers: name, a short tag for duty sheets, start and end time (an end at or
   before the start is the next day), a colour and what the shift **works as**:
-  *Morning* (counts the morning closing, morning duty slots), *Evening*
-  (evening closing, evening slots) or *Mid* (the morning closing only, as Mid
+  *Morning* (the morning closing only, so staff on it see just the Morning
+  tab; morning duty slots), *Evening* (evening closing, and may open the
+  morning one; evening slots) or *Mid* (the morning closing only, as Mid
   staff leave before the evening closing; any slot; a Mid-type TL fills every
   slot). Each shift also sets when staff on it
   stop being able to enter things:
