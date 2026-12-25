@@ -75,6 +75,8 @@ const LABELS: Record<string, string> = {
   OPENING_CLEARED: "Physical opening cleared",
   OPERATION_MODE_SET: "Stock operation mode",
   SHIFT_PRODUCTS_SET: "Shift products (Operation 2)",
+  EVENING_OPENED_EARLY: "Evening closing opened early",
+  EVENING_OPEN_UNDONE: "Early evening opening undone",
 }
 
 const rupees = (paise: unknown) =>
@@ -206,6 +208,10 @@ function summarize(row: AuditRow): string {
       return `From ${day(n.from)} · ${n.common ?? 0} common, ${n.separate ?? 0} separate${
         Array.isArray(n.nowCommon) && n.nowCommon.length ? ` · now common: ${n.nowCommon.join(", ")}` : ""
       }${Array.isArray(n.nowSeparate) && n.nowSeparate.length ? ` · now separate: ${n.nowSeparate.join(", ")}` : ""}`
+    case "EVENING_OPENED_EARLY":
+      return `${day(n.businessDate)}${Array.isArray(n.pending) && n.pending.length ? ` · morning closing pending: ${n.pending.join(", ")}` : ""}`
+    case "EVENING_OPEN_UNDONE":
+      return `${day(o.businessDate)} · opened by ${o.byName ?? "—"}`
     case "CASH_REQUEST_CANCELLED":
       return `${n.staff} · ${day(n.businessDate)} · ${n.kind === "EDIT" ? "correction" : "lock"} request withdrawn`
     default:

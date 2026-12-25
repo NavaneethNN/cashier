@@ -109,6 +109,21 @@ stock: its staff only declare cash & card.
   5 PM – 3 AM. A shift on any roster day can only be archived (it stays on
   those days; the database refuses deleting it); an unused one can be deleted.
   Changes apply to every day the shift is on, today included, and are audited.
+- **Evening closing waits for the Morning closings.** Staff can start a day's Evening
+  closing (the closing count, the optional Evening opening count, their edits and shared
+  counting) only once every section's Morning closing is submitted: Gold, Lobby, Lounge and
+  Kitchen (the active stock sections with products; the Box Office is left out). Submitted
+  is enough; the Stock Closing lock is not needed. Until then the Evening tab and the home
+  page say which sections are still pending, with a link to that section's Morning closing
+  for anyone who counts it (an Evening shift may fill a missing one), and open on their own
+  within seconds of the last one. Receipt & Rejection, the Morning closing and cash stay
+  open. The server refuses every Evening save meanwhile (`src/lib/evening-gate.ts`,
+  `src/lib/data/evening-gate.ts`). On the dashboard the admin or a duty officer sees what
+  the Evening closing waits for and can **Open evening closing now** for today (for a day a
+  section is not counted); **Undo** locks it again until an Evening count is started. Both
+  are audited. Same rule in Operation 1 and 2; in test mode it uses the test counts and its
+  own early openings (`evening_closing_opened` / `evening_closing_opened_test` in
+  `app_settings`).
 - **Daily duty sheets, one per team (hidden since 14 Dec 2026).** The
   screen is no longer in the menu and `/allocation` opens the Duty Roster;
   the code and saved sheets are kept for later. What follows describes it. A TL only opens their own team's sheet

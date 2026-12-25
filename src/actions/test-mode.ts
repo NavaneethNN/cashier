@@ -1,6 +1,6 @@
 "use server";
 
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { db } from "@/db";
 import { getTableConfig } from "drizzle-orm/pg-core";
@@ -9,6 +9,7 @@ import { type ActionResult, runAction } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { assertAdmin } from "@/lib/auth/dal";
 import { getTestDataCount, getTestMode, TEST_MODE_KEY } from "@/lib/data/mode";
+import { EVENING_OVERRIDE_TEST_KEY } from "@/lib/evening-gate";
 
 /** Turns test mode on or off (see src/lib/data/mode.ts). Logged in the real audit log. */
 export async function setTestMode(input: { enabled: boolean }): Promise<ActionResult> {
@@ -42,6 +43,8 @@ export async function clearTestData(): Promise<ActionResult> {
     // Never let this reach a real table.
     if (tables.some((table) => getTableConfig(table).schema !== "test")) throw new Error("Refusing to clear: a table is not in the test schema.");
     await db.execute(sql`TRUNCATE ${sql.join(tables, sql`, `)}`);
+    // Test mode's early evening openings go with the test counts.
+    await db.delete(appSettings).where(eq(appSettings.key, EVENING_OVERRIDE_TEST_KEY));
     await audit({ userId: session.userId, action: "TEST_DATA_CLEARED", entityType: "settings", entityId: TEST_MODE_KEY, oldValue: { rows } });
     refresh();
     return { ok: true, message: rows ? `Deleted ${rows} test record(s).` : "There was no test data." };

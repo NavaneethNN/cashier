@@ -6,6 +6,8 @@ import type { LiveStage, LiveWriteBody } from "@/lib/live-types";
 import { parseQuantity, toDbQuantity } from "@/lib/quantity";
 import { isCountShift } from "@/lib/count-shift";
 import { mayFillCountShift } from "@/lib/data/shifts";
+import { getEveningGate } from "@/lib/data/evening-gate";
+import { eveningLockedMessage } from "@/lib/evening-gate";
 import { uuidSchema } from "@/lib/validation";
 import { isStaffRole } from "@/lib/roles";
 
@@ -79,6 +81,13 @@ export async function POST(request: NextRequest) {
   // A Morning or Mid shift fills the morning closing only: no shared counting into the evening closing either.
   if (!(await mayFillCountShift(access.session.userId, body.businessDate, body.shift))) {
     return Response.json({ error: "Your shift fills the morning closing only" }, { status: 403 });
+  }
+  // No shared counting into the evening closing before every section's morning closing is in
+  // (a device letting go of its claim, with nothing to write, is always let through).
+  const writes = body.changes.length > 0 || (body.claim !== undefined && body.claim !== null);
+  if (body.shift === "EVENING" && writes) {
+    const gate = await getEveningGate(body.businessDate);
+    if (!gate.open) return Response.json({ error: eveningLockedMessage(gate.pending), eveningLocked: true }, { status: 403 });
   }
   if (body.changes.length > MAX_CHANGES) return Response.json({ error: "Too many changes" }, { status: 400 });
   if (body.claim !== undefined && body.claim !== null && !uuidSchema.safeParse(body.claim).success) {

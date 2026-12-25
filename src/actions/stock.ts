@@ -11,6 +11,7 @@ import { auditInto, auditStatement, auditTable } from "@/lib/audit";
 import { assertCounter } from "@/lib/auth/dal";
 import { getCountableProducts } from "@/lib/data/products";
 import { assertStockOpen } from "@/lib/data/shifts";
+import { assertEveningOpen } from "@/lib/data/evening-gate";
 import { getEntry } from "@/lib/data/stock";
 import { getBusinessDate } from "@/lib/dates";
 import { maxClosing, parseOptionalQuantity, sameQuantity, toDbQuantity, toNumber } from "@/lib/quantity";
@@ -82,6 +83,8 @@ export async function submitOpening(input: CountInput): Promise<ActionResult> {
     const { session, section } = await assertCounter(input?.sectionId);
     commonChecks(input);
     await assertStockOpen(session.userId, input.businessDate, input.shift);
+    // The evening closing opens once every section's morning closing is in.
+    await assertEveningOpen(input.businessDate, input.shift);
     const staffName = session.fullName;
     const { id: sectionId, name: sectionName } = section;
     const businessDate = input.businessDate;
@@ -164,6 +167,8 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
     const { session, section } = await assertCounter(input?.sectionId);
     commonChecks(input);
     await assertStockOpen(session.userId, input.businessDate, input.shift);
+    // The evening closing opens once every section's morning closing is in.
+    await assertEveningOpen(input.businessDate, input.shift);
     const entry = await getEntry(section.id, input.businessDate, input.shift);
     if (entry?.status === "COMPLETED")
       throw new UserError(`The ${SHIFT_LABEL[input.shift].toLowerCase()} closing has already been submitted. Use “Edit counts” to change it.`);
@@ -347,6 +352,8 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
     }
     commonChecks({ businessDate: input.businessDate, shift: input.shift, quantities: input.opening });
     await assertStockOpen(session.userId, input.businessDate, input.shift);
+    // The evening closing opens once every section's morning closing is in.
+    await assertEveningOpen(input.businessDate, input.shift);
     const staffName = session.fullName;
     const businessDate = input.businessDate;
     const shift = input.shift;

@@ -6,7 +6,9 @@ import { Brand } from "@/components/brand";
 import { LogoutButton } from "@/components/logout-button";
 import { StatusBadge } from "@/components/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { requireCounter } from "@/lib/auth/dal";
+import { getCountingSections, requireCounter } from "@/lib/auth/dal";
+import { EveningLocked } from "@/components/evening-locked";
+import { getEveningGate } from "@/lib/data/evening-gate";
 import { dayStatus } from "@/lib/constants";
 import { type CountShift, SHIFT_LABEL, shiftParam } from "@/lib/count-shift";
 import { staffShift } from "@/lib/data/staff-shift";
@@ -42,10 +44,34 @@ async function StaffDashboard({
   const businessDate = getBusinessDate();
   // Stock is closed per shift: the one picked on screen, else the person's roster shift.
   const { shift, choices } = await staffShift(query.shift, session.userId, businessDate);
-  const [entry, products] = await Promise.all([
+  const [entry, products, gate] = await Promise.all([
     getEntry(section.id, businessDate, shift),
     getCountableProducts(section.id),
+    shift === "EVENING" ? getEveningGate(businessDate) : null,
   ]);
+
+  // The evening closing waits until every section's morning closing is in (the server refuses it too).
+  if (gate && !gate.open && !entry) {
+    const counting = await getCountingSections(session.userId, businessDate);
+    return (
+      <div className="flex flex-1 flex-col">
+        <StaffHeader />
+        <main className="mx-auto w-full max-w-3xl flex-1 space-y-5 px-4 py-5 pb-36">
+          <SectionNav slug={section.slug} shift={shift} choices={choices} task="count" />
+          <section className="rounded-2xl border bg-card p-4 sm:p-5">
+            <p className="text-xs font-medium tracking-widest text-primary uppercase">
+              {section.name} · {SHIFT_LABEL[shift]} closing
+            </p>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight">{formatDateLong(businessDate)}</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Signed in as <span className="font-medium text-foreground">{session.fullName}</span>
+            </p>
+          </section>
+          <EveningLocked pending={gate.pending} mine={counting.map((s) => s.slug)} />
+        </main>
+      </div>
+    );
+  }
 
   const status = dayStatus(entry);
   // The stage being counted together right now (if any).
@@ -95,21 +121,7 @@ async function StaffDashboard({
       }
     >
       <div className="flex flex-1 flex-col">
-        <header className="sticky top-0 z-30 border-b bg-card/90 backdrop-blur supports-backdrop-filter:bg-card/80">
-          <div className="mx-auto flex h-16 max-w-3xl items-center justify-between gap-3 px-4">
-            <div className="flex min-w-0 items-center gap-1">
-              <Link
-                href="/staff"
-                className="-ml-2 flex size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
-                aria-label="Back to my duties"
-              >
-                <ChevronLeft className="size-5" />
-              </Link>
-              <Brand />
-            </div>
-            <LogoutButton iconOnly />
-          </div>
-        </header>
+        <StaffHeader />
 
         <main className="mx-auto w-full max-w-3xl flex-1 space-y-5 px-4 py-5 pb-36">
           <SectionNav slug={section.slug} shift={shift} choices={choices} task="count" />
@@ -244,6 +256,26 @@ async function StaffDashboard({
         </main>
       </div>
     </LiveProvider>
+  );
+}
+
+function StaffHeader() {
+  return (
+    <header className="sticky top-0 z-30 border-b bg-card/90 backdrop-blur supports-backdrop-filter:bg-card/80">
+      <div className="mx-auto flex h-16 max-w-3xl items-center justify-between gap-3 px-4">
+        <div className="flex min-w-0 items-center gap-1">
+          <Link
+            href="/staff"
+            className="-ml-2 flex size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+            aria-label="Back to my duties"
+          >
+            <ChevronLeft className="size-5" />
+          </Link>
+          <Brand />
+        </div>
+        <LogoutButton iconOnly />
+      </div>
+    </header>
   );
 }
 

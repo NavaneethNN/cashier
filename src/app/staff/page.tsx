@@ -11,7 +11,9 @@ import { StatusBadge } from "@/components/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getCountingSections, requireStaff } from "@/lib/auth/dal";
 import { countsStock, DAY_STATUS_LABEL, dayStatus } from "@/lib/constants";
-import { COUNT_SHIFTS, type CountShift } from "@/lib/count-shift";
+import { allowedCountShifts, COUNT_SHIFTS, type CountShift } from "@/lib/count-shift";
+import { EveningLocked } from "@/components/evening-locked";
+import { getEveningGate } from "@/lib/data/evening-gate";
 import { getNames } from "@/lib/data/allocation";
 import { getTestMode } from "@/lib/data/mode";
 import { getMyShift, getRosterShifts } from "@/lib/data/shifts";
@@ -37,7 +39,7 @@ async function StaffHome() {
   const session = await requireStaff();
   const today = getBusinessDate();
   const isTL = session.role === "TL";
-  const [counting, entries, mine, sections, people, dayShifts, cash, mode, change] = await Promise.all([
+  const [counting, entries, mine, sections, people, dayShifts, cash, mode, change, gate] = await Promise.all([
     getCountingSections(session.userId, today),
     getEntrySummaries(today, today),
     getMyShift(session.userId, today),
@@ -47,6 +49,7 @@ async function StaffHome() {
     getCashHome(session.userId),
     getTestMode(),
     getHandoverHome(session.userId),
+    getEveningGate(today),
   ]);
   const testMode = mode.enabled;
   const cashStatus = cash.status;
@@ -72,6 +75,8 @@ async function StaffHome() {
   const weekOff = mine === WEEK_OFF;
   const shift = mine && mine !== WEEK_OFF ? mine : null;
   const stockCloses = shift && !testMode ? closesAt(shift, today, "stock") : null;
+  // The evening closing waits for every section's morning closing: told to those who may fill it.
+  const eveningWaits = !gate.open && counting.length > 0 && allowedCountShifts(shift?.worksAs).includes("EVENING");
   const mateIds = [...counting, ...cashOnly].flatMap((s) => people.get(s.id) ?? []).filter((id) => id !== session.userId);
   const names = await getNames([...new Set(mateIds)]);
   /** "Aron (M)": a team-mate with the short tag of their shift. */
@@ -195,6 +200,11 @@ async function StaffHome() {
             </div>
           ) : (
             <ul className="grid gap-2">
+              {eveningWaits && (
+                <li>
+                  <EveningLocked pending={gate.pending} mine={counting.map((s) => s.slug)} compact />
+                </li>
+              )}
               {counting.map((s) => {
                 const entryOf = (shift: CountShift) => entries.find((e) => e.sectionId === s.id && e.shift === shift);
                 const mates = (people.get(s.id) ?? []).filter((id) => id !== session.userId).map(mate).filter(Boolean);
@@ -210,7 +220,11 @@ async function StaffHome() {
                           <StatusBadge
                             key={shift}
                             status={dayStatus(entryOf(shift))}
-                            label={`${shift === "MORNING" ? "Morning" : "Evening"}: ${DAY_STATUS_LABEL[dayStatus(entryOf(shift))]}`}
+                            label={
+                              shift === "EVENING" && !gate.open && dayStatus(entryOf(shift)) === "PENDING"
+                                ? "Evening: Opens after morning"
+                                : `${shift === "MORNING" ? "Morning" : "Evening"}: ${DAY_STATUS_LABEL[dayStatus(entryOf(shift))]}`
+                            }
                           />
                         ))}
                       </div>
