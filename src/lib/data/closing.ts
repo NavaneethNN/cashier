@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, between, eq, isNotNull, sql } from "drizzle-orm";
 import { db, type Tx, withTransaction } from "@/db";
 import { users } from "@/db/schema";
 import { type DayStatus } from "@/lib/constants";
@@ -19,7 +19,8 @@ import {
 } from "@/lib/closing-sheet";
 import { type PeriodInfo, periodInfo, previousShift, receiptCheck, type ReceiptDiff, type VistaPeriod } from "@/lib/vista-period";
 import { VISTA_PRODUCTS } from "@/lib/vista-products";
-import { getOperationMode, getPeriodOpenings, type LocationOpening, openingsStamp } from "@/lib/data/openings";
+import { getModeOn, getPeriodOpenings, type LocationOpening, openingsStamp } from "@/lib/data/openings";
+import { addDays } from "@/lib/dates";
 import type { OperationMode } from "@/lib/operation-mode";
 import { sheetLocation, sheetTitle } from "@/lib/vista-sheet";
 
@@ -132,7 +133,7 @@ const lockedSnapshot = (record: SheetRecord | undefined): ClosingSnapshot | null
  * (used to read the previous shift itself).
  */
 export async function getClosingPeriod(date: string, period: VistaPeriod, opts: { previous?: boolean } = {}): Promise<ClosingPeriod> {
-  const { mode } = await getOperationMode();
+  const mode = await getModeOn(date);
   const prev = previousShift(date, period, mode);
   const recordsLoad = getClosingRecords(date, period);
   // The physical openings (not needed to read the previous shift's differences).
@@ -163,7 +164,12 @@ export async function getClosingPeriod(date: string, period: VistaPeriod, opts: 
     const prevLoc = previous?.locations.find((l) => l.key === loc.key);
     const opening = openings?.get(loc.key) ?? null;
     const live = carryShortage(
-      applyAdjustments(loc.rows, adjustments, loc.sheet.ready, loc.staff, { figures: opening?.figures ?? null, vistaIn: loc.vistaIn }),
+      // Physical variance only once the sheet can be compared: its Vista report (the Kitchen's needs the Lobby
+      // report too) and every section's closing are in, so it never shows a shortage that is only a missing figure.
+      applyAdjustments(loc.rows, adjustments, loc.sheet.ready, loc.staff, {
+        figures: opening?.figures ?? null,
+        vistaIn: loc.vistaIn && !loc.missingReport && loc.sheet.ready,
+      }),
       prevLoc ? differencesOf(prevLoc.rows) : new Map(),
       carry,
     );
@@ -275,15 +281,17 @@ export async function serializeClosingPeriod(tx: Tx, date: string, period: Vista
  */
 export async function closingStamp(date: string, period: VistaPeriod, sheet: UploadSheet, tx?: Tx): Promise<string> {
   const { closingSheets, vistaUploads, stockEntries, stockMovements } = await dataTables();
+  const mode = await getModeOn(date);
   const where = and(eq(closingSheets.businessDate, date), eq(closingSheets.period, period), eq(closingSheets.sheet, sheet));
   const sheetQuery = (tx ?? db).select({ adjustments: closingSheets.adjustments, carry: closingSheets.carryShortage }).from(closingSheets).where(where);
   // Staff counts, admin corrections and receipts/rejections of the day: every write bumps
   // updated_at (a removed receipt line lowers the count), so any change shows in the stamp.
+  // Stock entries of the day before too: an opening may be carried forward from its closing.
   const staffQuery = (table: typeof stockEntries | typeof stockMovements) =>
     (tx ?? db)
       .select({ rows: sql<string>`count(*)::text`, last: sql<string | null>`max(${table.updatedAt})::text` })
       .from(table)
-      .where(eq(table.businessDate, date));
+      .where(table === stockEntries ? between(table.businessDate, addDays(date, -1), date) : eq(table.businessDate, date));
   const [[row], uploads, [entries], [movements], openings] = await Promise.all([
     tx ? sheetQuery.for("update") : sheetQuery,
     (tx ?? db)
@@ -303,6 +311,7 @@ export async function closingStamp(date: string, period: VistaPeriod, sheet: Upl
     uploads: uploads.map((u) => `${u.sheet}@${u.uploadedAt.toISOString()}`).sort(),
     counts: [entries?.rows, entries?.last, movements?.rows, movements?.last],
     openings,
+    mode,
   });
 }
 

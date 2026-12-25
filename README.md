@@ -8,7 +8,8 @@ stock: its staff only declare cash & card.
 - **Duty officers** sign in like staff (Staff ID + own PIN) and use the admin
   area with the admin's powers, except managing other duty officers. They also
   declare their own cash and card (**Admin → My Cash**, no stock counting).
-- **The store person** (role Store) signs in like staff and has two pages only:
+- **The store person** (role Store) signs in with a Staff ID and a PIN that the admin
+  (or a duty officer) sets with **Set PIN**, never claimed at first sign-in, and has two pages only:
   **Physical opening** (`/store`: each section's opening for the Morning and Evening
   shift) and **Stock Closing** (`/store/closing`: view, change figures, upload Vista,
   download; not lock or unlock, no staff counts tab). Not on the roster, no counting,
@@ -200,8 +201,9 @@ stock: its staff only declare cash & card.
   Morning's. *Operation 2, day-wise*: separate stock for each shift; the Morning closing
   carries forward to the next day's Morning only and the Evening to the next day's
   Evening, Prev. shift difference compares each period with the same period the day
-  before, and the Full day adds both shifts' openings and both shifts' closings
-  (`src/lib/operation-mode.ts`).
+  before, and the Full day adds both shifts' openings and both shifts' closings (and waits
+  for both counts). A switch applies from that business date on; earlier days keep the
+  operation they had (`src/lib/operation-mode.ts`).
 - **Stock closing.** In **Admin → Stock Closing** the admin picks a date, a period
   (morning, evening, full day; no clock times are shown) and a sheet (Gold, Lobby +
   Lounge, Kitchen, Overall). Each sheet shows its staff counts, an upload button for its
@@ -452,7 +454,7 @@ takes username and password.
 | Duty officer | Staff ID + own PIN     | Everything the admin can, except managing duty officers; declares own cash (My Cash) | `/admin`  |
 | TL           | Staff ID + own PIN     | Counting their sections for the day                        | `/staff`  |
 | Associate    | Staff ID + own PIN     | Counting their section for the day                         | `/staff`  |
-| Store        | Staff ID + own PIN     | Physical openings; Stock Closing (no lock / unlock)        | `/store`  |
+| Store        | Staff ID + PIN set by admin | Physical openings; Stock Closing (no lock / unlock)        | `/store`  |
 
 **Duty officers** use the admin pages and can do everything the admin does (stock
 closing, cash, roster, staff, settings, test mode); their changes are audited under

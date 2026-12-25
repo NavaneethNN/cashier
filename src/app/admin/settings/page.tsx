@@ -35,12 +35,17 @@ async function Settings() {
           <p className="text-sm text-muted-foreground">How the physical opening carries forward, and which shift the Prev. shift difference comes from.</p>
         </div>
         <OperationModePicker mode={operation.mode} />
-        {operation.since && (
-          <p className="text-xs text-muted-foreground">
-            Last changed {formatDateTime(new Date(operation.since))}
-            {operation.byName ? ` by ${operation.byName}` : ""}
-          </p>
-        )}
+        <p className="text-xs text-muted-foreground">
+          A change applies from today&apos;s business date; earlier days keep the operation they had.
+          {operation.since && (
+            <>
+              {" "}
+              Last changed {formatDateTime(new Date(operation.since))}
+              {operation.byName ? ` by ${operation.byName}` : ""}
+              {operation.from ? `, in use from ${operation.from.split("-").reverse().join("-")}` : ""}.
+            </>
+          )}
+        </p>
       </section>
       <section className="space-y-3 rounded-2xl border bg-card p-4 sm:p-5" data-testid="cash-lock-setting">
         <h2 className="font-semibold">Cash & card</h2>

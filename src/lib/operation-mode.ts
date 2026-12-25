@@ -29,6 +29,40 @@ export const OPERATION_MODE_HINT: Record<OperationMode, string> = {
   day: "Separate stock for each shift. Morning closing becomes the next day's Morning opening.",
 };
 
+/** One change of the setting: the mode used from this business date on. */
+export type ModeChange = { mode: OperationMode; from: string };
+
+/**
+ * The mode of a business date: the latest change from on or before it (shift-wise before
+ * any change). So switching the mode changes today and later dates only; earlier sheets,
+ * their carried openings and their Prev. shift difference stay as they were.
+ */
+export function modeOn(history: readonly ModeChange[], date: string): OperationMode {
+  let mode: OperationMode = DEFAULT_OPERATION_MODE;
+  let at = "";
+  for (const c of history)
+    if (c.from <= date && c.from >= at) {
+      mode = c.mode;
+      at = c.from;
+    }
+  return mode;
+}
+
+/** The history with a switch to `mode` from `from` on (changes from that date on are replaced). */
+export function withModeChange(history: readonly ModeChange[], mode: OperationMode, from: string): ModeChange[] {
+  return [...history.filter((c) => c.from < from), { mode, from }].sort((a, b) => a.from.localeCompare(b.from));
+}
+
+/** A stored history, keeping only well-formed entries (an older value holding just `mode` applies to every date). */
+export function readModeHistory(value: unknown): ModeChange[] {
+  const v = (value ?? {}) as { mode?: unknown; history?: unknown };
+  if (Array.isArray(v.history))
+    return v.history
+      .filter((c): c is ModeChange => !!c && isOperationMode((c as ModeChange).mode) && typeof (c as ModeChange).from === "string" && /^\d{4}-\d{2}-\d{2}$/.test((c as ModeChange).from))
+      .sort((a, b) => a.from.localeCompare(b.from));
+  return isOperationMode(v.mode) ? [{ mode: v.mode, from: "0001-01-01" }] : [];
+}
+
 const dayBefore = (date: string) => {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() - 1);

@@ -32,6 +32,12 @@ export const isStoreRole = (role: Role) => role === "STORE";
 export const editsClosing = (role: Role) => isAdminRole(role) || role === "STORE";
 /** May enter and correct physical openings: the admin, duty officers and the store person. */
 export const entersOpenings = editsClosing;
+/**
+ * Their PIN is set by the admin (or, for the store person, a duty officer), never claimed
+ * by whoever types the Staff ID first: duty officers and the store person can change
+ * closing figures, so an unset account must not be open to anyone who knows the ID.
+ */
+export const pinSetByAdmin = (role: Role) => role === "DUTY_OFFICER" || role === "STORE";
 /** Signs in with a Staff ID and a PIN they choose (everyone but the admin). */
 export const usesPin = (role: Role) => role !== "ADMIN";
 /** May add, change, disable or reset the PIN of an account with this role. */

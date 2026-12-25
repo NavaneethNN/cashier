@@ -13,7 +13,7 @@ import { type AdminSession, assertAdmin, assertPinAccount } from "@/lib/auth/dal
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { revokeUserSessions } from "@/lib/auth/session";
 import { isStaffAccount } from "@/lib/data/staff-filter";
-import { canManageRole, ROLE_LABEL } from "@/lib/roles";
+import { canManageRole, pinSetByAdmin, ROLE_LABEL } from "@/lib/roles";
 import { autoStaffIds, staffIdClashes } from "@/lib/staff-ids";
 import {
   fieldErrorsOf,
@@ -190,21 +190,24 @@ export async function resetStaffPin(input: z.input<typeof idSchema>): Promise<Ac
 const officerPinSchema = z.object({ userId: uuidSchema, pin: pinSchema });
 
 /**
- * The admin sets a duty officer's PIN (first PIN, or a replacement). Duty officers
- * have admin powers, so unlike staff they never claim a PIN themselves at sign-in;
- * they can change it afterwards. Their other devices are signed out.
+ * The admin sets a duty officer's or the store person's PIN (first PIN, or a replacement;
+ * a duty officer may set the store person's). They change closing figures, so unlike staff
+ * they never claim a PIN themselves at sign-in; they can change it afterwards. Their other
+ * devices are signed out.
  */
 export async function setOfficerPin(input: z.input<typeof officerPinSchema>): Promise<ActionResult> {
   return runAction(async () => {
     const session = await assertAdmin();
     const { userId, pin } = parse(officerPinSchema, input);
-    checkManage(session, "DUTY_OFFICER");
+    const [target] = await db.select({ role: users.role }).from(users).where(eq(users.id, userId));
+    if (!target || !pinSetByAdmin(target.role)) throw new UserError("Only a duty officer's or the store person's PIN is set here.");
+    checkManage(session, target.role);
     const passwordHash = await hashPassword(pin);
     const done = await withTransaction(async (tx) => {
       const [account] = await tx
         .update(users)
         .set({ passwordHash, passwordChangedAt: new Date() })
-        .where(and(eq(users.id, userId), eq(users.role, "DUTY_OFFICER")))
+        .where(and(eq(users.id, userId), eq(users.role, target.role)))
         .returning({ id: users.id, username: users.username, fullName: users.fullName });
       if (!account) return null;
       await tx.delete(sessions).where(eq(sessions.userId, account.id));
@@ -214,7 +217,7 @@ export async function setOfficerPin(input: z.input<typeof officerPinSchema>): Pr
       );
       return account;
     });
-    if (!done) throw new UserError("Duty officer not found.");
+    if (!done) throw new UserError("Account not found.");
     refresh();
     return { ok: true, message: `${done.fullName}'s PIN set. Tell them the PIN; they can change it after signing in.` };
   });

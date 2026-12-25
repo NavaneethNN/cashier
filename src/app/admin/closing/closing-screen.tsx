@@ -78,7 +78,7 @@ export async function ClosingScreen({
             })),
             downloadHref: `/api/admin/vista${toQuery({ date, period })}`,
             viewer,
-            openingHref: `${openingHref}${toQuery({ date })}`,
+            openingHref: `${openingHref}${toQuery({ date, shift: period === "evening" ? "evening" : "morning" })}`,
           }
         : sheetView(data.locations.find((l) => l.key === sheet)!, {
             date,
@@ -86,7 +86,7 @@ export async function ClosingScreen({
             periodTitle: data.period.title,
             previous: data.previous.label,
             viewer,
-            openingHref: `${openingHref}${toQuery({ date })}`,
+            openingHref: `${openingHref}${toQuery({ date, shift: period === "evening" ? "evening" : "morning" })}`,
           });
 
   return (

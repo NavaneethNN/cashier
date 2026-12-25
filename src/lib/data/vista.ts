@@ -144,7 +144,7 @@ export async function getPeriodSheet(
   const shiftEntries = entries.filter((e) => e.shift === period.shift);
   // The physical closing: the period's shift, or (day-wise full day) both shifts' stocks added.
   const closing = closingShifts(mode, key);
-  const closingEntries = closing.length === 1 ? entries.filter((e) => e.shift === closing[0]) : mergeShiftEntries(entries.filter((e) => closing.includes(e.shift)));
+  const closingEntries = closing.length === 1 ? entries.filter((e) => e.shift === closing[0]) : mergeShiftEntries(entries, closing);
   const periodMovements = movements.filter((m) => period.movementShifts.includes(m.shift));
   const upload = (sheet: UploadSheet) => uploads.get(`${key}:${sheet}`) ?? null;
 
@@ -196,7 +196,10 @@ export async function getPeriodSheet(
       .filter((s) => s.isActive)
       .map((s) => {
         const entry = shiftEntries.find((e) => e.sectionId === s.id);
-        return { name: s.name, slug: s.slug, status: dayStatus(entry), entryId: entry?.id ?? null };
+        // Day-wise full day: submitted only once both shifts are (the merged count); the link opens the period's shift.
+        const merged = closing.length > 1 ? closingEntries.find((e) => e.sectionId === s.id) : null;
+        const status = merged && merged.status !== "COMPLETED" ? (entry ? "OPENING_COMPLETED" : "PENDING") : dayStatus(entry);
+        return { name: s.name, slug: s.slug, status, entryId: entry?.id ?? null };
       }),
   };
 }

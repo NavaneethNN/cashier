@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { useAction } from "@/hooks/use-action";
 import type { CountShift } from "@/lib/count-shift";
 import { clearDraft, loadDraft, saveDraft, useHasDraft } from "@/lib/drafts";
+import { openingText } from "@/lib/physical-opening";
 import { formatQuantity } from "@/lib/quantity";
 
 /** One section and shift on the physical opening screen (see getOpeningScreen). */
@@ -26,12 +27,12 @@ export type OpeningCardData = {
   version: string | null;
 };
 
-const text = (n: number | undefined) => (n === undefined ? "" : formatQuantity(n));
+
 
 /** The figures a form opens with: what was saved, else what carries forward. */
 function startingFigures(card: OpeningCardData): Record<string, string> {
   const from = card.saved?.figures ?? card.carried?.figures ?? {};
-  return Object.fromEntries(card.products.map((p) => [p.id, text(from[p.id])]));
+  return Object.fromEntries(card.products.map((p) => [p.id, openingText(from[p.id])]));
 }
 
 const draftKey = (date: string, card: OpeningCardData) => `opening:${date}:${card.sectionId}:${card.shift}`;
@@ -156,7 +157,7 @@ export function OpeningCard({ date, card }: { date: string; card: OpeningCardDat
                   <History /> Use closing figures
                 </Button>
               )}
-              <Button type="submit" size="lg" disabled={save.pending || (Boolean(card.saved) && !dirty)}>
+              <Button type="submit" size="lg" disabled={save.pending || (Boolean(card.saved) && !dirty) || filled === 0}>
                 {save.pending ? <Loader2 className="animate-spin" /> : <Save />} {card.saved ? "Save changes" : "Save opening"}
               </Button>
             </div>

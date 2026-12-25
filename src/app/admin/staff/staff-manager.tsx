@@ -46,7 +46,7 @@ const ADD_COLUMNS = {
   4: "sm:grid-cols-[1.5rem_1fr_6rem_21rem_2.25rem]",
 } as const;
 
-const FIRST_SIGN_IN = "PIN is set at first sign-in.";
+const FIRST_SIGN_IN = "PIN is set at first sign-in (duty officers and the store person: the admin sets it with Set PIN).";
 const AUTO_HINT = "Leave the Vista ID blank to get an automatic ID.";
 
 export function StaffManager({ staff, takenIds, managesOfficers }: { staff: StaffRow[]; takenIds: string[]; managesOfficers: boolean }) {
@@ -195,7 +195,7 @@ function StaffItem({ staff }: { staff: StaffRow }) {
         <Button variant="outline" size="sm" onClick={() => setEditing(true)} aria-label={`Edit ${staff.fullName}`}>
           <Pencil /> <span className="hidden sm:inline">Edit</span>
         </Button>
-        {staff.role === "DUTY_OFFICER" ? (
+        {staff.role === "DUTY_OFFICER" || staff.role === "STORE" ? (
           <Button variant="outline" size="sm" onClick={() => setSettingPin(true)} aria-label={`Set PIN for ${staff.fullName}`}>
             <KeyRound /> <span className="hidden sm:inline">Set PIN</span>
           </Button>

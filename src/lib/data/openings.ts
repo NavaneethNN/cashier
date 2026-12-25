@@ -7,14 +7,16 @@ import { type CountShift, SHIFT_LABEL } from "@/lib/count-shift";
 import { dataTables } from "@/lib/data/mode";
 import { getSections } from "@/lib/data/sections";
 import { getEntriesWithItems } from "@/lib/data/stock";
+import { getBusinessDate } from "@/lib/dates";
 import {
-  DEFAULT_OPERATION_MODE,
-  isOperationMode,
+  type ModeChange,
+  modeOn,
   OPERATION_MODE_KEY,
   type OperationMode,
   openingShifts,
   openingSource,
   periodsUsingOpening,
+  readModeHistory,
 } from "@/lib/operation-mode";
 import {
   carriedFrom,
@@ -38,18 +40,36 @@ export const OPENING_LOCATIONS: { key: UploadSheet; slugs: string[] }[] = [
 export const OPENING_SLUGS = OPENING_LOCATIONS.flatMap((l) => l.slugs);
 export const locationOf = (slug: string): UploadSheet | null => OPENING_LOCATIONS.find((l) => l.slugs.includes(slug))?.key ?? null;
 
-export type OperationModeSetting = { mode: OperationMode; since: string | null; byName: string | null };
+export type OperationModeSetting = {
+  /** Today's mode. */
+  mode: OperationMode;
+  /** The business date today's mode applies from (null: never changed). */
+  from: string | null;
+  history: ModeChange[];
+  since: string | null;
+  byName: string | null;
+};
 
-/** Admin → Settings → Stock operation (shift-wise unless set). Read once per request. */
+/** Admin → Settings → Stock operation (shift-wise unless set), with every change by date. Read once per request. */
 export const getOperationMode = cache(async (): Promise<OperationModeSetting> => {
   const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, OPERATION_MODE_KEY));
-  const v = (row?.value ?? {}) as Partial<OperationModeSetting>;
+  const v = (row?.value ?? {}) as { since?: unknown; byName?: unknown };
+  const history = readModeHistory(row?.value);
+  const today = getBusinessDate();
+  const current = [...history].reverse().find((c) => c.from <= today) ?? null;
   return {
-    mode: isOperationMode(v.mode) ? v.mode : DEFAULT_OPERATION_MODE,
+    mode: modeOn(history, today),
+    from: current && current.from !== "0001-01-01" ? current.from : null,
+    history,
     since: typeof v.since === "string" && !Number.isNaN(Date.parse(v.since)) ? v.since : null,
     byName: typeof v.byName === "string" ? v.byName : null,
   };
 });
+
+/** The mode a business date follows (a switch applies from its date on, never to earlier days). */
+export async function getModeOn(date: string): Promise<OperationMode> {
+  return modeOn((await getOperationMode()).history, date);
+}
 
 type SavedOpening = { figures: Map<string, number>; by: string | null; at: Date };
 
@@ -107,19 +127,25 @@ async function openingSets(date: string, shifts: CountShift[], mode: OperationMo
 
 export type LocationOpening = SheetOpening & { key: UploadSheet; shifts: CountShift[] };
 
+/** The Stock Closing products each section holds (active assignments), by vistaKey. */
+async function heldProducts(sectionIds: string[]): Promise<Map<string, Set<string>>> {
+  if (sectionIds.length === 0) return new Map();
+  const rows = await db
+    .select({ sectionId: sectionProducts.sectionId, name: products.productName })
+    .from(sectionProducts)
+    .innerJoin(products, eq(products.id, sectionProducts.productId))
+    .where(and(inArray(sectionProducts.sectionId, sectionIds), eq(sectionProducts.isActive, true)));
+  const out = new Map<string, Set<string>>();
+  for (const r of rows) out.set(r.sectionId, (out.get(r.sectionId) ?? new Set()).add(vistaKey(r.name)));
+  return out;
+}
+
 /** Each location sheet's physical opening for a period (operation mode decides the shifts and what carries forward). */
 export async function getPeriodOpenings(date: string, period: VistaPeriod, mode: OperationMode): Promise<Map<UploadSheet, LocationOpening>> {
   const shifts = openingShifts(mode, period);
   const sections = (await getSections()).filter((s) => OPENING_SLUGS.includes(s.slug));
-  const [{ sets }, productNames] = await Promise.all([
-    openingSets(
-      date,
-      shifts,
-      mode,
-      sections.map((s) => s.id),
-    ),
-    sheetProductNames(),
-  ]);
+  const ids = sections.map((s) => s.id);
+  const [{ sets }, productNames, holds] = await Promise.all([openingSets(date, shifts, mode, ids), sheetProductNames(), heldProducts(ids)]);
   return new Map(
     OPENING_LOCATIONS.map((loc) => [
       loc.key,
@@ -131,6 +157,7 @@ export async function getPeriodOpenings(date: string, period: VistaPeriod, mode:
           shifts,
           sets,
           productNames,
+          holds,
         }),
       },
     ]),
@@ -178,7 +205,7 @@ const ddmmyyyy = (iso: string) => iso.split("-").reverse().join("-");
  * section's order), what was saved, and what carries forward.
  */
 export async function getOpeningScreen(date: string): Promise<{ mode: OperationMode; cards: OpeningCard[] }> {
-  const { mode } = await getOperationMode();
+  const mode = await getModeOn(date);
   const sections = (await getSections()).filter((s) => s.isActive && OPENING_SLUGS.includes(s.slug));
   const ids = sections.map((s) => s.id);
   const onSheet = new Set(VISTA_PRODUCTS.map(vistaKey));

@@ -11,6 +11,7 @@ import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { clearFailures, loginBuckets, pinSetupBuckets, recordFailure, retryAfterSeconds, staffLookupBuckets } from "@/lib/auth/rate-limit";
 import { endSession, startSession } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/token";
+import { pinSetByAdmin } from "@/lib/roles";
 import { pinSchema } from "@/lib/validation";
 
 export type LoginState = {
@@ -65,8 +66,8 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
   ]);
   if (wait > 0) return tooMany(wait, username);
 
-  // Duty officers have admin powers: their first PIN comes from the admin, never from whoever types the ID first.
-  if (isStaffId && account && account.isActive && account.role === "DUTY_OFFICER" && account.passwordHash === null) {
+  // Duty officers and the store person change closing figures: their first PIN comes from the admin, never from whoever types the ID first.
+  if (isStaffId && account && account.isActive && pinSetByAdmin(account.role) && account.passwordHash === null) {
     return { error: OFFICER_NO_PIN, username };
   }
   if (isStaffId && account && account.isActive && account.role !== "ADMIN" && account.passwordHash === null) {
@@ -118,7 +119,7 @@ export async function checkStaffId(rawId: unknown): Promise<StaffIdCheck> {
   ]);
   if (!account || account.role === "ADMIN") return { ok: false, error: `No staff member has Staff ID ${id}. Check the number and try again.` };
   if (!account.isActive) return { ok: false, error: "This account is disabled. Please contact the administrator." };
-  if (account.role === "DUTY_OFFICER" && !account.hasPin) return { ok: false, error: OFFICER_NO_PIN };
+  if (pinSetByAdmin(account.role) && !account.hasPin) return { ok: false, error: OFFICER_NO_PIN };
   return { ok: true, name: firstName(account.fullName), hasPin: account.hasPin };
 }
 

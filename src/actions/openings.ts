@@ -11,9 +11,9 @@ import { assertAdmin, assertClosingEditor } from "@/lib/auth/dal";
 import { isCountShift, SHIFT_LABEL, type CountShift } from "@/lib/count-shift";
 import { serializeClosingPeriod } from "@/lib/data/closing";
 import { dataTables } from "@/lib/data/mode";
-import { getOperationMode, locationOf, OPENING_SLUGS } from "@/lib/data/openings";
+import { getModeOn, getOperationMode, locationOf, OPENING_SLUGS } from "@/lib/data/openings";
 import { getBusinessDate } from "@/lib/dates";
-import { isOperationMode, OPERATION_MODE_KEY, OPERATION_MODE_LABEL, periodsUsingOpening } from "@/lib/operation-mode";
+import { isOperationMode, OPERATION_MODE_KEY, OPERATION_MODE_LABEL, periodsUsingOpening, withModeChange } from "@/lib/operation-mode";
 import { readOpeningFigures } from "@/lib/physical-opening";
 import { normalizeExpression, parseQuantity } from "@/lib/quantity";
 import { isoDateSchema } from "@/lib/validation";
@@ -29,9 +29,12 @@ async function target(input: unknown): Promise<OpeningTarget & { name: string; s
   if (!isoDateSchema.safeParse(t.date).success || !isCountShift(t.shift) || !z.uuid().safeParse(t.sectionId).success)
     throw new UserError("Invalid request. Reload the page and try again.");
   if (t.date! > getBusinessDate()) throw new UserError("You can't enter an opening for a future date.");
-  const [section] = await db.select({ name: sections.name, slug: sections.slug }).from(sections).where(eq(sections.id, t.sectionId!));
+  const [section] = await db
+    .select({ name: sections.name, slug: sections.slug, isActive: sections.isActive })
+    .from(sections)
+    .where(eq(sections.id, t.sectionId!));
   const location = section ? locationOf(section.slug) : null;
-  if (!section || !OPENING_SLUGS.includes(section.slug) || !location) throw new UserError("This section has no physical opening.");
+  if (!section || !section.isActive || !OPENING_SLUGS.includes(section.slug) || !location) throw new UserError("This section has no physical opening.");
   return { date: t.date!, sectionId: t.sectionId!, shift: t.shift, name: section.name, slug: section.slug, location };
 }
 
@@ -40,7 +43,7 @@ async function target(input: unknown): Promise<OpeningTarget & { name: string; s
  * and uploads do), then refuses when one of them is locked.
  */
 async function assertOpen(tx: Parameters<Parameters<typeof withTransaction>[0]>[0], t: OpeningTarget & { name: string; location: string }) {
-  const { mode } = await getOperationMode();
+  const mode = await getModeOn(t.date);
   const periods = periodsUsingOpening(mode, t.shift);
   for (const p of periods) await serializeClosingPeriod(tx, t.date, p);
   const { closingSheets } = await dataTables();
@@ -82,7 +85,7 @@ export async function saveOpening(input: OpeningTarget & { figures: Record<strin
       .select({ id: products.id, name: products.productName })
       .from(sectionProducts)
       .innerJoin(products, eq(products.id, sectionProducts.productId))
-      .where(and(eq(sectionProducts.sectionId, t.sectionId), eq(sectionProducts.isActive, true)));
+      .where(and(eq(sectionProducts.sectionId, t.sectionId), eq(sectionProducts.isActive, true), eq(products.isActive, true)));
     const names = new Map(allowed.filter((p) => onSheet.has(vistaKey(p.name))).map((p) => [p.id, p.name]));
     const figures: Record<string, number> = {};
     const errors: Record<string, string> = {};
@@ -96,6 +99,8 @@ export async function saveOpening(input: OpeningTarget & { figures: Record<strin
       else errors[id] = parsed.error;
     }
     if (Object.keys(errors).length) throw new UserError("Please correct the highlighted figures.", errors);
+    // An empty save would hide the figures carried forward from the closing count for good.
+    if (Object.keys(figures).length === 0) throw new UserError("Enter at least one figure before saving.");
     const base = typeof input.base === "string" ? input.base : null;
     const { physicalOpenings } = await dataTables();
 
@@ -159,14 +164,17 @@ export async function clearOpening(input: OpeningTarget & { base: string | null 
     const session = await assertClosingEditor();
     const t = await target(input);
     const { physicalOpenings } = await dataTables();
-    await withTransaction(async (tx) => {
+    const named = new Map(
+      (await db.select({ id: products.id, name: products.productName }).from(products)).map((p) => [p.id, p.name]),
+    );
+    const cleared = await withTransaction(async (tx) => {
       await assertOpen(tx, t);
       const [current] = await tx
         .select({ id: physicalOpenings.id, at: physicalOpenings.updatedAt, figures: physicalOpenings.figures })
         .from(physicalOpenings)
         .where(and(eq(physicalOpenings.businessDate, t.date), eq(physicalOpenings.sectionId, t.sectionId), eq(physicalOpenings.shift, t.shift)))
         .for("update");
-      if (!current) return;
+      if (!current) return false;
       if (current.at.toISOString() !== input?.base) throw new UserError("This opening changed meanwhile. Reload to see it.");
       await tx.delete(physicalOpenings).where(eq(physicalOpenings.id, current.id));
       await dataAudit(
@@ -175,25 +183,33 @@ export async function clearOpening(input: OpeningTarget & { base: string | null 
           action: "OPENING_CLEARED",
           entityType: "physical_opening",
           entityId: current.id,
-          oldValue: { figures: current.figures },
+          oldValue: Object.fromEntries([...readOpeningFigures(current.figures)].map(([id, q]) => [named.get(id) ?? id, q])),
           newValue: { businessDate: t.date, section: t.name, shift: SHIFT_LABEL[t.shift] },
         },
         tx,
       );
+      return true;
     });
     refresh();
+    if (!cleared) return { ok: true, message: "Nothing was saved for this opening" };
     return { ok: true, message: `${t.name} ${SHIFT_LABEL[t.shift].toLowerCase()} opening cleared` };
   });
 }
 
-/** Admin → Settings → Stock operation: shift-wise (Operation 1) or day-wise (Operation 2). */
+/**
+ * Admin → Settings → Stock operation: shift-wise (Operation 1) or day-wise (Operation 2),
+ * from today's business date on. Earlier days keep the mode they had, so their sheets,
+ * carried openings and Prev. shift difference do not change.
+ */
 export async function setOperationMode(input: { mode: string }): Promise<ActionResult> {
   return runAction(async () => {
     const session = await assertAdmin();
     const mode = input?.mode;
     if (!isOperationMode(mode)) throw new UserError("Choose Operation 1 or Operation 2.");
-    if ((await getOperationMode()).mode === mode) return { ok: true };
-    const value = { mode, since: new Date().toISOString(), byName: session.fullName };
+    const current = await getOperationMode();
+    if (current.mode === mode) return { ok: true };
+    const from = getBusinessDate();
+    const value = { mode, since: new Date().toISOString(), byName: session.fullName, history: withModeChange(current.history, mode, from) };
     await atomic([
       db
         .insert(appSettings)
@@ -204,10 +220,10 @@ export async function setOperationMode(input: { mode: string }): Promise<ActionR
         action: "OPERATION_MODE_SET",
         entityType: "settings",
         entityId: OPERATION_MODE_KEY,
-        newValue: { mode, label: OPERATION_MODE_LABEL[mode] },
+        newValue: { mode, label: OPERATION_MODE_LABEL[mode], from },
       }),
     ]);
     refresh();
-    return { ok: true, message: `Stock operation: ${OPERATION_MODE_LABEL[mode]}` };
+    return { ok: true, message: `Stock operation: ${OPERATION_MODE_LABEL[mode]}, from today` };
   });
 }

@@ -10,6 +10,14 @@ import { addDays, formatDateLong, formatDateTime, getBusinessDate } from "@/lib/
 import { OPERATION_MODE_HINT, OPERATION_MODE_LABEL } from "@/lib/operation-mode";
 import { one, parseDate, toQuery } from "@/lib/search-params";
 
+/** A short fingerprint of the figures a card opens with. */
+function figuresKey(card: OpeningCardData): string {
+  const text = JSON.stringify(card.saved ? card.saved.figures : (card.carried?.figures ?? {}));
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (Math.imul(31, h) + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
 /**
  * The physical opening screen (the store person's home, and Admin → Physical Opening):
  * a date, Morning or Evening, and one card per section (Gold, Lobby, Lounge, Kitchen).
@@ -80,7 +88,8 @@ export async function OpeningScreen({ searchParams, basePath }: { searchParams: 
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
           {shown.map((card) => (
-            <OpeningCard key={`${date}:${card.sectionId}:${card.shift}:${card.version ?? "new"}`} date={date} card={card} />
+            // Keyed by what the form opens with, so new saved or carried figures replace stale ones.
+            <OpeningCard key={`${date}:${card.sectionId}:${card.shift}:${card.version ?? "new"}:${figuresKey(card)}`} date={date} card={card} />
           ))}
         </div>
       )}

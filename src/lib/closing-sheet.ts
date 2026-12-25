@@ -561,10 +561,22 @@ export function combineLocations(
     const vistaClosing = vistaField("vistaClosing");
     const raw = variance(physical, vistaClosing);
     const prevShortage = sum(all.map((r, k) => (!carrying || opts.carry![k] ? r.prevShortage : null)));
-    // Physical variance: the locations' added, blank when any location with a physical closing has none (no opening).
-    const physicalVariance = all.some((r) => r.physical !== null && r.physicalVariance === null)
+    // Physical variance, worked out from the overall row's own sums (as the download's formula does). Every
+    // location must either have its own physical variance or hold nothing of the product (no count, no opening,
+    // no Vista movement); else it is blank. So it always equals the locations' variances added.
+    const physicalOpening = sum(all.map((r) => r.physicalOpening));
+    const holdsNothing = (r: ClosingRow) =>
+      r.physical === null && r.physicalOpening === null && [r.received, r.sales, r.wastage].every((v) => v === null || v === 0);
+    const physicalVariance = all.some((r) => r.physicalVariance === null && !holdsNothing(r))
       ? null
-      : sum(all.map((r) => r.physicalVariance));
+      : physicalVarianceOf({
+          physical,
+          physicalOpening,
+          received: vistaField("received"),
+          sales: vistaField("sales"),
+          wastage: vistaField("wastage"),
+          vistaIn: opts.withVista && opts.ready,
+        });
     const changed = ADJUST_FIELDS.filter((f) =>
       all.some((r) => isChanged(r, f)),
     );
@@ -610,7 +622,7 @@ export function combineLocations(
       returnToStore: sum(all.map((r) => r.returnToStore)),
       note: null,
       staff: sum(all.map((r) => r.staff)),
-      physicalOpening: sum(all.map((r) => r.physicalOpening)),
+      physicalOpening,
       physicalVariance,
       adjusted: all.some((r) => r.adjusted),
       staffReceipt: sum(all.map((r) => r.staffReceipt)),

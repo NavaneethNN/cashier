@@ -21,7 +21,7 @@ import {
   sheetOpening,
 } from "../src/lib/physical-opening";
 import { canManageRole, declaresCash, editsClosing, isAdminRole, isStaffRole, isStoreRole, ROLE_LABEL, usesPin } from "../src/lib/roles";
-import { buildStockSheet, FIRST_ROW } from "../src/lib/stock-sheet";
+import { buildStockSheet, FIRST_ROW, physicalVarianceFormula } from "../src/lib/stock-sheet";
 import { previousShift } from "../src/lib/vista-period";
 import { VISTA_PRODUCTS } from "../src/lib/vista-products";
 import type { StockRow } from "../src/lib/vista-sheet";
@@ -134,7 +134,10 @@ test("the overall sheet adds the locations' physical openings and variances; bla
   const missing = combineLocations([at(10, 9), at(null, 11)], { withVista: true, ready: true });
   assert.equal(missing[0].physicalVariance, null, "a location with a closing but no opening blanks the overall");
   const notHeld = combineLocations([at(10, 9), at(null, null)], { withVista: true, ready: true });
-  assert.equal(notHeld[0].physicalVariance, -2, "a location without the product changes nothing");
+  assert.equal(notHeld[0].physicalVariance, null, "Vista moved stock at a location nobody counted: blank");
+  const empty = applyAdjustments([vistaRow({ physical: null, received: 0, sales: 0, wastage: 0, transfers: 0 })], {}, true, new Map(), { figures: null, vistaIn: true });
+  const quiet = combineLocations([at(10, 9), empty], { withVista: true, ready: true });
+  assert.equal(quiet[0].physicalVariance, -2, "a location holding none of the product changes nothing");
 });
 
 test("a sheet's opening adds its sections (Lobby + Lounge); any section without one blanks the sheet", () => {
@@ -193,14 +196,19 @@ test("day-wise full day: each section's Morning and Evening closings are added",
     closedAt,
     items: [{ productId: "p1", productName: "VEG PUFF", closing }],
   });
-  const [merged] = mergeShiftEntries([e("MORNING", "COMPLETED", 4), e("EVENING", "COMPLETED", 6)]);
+  const both = ["MORNING", "EVENING"];
+  const [merged] = mergeShiftEntries([e("MORNING", "COMPLETED", 4), e("EVENING", "COMPLETED", 6)], both);
   assert.equal(merged.status, "COMPLETED");
   assert.equal(merged.items[0].closing, 10);
   assert.equal(merged.closingStaffName, "Anu, Bala");
   assert.equal(merged.closedAt, null);
-  const [waiting] = mergeShiftEntries([e("MORNING", "COMPLETED", 4), e("EVENING", "PENDING", null)]);
+  const [waiting] = mergeShiftEntries([e("MORNING", "COMPLETED", 4), e("EVENING", "PENDING", null)], both);
   assert.equal(waiting.status, "PENDING", "waits for the Evening count");
   assert.equal(waiting.items[0].closing, 4);
+  // Review fix: an Evening count not started yet keeps the full day waiting (it used to count as submitted).
+  const [notStarted] = mergeShiftEntries([e("MORNING", "COMPLETED", 4, new Date(0))], both);
+  assert.equal(notStarted.status, "PENDING");
+  assert.equal(notStarted.closedAt, null);
 });
 
 test("locked sheets: old snapshots read the physical columns as blank, new ones keep them", () => {
@@ -233,7 +241,7 @@ test("the download has Physical Opening (N) and Physical Variance (O) after Vari
   const r = FIRST_ROW;
   assert.equal(v(`N${r}`), "12");
   assert.equal(v(`O${r}`), "-4");
-  assert.match(cell(`O${r}`), new RegExp(`<f>IF\\(OR\\(K${r}="",N${r}=""\\),"",K${r}-\\(N${r}\\+N\\(E${r}\\)-N\\(I${r}\\)-N\\(G${r}\\)\\)\\)</f>`));
+  assert.equal(/<f>([\s\S]*?)<\/f>/.exec(cell(`O${r}`))?.[1], physicalVarianceFormula(r));
   assert.equal(v(`N${r + 1}`), undefined);
   assert.equal(cell(`O${r + 1}`), "", "no opening: no formula, no figure");
   assert.match(xml, /<mergeCell ref="K1:Q1"\/>/, "the staff names span to the last column");
