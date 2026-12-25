@@ -93,7 +93,7 @@ function ViewTabs({ view, date }: { view: "day" | "plan"; date?: string }) {
     { key: "plan", label: "Plan dates", hint: "week, custom dates, PDF", href: "/admin/roster?view=plan", icon: CalendarRange },
   ] as const;
   return (
-    <nav className="mb-4 grid grid-cols-2 gap-1 rounded-xl border bg-card p-1 sm:inline-grid sm:w-auto" aria-label="Roster view">
+    <nav className="-mt-2 mb-1 flex gap-1 border-b" aria-label="Roster view">
       {tabs.map((t) => (
         <Link
           key={t.key}
@@ -101,15 +101,13 @@ function ViewTabs({ view, date }: { view: "day" | "plan"; date?: string }) {
           aria-current={view === t.key ? "page" : undefined}
           data-testid={`roster-view-${t.key}`}
           className={cn(
-            "flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium",
-            view === t.key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
+            "-mb-px flex items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-medium transition-colors",
+            view === t.key ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:border-border hover:text-foreground",
           )}
         >
-          <t.icon className="size-4" />
-          <span>
-            {t.label}
-            <span className={cn("hidden text-xs font-normal sm:inline", view === t.key ? "opacity-80" : "opacity-70")}> · {t.hint}</span>
-          </span>
+          <t.icon className={cn("size-4", view === t.key && "text-primary")} />
+          {t.label}
+          <span className="hidden text-xs font-normal text-muted-foreground sm:inline">{t.hint}</span>
         </Link>
       ))}
     </nav>

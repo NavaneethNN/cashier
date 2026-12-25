@@ -2,16 +2,17 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ChevronLeft, ChevronRight, CopyPlus, LayoutList, Loader2, Pin, Search, Table2, X } from "lucide-react";
+import { AlertTriangle, Check, CopyPlus, LayoutList, Loader2, Pin, Search, Table2, X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 import { copyRoster, removePermanent, setShift, setTeams } from "@/actions/roster";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { addDays, formatDateLong } from "@/lib/dates";
 import { displayName, effectiveSections, isPermanentSection, nextSections, type RosterPerson, sectionTone, sharedNames, whoWhere } from "@/lib/roster";
 import { colorOf, type RosterEntry, shiftHours, WEEK_OFF, type WorkShift } from "@/lib/shifts";
+import { DayNav, Segmented } from "@/components/day-nav";
 import { startNavigationProgress } from "@/components/navigation-progress";
+import { StickyBar } from "@/components/sticky-bar";
 
 type Section = { id: string; slug: string; name: string };
 
@@ -194,123 +195,67 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
       router.refresh();
     });
 
-  const dayLabel = date === today ? "Today" : date === addDays(today, 1) ? "Tomorrow" : date === addDays(today, -1) ? "Yesterday" : null;
+  const filters = [
+    { key: "all", label: "Everyone", n: staff.length, dot: null as string | null },
+    ...sections.map((s) => ({
+      key: s.id,
+      label: s.name,
+      n: staff.filter((p) => (teamOf[p.id] ?? []).includes(s.id)).length,
+      dot: sectionTone(s.slug).dot,
+    })),
+    { key: WEEK_OFF, label: "Week off", n: table.weekOff.length, dot: null },
+    { key: "unset", label: "Needs attention", n: incompleteCount, dot: null },
+  ];
+  const activeShifts = shifts.filter((s) => s.isActive);
 
   return (
     <div className="space-y-4">
-      {/* Day, progress and Copy previous day. */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="mr-auto flex items-center gap-1">
-          <Button variant="ghost" size="icon" aria-label="Previous day" disabled={date <= minDate} onClick={() => go(addDays(date, -1))}>
-            <ChevronLeft />
-          </Button>
-          <div className="min-w-0 px-1">
-            <p className="leading-tight font-semibold">{formatDateLong(date)}</p>
-            {dayLabel && <p className="text-xs text-muted-foreground">{dayLabel}</p>}
-          </div>
-          <Button variant="ghost" size="icon" aria-label="Next day" disabled={date >= maxDate} onClick={() => go(addDays(date, 1))}>
-            <ChevronRight />
-          </Button>
-        </div>
-        <div className="flex items-center gap-1 rounded-xl border bg-card p-1">
-          {[
-            { d: today, label: "Today" },
-            { d: addDays(today, 1), label: "Tomorrow" },
-          ].map((c) => (
-            <button
-              key={c.d}
-              type="button"
-              onClick={() => go(c.d)}
-              aria-current={date === c.d ? "date" : undefined}
-              className={cn(
-                "h-8 rounded-lg px-3 text-sm font-medium",
-                date === c.d ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
+      <StickyBar testId="roster-bar">
+        {/* Day, progress, save state and Copy previous day. */}
+        <div className="flex flex-wrap items-center gap-2">
+          <DayNav date={date} today={today} min={minDate} max={maxDate} go={go} tomorrow className="mr-auto" />
+          <div className="flex h-9 items-center gap-2.5 rounded-lg border bg-card px-3 shadow-xs" data-testid="roster-progress">
+            <span className="text-sm whitespace-nowrap">
+              <b className="tabular-nums">{doneCount}</b>
+              <span className="text-muted-foreground tabular-nums">/{staff.length} set</span>
+            </span>
+            <span className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-muted sm:block">
+              <span className="block h-full rounded-full bg-primary transition-all" style={{ width: `${staff.length ? (doneCount / staff.length) * 100 : 0}%` }} />
+            </span>
+            <span className="flex items-center gap-1 border-l pl-2.5 text-xs whitespace-nowrap text-muted-foreground" aria-live="polite">
+              {pending ? (
+                <>
+                  <Loader2 className="size-3.5 animate-spin" /> Saving
+                </>
+              ) : (
+                <>
+                  <Check className="size-3.5 text-success" /> Saved
+                </>
               )}
-            >
-              {c.label}
-            </button>
-          ))}
-          <input
-            type="date"
-            aria-label="Pick a date"
-            className="h-8 rounded-lg bg-transparent px-2 text-sm"
-            value={date}
-            min={minDate}
-            max={maxDate}
-            onChange={(e) => e.target.value && go(e.target.value)}
-          />
+            </span>
+          </div>
+          <Button variant={emptyDay ? "default" : "outline"} disabled={copying || incompleteCount === 0} onClick={copy} data-testid="roster-copy" className="h-9">
+            {copying ? <Loader2 className="animate-spin" /> : <CopyPlus />} <span className="hidden sm:inline">Copy previous day</span>
+            <span className="sm:hidden">Copy</span>
+          </Button>
         </div>
-        <Button variant={emptyDay ? "default" : "outline"} disabled={copying || incompleteCount === 0} onClick={copy} data-testid="roster-copy">
-          {copying ? <Loader2 className="animate-spin" /> : <CopyPlus />} Copy previous day
-        </Button>
-      </div>
 
-      <div className="space-y-1.5" data-testid="roster-progress">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-          <span>
-            <b>{doneCount}</b> of {staff.length} set
-            {pending && (
-              <span className="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground">
-                <Loader2 className="size-3 animate-spin" /> Saving
-              </span>
-            )}
-          </span>
-          {incompleteCount > 0 ? (
-            <button type="button" className="text-xs font-medium text-warning hover:underline" onClick={() => setFilter("unset")}>
-              {incompleteCount} still {incompleteCount === 1 ? "needs" : "need"} a section or shift
-            </button>
-          ) : (
-            staff.length > 0 && <span className="text-xs font-medium text-success">All assigned</span>
-          )}
-        </div>
-        <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-          <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${staff.length ? (doneCount / staff.length) * 100 : 0}%` }} />
-        </div>
-      </div>
+        {/* Phones: one panel at a time. */}
+        <Segmented
+          label="Panel"
+          value={view}
+          onChange={setView}
+          className="mt-2.5 w-full sm:w-80 2xl:hidden"
+          options={[
+            { value: "set" as const, label: <><LayoutList className="size-4" /> Assign</> },
+            { value: "table" as const, label: <><Table2 className="size-4" /> Who&apos;s where</> },
+          ]}
+        />
 
-      {emptyDay && staff.length > 0 && (
-        <p className="rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-sm">
-          No assignments for this day.
-        </p>
-      )}
-
-      {/* Phones: one panel at a time. */}
-      <div className="grid grid-cols-2 gap-1 rounded-xl border bg-card p-1 xl:hidden" role="tablist">
-        {[
-          { key: "set" as const, label: "Allocate", icon: LayoutList },
-          { key: "table" as const, label: "Who's where", icon: Table2 },
-        ].map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={view === t.key}
-            onClick={() => setView(t.key)}
-            className={cn(
-              "flex h-9 items-center justify-center gap-1.5 rounded-lg text-sm font-medium",
-              view === t.key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
-            )}
-          >
-            <t.icon className="size-4" /> {t.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,30rem)]">
-        {/* ------------- the roster rows ------------- */}
-        <div className={cn("min-w-0 space-y-3", view !== "set" && "hidden xl:block")}>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show">
-            {[
-              { key: "all", label: "Everyone", n: staff.length, dot: null as string | null },
-              ...sections.map((s) => ({
-                key: s.id,
-                label: s.name,
-                n: staff.filter((p) => (teamOf[p.id] ?? []).includes(s.id)).length,
-                dot: sectionTone(s.slug).dot,
-              })),
-              { key: WEEK_OFF, label: "Week off", n: table.weekOff.length, dot: null },
-              { key: "unset", label: "Not complete", n: incompleteCount, dot: null },
-            ].map((f) => (
+        {/* Show: everyone, one section, week off or who still needs something; and find. */}
+        <div className={cn("mt-2.5 flex flex-col gap-2 sm:flex-row sm:items-center", view !== "set" && "hidden 2xl:flex")}>
+          <div className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-0.5 sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Show">
+            {filters.map((f) => (
               <button
                 key={f.key}
                 type="button"
@@ -318,90 +263,120 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
                 onClick={() => setFilter(f.key)}
                 data-testid={f.key === "unset" ? "roster-unset" : undefined}
                 className={cn(
-                  "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium",
-                  filter === f.key ? "border-primary bg-primary/15 text-primary" : "bg-card text-muted-foreground hover:bg-muted",
-                  f.key === "unset" && incompleteCount > 0 && filter !== f.key && "border-warning/50 text-warning",
+                  "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium whitespace-nowrap transition-colors",
+                  filter === f.key ? "border-foreground/80 bg-foreground text-background" : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
+                  f.key === "unset" && f.n > 0 && filter !== f.key && "border-warning/50 text-warning",
                 )}
               >
                 {f.dot && <span className={cn("size-2 rounded-full", f.dot)} aria-hidden />}
-                {f.label} <span className="tabular-nums opacity-70">{f.n}</span>
+                {f.key === "unset" && f.n > 0 && <AlertTriangle className="size-3" aria-hidden />}
+                {f.label}
+                <span className="tabular-nums opacity-60">{f.n}</span>
               </button>
             ))}
-            <div className="relative w-full sm:ml-auto sm:w-52">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Find name or Staff ID"
-                className="h-8 pr-8 pl-8"
-                aria-label="Find staff"
-              />
-              {query && (
-                <button
-                  type="button"
-                  aria-label="Clear search"
-                  onClick={() => setQuery("")}
-                  className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground"
-                >
-                  <X className="size-4" />
-                </button>
-              )}
-            </div>
           </div>
+          <div className="relative sm:ml-auto sm:w-56 sm:shrink-0">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find name or Staff ID" className="h-8 pr-8 pl-8" aria-label="Find staff" />
+            {query && (
+              <button type="button" aria-label="Clear search" onClick={() => setQuery("")} className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground">
+                <X className="size-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      </StickyBar>
 
+      {emptyDay && staff.length > 0 && (
+        <p className="flex flex-wrap items-center gap-x-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+          <span className="font-medium">No assignments for this day yet.</span>
+          <span className="text-muted-foreground">Copy previous day fills in everyone from their last working day.</span>
+        </p>
+      )}
+
+      <div className="grid items-start gap-4 2xl:grid-cols-[minmax(0,1fr)_20rem]">
+        {/* ------------- the roster rows ------------- */}
+        <div className={cn("min-w-0", view !== "set" && "hidden 2xl:block")}>
           {staff.length === 0 ? (
-            <p className="rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">No staff yet. Add them in Admin → Staff.</p>
+            <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No staff yet. Add them in Admin → Staff.</p>
           ) : (
-            <ul className="divide-y rounded-2xl border bg-card">
-              {shown.map((p) => {
-                const mine = teamOf[p.id] ?? [];
-                const byDefault = effective[p.id]?.byDefault ?? false;
-                const shift = shiftOf[p.id];
-                const isOff = off(p);
-                const home = (permanent[p.id] ?? []).map((id) => sectionById.get(id)).find(Boolean);
-                const missing = isOff ? null : mine.length === 0 && !shift ? "Not set" : mine.length === 0 ? "No section" : !shift ? "No shift" : null;
-                return (
-                  <li
-                    key={p.id}
-                    id={`roster-${p.id}`}
-                    data-testid="roster-row"
-                    className={cn(
-                      "grid scroll-mt-24 gap-2 px-3 py-3 transition-colors sm:px-4 2xl:grid-cols-[minmax(9rem,12rem)_1fr]",
-                      isOff && "bg-destructive/5",
-                      flash === p.id && "bg-primary/15 ring-2 ring-primary ring-inset",
-                    )}
-                  >
-                    <div className="flex min-w-0 items-start gap-2 2xl:flex-col 2xl:gap-0.5">
-                      <span className="flex min-w-0 flex-1 items-center gap-1.5 font-medium 2xl:flex-none">
-                        <span className="truncate">{p.fullName}</span>
-                        {p.role === "TL" && <span className="rounded bg-primary/20 px-1 text-[10px] font-bold text-primary">TL</span>}
-                        {(saving[p.id] ?? 0) > 0 && <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />}
-                      </span>
-                      <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <span className="font-mono">ID {p.code}</span>
-                        {missing && (
-                          <span className="inline-flex items-center gap-0.5 font-medium text-warning">
-                            <AlertTriangle className="size-3" /> {missing}
-                          </span>
-                        )}
-                      </span>
-                      {home && (
-                        <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-emerald-700" data-testid="roster-permanent">
-                          <Pin className="size-3" /> {home.name} every day
-                          {!byDefault && mine[0] !== home.id && !isOff && <span className="text-muted-foreground">(moved for this day)</span>}
-                          <button
-                            type="button"
-                            onClick={() => stopPermanent(p)}
-                            className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-                            data-testid="roster-permanent-stop"
-                          >
-                            Stop
-                          </button>
-                        </span>
+            <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
+              <div className="hidden grid-cols-[minmax(8rem,1fr)_auto_auto] items-end gap-4 border-b bg-muted/40 px-4 py-2 text-xs font-medium text-muted-foreground xl:grid">
+                <span>
+                  Staff <span className="font-normal">· {shown.length}</span>
+                </span>
+                <span>Section</span>
+                <span className="flex flex-wrap gap-x-3">
+                  <span>Shift</span>
+                  {activeShifts.map((s) => (
+                    <span key={s.id} className="font-normal">
+                      {s.shortName} {shiftHours(s)}
+                    </span>
+                  ))}
+                </span>
+              </div>
+              <ul className="divide-y">
+                {shown.map((p) => {
+                  const mine = teamOf[p.id] ?? [];
+                  const byDefault = effective[p.id]?.byDefault ?? false;
+                  const shift = shiftOf[p.id];
+                  const isOff = off(p);
+                  const home = (permanent[p.id] ?? []).map((id) => sectionById.get(id)).find(Boolean);
+                  const missing = isOff ? null : mine.length === 0 && !shift ? "Not set" : mine.length === 0 ? "No section" : !shift ? "No shift" : null;
+                  return (
+                    <li
+                      key={p.id}
+                      id={`roster-${p.id}`}
+                      data-testid="roster-row"
+                      className={cn(
+                        "grid scroll-mt-64 gap-x-4 gap-y-2 px-3 py-2.5 transition-colors sm:px-4 md:grid-cols-[minmax(8rem,1fr)_auto] md:items-center xl:grid-cols-[minmax(8rem,1fr)_auto_auto]",
+                        isOff && "bg-muted/40",
+                        flash === p.id && "bg-primary/10 ring-2 ring-primary ring-inset",
                       )}
-                    </div>
-                    <div className="flex min-w-0 flex-col gap-1.5">
-                      <div role="group" aria-label={`${p.fullName} section`} className="flex flex-wrap gap-1">
+                    >
+                      {/* Who */}
+                      <div className="min-w-0">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className={cn("truncate text-sm font-medium", isOff && "text-muted-foreground")}>{p.fullName}</span>
+                          {p.role === "TL" && <span className="rounded bg-primary/15 px-1 text-[10px] font-bold text-primary">TL</span>}
+                          {(saving[p.id] ?? 0) > 0 && <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />}
+                          <span className="ml-auto font-mono text-xs text-muted-foreground md:hidden">{p.code}</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                          <span className="hidden font-mono md:inline">ID {p.code}</span>
+                          {missing && (
+                            <span className="inline-flex items-center gap-0.5 font-medium text-warning">
+                              <AlertTriangle className="size-3" /> {missing}
+                            </span>
+                          )}
+                          {isOff && <span className="font-medium text-destructive">Week off</span>}
+                          {home && (
+                            <span className="inline-flex flex-wrap items-center gap-x-1.5 text-emerald-700" data-testid="roster-permanent">
+                              <Pin className="size-3" /> {home.name} every day
+                              {!byDefault && mine[0] !== home.id && !isOff && <span className="text-muted-foreground">(moved for this day)</span>}
+                              <button
+                                type="button"
+                                onClick={() => stopPermanent(p)}
+                                className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                                data-testid="roster-permanent-stop"
+                              >
+                                Stop
+                              </button>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Section: one of the sections */}
+                      <div
+                        role="radiogroup"
+                        aria-label={`${p.fullName} section`}
+                        className={cn(
+                          "grid gap-0.5 rounded-lg border bg-muted/60 p-0.5 md:flex md:justify-self-end",
+                          isOff && "opacity-50",
+                        )}
+                        style={{ gridTemplateColumns: `repeat(${sections.length}, minmax(0, 1fr))` }}
+                      >
                         {sections.map((s) => {
                           const on = mine.includes(s.id);
                           const tone = sectionTone(s.slug);
@@ -412,26 +387,26 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
                               role="radio"
                               aria-checked={on}
                               onClick={() => tapSection(p, s.id)}
-                              title={
-                                on && byDefault
-                                  ? `${s.name} (permanent)`
-                                  : isPermanentSection(s.slug) && !on
-                                    ? `Assign to ${s.name} permanently`
-                                    : undefined
-                              }
+                              title={on && byDefault ? `${s.name} (permanent)` : isPermanentSection(s.slug) && !on ? `Assign to ${s.name} permanently` : s.name}
                               className={cn(
-                                "flex h-9 min-w-[4.5rem] items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-colors",
-                                on ? tone.on : cn("bg-card hover:bg-muted", tone.chip),
-                                isOff && "opacity-40",
+                                "flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-md px-1.5 text-xs font-medium transition-colors md:px-2",
+                                on ? cn("border font-semibold shadow-sm", tone.soft, tone.chip) : "border border-transparent text-muted-foreground hover:bg-card/70 hover:text-foreground",
                               )}
                             >
-                              {!on && <span className={cn("size-2 rounded-full", tone.dot)} aria-hidden />}
-                              {s.name}
+                              <span className={cn("hidden size-2 shrink-0 rounded-full sm:block", tone.dot, !on && "opacity-60")} aria-hidden />
+                              <span className="truncate">{s.name}</span>
                             </button>
                           );
                         })}
                       </div>
-                      <div role="radiogroup" aria-label={`${p.fullName} shift`} className="flex flex-wrap gap-1">
+
+                      {/* Shift: one of the shifts, or week off */}
+                      <div
+                        role="radiogroup"
+                        aria-label={`${p.fullName} shift`}
+                        className="grid gap-0.5 rounded-lg border bg-muted/60 p-0.5 md:col-start-2 md:flex md:justify-self-end xl:col-start-auto"
+                        style={{ gridTemplateColumns: `repeat(${shifts.filter((s) => s.isActive || shift === s.id).length + 1}, minmax(0, 1fr))` }}
+                      >
                         {shifts.map((s) => {
                           const on = shift === s.id;
                           // An archived shift is shown only for the people already on it.
@@ -445,13 +420,12 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
                               title={`${s.name}: ${shiftHours(s)}${s.isActive ? "" : " (archived)"}`}
                               onClick={() => tapShift(p, s.id)}
                               className={cn(
-                                "flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm",
-                                on ? "border-foreground/70 bg-foreground text-background" : "bg-card text-muted-foreground hover:bg-muted",
+                                "flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-md px-1.5 text-xs font-medium transition-colors md:px-2",
+                                on ? "border border-primary/30 bg-primary/10 font-semibold text-primary shadow-sm" : "border border-transparent text-muted-foreground hover:bg-card/70 hover:text-foreground",
                               )}
                             >
-                              <span className={cn("size-2 shrink-0 rounded-full", colorOf(s.color).dot)} aria-hidden />
-                              {s.name}
-                              <span className={cn("hidden text-xs sm:inline", on ? "opacity-70" : "opacity-60")}>{shiftHours(s)}</span>
+                              <span className={cn("size-2 shrink-0 rounded-full", colorOf(s.color).dot, !on && "opacity-60")} aria-hidden />
+                              <span className="truncate">{s.name}</span>
                             </button>
                           );
                         })}
@@ -460,86 +434,81 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
                           role="radio"
                           aria-checked={isOff}
                           onClick={() => tapShift(p, WEEK_OFF)}
+                          title="Week off"
                           className={cn(
-                            "h-9 rounded-lg border px-3 text-sm",
-                            isOff ? "border-destructive bg-destructive text-white" : "bg-card text-muted-foreground hover:bg-muted",
+                            "flex h-8 min-w-0 items-center justify-center rounded-md px-1.5 text-xs font-medium transition-colors md:px-2",
+                            isOff ? "border border-destructive/30 bg-destructive/10 font-semibold text-destructive shadow-sm" : "border border-transparent text-muted-foreground hover:bg-card/70 hover:text-foreground",
                           )}
                         >
-                          Week off
+                          Off
                         </button>
                       </div>
-                    </div>
-                  </li>
-                );
-              })}
-              {shown.length === 0 && <li className="p-6 text-center text-sm text-muted-foreground">No one here.</li>}
-            </ul>
+                    </li>
+                  );
+                })}
+                {shown.length === 0 && <li className="p-6 text-center text-sm text-muted-foreground">No one here.</li>}
+              </ul>
+            </div>
           )}
         </div>
 
         {/* ------------- who is where ------------- */}
-        <aside className={cn("min-w-0 xl:sticky xl:top-4", view !== "table" && "hidden xl:block")} aria-label="Who is where">
-          <div className="overflow-hidden rounded-2xl border bg-card xl:max-h-[calc(100dvh-2rem)] xl:overflow-y-auto">
+        <aside className={cn("min-w-0 2xl:sticky 2xl:top-36", view !== "table" && "hidden 2xl:block")} aria-label="Who is where">
+          <div className="overflow-hidden rounded-xl border bg-card shadow-xs 2xl:max-h-[calc(100dvh-10rem)] 2xl:overflow-y-auto">
             <div className="flex items-center justify-between gap-2 border-b px-3 py-2.5">
-              <h2 className="font-semibold">Who&apos;s where</h2>
+              <h2 className="text-sm font-semibold">Who&apos;s where</h2>
+              <span className="text-xs text-muted-foreground">Tap a name to open it</span>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-sm" data-testid="who-where">
-                <thead>
-                  <tr className="bg-muted/40 text-left text-xs text-muted-foreground">
-                    <th className="sticky left-0 z-10 bg-muted px-2.5 py-2 font-medium">Section</th>
-                    {tableShifts.map((s) => (
-                      <th key={s.id} className="min-w-[7rem] px-2 py-2 font-medium">
-                        <span className="flex items-center gap-1.5 text-foreground">
-                          <span className={cn("size-2 rounded-full", colorOf(s.color).dot)} aria-hidden />
-                          {s.name}
-                          <span className="text-muted-foreground tabular-nums">{table.shiftTotals[s.id]}</span>
-                        </span>
-                        <span className="font-normal">{shiftHours(s)}</span>
-                      </th>
-                    ))}
-                    {anyNoShift && <th className="min-w-[6rem] px-2 py-2 font-medium text-warning">No shift</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {table.rows.map((row) => {
-                    const s = sectionById.get(row.sectionId)!;
-                    const tone = sectionTone(s.slug);
-                    return (
-                      <tr key={row.sectionId} className="border-t align-top" data-testid={`who-where-${s.slug}`}>
-                        <th scope="row" className={cn("sticky left-0 z-10 border-r px-2.5 py-2 text-left font-medium", tone.soft)}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setFilter(s.id);
-                              setView("set");
-                            }}
-                            className="flex items-center gap-1.5 hover:underline"
-                          >
-                            <span className={cn("size-2.5 rounded-full", tone.dot)} aria-hidden />
-                            {s.name}
-                          </button>
-                          <span className={cn("text-xs font-normal", row.total === 0 ? "text-warning" : "text-muted-foreground")}>
-                            {row.total === 0 ? "No one" : `${row.total} ${row.total === 1 ? "person" : "people"}`}
-                          </span>
-                        </th>
-                        {tableShifts.map((sh) => (
-                          <td key={sh.id} className="px-2 py-2">
-                            <Names people={row.byShift[sh.id] ?? []} name={name} onPick={jumpTo} />
-                          </td>
-                        ))}
-                        {anyNoShift && (
-                          <td className="px-2 py-2">
-                            <Names people={row.noShift} name={name} onPick={jumpTo} warn />
-                          </td>
+            <div data-testid="who-where" className="grid md:grid-cols-2 2xl:grid-cols-1">
+              {table.rows.map((row) => {
+                const s = sectionById.get(row.sectionId)!;
+                const tone = sectionTone(s.slug);
+                return (
+                  <section key={row.sectionId} className="border-b px-3 py-2.5 md:odd:border-r 2xl:odd:border-r-0" data-testid={`who-where-${s.slug}`}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilter(s.id);
+                        setView("set");
+                      }}
+                      className="mb-1.5 flex w-full items-center gap-2 text-left text-sm font-medium hover:underline"
+                    >
+                      <span className={cn("size-2.5 rounded-full", tone.dot)} aria-hidden />
+                      {s.name}
+                      <span className={cn("ml-auto text-xs font-normal", row.total === 0 ? "text-warning" : "text-muted-foreground")}>
+                        {row.total === 0 ? "No one" : `${row.total} ${row.total === 1 ? "person" : "people"}`}
+                      </span>
+                    </button>
+                    {row.total > 0 && (
+                      <dl className="space-y-1 text-sm">
+                        {tableShifts.map((sh) =>
+                          (row.byShift[sh.id] ?? []).length === 0 ? null : (
+                            <div key={sh.id} className="grid grid-cols-[4.5rem_1fr] gap-2">
+                              <dt className="flex items-center gap-1.5 pt-0.5 text-xs text-muted-foreground">
+                                <span className={cn("size-1.5 rounded-full", colorOf(sh.color).dot)} aria-hidden />
+                                {sh.name}
+                              </dt>
+                              <dd>
+                                <Names people={row.byShift[sh.id] ?? []} name={name} onPick={jumpTo} />
+                              </dd>
+                            </div>
+                          ),
                         )}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                        {row.noShift.length > 0 && (
+                          <div className="grid grid-cols-[4.5rem_1fr] gap-2">
+                            <dt className="pt-0.5 text-xs text-warning">No shift</dt>
+                            <dd>
+                              <Names people={row.noShift} name={name} onPick={jumpTo} warn />
+                            </dd>
+                          </div>
+                        )}
+                      </dl>
+                    )}
+                  </section>
+                );
+              })}
             </div>
-            <div className="space-y-2.5 border-t px-3 py-3 text-sm">
+            <div className="space-y-2.5 border-t bg-muted/30 px-3 py-3 text-sm">
               {table.noSection.length > 0 && (
                 <Group
                   label="On a shift, no section"
@@ -555,6 +524,7 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
               <Group label="Week off" people={table.weekOff} name={name} onPick={jumpTo} empty="No one" />
             </div>
           </div>
+          <p className="mt-2 px-1 text-xs text-muted-foreground">Shift totals: {tableShifts.map((s) => `${s.name} ${table.shiftTotals[s.id]}`).join(" · ")}{anyNoShift ? " · some have no shift" : ""}</p>
         </aside>
       </div>
     </div>

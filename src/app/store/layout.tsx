@@ -12,7 +12,7 @@ import { StoreNav } from "./store-nav";
 export default function StoreLayout({ children }: LayoutProps<"/store">) {
   return (
     <div className="flex min-h-full flex-1 flex-col">
-      <header className="sticky top-0 z-30 border-b bg-card/90 px-4 pt-3 backdrop-blur">
+      <header data-app-header className="sticky top-0 z-30 border-b bg-card/90 px-4 pt-3 backdrop-blur">
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3 pb-3">
           <Brand />
           <div className="flex items-center gap-2">
