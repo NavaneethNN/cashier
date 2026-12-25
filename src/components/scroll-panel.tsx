@@ -51,7 +51,7 @@ export function ScrollPanel({ children, className, reserve = 32, min = 280, test
     };
   }, [reserve, min]);
   return (
-    <div ref={ref} data-testid={testId} style={{ maxHeight }} className={cn("overflow-y-auto overscroll-contain", className)}>
+    <div ref={ref} data-testid={testId} style={{ maxHeight }} className={cn("relative overflow-y-auto overscroll-contain", className)}>
       {children}
     </div>
   );

@@ -1,8 +1,8 @@
 "use client";
 
-import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, CircleAlert, CircleDashed, History, Info, Loader2, Lock, Save, Search, X } from "lucide-react";
+import { ArrowLeftRight, Check, CircleAlert, ClipboardList, CircleDashed, History, Info, Loader2, Lock, Save, Search, X } from "lucide-react";
 import { cn } from "cn";
 import { clearOpening, saveOpening } from "@/actions/openings";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -98,6 +98,8 @@ export function OpeningWorkspace({
   initialSection,
   modeNote,
   cards,
+  shiftProducts,
+  initialView = "figures",
 }: {
   date: string;
   today: string;
@@ -106,6 +108,9 @@ export function OpeningWorkspace({
   initialSection: string | null;
   modeNote: string;
   cards: OpeningCardData[];
+  /** Operation 2: the Shift products panel, shown as a second tab. */
+  shiftProducts?: ReactNode;
+  initialView?: "figures" | "products";
 }) {
   const router = useRouter();
   const sections = useMemo(() => {
@@ -120,11 +125,16 @@ export function OpeningWorkspace({
     setStates((all) => (all[key]?.dirty === state.dirty && all[key]?.filled === state.filled ? all : { ...all, [key]: state }));
   }, []);
 
+  const [view, setView] = useState<"figures" | "products">(shiftProducts ? initialView : "figures");
   const slug = sections.find((s) => s.id === sectionId)?.slug;
-  // Keep the open shift and section in the address (no reload), so a refresh reopens them.
+  // Keep the open view, shift and section in the address (no reload), so a refresh reopens them.
   useEffect(() => {
-    window.history.replaceState(window.history.state, "", `${basePath}${toQuery({ date, shift: shiftParam(shift), section: slug })}`);
-  }, [basePath, date, shift, slug]);
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${basePath}${toQuery({ date, shift: shiftParam(shift), section: slug, view: view === "products" ? "products" : undefined })}`,
+    );
+  }, [basePath, date, shift, slug, view]);
 
   const anyDirty = Object.values(states).some((s) => s.dirty > 0);
   useEffect(() => {
@@ -146,9 +156,37 @@ export function OpeningWorkspace({
   const shiftCards = cards.filter((c) => c.shift === shift);
   const dirtyIn = (s: CountShift) => cards.some((c) => c.shift === s && (states[cardKey(c)]?.dirty ?? 0) > 0);
 
+  const figures = view === "figures";
   return (
     <div className="space-y-4">
-      <StickyBar testId="opening-bar">
+      {shiftProducts && (
+        <nav className="-mt-2 flex gap-1 border-b" aria-label="Physical opening view">
+          {(
+            [
+              { key: "figures", label: "Opening figures", hint: "by section and shift", icon: ClipboardList },
+              { key: "products", label: "Shift products", hint: "common or separate", icon: ArrowLeftRight },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setView(t.key)}
+              aria-current={view === t.key ? "page" : undefined}
+              data-testid={`opening-view-${t.key}`}
+              className={cn(
+                "-mb-px flex items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-medium transition-colors",
+                view === t.key ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:border-border hover:text-foreground",
+              )}
+            >
+              <t.icon className={cn("size-4", view === t.key && "text-primary")} />
+              {t.label}
+              <span className="hidden text-xs font-normal text-muted-foreground sm:inline">{t.hint}</span>
+            </button>
+          ))}
+        </nav>
+      )}
+      {shiftProducts && <div hidden={figures}>{shiftProducts}</div>}
+      <StickyBar testId="opening-bar" className={figures ? undefined : "hidden"}>
         <div className="flex flex-wrap items-center gap-2">
           <DayNav date={date} today={today} max={today} go={go} className="mr-auto" />
           <Segmented
@@ -208,9 +246,9 @@ export function OpeningWorkspace({
       </StickyBar>
 
       {cards.length === 0 ? (
-        <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No sections to show.</p>
+        <p hidden={!figures} className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No sections to show.</p>
       ) : (
-        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">
+        <div hidden={!figures} className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">
           <div className="min-w-0">
             {cards.map((card) => (
               // Keyed by what the form opens with, so new saved or carried figures replace stale ones.
@@ -258,7 +296,7 @@ export function OpeningWorkspace({
           </aside>
         </div>
       )}
-      <ModeNote text={modeNote} className="xl:hidden" />
+      {figures && <ModeNote text={modeNote} className="xl:hidden" />}
     </div>
   );
 }
