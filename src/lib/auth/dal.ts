@@ -11,7 +11,7 @@ import { countsStock } from "@/lib/constants";
 import { isTestMode } from "@/lib/data/mode";
 import { getBusinessDate } from "@/lib/dates";
 import { WEEK_OFF } from "@/lib/shifts";
-import { type AdminRole, declaresCash, editsClosing, isAdminRole, isStaffRole, type StaffRole, usesPin } from "@/lib/roles";
+import { type AdminRole, declaresCash, editsCategories, editsClosing, isAdminRole, isStaffRole, type StaffRole, usesPin } from "@/lib/roles";
 import { SESSION_COOKIE, canAllocate, homePath, verifyToken } from "./token";
 
 type Base = { sessionId: string; userId: string; username: string; fullName: string };
@@ -193,6 +193,13 @@ export async function assertStaff(): Promise<StaffSession> {
 export async function assertClosingEditor(): Promise<ClosingSession> {
   const session = await getSession();
   if (!session || !editsClosing(session.role)) throw new AuthorizationError();
+  return session as ClosingSession;
+}
+
+/** For actions on product categories: the admin, a duty officer or the store person. */
+export async function assertCategoryEditor(): Promise<ClosingSession> {
+  const session = await getSession();
+  if (!session || !editsCategories(session.role)) throw new AuthorizationError();
   return session as ClosingSession;
 }
 

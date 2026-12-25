@@ -244,7 +244,7 @@ test("readSnapshot keeps changed Receipt / Rejection; older snapshots read them 
   assert.deepEqual(rowField(old.rows[0], "rejection"), { value: 1, original: 1, adjusted: false });
 });
 
-test("readSnapshot with the product list puts rows in its order and rejects other products", () => {
+test("readSnapshot with the product list puts rows in its order and keeps other products after them", () => {
   const rows: ClosingRow[] = applyAdjustments([row("VEG PUFF", 10, 8), row("Popcorn", 5, 5)], {}, true);
   const stored = JSON.parse(JSON.stringify({ rows, staffNames: [], counted: [] }));
   const snap = readSnapshot(stored, ["Popcorn", "VEG PUFF"]);
@@ -253,6 +253,10 @@ test("readSnapshot with the product list puts rows in its order and rejects othe
     snap.rows.map((r) => r.name),
     ["Popcorn", "VEG PUFF"],
   );
-  assert.equal(readSnapshot(stored, ["Popcorn", "Nachos"]), null);
+  // A product it does not hold reads as blank; one no longer on the list follows the list's products.
+  const other = readSnapshot(stored, ["Popcorn", "Nachos"])!;
+  assert.deepEqual(other.rows.map((r) => r.name), ["Popcorn", "Nachos", "VEG PUFF"]);
+  assert.equal(other.rows[1].physical, null);
+  assert.equal(other.rows[2].physical, 8);
   assert.equal(readSnapshot({ ...stored, rows: [stored.rows[0], stored.rows[0]] }, ["Popcorn", "VEG PUFF"]), null);
 });

@@ -18,6 +18,7 @@ export const countsStock = (slug: string) => !CASH_ONLY_SLUGS.includes(slug);
 
 export const STAFF_NAME_MAX = 80;
 export const PRODUCT_NAME_MAX = 120;
+export const CATEGORY_NAME_MAX = 60;
 export const UNIT_MAX = 30;
 export const SECTION_NAME_MAX = 50;
 export const REASON_MAX = 300;

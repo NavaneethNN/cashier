@@ -14,6 +14,12 @@ const LABELS: Record<string, string> = {
   PRODUCT_DEACTIVATED: "Product deactivated",
   PRODUCT_ASSIGNED: "Product assigned",
   PRODUCT_UNASSIGNED: "Product removed from section",
+  CATEGORY_CREATED: "Category added",
+  CATEGORY_RENAMED: "Category renamed",
+  CATEGORY_DELETED: "Category deleted",
+  CATEGORIES_REORDERED: "Categories reordered",
+  CATEGORY_PRODUCTS_REORDERED: "Category products reordered",
+  PRODUCT_CATEGORY_SET: "Product category changed",
   PRODUCTS_REORDERED: "Products reordered",
   OPENING_SUBMITTED: "Opening submitted",
   CLOSING_SUBMITTED: "Closing submitted",
@@ -106,6 +112,17 @@ function summarize(row: AuditRow): string {
       return `${n.product} → ${n.section}${n.position && n.position !== "end" ? ` (position ${n.position})` : ""}`
     case "PRODUCT_UNASSIGNED":
       return `${o.product} removed from ${o.section}`
+    case "CATEGORY_CREATED":
+    case "CATEGORY_DELETED":
+      return String(n.name ?? o.name ?? "")
+    case "CATEGORY_RENAMED":
+      return `${o.name} → ${n.name}`
+    case "CATEGORIES_REORDERED":
+      return ((n.order as string[] | undefined) ?? []).join(", ")
+    case "CATEGORY_PRODUCTS_REORDERED":
+      return `${n.category}: ${(n.order as string[] | undefined)?.slice(0, 5).join(", ")}${((n.order as string[]) ?? []).length > 5 ? "…" : ""}`
+    case "PRODUCT_CATEGORY_SET":
+      return `${n.product}: ${o.category ?? "No category"} → ${n.category ?? "No category"}`
     case "PRODUCTS_REORDERED":
       return `${n.section}: ${(n.order as string[] | undefined)?.slice(0, 5).join(", ")}${((n.order as string[]) ?? []).length > 5 ? "…" : ""}`
     case "OPENING_SUBMITTED":

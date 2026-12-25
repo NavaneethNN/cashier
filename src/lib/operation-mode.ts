@@ -134,7 +134,7 @@ export function periodsUsingOpening(mode: OperationMode, shift: CountShift): Vis
 
 export const SHIFT_PRODUCTS_KEY = "stock_shift_products";
 
-/** Every Stock Closing product, by vistaKey. */
+/** The paper sheets' products, by vistaKey (the default; the Stock Closing products are the catalog's, src/lib/catalog.ts). */
 export const SHEET_PRODUCT_KEYS: readonly string[] = VISTA_PRODUCTS.map(vistaKey);
 
 /** One change of the split: the products (vistaKey) common to both shifts from this business date on. */
@@ -157,22 +157,31 @@ export function withCommonChange(history: readonly CommonChange[], common: reado
   return [...history.filter((c) => c.from < from), { common: [...new Set(common)].sort(), from }].sort((a, b) => a.from.localeCompare(b.from));
 }
 
-/** A stored history, keeping only well-formed entries and Stock Closing products. */
-export function readCommonHistory(value: unknown): CommonChange[] {
+/**
+ * A stored history, keeping only well-formed entries and the `known` products (by default the
+ * paper sheets' products; null keeps every product, as a product may get its category back).
+ */
+export function readCommonHistory(value: unknown, knownKeys: readonly string[] | null = SHEET_PRODUCT_KEYS): CommonChange[] {
   const v = (value ?? {}) as { history?: unknown };
   if (!Array.isArray(v.history)) return [];
-  const known = new Set(SHEET_PRODUCT_KEYS);
+  const known = knownKeys ? new Set(knownKeys) : null;
   return v.history
     .filter(
       (c): c is CommonChange =>
         !!c && Array.isArray((c as CommonChange).common) && typeof (c as CommonChange).from === "string" && /^\d{4}-\d{2}-\d{2}$/.test((c as CommonChange).from),
     )
-    .map((c) => ({ from: c.from, common: c.common.filter((k): k is string => typeof k === "string" && known.has(k)) }))
+    .map((c) => ({ from: c.from, common: c.common.filter((k): k is string => typeof k === "string" && (!known || known.has(k))) }))
     .sort((a, b) => a.from.localeCompare(b.from));
 }
 
-/** How stock moves on a business date: the operation and, for Operation 2, the products common to both shifts. */
-export type StockPlan = { mode: OperationMode; common: ReadonlySet<string> };
+/**
+ * How stock moves on a business date: the operation and, for Operation 2, the products common to
+ * both shifts. `keys`: the Stock Closing products (vistaKey; default: the paper sheets' products).
+ */
+export type StockPlan = { mode: OperationMode; common: ReadonlySet<string>; keys?: readonly string[] };
+
+/** The Stock Closing products a plan works with (vistaKey). */
+export const planKeys = (plan: StockPlan): readonly string[] => plan.keys ?? SHEET_PRODUCT_KEYS;
 
 /** Operation 1 (every product moves shift-wise). */
 export const SHIFT_WISE: StockPlan = { mode: "shift", common: new Set() };
@@ -183,8 +192,8 @@ export const productMode = (plan: StockPlan, key: string): OperationMode => (pla
 /** The ways products move under a plan (shift-wise first): one or both. */
 export function planModes(plan: StockPlan): OperationMode[] {
   if (plan.mode === "shift") return ["shift"];
-  const common = SHEET_PRODUCT_KEYS.some((k) => plan.common.has(k));
-  const separate = SHEET_PRODUCT_KEYS.some((k) => !plan.common.has(k));
+  const common = planKeys(plan).some((k) => plan.common.has(k));
+  const separate = planKeys(plan).some((k) => !plan.common.has(k));
   return [...(common ? (["shift"] as const) : []), ...(separate ? (["day"] as const) : [])];
 }
 

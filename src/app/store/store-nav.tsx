@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useSelectedLayoutSegment } from "next/navigation";
-import { ClipboardList, FileSpreadsheet } from "lucide-react";
+import { ClipboardList, FileSpreadsheet, Tags } from "lucide-react";
 import { cn } from "cn";
 
 const LINKS = [
   { href: "/store", segment: null, label: "Physical opening", icon: ClipboardList },
   { href: "/store/closing", segment: "closing", label: "Stock Closing", icon: FileSpreadsheet },
+  { href: "/store/categories", segment: "categories", label: "Categories", icon: Tags },
 ] as const;
 
 export function StoreNav() {

@@ -22,6 +22,7 @@ const ENTITY_LABEL: Record<string, string> = {
   user: "Accounts",
   product: "Products",
   section: "Sections",
+  product_category: "Product categories",
   section_products: "Section assignments",
   stock_entry: "Stock counts",
   stock_movement: "Receipt & Rejection",

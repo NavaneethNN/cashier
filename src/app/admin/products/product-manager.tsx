@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
+import { CategoryManager } from "@/components/category-manager";
+import type { CategoryBoard } from "@/lib/data/catalog";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useHasDraft } from "@/lib/drafts";
@@ -15,10 +17,11 @@ type Props = {
   products: ProductRow[];
   assignments: Assignment[];
   units: string[];
+  board: CategoryBoard;
   initialTab: string;
 };
 
-export function ProductManager({ sections, products, assignments, units, initialTab }: Props) {
+export function ProductManager({ sections, products, assignments, units, board, initialTab }: Props) {
   const [tab, setTab] = useState(initialTab);
   const [creating, setCreating] = useState(false);
   const unsavedTicks = useHasDraft(SECTIONS_DRAFT_KEY);
@@ -30,6 +33,7 @@ export function ProductManager({ sections, products, assignments, units, initial
   }, [sections, assignments]);
 
   const current = sections.find((s) => s.slug === tab);
+  const uncategorised = board.uncategorised.filter((p) => p.isActive).length;
 
   function changeTab(value: string) {
     setTab(value);
@@ -51,6 +55,14 @@ export function ProductManager({ sections, products, assignments, units, initial
             All products
             {unsavedTicks && <span className="size-2 rounded-full bg-warning" aria-label="unsaved changes" />}
             <span className="rounded-full bg-muted px-1.5 text-[11px] tabular-nums">{products.length}</span>
+          </TabsTrigger>
+          <TabsTrigger value="categories" className="px-3">
+            Categories
+            {uncategorised > 0 && (
+              <span className="rounded-full bg-warning/15 px-1.5 text-[11px] text-warning tabular-nums" aria-label={`${uncategorised} products with no category`}>
+                {uncategorised}
+              </span>
+            )}
           </TabsTrigger>
         </TabsList>
         <Button size="lg" onClick={() => setCreating(true)}>
@@ -78,12 +90,17 @@ export function ProductManager({ sections, products, assignments, units, initial
         <CatalogTable products={products} sections={sections} units={units} />
       </TabsContent>
 
+      <TabsContent value="categories" className="mt-2">
+        <CategoryManager board={board} />
+      </TabsContent>
+
       <ProductFormDialog
         open={creating}
         onOpenChange={setCreating}
         sections={sections}
         units={units}
         defaultSectionIds={current ? [current.id] : []}
+        categories={board.categories}
       />
     </Tabs>
   );

@@ -6,7 +6,7 @@ import { getSession } from "@/lib/auth/dal";
 import { StoreNav } from "./store-nav";
 
 /**
- * The store person's pages: Physical opening (home) and Stock Closing. Authorisation is
+ * The store person's pages: Physical opening (home), Stock Closing and product Categories. Authorisation is
  * enforced by every page and action (requireStore / assertClosingEditor), not by this layout.
  */
 export default function StoreLayout({ children }: LayoutProps<"/store">) {

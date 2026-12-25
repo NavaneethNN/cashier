@@ -1,4 +1,5 @@
-import { VISTA_GROUPS, vistaKey } from "./vista-products";
+import type { CatalogGroup } from "./catalog";
+import { vistaKey } from "./vista-products";
 import { formatQuantity, normalizeExpression, parseAdjustment, parseQuantity } from "./quantity";
 import { MILLI, type StockRow } from "./vista-sheet";
 import { physicalVarianceOf } from "./physical-opening";
@@ -748,6 +749,11 @@ export type ClosingSnapshot = {
   counted: string[];
   /** Kitchen sheet: the products whose figures it took from the Lobby report. */
   fromLobby?: string[];
+  /**
+   * The products the sheet listed, under their categories, when it was locked (so it keeps
+   * them). Sheets locked before categories have none: they listed the paper sheet's products.
+   */
+  sheet?: CatalogGroup[];
 };
 
 const isNum = (v: unknown) =>
@@ -758,9 +764,8 @@ const num = (v: unknown): number | null =>
 
 /** A stored snapshot, or null when it is missing or malformed. */
 /** A product added to the sheet after a snapshot was taken: blank on that locked sheet. */
-function blankSnapshotRow(name: string): ClosingRow {
-  const group = VISTA_GROUPS.find((g) => g.products.some((p) => vistaKey(p) === vistaKey(name)))?.title ?? "";
-  const slNo = VISTA_GROUPS.flatMap((g) => g.products).findIndex((p) => vistaKey(p) === vistaKey(name)) + 1;
+function blankSnapshotRow(name: string, slNo: number): ClosingRow {
+  const group = "";
   return {
     ...computeRow(
       {
@@ -837,8 +842,9 @@ export function readSnapshot(
   if (!value || typeof value !== "object") return null;
   const v = value as Partial<ClosingSnapshot>;
   if (!Array.isArray(v.rows)) return null;
-  // Given the product list, a snapshot may lack products added to the sheet later (they read as blank).
-  if (typeof products === "number" ? v.rows.length !== products : v.rows.length > products.length) return null;
+  // Given a count, the snapshot must have that many rows. Given the product list, it may lack products added to
+  // the sheet later (they read as blank) and hold products no longer on it (kept, after the list's products).
+  if (typeof products === "number" && v.rows.length !== products) return null;
   const ok = v.rows.every(
     (r) =>
       r &&
@@ -861,13 +867,17 @@ export function readSnapshot(
   const strings = (a: unknown) =>
     Array.isArray(a) ? a.filter((s): s is string => typeof s === "string") : [];
   // Given the product list, the rows are put in its order (by product), so a snapshot taken before the
-  // list was reordered still lines up with the other sheets; one that names other products cannot be read.
+  // list was reordered still lines up with the other sheets (src/lib/data/closing.ts adds the products a
+  // locked sheet holds to the list); products it does not name follow in the snapshot's order.
   let rows = v.rows;
   if (typeof products !== "number") {
     const byKey = new Map(rows.map((r) => [vistaKey(r.name), r]));
+    if (byKey.size !== rows.length) return null;
     const known = new Set(products.map(vistaKey));
-    if (byKey.size !== rows.length || rows.some((r) => !known.has(vistaKey(r.name)))) return null;
-    rows = products.map((name) => byKey.get(vistaKey(name)) ?? blankSnapshotRow(name)) as typeof rows;
+    rows = [
+      ...products.map((name, i) => byKey.get(vistaKey(name)) ?? blankSnapshotRow(name, i + 1)),
+      ...rows.filter((r) => !known.has(vistaKey(r.name))),
+    ] as typeof rows;
   }
   return {
     rows: rows.map((r) => {
@@ -922,5 +932,24 @@ export function readSnapshot(
     staffNames: strings(v.staffNames),
     counted: strings(v.counted),
     fromLobby: strings(v.fromLobby),
+    ...(readSheetGroups(v.sheet) ? { sheet: readSheetGroups(v.sheet)! } : {}),
   };
+}
+
+/** A snapshot's listed products (see ClosingSnapshot.sheet), or null when missing or malformed. */
+function readSheetGroups(value: unknown): CatalogGroup[] | null {
+  if (!Array.isArray(value)) return null;
+  const ok = value.every(
+    (g) => g && typeof g.title === "string" && Array.isArray(g.products) && g.products.every((p: unknown) => typeof p === "string"),
+  );
+  return ok ? (value as CatalogGroup[]).map((g) => ({ title: g.title, products: [...g.products] })) : null;
+}
+
+/** The products a stored snapshot holds, with their groups (to work out the period with them). */
+export function snapshotProducts(value: unknown): { name: string; group: string }[] {
+  const rows = (value as { rows?: unknown } | null)?.rows;
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter((r): r is { name: string; group?: unknown } => !!r && typeof r.name === "string")
+    .map((r) => ({ name: r.name, group: typeof r.group === "string" ? r.group : "" }));
 }

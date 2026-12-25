@@ -30,6 +30,8 @@ const PG_MESSAGES: Record<string, string> = {
 const CONSTRAINT_MESSAGES: Record<string, UserError> = {
   users_username_unique: new UserError("A Staff ID was taken a moment ago. Reload the page and try again.", {}),
   products_name_unique: new UserError("A product with this name already exists.", { productName: "Name already in use" }),
+  product_categories_name_unique: new UserError("A category with this name already exists.", { name: "Name already in use" }),
+  products_category_id_product_categories_id_fk: new UserError("This category still has products, or was just deleted. Reload the page and try again."),
   stock_entries_section_date_shift_unique: new UserError("This shift's stock was just submitted from another device. Reload the page."),
   cash_declarations_user_date_unique: new UserError("Today's cash is already submitted. Reload the page."),
   work_shifts_name_unique: new UserError("A shift with this name already exists.", { name: "Name already in use" }),

@@ -1,4 +1,5 @@
-import { SHEET_GROUPS, VISTA_GROUPS, vistaKey } from "./vista-products";
+import { type Catalog, DEFAULT_CATALOG } from "./catalog";
+import { vistaKey } from "./vista-products";
 
 /**
  * Filling the Vista "Stock Closing Sheet" from the staff closing counts.
@@ -167,6 +168,8 @@ export function fillVistaSheet(opts: {
   entries: VistaEntry[];
   /** Product id → name for products whose name is on the sheet (vistaKey match). */
   productNames: Map<string, string>;
+  /** The Stock Closing products (default: the paper sheets' products). */
+  catalog?: Catalog;
 }): FilledVistaSheet {
   const sheet = VISTA_SHEETS.find((s) => s.key === opts.key)!;
   const { waitingFor, counted, notClosed, staffNames, totals, unmatched: notOnSheet } = closingTotals(opts);
@@ -175,9 +178,10 @@ export function fillVistaSheet(opts: {
   const rows: VistaRow[] = [];
   const notCounted: string[] = [];
   // Only the sheet's own products count as missing: Kitchen-only products are not counted on Gold.
-  const onThisSheet = new Set(SHEET_GROUPS[sheet.key].flatMap((g) => g.products));
+  const catalog = opts.catalog ?? DEFAULT_CATALOG;
+  const onThisSheet = new Set(catalog.sheets[sheet.key].flatMap((g) => g.products));
   let slNo = 0;
-  for (const group of VISTA_GROUPS) {
+  for (const group of catalog.groups) {
     for (const name of group.products) {
       // Filled from the sections that have submitted, even while another is still counting.
       const milli = totals.get(vistaKey(name));

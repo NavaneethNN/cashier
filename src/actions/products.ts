@@ -6,7 +6,7 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import type { BatchItem } from "drizzle-orm/batch";
 import { atomic, db } from "@/db";
-import { products, sectionProducts } from "@/db/schema";
+import { productCategories, products, sectionProducts } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { auditStatement, type AuditEvent } from "@/lib/audit";
 import { assertAdmin } from "@/lib/auth/dal";
@@ -66,6 +66,8 @@ function placeInSection(sectionId: string, productId: string, position?: number 
 
 const createSchema = productFields.extend({
   sectionIds: z.array(uuidSchema).max(20),
+  /** Its category (at its end), or none: not on the Stock Closing Sheet. */
+  categoryId: uuidSchema.nullable().optional(),
   position: z.number().int().min(1).max(10_000).nullable().optional(),
   isActive: z.boolean(),
 });
@@ -77,9 +79,24 @@ export async function createProduct(input: z.input<typeof createSchema>): Promis
     const sectionIds = [...new Set(data.sectionIds)];
     const names = await sectionNames(sectionIds);
     const id = randomUUID();
+    const category = data.categoryId
+      ? (await db.select({ id: productCategories.id, name: productCategories.name }).from(productCategories).where(eq(productCategories.id, data.categoryId)))[0]
+      : null;
+    if (data.categoryId && !category) throw new UserError("That category no longer exists. Reload the page.");
 
     await atomic([
-      db.insert(products).values({ id, productName: data.productName, unit: data.unit, isActive: data.isActive }),
+      db.insert(products).values({
+        id,
+        productName: data.productName,
+        unit: data.unit,
+        isActive: data.isActive,
+        ...(category
+          ? {
+              categoryId: category.id,
+              categoryOrder: sql<number>`(select coalesce(max(${products.categoryOrder}), 0) + 1 from ${products} where ${products.categoryId} = ${category.id})`,
+            }
+          : {}),
+      }),
       ...sectionIds.flatMap((sid) => placeInSection(sid, id, data.position)),
       auditStatement([
         {
@@ -87,7 +104,7 @@ export async function createProduct(input: z.input<typeof createSchema>): Promis
           action: "PRODUCT_CREATED",
           entityType: "product",
           entityId: id,
-          newValue: { productName: data.productName, unit: data.unit, isActive: data.isActive },
+          newValue: { productName: data.productName, unit: data.unit, isActive: data.isActive, ...(category ? { category: category.name } : {}) },
         },
         ...sectionIds.map(
           (sid): AuditEvent => ({

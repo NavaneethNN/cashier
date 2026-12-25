@@ -22,7 +22,7 @@ import type { UploadSheet } from "@/lib/data/vista";
 import { isUploadSheet } from "@/lib/vista-sheet";
 import { isoDateSchema } from "@/lib/validation";
 import { isVistaPeriod, periodInfo, type VistaPeriod } from "@/lib/vista-period";
-import { VISTA_PRODUCTS } from "@/lib/vista-products";
+import { getCatalog } from "@/lib/data/catalog";
 
 export type ClosingTarget = { date: string; period: VistaPeriod; sheet: UploadSheet };
 
@@ -67,7 +67,7 @@ export async function adjustClosing(
   return runAction(async () => {
     const session = await assertClosingEditor();
     const t = target(input);
-    const product = VISTA_PRODUCTS.find((p) => p === input?.product);
+    const product = (await getCatalog()).products.find((p) => p === input?.product);
     if (!product) throw new UserError("This product is not on the Stock Closing Sheet.");
     if (!isAdjustField(input.field)) throw new UserError("Invalid request. Reload the page and try again.");
     const field = input.field;
@@ -241,6 +241,8 @@ export async function lockClosingSheet(input: ClosingTarget): Promise<ActionResu
       counted: loc.counted,
       // The Lobby report's figures the Kitchen sheet took (they stay off the Lobby sheet).
       ...(t.sheet === "kitchen" ? { fromLobby: loc.lobbyKitchen } : {}),
+      // The products the sheet lists, under their categories, so it keeps them.
+      sheet: loc.groups,
     };
     const sectionIds = (await db.select({ id: sections.id }).from(sections).where(inArray(sections.slug, LOCATION_SLUGS[t.sheet]))).map(
       (s) => s.id,

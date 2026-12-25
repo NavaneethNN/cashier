@@ -8,6 +8,7 @@ import type { Role } from "../db/schema";
  * declare their own cash (Admin → My Cash), but are never on the roster and never count stock.
  * The store person (STORE) signs in like staff and sees only the store pages: the physical
  * opening of every section and shift, and the Stock Closing (view and edit; not lock or unlock).
+ * They also manage the product categories (the Stock Closing Sheet's groups).
  * They are never on the roster, never count stock and never declare cash.
  */
 export const ADMIN_ROLES = ["ADMIN", "DUTY_OFFICER"] as const;
@@ -32,6 +33,8 @@ export const isStoreRole = (role: Role) => role === "STORE";
 export const editsClosing = (role: Role) => isAdminRole(role) || role === "STORE";
 /** May enter and correct physical openings: the admin, duty officers and the store person. */
 export const entersOpenings = editsClosing;
+/** May add, rename, reorder and delete product categories and put products in them: the admin, duty officers and the store person. */
+export const editsCategories = editsClosing;
 /**
  * Their PIN is set by the admin (or, for the store person, a duty officer), never claimed
  * by whoever types the Staff ID first: duty officers and the store person can change

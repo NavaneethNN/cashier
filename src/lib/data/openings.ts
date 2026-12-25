@@ -17,13 +17,13 @@ import {
   type OperationMode,
   openingShifts,
   openingSource,
+  planKeys,
   planModes,
   planOpeningShifts,
   planPeriodsUsingOpening,
   productMode,
   readCommonHistory,
   readModeHistory,
-  SHEET_PRODUCT_KEYS,
   SHIFT_PRODUCTS_KEY,
   type StockPlan,
 } from "@/lib/operation-mode";
@@ -37,7 +37,9 @@ import {
   sheetOpening,
 } from "@/lib/physical-opening";
 import type { VistaPeriod } from "@/lib/vista-period";
-import { VISTA_PRODUCTS, vistaKey } from "@/lib/vista-products";
+import { vistaKey } from "@/lib/vista-products";
+import { catalogKeys } from "@/lib/catalog";
+import { getCatalog } from "@/lib/data/catalog";
 import type { UploadSheet } from "@/lib/vista-sheet";
 
 /** The sections of each location's sheet (as the Stock Closing adds them). */
@@ -90,12 +92,12 @@ export type ShiftProductsSetting = {
 export const getShiftProducts = cache(async (): Promise<ShiftProductsSetting> => {
   const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, SHIFT_PRODUCTS_KEY));
   const v = (row?.value ?? {}) as { since?: unknown; byName?: unknown };
-  const history = readCommonHistory(row?.value);
+  const history = readCommonHistory(row?.value, null);
   const today = getBusinessDate();
   const common = commonOn(history, today);
   const current = [...history].reverse().find((c) => c.from <= today) ?? null;
   return {
-    common: SHEET_PRODUCT_KEYS.filter((k) => common.has(k)),
+    common: catalogKeys(await getCatalog()).filter((k) => common.has(k)),
     from: current?.from ?? null,
     history,
     since: typeof v.since === "string" && !Number.isNaN(Date.parse(v.since)) ? v.since : null,
@@ -105,8 +107,8 @@ export const getShiftProducts = cache(async (): Promise<ShiftProductsSetting> =>
 
 /** How stock moves on a business date: its operation and, for Operation 2, the products common to both shifts. */
 export async function getStockPlan(date: string): Promise<StockPlan> {
-  const [operation, split] = await Promise.all([getOperationMode(), getShiftProducts()]);
-  return { mode: modeOn(operation.history, date), common: commonOn(split.history, date) };
+  const [operation, split, catalog] = await Promise.all([getOperationMode(), getShiftProducts(), getCatalog()]);
+  return { mode: modeOn(operation.history, date), common: commonOn(split.history, date), keys: catalogKeys(catalog) };
 }
 
 type SavedOpening = { figures: Map<string, number>; by: string | null; at: Date };
@@ -129,7 +131,7 @@ async function getSavedOpenings(date: string): Promise<Map<string, SavedOpening>
 
 /** Product id → name, for products whose name is on the Stock Closing Sheet. */
 async function sheetProductNames(): Promise<Map<string, string>> {
-  const onSheet = new Set(VISTA_PRODUCTS.map(vistaKey));
+  const onSheet = new Set(catalogKeys(await getCatalog()));
   const rows = await db.select({ id: products.id, name: products.productName }).from(products);
   return new Map(rows.filter((r) => onSheet.has(vistaKey(r.name))).map((r) => [r.id, r.name]));
 }
@@ -265,7 +267,7 @@ export async function getOpeningScreen(date: string): Promise<{ plan: StockPlan;
   const plan = await getStockPlan(date);
   const sections = (await getSections()).filter((s) => s.isActive && OPENING_SLUGS.includes(s.slug));
   const ids = sections.map((s) => s.id);
-  const onSheet = new Set(SHEET_PRODUCT_KEYS);
+  const onSheet = new Set(planKeys(plan));
   const [{ saved, sources, carriedOf }, assigned, locked] = await Promise.all([
     openingSets(date, ["MORNING", "EVENING"], plan, ids),
     ids.length

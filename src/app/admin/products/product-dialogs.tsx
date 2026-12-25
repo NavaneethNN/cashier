@@ -7,6 +7,7 @@ import { Field } from "@/components/field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { useAction } from "@/hooks/use-action";
 import { PRODUCT_NAME_MAX, UNIT_MAX } from "@/lib/constants";
@@ -20,6 +21,8 @@ type FormProps = {
   sections: SectionInfo[];
   units: string[];
   defaultSectionIds?: string[];
+  /** The product categories (for a new product). */
+  categories?: { id: string; name: string }[];
   /** Present when editing. */
   product?: ProductRow;
 };
@@ -36,7 +39,7 @@ export function ProductFormDialog(props: FormProps) {
   );
 }
 
-function ProductForm({ onOpenChange, sections, units, defaultSectionIds = [], product }: FormProps) {
+function ProductForm({ onOpenChange, sections, units, defaultSectionIds = [], categories = [], product }: FormProps) {
   const id = useId();
   const editing = Boolean(product);
   const [productName, setName] = useState(product?.productName ?? "");
@@ -44,6 +47,7 @@ function ProductForm({ onOpenChange, sections, units, defaultSectionIds = [], pr
   const [sectionIds, setSectionIds] = useState<string[]>(defaultSectionIds);
   const [position, setPosition] = useState("");
   const [isActive, setActive] = useState(true);
+  const [categoryId, setCategoryId] = useState("");
   const create = useAction(createProduct);
   const update = useAction(updateProduct);
   const pending = create.pending || update.pending;
@@ -53,7 +57,7 @@ function ProductForm({ onOpenChange, sections, units, defaultSectionIds = [], pr
     e.preventDefault();
     const ok = product
       ? await update.run({ id: product.id, productName, unit })
-      : await create.run({ productName, unit, sectionIds, isActive, position: position ? Number(position) : null });
+      : await create.run({ productName, unit, sectionIds, isActive, position: position ? Number(position) : null, categoryId: categoryId || null });
     if (ok) onOpenChange(false);
   }
 
@@ -114,6 +118,22 @@ function ProductForm({ onOpenChange, sections, units, defaultSectionIds = [], pr
               ))}
             </div>
           </fieldset>
+
+          <Field
+            label="Category"
+            htmlFor={`${id}-category`}
+            error={errors.categoryId}
+            hint="The Stock Closing Sheet lists the product under it. No category: not on the sheet."
+          >
+            <NativeSelect id={`${id}-category`} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+              <option value="">No category</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
 
           <div className="grid grid-cols-2 gap-4">
             <Field label="Display position" htmlFor={`${id}-pos`} error={errors.position} hint="Empty = end of list">

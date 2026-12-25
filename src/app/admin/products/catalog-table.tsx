@@ -90,11 +90,12 @@ function CatalogTableInner({ products, sections, units, restore, query, setQuery
         </div>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-sm" style={{ minWidth: 360 + sections.length * 64 }}>
+        <table className="w-full text-sm" style={{ minWidth: 460 + sections.length * 64 }}>
           <thead className="text-xs text-muted-foreground">
             <tr className="border-b">
               <th className="sticky left-0 z-10 w-[40vw] bg-card px-3 py-2.5 text-left font-medium sm:w-auto sm:px-4">Product</th>
               <th className="px-3 py-2.5 text-left font-medium">Unit</th>
+              <th className="px-3 py-2.5 text-left font-medium">Category</th>
               {sections.map((s) => (
                 <SectionHeader
                   key={s.id}
@@ -119,6 +120,12 @@ function CatalogTableInner({ products, sections, units, restore, query, setQuery
                     {nowhere && <span className="block text-xs text-warning">Not counted in any section</span>}
                   </td>
                   <td className="px-3 py-2">{p.unit || <span className="text-muted-foreground">—</span>}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">
+                    {p.category ?? (
+                      // Not on the Stock Closing Sheet until it has a category (Categories tab).
+                      <span className={p.isActive ? "text-warning" : "text-muted-foreground"}>No category</span>
+                    )}
+                  </td>
                   {sections.map((s) => {
                     const key = pairKey(s.id, p.id);
                     return (

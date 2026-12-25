@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "./auth/password-policy";
-import { PRODUCT_NAME_MAX, REASON_MAX, SECTION_NAME_MAX, STAFF_NAME_MAX, UNIT_MAX } from "./constants";
+import { CATEGORY_NAME_MAX, PRODUCT_NAME_MAX, REASON_MAX, SECTION_NAME_MAX, STAFF_NAME_MAX, UNIT_MAX } from "./constants";
 import { isIsoDate } from "./dates";
 
 /** Collapses internal whitespace and trims. */
@@ -15,6 +15,7 @@ export const staffNameSchema = cleanText(STAFF_NAME_MAX, "Staff name").pipe(
 );
 
 export const productNameSchema = cleanText(PRODUCT_NAME_MAX, "Product name");
+export const categoryNameSchema = cleanText(CATEGORY_NAME_MAX, "Category name");
 /** Optional: an empty unit is stored as "" and simply not shown. */
 export const unitSchema = z
   .string()

@@ -324,7 +324,11 @@ test("a sheet locked before the Kitchen products were added still reads back, th
   assert.equal(paratha.physical, null);
   assert.equal(paratha.vistaClosing, null);
   assert.equal(snap.rows.find((r) => r.name === "VEG PUFF")!.total, 16);
-  assert.equal(readSnapshot({ rows: [...old.slice(1), { ...old[0], name: "NOT A PRODUCT" }] }, VISTA_PRODUCTS), null);
+  // A product no longer on the list (its category taken off) is kept, after the list's products.
+  const kept = readSnapshot({ rows: [...old.slice(1), { ...old[0], name: "NOT A PRODUCT" }] }, VISTA_PRODUCTS)!;
+  assert.equal(kept.rows.length, 49);
+  assert.equal(kept.rows.at(-1)!.name, "NOT A PRODUCT");
+  assert.equal(kept.rows.find((r) => r.name === old[0].name)!.physical, null);
 });
 
 // Previous shift difference: the Vista opening is the previous shift's Vista closing, so a

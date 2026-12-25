@@ -9,10 +9,11 @@ stock: its staff only declare cash & card.
   area with the admin's powers, except managing other duty officers. They also
   declare their own cash and card (**Admin → My Cash**, no stock counting).
 - **The store person** (role Store) signs in with a Staff ID and a PIN that the admin
-  (or a duty officer) sets with **Set PIN**, never claimed at first sign-in, and has two pages only:
+  (or a duty officer) sets with **Set PIN**, never claimed at first sign-in, and has three pages only:
   **Physical opening** (`/store`: each section's opening for the Morning and Evening
   shift, and in Operation 2 the Shift products list) and **Stock Closing** (`/store/closing`: view, change figures, upload Vista,
-  download; not lock or unlock, no staff counts tab). Not on the roster, no counting,
+  download; not lock or unlock, no staff counts tab) and **Categories** (`/store/categories`:
+  the product categories, see below). Not on the roster, no counting,
   no cash.
 - **Staff** (TLs and associates) each sign in with their own 4-digit Staff ID
   and a 4-digit PIN they choose themselves, on a large keypad, and count the sections they are
@@ -239,10 +240,12 @@ stock: its staff only declare cash & card.
   warns, while still saving it, when no product has any sales or when products'
   opening is not the previous shift's Vista closing of the same sheet: both mean the
   report's From / Until times miss the shift; the evening report should start when the
-  morning one ended) and one table of the sheet's products in the sheet's own
-  order (Gold and Lobby + Lounge: the 43 products; Kitchen: its own 17, as on the
+  morning one ended) and one table of the sheet's products under their **categories**
+  (see Product categories below; Gold and Lobby + Lounge: the products of their paper
+  sheet plus any categorised product ticked for their sections; Kitchen: the 17 of the
   Kitchen paper sheet, including the 5 Kitchen-only products PARATHA, PIZZA BASE,
-  SANDWICH SLICE BREAD, NEW BUN SPL and NACHOSPACK; Overall: all 48), with every
+  SANDWICH SLICE BREAD, NEW BUN SPL and NACHOSPACK, plus any ticked for the Kitchen;
+  Overall: every active categorised product), with every
   column of the closing sheet (Opening, Transfers, Adjustments, Receipt, Complimentary,
   Wastage, Rejection, Total, Sales, Vista closing, Physical closing, Prev. shift
   difference, Variance, Return to store, Remarks). Transfers is Vista's Received (the report's Receipt + Transfers +
@@ -465,6 +468,20 @@ stock: its staff only declare cash & card.
   successful save clears the draft; a correction made on an older version of a
   record is dropped instead of overwriting newer figures. Drafts older than
   three days are forgotten (`src/lib/drafts.ts`).
+- **Product categories.** Admin → Products → **Categories** (the admin and duty officers)
+  and the store person's **Categories** page: add, rename, reorder and delete (only when
+  empty) categories, and put each product in one category or none (the New product dialog
+  can set it too). A product with a category is a **Stock Closing product**: it is on the
+  sheets, the Excel downloads (column A groups), Physical opening, Shift products and the
+  Vista report matching. Without a category it is not on the Stock Closing Sheet (All
+  products shows "No category"; the Categories tab counts and lists them). Every sheet lists
+  the categories in their order, each with its products in their order; changes apply to
+  open sheets at once. A locked sheet keeps the products and categories it listed (a sheet
+  locked before categories keeps the paper sheet's list), and a product it holds that later
+  loses its category stays on it. Every change is audited (`product_categories`,
+  `products.category_id` / `category_order`; `src/lib/catalog.ts`). Migration 0028 created
+  Bakery Items, MRP Items, Packing Items and HD from the paper sheets, with KOREAN CHEESE
+  BUN under Bakery Items and MAAZA and PULPY ORANGE under MRP Items.
 - **Each section counts its own products.** In Admin → Products → All
   products, every product has a checkbox per section; staff of a section see
   only its ticked products (Lobby and Kitchen can count different sets). Tick
@@ -502,7 +519,7 @@ takes username and password.
 | Duty officer | Staff ID + own PIN     | Everything the admin can, except managing duty officers; declares own cash (My Cash) | `/admin`  |
 | TL           | Staff ID + own PIN     | Counting their sections for the day                        | `/staff`  |
 | Associate    | Staff ID + own PIN     | Counting their section for the day                         | `/staff`  |
-| Store        | Staff ID + PIN set by admin | Physical openings; Stock Closing (no lock / unlock)        | `/store`  |
+| Store        | Staff ID + PIN set by admin | Physical openings; Stock Closing (no lock / unlock); product categories | `/store`  |
 
 **Duty officers** use the admin pages and can do everything the admin does (stock
 closing, cash, roster, staff, settings, test mode); their changes are audited under

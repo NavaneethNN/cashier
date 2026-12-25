@@ -10,7 +10,6 @@ import { addDays, formatDateLong, formatDateTime, getBusinessDate } from "@/lib/
 import { OPERATION_MODE_LABEL, type PreviousSheet } from "@/lib/operation-mode";
 import { one, parseDate, toQuery } from "@/lib/search-params";
 import { isVistaPeriod, periodInfo, VISTA_PERIODS, type VistaPeriod } from "@/lib/vista-period";
-import { SHEET_GROUPS } from "@/lib/vista-products";
 import { sheetTitle, type UploadSheet } from "@/lib/vista-sheet";
 import { ClosingLive } from "./closing-live";
 import { ClosingSheetView, type SheetViewData } from "./closing-sheet-view";
@@ -66,7 +65,7 @@ export async function ClosingScreen({
             period,
             periodTitle: data.period.title,
             previous: data.previous.parts.map(({ label, products }) => ({ label, products })),
-            rows: sheetRows(SHEET_GROUPS.overall, data.overall.rows),
+            rows: sheetRows(data.overall.groups, data.overall.rows),
             locked: data.overall.locked,
             carry: data.overall.carry,
             withVista: data.overall.withVista,
@@ -212,8 +211,8 @@ function sheetView(
     ...base,
     sheet: loc.key,
     title: sheetTitle(loc.key),
-    // The sheet's own products, in its order (the Kitchen: as on the Kitchen sheet).
-    rows: sheetRows(SHEET_GROUPS[loc.key], loc.rows),
+    // The sheet's own products, under their categories (a locked sheet: as it listed them).
+    rows: sheetRows(loc.groups, loc.rows),
     adjustments: loc.adjustments,
     carry: loc.carry,
     previousLocked: loc.previousLocked,

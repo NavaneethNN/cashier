@@ -20,7 +20,6 @@ import {
   OPERATION_MODE_LABEL,
   planPeriodsUsingOpening,
   readCommonHistory,
-  SHEET_PRODUCT_KEYS,
   SHIFT_PRODUCTS_KEY,
   withCommonChange,
   withModeChange,
@@ -28,7 +27,9 @@ import {
 import { readOpeningFigures } from "@/lib/physical-opening";
 import { normalizeExpression, parseQuantity } from "@/lib/quantity";
 import { isoDateSchema } from "@/lib/validation";
-import { VISTA_PRODUCTS, vistaKey } from "@/lib/vista-products";
+import { vistaKey } from "@/lib/vista-products";
+import { catalogKeys } from "@/lib/catalog";
+import { getCatalog } from "@/lib/data/catalog";
 
 type OpeningTarget = { date: string; sectionId: string; shift: CountShift };
 
@@ -90,7 +91,7 @@ export async function saveOpening(input: OpeningTarget & { figures: Record<strin
     const t = await target(input);
     const raw = input?.figures;
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new UserError("Invalid request. Reload the page and try again.");
-    const onSheet = new Set(VISTA_PRODUCTS.map(vistaKey));
+    const onSheet = new Set(catalogKeys(await getCatalog()));
     const allowed = await db
       .select({ id: products.id, name: products.productName })
       .from(sectionProducts)
@@ -249,14 +250,16 @@ export async function setShiftProducts(input: { common: string[]; base: string |
   return runAction(async () => {
     const session = await assertClosingEditor();
     const raw = input?.common;
-    const known = new Set(SHEET_PRODUCT_KEYS);
-    if (!Array.isArray(raw) || raw.length > SHEET_PRODUCT_KEYS.length || raw.some((k) => typeof k !== "string"))
+    const catalog = await getCatalog();
+    const keys = catalogKeys(catalog);
+    const known = new Set(keys);
+    if (!Array.isArray(raw) || raw.length > keys.length || raw.some((k) => typeof k !== "string"))
       throw new UserError("Invalid request. Reload the page and try again.");
     if (raw.some((k) => !known.has(k))) throw new UserError("A product is no longer on the Stock Closing Sheet. Reload the page and try again.");
-    const common = SHEET_PRODUCT_KEYS.filter((k) => raw.includes(k));
+    const common = keys.filter((k) => raw.includes(k));
     const base = typeof input.base === "string" ? input.base : null;
     const from = getBusinessDate();
-    const nameOf = new Map(VISTA_PRODUCTS.map((n) => [vistaKey(n), n]));
+    const nameOf = new Map(catalog.products.map((n) => [vistaKey(n), n]));
     const changedMeanwhile = (by: unknown) =>
       new UserError(`${typeof by === "string" ? by : "Someone"} changed the shift products meanwhile. Reload to see them, then save again.`);
 
@@ -264,10 +267,10 @@ export async function setShiftProducts(input: { common: string[]; base: string |
       const [row] = await tx.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, SHIFT_PRODUCTS_KEY)).for("update");
       const v = (row?.value ?? {}) as { since?: unknown; byName?: unknown };
       if ((typeof v.since === "string" ? v.since : null) !== base) throw changedMeanwhile(v.byName);
-      const history = readCommonHistory(row?.value);
+      const history = readCommonHistory(row?.value, null);
       const before = commonOn(history, from);
       const nowCommon = common.filter((k) => !before.has(k));
-      const nowSeparate = SHEET_PRODUCT_KEYS.filter((k) => before.has(k) && !common.includes(k));
+      const nowSeparate = [...before].filter((k) => known.has(k) && !common.includes(k));
       if (nowCommon.length === 0 && nowSeparate.length === 0) return false;
       const value = { since: new Date().toISOString(), byName: session.fullName, history: withCommonChange(history, common, from) };
       if (row) await tx.update(appSettings).set({ value, updatedBy: session.userId, updatedAt: new Date() }).where(eq(appSettings.key, SHIFT_PRODUCTS_KEY));
@@ -286,11 +289,11 @@ export async function setShiftProducts(input: { common: string[]; base: string |
           action: "SHIFT_PRODUCTS_SET",
           entityType: "settings",
           entityId: SHIFT_PRODUCTS_KEY,
-          oldValue: { common: SHEET_PRODUCT_KEYS.filter((k) => before.has(k)).map((k) => nameOf.get(k) ?? k) },
+          oldValue: { common: [...before].map((k) => nameOf.get(k) ?? k) },
           newValue: {
             from,
             common: common.length,
-            separate: SHEET_PRODUCT_KEYS.length - common.length,
+            separate: keys.length - common.length,
             nowCommon: nowCommon.map((k) => nameOf.get(k) ?? k),
             nowSeparate: nowSeparate.map((k) => nameOf.get(k) ?? k),
           },

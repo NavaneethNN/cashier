@@ -10,13 +10,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAction } from "@/hooks/use-action";
 import { clearDraft, loadDraft, saveDraft, useHasDraft } from "@/lib/drafts";
-import { VISTA_GROUPS, vistaKey } from "@/lib/vista-products";
+import type { CatalogGroup } from "@/lib/catalog";
+import { vistaKey } from "@/lib/vista-products";
 
 const DRAFT_KEY = "shift-products";
 
 export type ShiftProductsData = {
   /** Today's products common to both shifts (vistaKey). */
   common: string[];
+  /** The Stock Closing products, under their categories. */
+  groups: CatalogGroup[];
   /** When the split was last saved (the save check), or null: never. */
   version: string | null;
   /** "Saved by … · 25-12-2026 10:30, in use from 25-12-2026", or null. */
@@ -45,8 +48,8 @@ export function ShiftProducts({ data }: { data: ShiftProductsData }) {
   const hasDraft = useHasDraft(DRAFT_KEY, data.version);
 
   const groups = useMemo(
-    () => VISTA_GROUPS.map((g) => ({ title: g.title, products: g.products.map((name) => ({ name, key: vistaKey(name) })) })),
-    [],
+    () => data.groups.map((g) => ({ title: g.title, products: g.products.map((name) => ({ name, key: vistaKey(name) })) })),
+    [data.groups],
   );
   const all = useMemo(() => groups.flatMap((g) => g.products.map((p) => p.key)), [groups]);
   const separate = all.length - common.size;

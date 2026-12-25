@@ -1,7 +1,7 @@
 import "server-only";
 import { and, between, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db, type Tx, withTransaction } from "@/db";
-import { appSettings, users } from "@/db/schema";
+import { appSettings, productCategories, products, sectionProducts, users } from "@/db/schema";
 import { type DayStatus } from "@/lib/constants";
 import { dataTables } from "@/lib/data/mode";
 import { getPeriodSheet, saveVistaUpload, type UploadSheet, type VistaUploadInput } from "@/lib/data/vista";
@@ -14,11 +14,13 @@ import {
   combineLocations,
   readAdjustments,
   readSnapshot,
+  snapshotProducts,
   differencesOf,
   shownStaffFigures,
 } from "@/lib/closing-sheet";
 import { type PeriodInfo, periodInfo, receiptCheck, type ReceiptDiff, type VistaPeriod } from "@/lib/vista-period";
-import { VISTA_PRODUCTS } from "@/lib/vista-products";
+import { type Catalog, type CatalogGroup, DEFAULT_CATALOG, withProducts } from "@/lib/catalog";
+import { getCatalog } from "@/lib/data/catalog";
 import { getPeriodOpenings, getStockPlan, type LocationOpening, openingsStamp } from "@/lib/data/openings";
 import { addDays } from "@/lib/dates";
 import {
@@ -31,7 +33,7 @@ import {
   previousPeriods,
   readCommonHistory,
   readModeHistory,
-  SHEET_PRODUCT_KEYS,
+  planKeys,
   SHIFT_PRODUCTS_KEY,
 } from "@/lib/operation-mode";
 import { sheetLocation, sheetTitle } from "@/lib/vista-sheet";
@@ -69,6 +71,8 @@ export type ClosingLocation = {
   missingReport: string | null;
   /** Kitchen: products whose figures come from the Lobby report; Lobby: its products shown on the Kitchen sheet. */
   lobbyKitchen: string[];
+  /** The products the sheet lists, under their categories (a locked sheet: as when it was locked). */
+  groups: CatalogGroup[];
   lock: ClosingLock | null;
   /** The checkbox: the previous shift's difference is taken off each variance. */
   carry: boolean;
@@ -98,6 +102,8 @@ export type ClosingPeriod = {
   locations: ClosingLocation[];
   overall: {
     rows: ClosingRow[];
+    /** The products the Overall lists, under their categories. */
+    groups: CatalogGroup[];
     location: string;
     /** The Gold and Lobby reports are in (the overall sheet's Vista columns are filled; the Kitchen's own report is optional). */
     withVista: boolean;
@@ -140,9 +146,19 @@ async function getClosingRecords(date: string, period: VistaPeriod): Promise<Map
   );
 }
 
-/** A locked sheet's snapshot, or null while it is open. */
-const lockedSnapshot = (record: SheetRecord | undefined): ClosingSnapshot | null =>
-  record?.lock ? readSnapshot(record.snapshot, VISTA_PRODUCTS) : null;
+/** A locked sheet's snapshot (its rows in the order of `products`), or null while it is open. */
+const lockedSnapshot = (record: SheetRecord | undefined, products: readonly string[]): ClosingSnapshot | null =>
+  record?.lock ? readSnapshot(record.snapshot, products) : null;
+
+/**
+ * The products a period is worked out with: the Stock Closing products, and any product its locked
+ * sheets hold that no longer is one (so they keep it and every sheet lines up with the others).
+ */
+const periodCatalog = (catalog: Catalog, records: Map<string, SheetRecord>): Catalog =>
+  withProducts(
+    catalog,
+    [...records.values()].filter((r) => r.lock).flatMap((r) => snapshotProducts(r.snapshot)),
+  );
 
 /**
  * A period's Stock Closing: each location's sheet with the admin's adjustments applied
@@ -161,6 +177,7 @@ export async function getClosingPeriod(date: string, period: VistaPeriod, opts: 
     products: both.length > 1 ? (p.mode === "shift" ? ("common" as const) : ("separate" as const)) : null,
   }));
   const recordsLoad = getClosingRecords(date, period);
+  const catalogLoad = Promise.all([getCatalog(), recordsLoad]).then(([c, r]) => periodCatalog(c, r));
   // The physical openings (not needed to read the previous shift's differences).
   const openingsLoad = opts.previous === false ? Promise.resolve(null) : getPeriodOpenings(date, period, plan);
   // The previous shifts are read only while one of this period's sheets is open (a locked sheet keeps what it showed).
@@ -178,15 +195,20 @@ export async function getClosingPeriod(date: string, period: VistaPeriod, opts: 
                 })),
               ),
         );
-  const [p, records, openings] = await Promise.all([
-    getPeriodSheet(
-      date,
-      period,
-      recordsLoad.then((r) => ({ lobby: lockedSnapshot(r.get("lobby-lounge")), kitchen: lockedSnapshot(r.get("kitchen")) })),
-      plan,
+  const [p, records, openings, catalog, sheetCatalog] = await Promise.all([
+    catalogLoad.then((c) =>
+      getPeriodSheet(
+        date,
+        period,
+        recordsLoad.then((r) => ({ lobby: lockedSnapshot(r.get("lobby-lounge"), c.products), kitchen: lockedSnapshot(r.get("kitchen"), c.products) })),
+        plan,
+        c,
+      ),
     ),
     recordsLoad,
     openingsLoad,
+    catalogLoad,
+    getCatalog(),
   ]);
   const previous = await previousLoad;
   /** A location's previous differences: each product's from the previous shift of the way it moves. */
@@ -201,7 +223,7 @@ export async function getClosingPeriod(date: string, period: VistaPeriod, opts: 
   const locations = p.locations.map((loc): ClosingLocation => {
     const record = records.get(loc.key);
     const adjustments = record?.adjustments ?? {};
-    const snapshot = lockedSnapshot(record);
+    const snapshot = lockedSnapshot(record, catalog.products);
     const carry = snapshot ? snapshot.carry === true : (record?.carry ?? false);
     const prevLocs = (previous ?? []).map((pv) => ({ sheet: pv.sheet, lock: pv.data.locations.find((l) => l.key === loc.key)?.lock ?? null }));
     const prevOpen = prevLocs.filter((l) => l.lock === null).map((l) => l.sheet);
@@ -235,6 +257,8 @@ export async function getClosingPeriod(date: string, period: VistaPeriod, opts: 
       vistaIn: snapshot ? true : loc.vistaIn,
       missingReport: snapshot ? null : loc.missingReport,
       lobbyKitchen: loc.key === "kitchen" && snapshot ? (snapshot.fromLobby ?? []) : loc.lobbyKitchen,
+      // A sheet locked before categories listed the paper sheet's products.
+      groups: snapshot ? (snapshot.sheet ?? DEFAULT_CATALOG.sheets[loc.key]) : sheetCatalog.sheets[loc.key],
       lock: record?.lock ?? null,
       carry,
       previousLocked: snapshot ? true : prevLocs.length > 0 && prevOpen.length === 0,
@@ -255,7 +279,7 @@ export async function getClosingPeriod(date: string, period: VistaPeriod, opts: 
     mode: plan.mode,
     split:
       plan.mode === "day"
-        ? { common: SHEET_PRODUCT_KEYS.filter((k) => plan.common.has(k)).length, separate: SHEET_PRODUCT_KEYS.filter((k) => !plan.common.has(k)).length }
+        ? { common: planKeys(plan).filter((k) => plan.common.has(k)).length, separate: planKeys(plan).filter((k) => !plan.common.has(k)).length }
         : null,
     previous: { parts: prevs },
     locations,
@@ -264,6 +288,7 @@ export async function getClosingPeriod(date: string, period: VistaPeriod, opts: 
         locations.map((l) => l.rows),
         { withVista, ready, carry: locations.map((l) => l.carry), labels: locations.map((l) => sheetTitle(l.key)) },
       ),
+      groups: sheetCatalog.sheets.overall,
       location: sheetLocation("GOLD + LOBBY + LOUNGE + KITCHEN", { counted, waitingFor: waiting }),
       withVista,
       ready,
@@ -308,7 +333,7 @@ export async function kitchenHoldsLobbyReport(date: string, period: VistaPeriod)
         isNotNull(closingSheets.lockedAt),
       ),
     );
-  const snapshot = row ? readSnapshot(row.snapshot, VISTA_PRODUCTS) : null;
+  const snapshot = row ? readSnapshot(row.snapshot, []) : null;
   // A locked sheet whose snapshot cannot be read is treated as holding the report.
   return row ? (snapshot ? (snapshot.fromLobby ?? []).length > 0 : true) : false;
 }
@@ -345,7 +370,14 @@ export async function closingStamp(date: string, period: VistaPeriod, sheet: Upl
     .select({ key: appSettings.key, value: appSettings.value })
     .from(appSettings)
     .where(inArray(appSettings.key, [OPERATION_MODE_KEY, SHIFT_PRODUCTS_KEY]));
-  const [[row], uploads, [entries], [movements], openings, settings] = await Promise.all([
+  // The categories, the products' categories and the section ticks decide which products the sheet holds and lists.
+  const catalogQuery = (tx ?? db).execute<{ v: string }>(sql`
+    select concat_ws('|',
+      (select count(*) || '@' || coalesce(max(${productCategories.updatedAt})::text, '') from ${productCategories}),
+      (select count(*) || '@' || coalesce(max(${products.updatedAt})::text, '') from ${products}),
+      (select count(*) || '@' || coalesce(max(${sectionProducts.updatedAt})::text, '') from ${sectionProducts})
+    ) as v`);
+  const [[row], uploads, [entries], [movements], openings, settings, catalogRows] = await Promise.all([
     tx ? sheetQuery.for("update") : sheetQuery,
     (tx ?? db)
       .select({ sheet: vistaUploads.sheet, uploadedAt: vistaUploads.uploadedAt })
@@ -355,6 +387,7 @@ export async function closingStamp(date: string, period: VistaPeriod, sheet: Upl
     staffQuery(stockMovements),
     openingsStamp(date),
     tx ? settingsQuery.for("share") : settingsQuery,
+    catalogQuery,
   ]);
   const setting = (key: string) => settings.find((s) => s.key === key)?.value;
   const mode = modeOn(readModeHistory(setting(OPERATION_MODE_KEY)), date);
@@ -367,9 +400,10 @@ export async function closingStamp(date: string, period: VistaPeriod, sheet: Upl
     uploads: uploads.map((u) => `${u.sheet}@${u.uploadedAt.toISOString()}`).sort(),
     counts: [entries?.rows, entries?.last, movements?.rows, movements?.last],
     openings,
+    catalog: catalogRows.rows[0]?.v ?? "",
     mode,
     // Operation 2's split decides each product's opening, closing and previous shift.
-    common: mode === "day" ? [...commonOn(readCommonHistory(setting(SHIFT_PRODUCTS_KEY)), date)].sort() : [],
+    common: mode === "day" ? [...commonOn(readCommonHistory(setting(SHIFT_PRODUCTS_KEY), null), date)].sort() : [],
   });
 }
 
@@ -389,7 +423,7 @@ export async function saveVistaUploadUnlessLocked(opts: VistaUploadInput): Promi
     if (locked.some((r) => r.sheet === opts.sheet)) return "locked";
     if (opts.sheet === "lobby-lounge") {
       const kitchen = locked.find((r) => r.sheet === "kitchen");
-      const snapshot = kitchen ? readSnapshot(kitchen.snapshot, VISTA_PRODUCTS) : null;
+      const snapshot = kitchen ? readSnapshot(kitchen.snapshot, []) : null;
       // A locked Kitchen sheet whose snapshot cannot be read is treated as holding the report.
       if (kitchen && (!snapshot || (snapshot.fromLobby ?? []).length > 0)) return "kitchen-holds-lobby";
     }

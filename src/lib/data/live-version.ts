@@ -1,7 +1,7 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { appSettings, products, sectionProducts, sections } from "@/db/schema";
+import { appSettings, productCategories, products, sectionProducts, sections } from "@/db/schema";
 import { liveSheets } from "@/lib/closing-live";
 import { dataTables, TEST_MODE_KEY } from "@/lib/data/mode";
 import { addDays } from "@/lib/dates";
@@ -68,7 +68,8 @@ export async function closingPageVersion(date: string, period: VistaPeriod): Pro
          FROM ${physicalOpenings} o WHERE o.business_date = ${date}::date),
       ${settingsPart([OPERATION_MODE_KEY, SHIFT_PRODUCTS_KEY, TEST_MODE_KEY])},
       ${sectionsPart},
-      (SELECT coalesce(string_agg(row(p.id, p.product_name)::text, ',' ORDER BY p.id), '') FROM ${products} p),
+      (SELECT coalesce(string_agg(row(p.id, p.product_name, p.is_active, p.category_id, p.category_order)::text, ',' ORDER BY p.id), '') FROM ${products} p),
+      (SELECT coalesce(string_agg(row(pc.id, pc.name, pc.display_order)::text, ',' ORDER BY pc.id), '') FROM ${productCategories} pc),
       (SELECT coalesce(string_agg(row(sp.section_id, sp.product_id, sp.is_active)::text, ',' ORDER BY sp.section_id, sp.product_id), '')
          FROM ${sectionProducts} sp)
     )) AS version

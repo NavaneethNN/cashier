@@ -2,6 +2,7 @@ import { OpeningWorkspace, type OpeningCardData } from "@/components/opening-ent
 import { ShiftProducts } from "@/components/shift-products";
 import { type CountShift, parseShiftParam } from "@/lib/count-shift";
 import { getOpeningScreen, getOperationMode, getShiftProducts } from "@/lib/data/openings";
+import { getCatalog } from "@/lib/data/catalog";
 import { formatDateTime, getBusinessDate } from "@/lib/dates";
 import { OPERATION_MODE_HINT, OPERATION_MODE_LABEL } from "@/lib/operation-mode";
 import { one, parseDate } from "@/lib/search-params";
@@ -17,7 +18,7 @@ export async function OpeningScreen({ searchParams, basePath }: { searchParams: 
   const today = getBusinessDate();
   const date = parseDate(searchParams.date, today);
   const shift: CountShift = parseShiftParam(one(searchParams.shift)) ?? "MORNING";
-  const [{ plan, cards }, operation, split] = await Promise.all([getOpeningScreen(date), getOperationMode(), getShiftProducts()]);
+  const [{ plan, cards }, operation, split, catalog] = await Promise.all([getOpeningScreen(date), getOperationMode(), getShiftProducts(), getCatalog()]);
   const mode = plan.mode;
   const ddmmyyyy = (iso: string) => iso.split("-").reverse().join("-");
   const data: OpeningCardData[] = cards.map((c) => ({ ...c, saved: c.saved ? { ...c.saved, at: formatDateTime(c.saved.at) } : null }));
@@ -41,6 +42,7 @@ export async function OpeningScreen({ searchParams, basePath }: { searchParams: 
             key={split.since ?? "never"}
             data={{
               common: split.common,
+              groups: catalog.groups,
               version: split.since,
               today: ddmmyyyy(today),
               note: split.since

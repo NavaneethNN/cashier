@@ -126,6 +126,22 @@ export const loginAttempts = pgTable("login_attempts", {
 /* Products                                                            */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Product categories (Bakery Items, MRP Items, Packing Items, HD…): the groups of the Stock
+ * Closing Sheet. A product with a category is a Stock Closing product; the sheets list the
+ * categories in `display_order`, each with its products in their `category_order`.
+ */
+export const productCategories = pgTable(
+  "product_categories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: varchar("name", { length: 60 }).notNull(),
+    displayOrder: integer("display_order").notNull(),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("product_categories_name_unique").on(sql`lower(${t.name})`)],
+);
+
 export const products = pgTable(
   "products",
   {
@@ -133,9 +149,13 @@ export const products = pgTable(
     productName: varchar("product_name", { length: 120 }).notNull(),
     unit: varchar("unit", { length: 30 }).notNull(),
     isActive: boolean("is_active").notNull().default(true),
+    /** Its category (null: no category, so not on the Stock Closing Sheet). */
+    categoryId: uuid("category_id").references(() => productCategories.id, { onDelete: "restrict" }),
+    /** Its place within the category (1, 2, 3…); null without a category. */
+    categoryOrder: integer("category_order"),
     ...timestamps,
   },
-  (t) => [uniqueIndex("products_name_unique").on(sql`lower(${t.productName})`)],
+  (t) => [uniqueIndex("products_name_unique").on(sql`lower(${t.productName})`), index("products_category_idx").on(t.categoryId, t.categoryOrder)],
 );
 
 /** Section ⇄ product assignment with an independent, admin-defined display order. */

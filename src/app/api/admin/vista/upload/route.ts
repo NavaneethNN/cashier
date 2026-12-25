@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { getCatalog } from "@/lib/data/catalog";
 import { getSession } from "@/lib/auth/dal";
 import { dataAudit } from "@/lib/audit";
 import { isClosingLocked, kitchenHoldsLobbyReport, saveVistaUploadUnlessLocked } from "@/lib/data/closing";
@@ -86,7 +87,8 @@ export async function POST(request: NextRequest) {
         `This report is for ${report.reportDate.split("-").reverse().join("-")}, not the chosen date. Choose that date or export the report for this one.`,
         400,
       );
-    const match = matchReport(report);
+    // Matched against every Stock Closing product (each product with a category).
+    const match = matchReport(report, (await getCatalog()).products);
     if (match.notInReport.length === match.rows.length)
       return error(
         "None of the Stock Closing Sheet products is in this report. Check that it is the Cost of Sales Report for the right location.",

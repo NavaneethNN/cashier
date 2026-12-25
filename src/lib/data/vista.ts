@@ -17,7 +17,9 @@ import {
   VISTA_PERIODS,
   type VistaPeriod,
 } from "@/lib/vista-period";
-import { VISTA_PRODUCTS, vistaKey } from "@/lib/vista-products";
+import { vistaKey } from "@/lib/vista-products";
+import { type Catalog } from "@/lib/catalog";
+import { getCatalog } from "@/lib/data/catalog";
 import { closingShifts, planClosingShifts, productMode, SHIFT_WISE, type StockPlan } from "@/lib/operation-mode";
 import { mergeShiftEntries } from "@/lib/physical-opening";
 import {
@@ -31,9 +33,9 @@ import {
 
 export type { UploadSheet } from "@/lib/vista-sheet";
 
-/** Product id → name, for products whose name is on the Stock Closing Sheet. */
-async function vistaProductNames(): Promise<Map<string, string>> {
-  const onSheet = new Set(VISTA_PRODUCTS.map(vistaKey));
+/** Product id → name, for the Stock Closing products (`names`: the catalog's, by name). */
+async function vistaProductNames(names: readonly string[]): Promise<Map<string, string>> {
+  const onSheet = new Set(names.map(vistaKey));
   const rows = await db
     .select({ id: products.id, name: products.productName })
     .from(products);
@@ -129,11 +131,13 @@ export async function getPeriodSheet(
   key: VistaPeriod,
   locks: KitchenSplitLocks | Promise<KitchenSplitLocks>,
   plan: StockPlan = SHIFT_WISE,
+  catalogIn?: Catalog,
 ): Promise<PeriodSheet> {
+  const catalog = catalogIn ?? (await getCatalog());
   const [sections, entries, productNames, uploads, movements, kitchenOnly, locked] = await Promise.all([
     getSections(),
     getEntriesWithItems(date, date),
-    vistaProductNames(),
+    vistaProductNames(catalog.products),
     getVistaUploads(date),
     getMovementsForDate(date),
     kitchenOnlyProducts(),
@@ -162,7 +166,7 @@ export async function getPeriodSheet(
     kitchenOnly,
   });
   const split = lobbyUpload ? splitReport(lobbyUpload.rows, toKitchen) : null;
-  const movedNames = VISTA_PRODUCTS.filter((n) => toKitchen.has(vistaKey(n)));
+  const movedNames = catalog.products.filter((n) => toKitchen.has(vistaKey(n)));
   const figures: Record<UploadSheet, StoredFigures[] | null> = {
     gold: upload("gold")?.rows ?? null,
     "lobby-lounge": split?.lobby ?? null,
@@ -174,7 +178,7 @@ export async function getPeriodSheet(
 
   const locations = LOCATIONS.map((loc): LocationSheet => {
     const own = upload(loc.key);
-    const locSheet = fillVistaSheet({ key: loc.key, title: loc.title, date, sections, entries: closingEntries, productNames });
+    const locSheet = fillVistaSheet({ key: loc.key, title: loc.title, date, sections, entries: closingEntries, productNames, catalog });
     let rows = stockRows(locSheet, figures[loc.key]);
     if (loc.key === "lobby-lounge")
       rows = rows.map((r) => (toKitchen.has(vistaKey(r.name)) && !r.inReport ? { ...r, remark: ON_KITCHEN_SHEET } : r));
