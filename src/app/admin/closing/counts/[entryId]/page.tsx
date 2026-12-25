@@ -11,6 +11,7 @@ import { TableSkeleton } from "@/components/skeletons";
 import { requireAdmin } from "@/lib/auth/dal";
 import { dayStatus } from "@/lib/constants";
 import { getEntityHistory } from "@/lib/data/audit";
+import { stockEntryVersion } from "@/lib/data/live-version";
 import { getSections } from "@/lib/data/sections";
 import { getEntryById } from "@/lib/data/stock";
 import { SHIFT_LABEL } from "@/lib/count-shift";
@@ -33,6 +34,8 @@ async function EntryDetail({ params }: Pick<PageProps<"/admin/closing/counts/[en
   await requireAdmin();
   const { entryId } = await params;
   if (!uuidSchema.safeParse(entryId).success) notFound();
+  // The live version first, then the data (see src/lib/data/live-version.ts).
+  const live = await stockEntryVersion(entryId);
   const [entry, sections, history] = await Promise.all([
     getEntryById(entryId),
     getSections(),
@@ -112,6 +115,7 @@ async function EntryDetail({ params }: Pick<PageProps<"/admin/closing/counts/[en
             closingCountedBy: i.closingCountedBy,
           })),
         }}
+        live={live}
       />
 
       <section className="space-y-3">

@@ -74,6 +74,7 @@ const LABELS: Record<string, string> = {
   OPENING_SAVED: "Physical opening saved",
   OPENING_CLEARED: "Physical opening cleared",
   OPERATION_MODE_SET: "Stock operation mode",
+  SHIFT_PRODUCTS_SET: "Shift products (Operation 2)",
 }
 
 const rupees = (paise: unknown) =>
@@ -201,6 +202,10 @@ function summarize(row: AuditRow): string {
       return `${n.section} · ${n.shift} · ${day(n.businessDate)} · back to the carried-forward figures`
     case "OPERATION_MODE_SET":
       return String(n.label ?? n.mode ?? "")
+    case "SHIFT_PRODUCTS_SET":
+      return `From ${day(n.from)} · ${n.common ?? 0} common, ${n.separate ?? 0} separate${
+        Array.isArray(n.nowCommon) && n.nowCommon.length ? ` · now common: ${n.nowCommon.join(", ")}` : ""
+      }${Array.isArray(n.nowSeparate) && n.nowSeparate.length ? ` · now separate: ${n.nowSeparate.join(", ")}` : ""}`
     case "CASH_REQUEST_CANCELLED":
       return `${n.staff} · ${day(n.businessDate)} · ${n.kind === "EDIT" ? "correction" : "lock"} request withdrawn`
     default:

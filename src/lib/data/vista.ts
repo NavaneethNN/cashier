@@ -18,7 +18,7 @@ import {
   type VistaPeriod,
 } from "@/lib/vista-period";
 import { VISTA_PRODUCTS, vistaKey } from "@/lib/vista-products";
-import { closingShifts, type OperationMode } from "@/lib/operation-mode";
+import { closingShifts, planClosingShifts, productMode, SHIFT_WISE, type StockPlan } from "@/lib/operation-mode";
 import { mergeShiftEntries } from "@/lib/physical-opening";
 import {
   type FilledVistaSheet,
@@ -128,7 +128,7 @@ export async function getPeriodSheet(
   date: string,
   key: VistaPeriod,
   locks: KitchenSplitLocks | Promise<KitchenSplitLocks>,
-  mode: OperationMode = "shift",
+  plan: StockPlan = SHIFT_WISE,
 ): Promise<PeriodSheet> {
   const [sections, entries, productNames, uploads, movements, kitchenOnly, locked] = await Promise.all([
     getSections(),
@@ -142,9 +142,13 @@ export async function getPeriodSheet(
   const idsOf = (slugs: string[]) => sections.filter((s) => slugs.includes(s.slug)).map((s) => s.id);
   const period = VISTA_PERIODS.find((p) => p.key === key)!;
   const shiftEntries = entries.filter((e) => e.shift === period.shift);
-  // The physical closing: the period's shift, or (day-wise full day) both shifts' stocks added.
-  const closing = closingShifts(mode, key);
-  const closingEntries = closing.length === 1 ? entries.filter((e) => e.shift === closing[0]) : mergeShiftEntries(entries, closing);
+  // The physical closing: the period's shift, or (Operation 2's full day) both shifts' counts, each product
+  // from its own shifts (a common product the Evening's, a separate one both stocks added).
+  const closing = planClosingShifts(plan, key);
+  const closingEntries =
+    closing.length === 1
+      ? entries.filter((e) => e.shift === closing[0])
+      : mergeShiftEntries(entries, closing, (item) => closingShifts(productMode(plan, vistaKey(productNames.get(item.productId) ?? item.productName)), key));
   const periodMovements = movements.filter((m) => period.movementShifts.includes(m.shift));
   const upload = (sheet: UploadSheet) => uploads.get(`${key}:${sheet}`) ?? null;
 

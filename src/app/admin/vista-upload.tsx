@@ -1,10 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CheckCircle2, CircleAlert, Loader2, Upload } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
+import { useLiveHold } from "@/hooks/use-live-hold";
 import type { VistaUploadResult } from "@/lib/vista-report";
 import type { UploadSheet } from "@/lib/vista-sheet";
 
@@ -37,6 +38,9 @@ export function VistaUpload({
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const [refreshing, startRefresh] = useTransition();
+  // A live page (useLiveVersion) waits for this upload and the refresh it brings.
+  useLiveHold(busy || refreshing);
   const resultKey = `${date}:${period}:${sheet}`;
   const [result, setResultState] = useState<VistaUploadResult | null>(
     () => lastResults.get(resultKey) ?? null,
@@ -69,7 +73,7 @@ export function VistaUpload({
         return;
       }
       setResult(data);
-      router.refresh();
+      startRefresh(() => router.refresh());
       if (data.noSales || data.openingDiffers?.length)
         toast.warning(`${data.title}: saved, but ${data.noSales ? "the report has no sales" : `the opening differs from the ${data.previous} closing`}. Check the report's period.`);
       else toast.success(`${data.title}: filled ${data.matched}, missing ${data.notInReport.length}.`);

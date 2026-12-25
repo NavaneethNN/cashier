@@ -1,7 +1,7 @@
 import "server-only";
-import { and, between, eq, isNotNull, sql } from "drizzle-orm";
+import { and, between, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db, type Tx, withTransaction } from "@/db";
-import { users } from "@/db/schema";
+import { appSettings, users } from "@/db/schema";
 import { type DayStatus } from "@/lib/constants";
 import { dataTables } from "@/lib/data/mode";
 import { getPeriodSheet, saveVistaUpload, type UploadSheet, type VistaUploadInput } from "@/lib/data/vista";
@@ -17,11 +17,23 @@ import {
   differencesOf,
   shownStaffFigures,
 } from "@/lib/closing-sheet";
-import { type PeriodInfo, periodInfo, previousShift, receiptCheck, type ReceiptDiff, type VistaPeriod } from "@/lib/vista-period";
+import { type PeriodInfo, periodInfo, receiptCheck, type ReceiptDiff, type VistaPeriod } from "@/lib/vista-period";
 import { VISTA_PRODUCTS } from "@/lib/vista-products";
-import { getModeOn, getPeriodOpenings, type LocationOpening, openingsStamp } from "@/lib/data/openings";
+import { getPeriodOpenings, getStockPlan, type LocationOpening, openingsStamp } from "@/lib/data/openings";
 import { addDays } from "@/lib/dates";
-import type { OperationMode } from "@/lib/operation-mode";
+import {
+  commonOn,
+  modeOn,
+  OPERATION_MODE_KEY,
+  type OperationMode,
+  type PreviousSheet,
+  previousDifferencesFor,
+  previousPeriods,
+  readCommonHistory,
+  readModeHistory,
+  SHEET_PRODUCT_KEYS,
+  SHIFT_PRODUCTS_KEY,
+} from "@/lib/operation-mode";
 import { sheetLocation, sheetTitle } from "@/lib/vista-sheet";
 
 /** The sections counted into each location's sheet. */
@@ -62,6 +74,8 @@ export type ClosingLocation = {
   carry: boolean;
   /** The previous shift's same sheet is locked (else its figures may still change). */
   previousLocked: boolean;
+  /** The previous shifts whose same sheet is not locked yet (empty when all are, and on a locked sheet). */
+  previousOpen: PreviousSheet[];
   /** The adjustments saved for the sheet (also while locked, for reference). */
   adjustments: Adjustments;
   receiptDiffs: ReceiptDiff[];
@@ -74,8 +88,13 @@ export type ClosingPeriod = {
   period: PeriodInfo;
   /** Admin → Settings → Stock operation. */
   mode: OperationMode;
-  /** The shift whose closing is this period's opening, e.g. { date, period: "evening", label: "Evening 13-12-2026" }. */
-  previous: { date: string; period: VistaPeriod; label: string };
+  /** Operation 2: how many Stock Closing products are common to both shifts and how many separate (null in Operation 1). */
+  split: { common: number; separate: number } | null;
+  /**
+   * Where Prev. shift difference comes from: one previous shift (label "Evening 13-12-2026",
+   * products null), or (Operation 2 with common and separate products) one for each kind.
+   */
+  previous: { parts: (PreviousSheet & { mode: OperationMode; date: string; period: VistaPeriod })[] };
   locations: ClosingLocation[];
   overall: {
     rows: ClosingRow[];
@@ -133,35 +152,59 @@ const lockedSnapshot = (record: SheetRecord | undefined): ClosingSnapshot | null
  * (used to read the previous shift itself).
  */
 export async function getClosingPeriod(date: string, period: VistaPeriod, opts: { previous?: boolean } = {}): Promise<ClosingPeriod> {
-  const mode = await getModeOn(date);
-  const prev = previousShift(date, period, mode);
+  const plan = await getStockPlan(date);
+  // Common products follow the shift-wise previous shift, separate ones (Operation 2) the same period the day before.
+  const both = previousPeriods(plan, date, period);
+  const prevs = both.map((p) => ({
+    ...p,
+    label: `${periodInfo(p.period).label} ${p.date.split("-").reverse().join("-")}`,
+    products: both.length > 1 ? (p.mode === "shift" ? ("common" as const) : ("separate" as const)) : null,
+  }));
   const recordsLoad = getClosingRecords(date, period);
   // The physical openings (not needed to read the previous shift's differences).
-  const openingsLoad = opts.previous === false ? Promise.resolve(null) : getPeriodOpenings(date, period, mode);
-  // The previous shift is read only while one of this period's sheets is open (a locked sheet keeps what it showed).
-  const previousLoad: Promise<ClosingPeriod | null> =
+  const openingsLoad = opts.previous === false ? Promise.resolve(null) : getPeriodOpenings(date, period, plan);
+  // The previous shifts are read only while one of this period's sheets is open (a locked sheet keeps what it showed).
+  const previousLoad: Promise<{ mode: OperationMode; sheet: PreviousSheet; data: ClosingPeriod }[] | null> =
     opts.previous === false
       ? Promise.resolve(null)
       : recordsLoad.then(async (r) =>
-          (["gold", "lobby-lounge", "kitchen"] as const).every((k) => r.get(k)?.lock) ? null : getClosingPeriod(prev.date, prev.period, { previous: false }),
+          (["gold", "lobby-lounge", "kitchen"] as const).every((k) => r.get(k)?.lock)
+            ? null
+            : Promise.all(
+                prevs.map(async (p) => ({
+                  mode: p.mode,
+                  sheet: { label: p.label, products: p.products },
+                  data: await getClosingPeriod(p.date, p.period, { previous: false }),
+                })),
+              ),
         );
   const [p, records, openings] = await Promise.all([
     getPeriodSheet(
       date,
       period,
       recordsLoad.then((r) => ({ lobby: lockedSnapshot(r.get("lobby-lounge")), kitchen: lockedSnapshot(r.get("kitchen")) })),
-      mode,
+      plan,
     ),
     recordsLoad,
     openingsLoad,
   ]);
   const previous = await previousLoad;
+  /** A location's previous differences: each product's from the previous shift of the way it moves. */
+  const previousDifferences = (key: UploadSheet): Map<string, number> =>
+    previousDifferencesFor(
+      plan,
+      (previous ?? []).map((pv) => {
+        const loc = pv.data.locations.find((l) => l.key === key);
+        return { mode: pv.mode, differences: loc ? differencesOf(loc.rows) : new Map<string, number>() };
+      }),
+    );
   const locations = p.locations.map((loc): ClosingLocation => {
     const record = records.get(loc.key);
     const adjustments = record?.adjustments ?? {};
     const snapshot = lockedSnapshot(record);
     const carry = snapshot ? snapshot.carry === true : (record?.carry ?? false);
-    const prevLoc = previous?.locations.find((l) => l.key === loc.key);
+    const prevLocs = (previous ?? []).map((pv) => ({ sheet: pv.sheet, lock: pv.data.locations.find((l) => l.key === loc.key)?.lock ?? null }));
+    const prevOpen = prevLocs.filter((l) => l.lock === null).map((l) => l.sheet);
     const opening = openings?.get(loc.key) ?? null;
     const live = carryShortage(
       // Physical variance only once the sheet can be compared: its Vista report (the Kitchen's needs the Lobby
@@ -170,7 +213,7 @@ export async function getClosingPeriod(date: string, period: VistaPeriod, opts: 
         figures: opening?.figures ?? null,
         vistaIn: loc.vistaIn && !loc.missingReport && loc.sheet.ready,
       }),
-      prevLoc ? differencesOf(prevLoc.rows) : new Map(),
+      previousDifferences(loc.key),
       carry,
     );
     const rows = snapshot ? snapshot.rows : live;
@@ -194,7 +237,8 @@ export async function getClosingPeriod(date: string, period: VistaPeriod, opts: 
       lobbyKitchen: loc.key === "kitchen" && snapshot ? (snapshot.fromLobby ?? []) : loc.lobbyKitchen,
       lock: record?.lock ?? null,
       carry,
-      previousLocked: snapshot ? true : (prevLoc?.lock ?? null) !== null,
+      previousLocked: snapshot ? true : prevLocs.length > 0 && prevOpen.length === 0,
+      previousOpen: snapshot ? [] : prevOpen,
       adjustments,
       // Checked as the sheet shows them, with the admin's changes to Receipt and Rejection.
       receiptDiffs: (snapshot ? true : loc.vistaIn) ? receiptCheck(rows, shownStaffFigures(rows)) : [],
@@ -208,8 +252,12 @@ export async function getClosingPeriod(date: string, period: VistaPeriod, opts: 
   const counted = locations.flatMap((l) => l.counted);
   return {
     period: p.period,
-    mode,
-    previous: { ...prev, label: `${periodInfo(prev.period).label} ${prev.date.split("-").reverse().join("-")}` },
+    mode: plan.mode,
+    split:
+      plan.mode === "day"
+        ? { common: SHEET_PRODUCT_KEYS.filter((k) => plan.common.has(k)).length, separate: SHEET_PRODUCT_KEYS.filter((k) => !plan.common.has(k)).length }
+        : null,
+    previous: { parts: prevs },
     locations,
     overall: {
       rows: combineLocations(
@@ -281,7 +329,6 @@ export async function serializeClosingPeriod(tx: Tx, date: string, period: Vista
  */
 export async function closingStamp(date: string, period: VistaPeriod, sheet: UploadSheet, tx?: Tx): Promise<string> {
   const { closingSheets, vistaUploads, stockEntries, stockMovements } = await dataTables();
-  const mode = await getModeOn(date);
   const where = and(eq(closingSheets.businessDate, date), eq(closingSheets.period, period), eq(closingSheets.sheet, sheet));
   const sheetQuery = (tx ?? db).select({ adjustments: closingSheets.adjustments, carry: closingSheets.carryShortage }).from(closingSheets).where(where);
   // Staff counts, admin corrections and receipts/rejections of the day: every write bumps
@@ -292,7 +339,13 @@ export async function closingStamp(date: string, period: VistaPeriod, sheet: Upl
       .select({ rows: sql<string>`count(*)::text`, last: sql<string | null>`max(${table.updatedAt})::text` })
       .from(table)
       .where(table === stockEntries ? between(table.businessDate, addDays(date, -1), date) : eq(table.businessDate, date));
-  const [[row], uploads, [entries], [movements], openings] = await Promise.all([
+  // The operation and Operation 2's split, read afresh (not the request's cached copy), so a change
+  // made while the sheet is being locked shows; inside the lock they wait until it is done.
+  const settingsQuery = (tx ?? db)
+    .select({ key: appSettings.key, value: appSettings.value })
+    .from(appSettings)
+    .where(inArray(appSettings.key, [OPERATION_MODE_KEY, SHIFT_PRODUCTS_KEY]));
+  const [[row], uploads, [entries], [movements], openings, settings] = await Promise.all([
     tx ? sheetQuery.for("update") : sheetQuery,
     (tx ?? db)
       .select({ sheet: vistaUploads.sheet, uploadedAt: vistaUploads.uploadedAt })
@@ -301,7 +354,10 @@ export async function closingStamp(date: string, period: VistaPeriod, sheet: Upl
     staffQuery(stockEntries),
     staffQuery(stockMovements),
     openingsStamp(date),
+    tx ? settingsQuery.for("share") : settingsQuery,
   ]);
+  const setting = (key: string) => settings.find((s) => s.key === key)?.value;
+  const mode = modeOn(readModeHistory(setting(OPERATION_MODE_KEY)), date);
   const adjustments = readAdjustments(row?.adjustments);
   return JSON.stringify({
     carry: row?.carry ?? false,
@@ -312,6 +368,8 @@ export async function closingStamp(date: string, period: VistaPeriod, sheet: Upl
     counts: [entries?.rows, entries?.last, movements?.rows, movements?.last],
     openings,
     mode,
+    // Operation 2's split decides each product's opening, closing and previous shift.
+    common: mode === "day" ? [...commonOn(readCommonHistory(setting(SHIFT_PRODUCTS_KEY)), date)].sort() : [],
   });
 }
 

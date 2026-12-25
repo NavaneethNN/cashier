@@ -11,7 +11,7 @@ stock: its staff only declare cash & card.
 - **The store person** (role Store) signs in with a Staff ID and a PIN that the admin
   (or a duty officer) sets with **Set PIN**, never claimed at first sign-in, and has two pages only:
   **Physical opening** (`/store`: each section's opening for the Morning and Evening
-  shift) and **Stock Closing** (`/store/closing`: view, change figures, upload Vista,
+  shift, and in Operation 2 the Shift products list) and **Stock Closing** (`/store/closing`: view, change figures, upload Vista,
   download; not lock or unlock, no staff counts tab). Not on the roster, no counting,
   no cash.
 - **Staff** (TLs and associates) each sign in with their own 4-digit Staff ID
@@ -198,12 +198,25 @@ stock: its staff only declare cash & card.
 - **Stock operation (Admin → Settings).** *Operation 1, shift-wise* (default): one
   stock all day; the Morning closing carries forward as the Evening opening (and the
   Evening closing as the next Morning's), and the Evening Prev. shift difference is the
-  Morning's. *Operation 2, day-wise*: separate stock for each shift; the Morning closing
-  carries forward to the next day's Morning only and the Evening to the next day's
-  Evening, Prev. shift difference compares each period with the same period the day
-  before, and the Full day adds both shifts' openings and both shifts' closings (and waits
-  for both counts). A switch applies from that business date on; earlier days keep the
-  operation they had (`src/lib/operation-mode.ts`).
+  Morning's. *Operation 2, day-wise*: each Stock Closing product is marked **common** to
+  both shifts or **separate** per shift, in **Shift products** on the Physical opening page
+  (the store person, the admin or a duty officer; one list for every section; nothing
+  marked = every product separate). A common product moves as in Operation 1: its Morning
+  closing carries forward as the Evening opening, its Prev. shift difference follows the
+  shift before (Evening ← this Morning), and the Full day takes its Morning opening and
+  Evening closing. A separate product has its own stock in each shift: its Morning closing
+  carries forward to the next day's Morning only and its Evening closing to the next day's
+  Evening, its Prev. shift difference is the same period the day before, and the Full day
+  adds both shifts' openings and both shifts' closings. Each product's figures come from its
+  own source: an Evening opening card can show the separate products already carried while
+  the common ones wait for this Morning's closing (blank, never a fake shortage; the card
+  warns that saving now keeps them as left). While both kinds are in use, each product on the
+  opening cards is tagged *Common* or *Separate per shift*, and Prev. shift difference names
+  both previous sheets. The Full day waits for both counts while any product is separate. A
+  switch of the operation, and a change of the list, applies from that business date on;
+  earlier days keep what they had, and locked sheets never change (`src/lib/operation-mode.ts`,
+  `stock_operation_mode` and `stock_shift_products` in `app_settings`, audited; a change
+  made while a sheet is being locked stops the lock).
 - **Stock closing.** In **Admin → Stock Closing** the admin picks a date, a period
   (morning, evening, full day; no clock times are shown) and a sheet (Gold, Lobby +
   Lounge, Kitchen, Overall). Each sheet shows its staff counts, an upload button for its
@@ -274,6 +287,26 @@ stock: its staff only declare cash & card.
   Excel (one day or several) and a **View** link to the count page
   (`/admin/closing/counts/<id>`): every product as counted, corrections, close /
   reopen for staff, and its history. Each sheet's section chips open the same page.
+  **Live updates:** Stock Closing (admin and store person, every tab, full screen
+  included) keeps itself up to date while it is on screen: a staff closing count
+  submitted or edited, their Receipt & Rejection, an admin correction, a Vista upload,
+  a physical opening, another person's change on a sheet, a lock or unlock (here or on
+  the previous shift's sheet) and the operation settings show within a few seconds,
+  without reloading. Figures that came in from outside the sheet (staff counts,
+  Receipt & Rejection, physical openings) light up briefly; the person's own changes do
+  not. *Live · updated 12:15 pm* by the operation line says it is on. It never interrupts
+  anything: while a cell is being typed in, a confirmation (Lock, Unlock) is open or a
+  save is under way, the update waits and shows as soon as that is done. What is
+  selected, filtered, scrolled and opened stays. Only submitted counts show: what staff
+  are typing but have not submitted does not. Without a connection it says
+  *Offline* and catches up when back; after 10 minutes unused it checks less often, and
+  after 30 it pauses (*Updates paused*) until the page is used again; a tab in the
+  background does not check at all. The count page updates the same way; while a
+  correction is open it is never changed under the admin: if the count changes
+  meanwhile, it says so and the correction cannot be saved until it is reopened on the
+  new figures. (The page asks `/api/admin/closing/live` every 3 seconds for a
+  fingerprint of everything it shows, `src/lib/data/live-version.ts`, and refreshes
+  only when it changes; `src/hooks/use-live-version.ts`.)
 - **Cash & card declaration.** At the end of the shift everyone on duty (a
   roster shift that is not a week off; staff on week off cannot declare — the
   server refuses it — and are not listed for the admin) opens **Cash & card** from `/staff` and
@@ -713,7 +746,8 @@ without the locked-record triggers. Code reaches the active set through
   staff names, add or clear the optional opening; any product may be left blank (not counted),
   and can complete a missing closing count. A reason is required
   and before/after values are written to the audit log. If two people edit the
-  same count, the later save is rejected instead of silently overwriting.
+  same count, the later save is rejected instead of silently overwriting; the
+  correction says so as soon as the count changes (see Live updates under Stock closing).
 - Counts record the signed-in person's name. Older counts from the shared
   section accounts keep the names that were typed then.
 - **Allocation and shifts** can be edited from yesterday up to two weeks

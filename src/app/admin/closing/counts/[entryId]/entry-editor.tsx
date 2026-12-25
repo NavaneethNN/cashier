@@ -9,7 +9,9 @@ import { Field } from "@/components/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { LiveStatus } from "@/components/live-status";
 import { useAction } from "@/hooks/use-action";
+import { useLiveVersion } from "@/hooks/use-live-version";
 import { clearDraft, loadDraft, saveDraft, useHasDraft } from "@/lib/drafts";
 import type { StockEntryStatus } from "@/db/schema";
 import { REASON_MAX, STAFF_NAME_MAX } from "@/lib/constants";
@@ -55,13 +57,19 @@ type Correction = {
 };
 const draftKeyOf = (entry: EntryView) => `correct-entry:${entry.id}`;
 
-export function EntryEditor({ entry }: { entry: EntryView }) {
+/** `live`: the version of what the page shows (src/lib/data/live-version.ts), for the live updates. */
+export function EntryEditor({ entry, live: version }: { entry: EntryView; live: string }) {
   // An unsaved correction reopens after a reload, Back or a closed browser.
   const hasDraft = useHasDraft(draftKeyOf(entry), String(entry.version));
   const [editing, setEditing] = useState(false);
-  return editing || hasDraft ? (
+  const open = editing || hasDraft;
+  // The page updates by itself (a staff edit, a close or reopen) while the count is only looked at;
+  // never under a correction being made, which instead says when the count has changed.
+  const live = useLiveVersion({ url: `/api/admin/closing/counts/live?entry=${entry.id}`, version, hold: open });
+  return open ? (
     <Editor
       entry={entry}
+      changed={live.behind}
       onDone={() => {
         clearDraft(draftKeyOf(entry));
         setEditing(false);
@@ -70,7 +78,10 @@ export function EntryEditor({ entry }: { entry: EntryView }) {
   ) : (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">Products</h2>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="text-lg font-semibold">Products</h2>
+          <LiveStatus live={live} />
+        </div>
         <Button variant="outline" size="lg" onClick={() => setEditing(true)}>
           <PencilLine /> {entry.status === "COMPLETED" ? "Correct count" : "Correct / complete count"}
         </Button>
@@ -130,9 +141,13 @@ function initialCorrection(entry: EntryView): Correction {
   };
 }
 
-function Editor({ entry, onDone }: { entry: EntryView; onDone: () => void }) {
+/** `changed`: the count changed after the correction was opened (it can no longer be saved). */
+function Editor({ entry, changed, onDone }: { entry: EntryView; changed: boolean; onDone: () => void }) {
   const key = draftKeyOf(entry);
-  const base = String(entry.version);
+  // The version the correction was made on: saved against it, so the server refuses it if the count
+  // changed meanwhile (whatever refreshed the page) instead of writing these figures over the change.
+  const [version] = useState(entry.version);
+  const base = String(version);
   const [start] = useState(() => {
     const initial = initialCorrection(entry);
     const saved = loadDraft<Correction>(key, base);
@@ -161,7 +176,7 @@ function Editor({ entry, onDone }: { entry: EntryView; onDone: () => void }) {
   async function save() {
     const ok = await action.run({
       entryId: entry.id,
-      version: entry.version,
+      version,
       openingStaffName,
       closingStaffName,
       reason,
@@ -198,6 +213,12 @@ function Editor({ entry, onDone }: { entry: EntryView; onDone: () => void }) {
         </Button>
       </div>
 
+      {/* Not during a save: the save itself changes the count before the page shows it. */}
+      {changed && !action.pending && (
+        <p className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning" role="alert" data-testid="entry-changed">
+          This count changed after you opened the correction. Cancel to see the new figures, then correct again.
+        </p>
+      )}
       {errors.form && <p className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{errors.form}</p>}
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -259,7 +280,7 @@ function Editor({ entry, onDone }: { entry: EntryView; onDone: () => void }) {
       </Field>
 
       <div className="flex justify-end">
-        <Button size="lg" disabled={action.pending || !reason.trim()} onClick={() => setConfirming(true)}>
+        <Button size="lg" disabled={action.pending || !reason.trim() || changed} onClick={() => setConfirming(true)}>
           <Save /> Save correction
         </Button>
       </div>

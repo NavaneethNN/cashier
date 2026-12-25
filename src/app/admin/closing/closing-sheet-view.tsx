@@ -43,6 +43,7 @@ import { adjustClosing, lockClosingSheet, setClosingCarry, setOverallCarry, unlo
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useAction } from "@/hooks/use-action";
+import { useLiveHold } from "@/hooks/use-live-hold";
 import {
   type AdjustField,
   type Adjustments,
@@ -69,6 +70,8 @@ import { type EditMode, editKeyMove, type GridBounds, type GridMove, keyMove, mo
 import type { ReceiptDiff, VistaPeriod } from "@/lib/vista-period";
 import type { UploadSheet } from "@/lib/vista-sheet";
 import { vistaKey } from "@/lib/vista-products";
+import { type PreviousSheet, previousSheetsText } from "@/lib/operation-mode";
+import { addFlash, FLASH_MS, type Flash, flashKey, liveChanges, type LiveField } from "@/lib/closing-live";
 import { VarianceChart } from "../stock-charts";
 import { VistaUpload } from "../vista-upload";
 
@@ -76,8 +79,8 @@ type Base = {
   date: string;
   period: VistaPeriod;
   periodTitle: string;
-  /** The shift whose differences show in Prev. shift difference, e.g. "Evening 13-12-2026". */
-  previous: string;
+  /** The previous shift(s) whose differences show in Prev. shift difference (one per kind of product in Operation 2). */
+  previous: PreviousSheet[];
   rows: ClosingRow[];
   downloadHref: string;
   /** The admin pages (lock and unlock, staff counts) or the store person. */
@@ -97,6 +100,8 @@ export type SheetViewData =
       carry: boolean;
       /** The previous shift's same sheet is locked (else its differences may still change). */
       previousLocked: boolean;
+      /** The previous shifts whose same sheet is still open (empty when all are locked). */
+      previousOpen: PreviousSheet[];
       ready: boolean;
       waitingFor: string[];
       notClosed: string[];
@@ -267,6 +272,9 @@ const RESET_LABEL: Record<AdjustField, string> = {
 };
 /** The selected cell's frame, Excel's green. */
 const ACTIVE_CELL = "outline-2 -outline-offset-2 outline-emerald-600";
+/** The figures that change from outside the sheet, and the column each is highlighted in when it does. */
+const LIVE_FIELDS: LiveField[] = ["physical", "receipt", "rejection", "opening"];
+const FIELD_FLASH: Partial<Record<AdjustField, LiveField>> = { physical: "physical", receipt: "receipt", rejection: "rejection" };
 
 const sheetTitle = (data: SheetViewData) => `${data.kind === "location" ? data.title : "Overall"} · ${data.periodTitle}`;
 
@@ -316,6 +324,20 @@ export function ClosingSheetView({ data: served }: { data: SheetViewData }) {
   const [search, setSearch] = useState("");
   const [fullScreen, setFullScreen] = useState(false);
   const [active, setActive] = useState<ActiveCell | null>(null);
+  // When the page updates by itself (ClosingLive), the figures that came from outside the sheet (a staff
+  // count or entry, the physical opening) are highlighted for a moment, so the change is seen.
+  const [seen, setSeen] = useState(served);
+  const [flash, setFlash] = useState<Flash | null>(null);
+  if (seen !== served) {
+    setSeen(served);
+    const changes = liveChanges(seen.rows, served.rows);
+    if (changes.size > 0) setFlash((f) => addFlash(f, changes));
+  }
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(null), FLASH_MS + 500);
+    return () => clearTimeout(timer);
+  }, [flash]);
   const summary = useMemo(() => summarize(data.rows), [data.rows]);
   const editable = data.kind === "location" && !data.lock;
   const locked = data.kind === "location" ? data.lock !== null : data.locked;
@@ -350,6 +372,7 @@ export function ClosingSheetView({ data: served }: { data: SheetViewData }) {
   return (
     <ApplyEdit.Provider value={applyEdit}>
     <CarryToggle.Provider value={{ pending: carryAction.pending, shown: overallCarry, set: (on) => void carryAction.run(on) }}>
+    <LiveFlash.Provider value={flash}>
     <section className="space-y-4" data-testid="closing-sheet">
       {data.kind === "location" ? <LocationHeader data={data} /> : <OverallHeader data={data} />}
 
@@ -383,6 +406,7 @@ export function ClosingSheetView({ data: served }: { data: SheetViewData }) {
         </details>
       )}
     </section>
+    </LiveFlash.Provider>
     </CarryToggle.Provider>
     </ApplyEdit.Provider>
   );
@@ -392,6 +416,22 @@ type Edit = { key: string; value: number | string | null; reset: boolean };
 const NO_ADJUSTMENTS: Adjustments = {};
 /** Applies an edit to the table at once (inside the transition that saves it). */
 const ApplyEdit = createContext<(edit: Edit) => void>(() => {});
+/** The cells highlighted because their figure just changed from outside the sheet. */
+const LiveFlash = createContext<Flash | null>(null);
+
+/**
+ * The highlight over a changed cell: it fades out on its own (a new key restarts it). Behind the
+ * cell's text (the cell is its stacking context) and never in the way of a click or a tap.
+ */
+function FlashMark() {
+  return (
+    <span
+      aria-hidden
+      data-testid="closing-live-flash"
+      className="pointer-events-none absolute inset-0 -z-10 animate-[live-flash_3s_ease-out_forwards] motion-reduce:animate-none motion-reduce:bg-amber-200/60"
+    />
+  );
+}
 /** Ticks or unticks the sheet's Prev. shift difference checkbox. */
 const CarryToggle = createContext<{ pending: boolean; shown: boolean | null; set: (on: boolean) => void }>({
   pending: false,
@@ -536,7 +576,8 @@ function SheetTable({
           <a href={data.downloadHref} className={buttonVariants({ variant: "outline" })} data-testid="closing-download">
             <Download /> Download sheet
           </a>
-          {data.kind === "location" && data.viewer === "admin" && <LockButton data={data} />}
+          {/* Keyed by the lock: when someone else locks or unlocks the sheet, an open "Lock?" never turns into "Unlock?". */}
+          {data.kind === "location" && data.viewer === "admin" && <LockButton key={data.lock ? "locked" : "open"} data={data} />}
         </div>
       </div>
 
@@ -820,7 +861,7 @@ const carrying = (data: SheetViewData) => (data.kind === "location" ? data.carry
 function headOf(c: (typeof COLUMNS)[number], data: SheetViewData): { sub?: string; title?: string } {
   const on = carrying(data);
   if (c.key === "prevShortage") {
-    const from = data.kind === "location" ? `the ${data.previous} ${data.title} sheet` : `the ${data.previous} sheets`;
+    const from = previousSheetsText(data.previous, data.kind === "location" ? data.title : null);
     return {
       sub: data.kind === "location" ? "difference" : on ? `taken off: ${data.carry.join(", ")}` : "difference",
       title: `Difference on ${from} (Physical − Vista closing: shortage −, excess +). Its Vista closing is this shift's Vista opening, so the same difference shows again here unless it is taken off. ${
@@ -887,12 +928,13 @@ function CarryHead({ data }: { data: SheetViewData }) {
 
 /** Where Prev. shift difference comes from, when that sheet is still open (its figures can change). */
 function PreviousNote({ data }: { data: SheetViewData }) {
-  if (data.kind !== "location" || data.lock || data.previousLocked) return null;
+  if (data.kind !== "location" || data.lock || data.previousLocked || data.previousOpen.length === 0) return null;
+  const open = previousSheetsText(data.previousOpen, data.title);
   return (
     <p className="flex items-start gap-1.5 border-b bg-amber-50 px-3 py-1.5 text-xs text-amber-900" data-testid="closing-prev-open">
       <Clock className="mt-0.5 size-3.5 shrink-0" />
       <span>
-        {data.previous} {data.title} sheet is not locked; previous shift differences may change.
+        {open.charAt(0).toUpperCase() + open.slice(1)} {data.previousOpen.length > 1 ? "are" : "is"} not locked; previous shift differences may change.
       </span>
     </p>
   );
@@ -953,9 +995,17 @@ function Row({
   onStop: (move: GridMove | null, refocus: boolean) => void;
 }) {
   const tone = toneOf(row);
+  const flash = useContext(LiveFlash);
+  /** The number of the change that just moved this figure of the row (for its highlight), or null. */
+  const flashed = (f: LiveField) => flash?.cells.get(flashKey(row.name, f)) ?? null;
+  // The product's name is highlighted with any of its figures (it stays in view while the table scrolls sideways).
+  const rowFlashes = LIVE_FIELDS.map(flashed).filter((n): n is number => n !== null);
+  const rowFlash = rowFlashes.length > 0 ? Math.max(...rowFlashes) : null;
   const base = "cursor-cell border-r border-b px-2 py-1.5 text-right sm:px-3";
-  const td = (c: number, className: string | undefined, children?: ReactNode) => (
-    <td data-r={r} data-c={c} className={cn(base, className, activeCol === c && ACTIVE_CELL)}>
+  /** A cell; `flashId`: its figure just changed, so it is highlighted (not for the sticky cells: `relative` would undo `sticky`). */
+  const td = (c: number, className: string | undefined, children?: ReactNode, flashId: number | null = null) => (
+    <td data-r={r} data-c={c} className={cn(base, className, flashId !== null && "relative isolate", activeCol === c && ACTIVE_CELL)}>
+      {flashId !== null && <FlashMark key={flashId} />}
       {children}
     </td>
   );
@@ -994,6 +1044,7 @@ function Row({
         )}
         {extra && <span className={cn("block", canEdit && data.kind === "location" && "px-2 pb-1.5 sm:px-3")}>{extra}</span>}
       </>,
+      FIELD_FLASH[f] ? flashed(FIELD_FLASH[f]) : null,
     );
   return (
     <tr className={ROW_TONE[tone]} data-tone={tone} data-testid={`closing-row-${vistaKey(row.name)}`}>
@@ -1012,12 +1063,16 @@ function Row({
       {td(
         FIRST_COL,
         cn(ROW_TONE[tone], "sticky left-0 z-10 max-w-32 text-left sm:left-10 sm:max-w-60"),
-        <span className="flex items-center gap-1.5">
-          <span className={cn("h-5 w-1 shrink-0 rounded-full", BAR_TONE[tone])} aria-hidden />
-          <span className="block truncate text-xs font-medium sm:text-sm" title={row.name}>
-            {row.name}
+        // Sticky with a z-index: already the highlight's box and stacking context.
+        <>
+          {rowFlash !== null && <FlashMark key={rowFlash} />}
+          <span className="flex items-center gap-1.5">
+            <span className={cn("h-5 w-1 shrink-0 rounded-full", BAR_TONE[tone])} aria-hidden />
+            <span className="block truncate text-xs font-medium sm:text-sm" title={row.name}>
+              {row.name}
+            </span>
           </span>
-        </span>,
+        </>,
       )}
       {field(COL.opening, "opening", undefined)}
       {field(COL.transfers, "transfers", undefined, undefined, `Received ${q(row.received ?? 0)}`)}
@@ -1060,6 +1115,7 @@ function Row({
         ) : (
           <span className="font-medium">{q(row.physicalOpening)}</span>
         ),
+        flashed("opening"),
       )}
       {td(COL.physicalVariance, CELL_TONE[physicalToneOf(row)], <PhysicalVarianceCell row={row} />)}
       {field(COL.returnToStore, "returnToStore", undefined)}
@@ -1288,6 +1344,7 @@ function EditableCell({
   const hasDraft = useHasDraft(key, base);
   const [text, setText] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  useLiveHold(pending);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   /** This edit was saved or cancelled, so the blur that follows must not save it again. */

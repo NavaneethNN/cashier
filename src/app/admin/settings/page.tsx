@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
@@ -45,6 +46,13 @@ async function Settings() {
               {operation.from ? `, in use from ${operation.from.split("-").reverse().join("-")}` : ""}.
             </>
           )}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          In Operation 2, which products are common to both shifts and which are separate per shift is set in{" "}
+          <Link href="/admin/opening" className="underline underline-offset-2">
+            Physical Opening → Shift products
+          </Link>{" "}
+          (the store person can set it too).
         </p>
       </section>
       <section className="space-y-3 rounded-2xl border bg-card p-4 sm:p-5" data-testid="cash-lock-setting">

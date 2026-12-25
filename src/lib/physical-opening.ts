@@ -46,6 +46,46 @@ export function carriedFrom(entry: Pick<VistaEntry, "status" | "items" | "closin
   return out;
 }
 
+/** One closing count an opening is carried forward from, for the products that move one way. */
+export type CarriedPart<M extends string = string> = {
+  /** How the products it carries move (operation-mode.ts productMode). */
+  mode: M;
+  /** Its closing counts (carriedFrom), or null while it is not submitted. */
+  figures: Map<string, number> | null;
+  by: string | null;
+  at: Date | null;
+  /** e.g. "Morning shift closing, 25-12-2026". */
+  label: string;
+};
+
+/**
+ * An opening carried forward from one or more closing counts (Operation 2 with common and
+ * separate products: each product from the count of the way it moves). With one part every
+ * figure is taken; with several, each product only from its own part (`modeOf`: product id
+ * → how it moves; null: not a Stock Closing product, left out). A part not submitted yet
+ * leaves its products out (blank on the sheet, never a fake shortage) and is named in
+ * `pending`; figures are null only when no part is submitted.
+ */
+export function combineCarried<M extends string>(
+  parts: CarriedPart<M>[],
+  modeOf: (productId: string) => M | null,
+): { figures: Map<string, number> | null; by: string | null; at: Date | null; pending: string[] } {
+  const ready = parts.filter((p) => p.figures !== null);
+  const pending = parts.filter((p) => p.figures === null).map((p) => p.label);
+  if (ready.length === 0) return { figures: null, by: null, at: null, pending };
+  const figures = new Map<string, number>();
+  for (const part of ready)
+    for (const [id, qty] of part.figures!) if (parts.length === 1 || modeOf(id) === part.mode) figures.set(id, qty);
+  const names = [...new Set(ready.map((p) => p.by?.trim()).filter((n): n is string => Boolean(n)))];
+  const times = ready.map((p) => p.at).filter((t): t is Date => t !== null);
+  return {
+    figures,
+    by: names.length ? names.join(", ") : null,
+    at: times.length ? times.reduce((a, b) => (b.getTime() > a.getTime() ? b : a)) : null,
+    pending,
+  };
+}
+
 /** A section's opening for a shift: the saved one, else the carried one, else none. */
 export function sectionOpening(
   saved: { figures: Map<string, number>; by: string | null; at: Date | null } | null,
@@ -84,7 +124,13 @@ export function sheetOpening(opts: {
    * the other sections' figure alone.
    */
   holds?: Map<string, Set<string>>;
+  /**
+   * The shifts a product (vistaKey) takes its opening from (default: all of `shifts`).
+   * Operation 2's full day: a common product the Morning's only, a separate one both.
+   */
+  shiftsOf?: (key: string) => readonly CountShift[];
 }): SheetOpening {
+  const uses = (key: string, shift: CountShift) => !opts.shiftsOf || opts.shiftsOf(key).includes(shift);
   const missing: string[] = [];
   const parts: SheetOpening["parts"] = [];
   const totals = new Map<string, number>();
@@ -103,10 +149,11 @@ export function sheetOpening(opts: {
         const name = opts.productNames.get(id);
         if (name === undefined) continue;
         const key = vistaKey(name);
+        if (!uses(key, shift)) continue;
         has.add(key);
         totals.set(key, (totals.get(key) ?? 0) + toMilli(qty));
       }
-      for (const key of opts.holds?.get(section.id) ?? []) if (!has.has(key)) unknown.add(key);
+      for (const key of opts.holds?.get(section.id) ?? []) if (uses(key, shift) && !has.has(key)) unknown.add(key);
     }
   }
   return {
@@ -138,12 +185,21 @@ export function physicalVarianceOf(r: {
 
 /**
  * One entry per section from several shifts' entries of a day (day-wise full day: the
- * Morning and Evening stocks added). A section's closing is submitted only once every one
- * of `shifts` has submitted (a shift not started yet keeps it waiting); product closings
- * are added (blank only when no shift counted the product); closed once all are closed;
- * staff names joined.
+ * Morning and Evening stocks added, each product from the shifts `shiftsOf` gives). A
+ * section's closing is submitted only once every one of `shifts` has submitted (a shift not
+ * started yet keeps it waiting); product closings are added (blank only when none of its
+ * shifts counted the product); closed once all are closed; staff names joined.
  */
-export function mergeShiftEntries<E extends VistaEntry & { shift: string }>(entries: E[], shifts: readonly string[]): VistaEntry[] {
+export function mergeShiftEntries<E extends VistaEntry & { shift: string }>(
+  entries: E[],
+  shifts: readonly string[],
+  /**
+   * The shifts whose closing a product is taken from (default: all of `shifts`). Operation 2's
+   * full day: a common product the Evening's only (it carries on with the Morning's stock),
+   * a separate one both added.
+   */
+  shiftsOf?: (item: { productId: string; productName: string }) => readonly string[],
+): VistaEntry[] {
   const bySection = new Map<string, E[]>();
   for (const e of entries) if (shifts.includes(e.shift)) bySection.set(e.sectionId, [...(bySection.get(e.sectionId) ?? []), e]);
   return [...bySection].map(([sectionId, list]) => {
@@ -151,6 +207,7 @@ export function mergeShiftEntries<E extends VistaEntry & { shift: string }>(entr
     const items = new Map<string, { productId: string; productName: string; closing: number | null }>();
     for (const e of list)
       for (const item of e.items) {
+        if (shiftsOf && !shiftsOf(item).includes(e.shift)) continue;
         const acc = items.get(item.productId) ?? { productId: item.productId, productName: item.productName, closing: null };
         if (item.closing !== null) acc.closing = exact(toMilli(acc.closing ?? 0) + toMilli(item.closing));
         items.set(item.productId, acc);

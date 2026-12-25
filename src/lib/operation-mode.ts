@@ -1,5 +1,6 @@
 import type { CountShift } from "./count-shift";
 import type { VistaPeriod } from "./vista-period";
+import { VISTA_PRODUCTS, vistaKey } from "./vista-products";
 
 /**
  * How stock moves between the two shifts (Admin → Settings → Stock operation):
@@ -10,6 +11,7 @@ import type { VistaPeriod } from "./vista-period";
  *    stock. Each has its own opening: the Morning closing is the next day's Morning
  *    opening (never the Evening's), and the Evening closing the next day's Evening opening.
  *    Each sheet's previous shift difference is the same shift's on the day before.
+ *    Products marked common to both shifts still move shift-wise (see StockPlan below).
  * Pure (client-safe) and unit-tested.
  */
 export type OperationMode = "shift" | "day";
@@ -26,7 +28,7 @@ export const OPERATION_MODE_LABEL: Record<OperationMode, string> = {
 
 export const OPERATION_MODE_HINT: Record<OperationMode, string> = {
   shift: "One stock all day. Morning closing becomes the Evening opening.",
-  day: "Separate stock for each shift. Morning closing becomes the next day's Morning opening.",
+  day: "Common products: Morning closing becomes the Evening opening. Products separate per shift: Morning closing becomes the next day's Morning opening.",
 };
 
 /** One change of the setting: the mode used from this business date on. */
@@ -119,4 +121,114 @@ export function closingShifts(mode: OperationMode, period: VistaPeriod): CountSh
 /** The periods whose sheets use a shift's physical opening (an opening is fixed once any of them is locked). */
 export function periodsUsingOpening(mode: OperationMode, shift: CountShift): VistaPeriod[] {
   return (["morning", "evening", "day"] as const).filter((p) => openingShifts(mode, p).includes(shift));
+}
+
+/*
+ * Operation 2's product split (Physical opening → Shift products): each Stock Closing
+ * product is either common to both shifts (it moves as in Operation 1: the Morning closing
+ * is the Evening opening) or separate per shift (it moves day-wise). Products not marked
+ * common are separate, so Operation 2 with nothing marked is fully day-wise. Operation 1
+ * treats every product as common. A change applies from its business date on, like the
+ * operation itself.
+ */
+
+export const SHIFT_PRODUCTS_KEY = "stock_shift_products";
+
+/** Every Stock Closing product, by vistaKey. */
+export const SHEET_PRODUCT_KEYS: readonly string[] = VISTA_PRODUCTS.map(vistaKey);
+
+/** One change of the split: the products (vistaKey) common to both shifts from this business date on. */
+export type CommonChange = { common: string[]; from: string };
+
+/** The products common to both shifts on a date: the latest change from on or before it (none before any change). */
+export function commonOn(history: readonly CommonChange[], date: string): Set<string> {
+  let common: string[] = [];
+  let at = "";
+  for (const c of history)
+    if (c.from <= date && c.from >= at) {
+      common = c.common;
+      at = c.from;
+    }
+  return new Set(common);
+}
+
+/** The history with the split set to `common` from `from` on (changes from that date on are replaced). */
+export function withCommonChange(history: readonly CommonChange[], common: readonly string[], from: string): CommonChange[] {
+  return [...history.filter((c) => c.from < from), { common: [...new Set(common)].sort(), from }].sort((a, b) => a.from.localeCompare(b.from));
+}
+
+/** A stored history, keeping only well-formed entries and Stock Closing products. */
+export function readCommonHistory(value: unknown): CommonChange[] {
+  const v = (value ?? {}) as { history?: unknown };
+  if (!Array.isArray(v.history)) return [];
+  const known = new Set(SHEET_PRODUCT_KEYS);
+  return v.history
+    .filter(
+      (c): c is CommonChange =>
+        !!c && Array.isArray((c as CommonChange).common) && typeof (c as CommonChange).from === "string" && /^\d{4}-\d{2}-\d{2}$/.test((c as CommonChange).from),
+    )
+    .map((c) => ({ from: c.from, common: c.common.filter((k): k is string => typeof k === "string" && known.has(k)) }))
+    .sort((a, b) => a.from.localeCompare(b.from));
+}
+
+/** How stock moves on a business date: the operation and, for Operation 2, the products common to both shifts. */
+export type StockPlan = { mode: OperationMode; common: ReadonlySet<string> };
+
+/** Operation 1 (every product moves shift-wise). */
+export const SHIFT_WISE: StockPlan = { mode: "shift", common: new Set() };
+
+/** How one product (vistaKey) moves: shift-wise in Operation 1 and when common, else day-wise. */
+export const productMode = (plan: StockPlan, key: string): OperationMode => (plan.mode === "day" && !plan.common.has(key) ? "day" : "shift");
+
+/** The ways products move under a plan (shift-wise first): one or both. */
+export function planModes(plan: StockPlan): OperationMode[] {
+  if (plan.mode === "shift") return ["shift"];
+  const common = SHEET_PRODUCT_KEYS.some((k) => plan.common.has(k));
+  const separate = SHEET_PRODUCT_KEYS.some((k) => !plan.common.has(k));
+  return [...(common ? (["shift"] as const) : []), ...(separate ? (["day"] as const) : [])];
+}
+
+const unionShifts = (lists: CountShift[][]): CountShift[] => (["MORNING", "EVENING"] as const).filter((s) => lists.some((l) => l.includes(s)));
+
+/** The shifts whose openings any product of a period's sheet uses (see openingShifts). */
+export const planOpeningShifts = (plan: StockPlan, period: VistaPeriod): CountShift[] => unionShifts(planModes(plan).map((m) => openingShifts(m, period)));
+
+/** The shifts whose closing counts any product of a period's sheet uses (see closingShifts). */
+export const planClosingShifts = (plan: StockPlan, period: VistaPeriod): CountShift[] => unionShifts(planModes(plan).map((m) => closingShifts(m, period)));
+
+/** The periods whose sheets use a shift's physical opening for some product. */
+export function planPeriodsUsingOpening(plan: StockPlan, shift: CountShift): VistaPeriod[] {
+  const modes = planModes(plan);
+  return (["morning", "evening", "day"] as const).filter((p) => modes.some((m) => openingShifts(m, p).includes(shift)));
+}
+
+/**
+ * The previous shifts whose differences show in a period's Prev. shift difference: one per
+ * way products move (common products follow the shift-wise previous shift, separate ones
+ * the same period the day before), each with the products it applies to.
+ */
+export function previousPeriods(plan: StockPlan, date: string, period: VistaPeriod): { mode: OperationMode; date: string; period: VistaPeriod }[] {
+  return planModes(plan).map((mode) => ({ mode, ...previousPeriod(mode, date, period) }));
+}
+
+/**
+ * A sheet's previous differences (by vistaKey) from the previous shifts of `previousPeriods`:
+ * each product's from the previous shift of the way it moves (with one previous shift, all of it).
+ */
+export function previousDifferencesFor(plan: StockPlan, parts: { mode: OperationMode; differences: Map<string, number> }[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const part of parts) for (const [k, v] of part.differences) if (parts.length === 1 || productMode(plan, k) === part.mode) out.set(k, v);
+  return out;
+}
+
+/** A previous shift's sheet that Prev. shift difference comes from, and the products it is used for (null: all). */
+export type PreviousSheet = { label: string; products: "common" | "separate" | null };
+
+/**
+ * Names the previous sheets: "the Evening 24-12-2026 Gold sheet", or with common and separate
+ * products "the Morning 25-12-2026 Gold sheet (common products) and the Evening 24-12-2026
+ * Gold sheet (separate products)". `title` null: the Overall ("the Evening 24-12-2026 sheets").
+ */
+export function previousSheetsText(parts: readonly PreviousSheet[], title: string | null): string {
+  return parts.map((p) => `the ${p.label} ${title ? `${title} sheet` : "sheets"}${p.products ? ` (${p.products} products)` : ""}`).join(" and ");
 }

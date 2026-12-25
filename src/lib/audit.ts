@@ -72,6 +72,7 @@ export const AUDIT_ACTIONS = [
   "OPENING_SAVED",
   "OPENING_CLEARED",
   "OPERATION_MODE_SET",
+  "SHIFT_PRODUCTS_SET",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

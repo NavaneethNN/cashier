@@ -2,6 +2,7 @@
 
 import { useCallback, useState, useTransition } from "react"
 import { toast } from "sonner"
+import { useLiveHold } from "@/hooks/use-live-hold"
 
 type Result = { ok: true; message?: string } | { ok: false; error: string; fieldErrors?: Record<string, string> }
 
@@ -12,6 +13,8 @@ type Result = { ok: true; message?: string } | { ok: false; error: string; field
 export function useAction<A extends unknown[]>(action: (...args: A) => Promise<Result>) {
   const [pending, startTransition] = useTransition()
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  // A live page (useLiveVersion) waits for the refresh this action brings.
+  useLiveHold(pending)
 
   const run = useCallback(
     (...args: A) =>

@@ -5,12 +5,14 @@ import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { sheetRows } from "@/lib/closing-sheet";
 import { getClosingPeriod, type ClosingLocation } from "@/lib/data/closing";
+import { closingPageVersion } from "@/lib/data/live-version";
 import { addDays, formatDateLong, formatDateTime, getBusinessDate } from "@/lib/dates";
-import { OPERATION_MODE_LABEL } from "@/lib/operation-mode";
+import { OPERATION_MODE_LABEL, type PreviousSheet } from "@/lib/operation-mode";
 import { one, parseDate, toQuery } from "@/lib/search-params";
 import { isVistaPeriod, periodInfo, VISTA_PERIODS, type VistaPeriod } from "@/lib/vista-period";
 import { SHEET_GROUPS } from "@/lib/vista-products";
 import { sheetTitle, type UploadSheet } from "@/lib/vista-sheet";
+import { ClosingLive } from "./closing-live";
 import { ClosingSheetView, type SheetViewData } from "./closing-sheet-view";
 import { StaffCounts } from "./staff-counts";
 
@@ -48,6 +50,8 @@ export async function ClosingScreen({
   const period: VistaPeriod = isVistaPeriod(periodParam) ? periodParam : "morning";
   const sheetParam = one(sp.sheet);
   const sheet: SheetTab = tabs.some((t) => t.key === sheetParam) ? (sheetParam as SheetTab) : "gold";
+  // The version first, then the data: a change made meanwhile is in the data and makes the next live check refresh once more, never the other way round.
+  const version = await closingPageVersion(date, period);
   const data = await getClosingPeriod(date, period);
   const href = (p: Partial<{ date: string; period: VistaPeriod; sheet: SheetTab }>) =>
     `${basePath}${toQuery({ date, period, sheet, ...p })}`;
@@ -61,7 +65,7 @@ export async function ClosingScreen({
             date,
             period,
             periodTitle: data.period.title,
-            previous: data.previous.label,
+            previous: data.previous.parts.map(({ label, products }) => ({ label, products })),
             rows: sheetRows(SHEET_GROUPS.overall, data.overall.rows),
             locked: data.overall.locked,
             carry: data.overall.carry,
@@ -84,7 +88,7 @@ export async function ClosingScreen({
             date,
             period,
             periodTitle: data.period.title,
-            previous: data.previous.label,
+            previous: data.previous.parts.map(({ label, products }) => ({ label, products })),
             viewer,
             openingHref: `${openingHref}${toQuery({ date, shift: period === "evening" ? "evening" : "morning" })}`,
           });
@@ -117,17 +121,29 @@ export async function ClosingScreen({
         </h2>
       </div>
 
-      <p className="text-xs text-muted-foreground" data-testid="closing-operation-mode">
-        {OPERATION_MODE_LABEL[data.mode]}
-        {viewer === "admin" && (
-          <>
-            {" · "}
-            <Link href="/admin/settings" className="underline underline-offset-2">
-              change in Settings
-            </Link>
-          </>
-        )}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <p className="text-xs text-muted-foreground" data-testid="closing-operation-mode">
+          {OPERATION_MODE_LABEL[data.mode]}
+          {data.split && (
+            <>
+              {" · "}
+              <Link href={openingHref} className="underline underline-offset-2">
+                Shift products
+              </Link>
+              : {data.split.common} common, {data.split.separate} separate per shift
+            </>
+          )}
+          {viewer === "admin" && (
+            <>
+              {" · "}
+              <Link href="/admin/settings" className="underline underline-offset-2">
+                change in Settings
+              </Link>
+            </>
+          )}
+        </p>
+        <ClosingLive date={date} period={period} version={version} />
+      </div>
 
       {/* Period: morning, evening, full day */}
       <nav className="grid grid-cols-3 gap-1 rounded-xl border bg-muted/60 p-1" aria-label="Closing period">
@@ -189,7 +205,7 @@ export async function ClosingScreen({
 
 function sheetView(
   loc: ClosingLocation,
-  base: { date: string; period: VistaPeriod; periodTitle: string; previous: string; viewer: "admin" | "store"; openingHref: string },
+  base: { date: string; period: VistaPeriod; periodTitle: string; previous: PreviousSheet[]; viewer: "admin" | "store"; openingHref: string },
 ): SheetViewData {
   return {
     kind: "location",
@@ -201,6 +217,7 @@ function sheetView(
     adjustments: loc.adjustments,
     carry: loc.carry,
     previousLocked: loc.previousLocked,
+    previousOpen: loc.previousOpen,
     ready: loc.ready,
     waitingFor: loc.waitingFor,
     notClosed: loc.notClosed,

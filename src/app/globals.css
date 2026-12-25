@@ -122,3 +122,8 @@
 @keyframes skeleton-shimmer {
   100% { transform: translateX(100%); }
 }
+/* Stock Closing: a figure that just changed from outside the sheet (a staff count came in) lights up and fades. */
+@keyframes live-flash {
+  from { background-color: rgb(252 211 77 / 0.7); }
+  to { background-color: rgb(252 211 77 / 0); }
+}

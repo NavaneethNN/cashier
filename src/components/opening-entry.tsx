@@ -25,10 +25,12 @@ export type OpeningCardData = {
   section: string;
   slug: string;
   shift: CountShift;
-  products: { id: string; name: string; unit: string }[];
+  products: { id: string; name: string; unit: string; split: "common" | "separate" | null }[];
   saved: { figures: Record<string, number>; by: string | null; at: string } | null;
   carried: { figures: Record<string, number>; label: string; by: string | null } | null;
   carriedFrom: string;
+  /** Closing counts some products carry from that are not submitted yet (those products stay blank). */
+  pending: string[];
   locked: boolean;
   version: string | null;
 };
@@ -327,12 +329,16 @@ function OpeningSheet({
       <Check className="size-3.5 text-success" /> Saved{card.saved.by ? ` by ${card.saved.by}` : ""} · {card.saved.at}
     </span>
   ) : card.carried ? (
-    <span className="flex items-center gap-1.5 text-amber-700">
-      <CircleDashed className="size-3.5 shrink-0" /> Not saved yet: filled from the {card.carried.label}
+    <span className="flex items-start gap-1.5 text-amber-700">
+      <CircleDashed className="mt-0.5 size-3.5 shrink-0" />
+      <span>
+        Not saved yet: filled from the {card.carried.label}
+        {card.pending.length > 0 && <> · waiting for the {card.pending.join(" and ")}, so those products are blank</>}
+      </span>
     </span>
   ) : (
     <span className="flex items-center gap-1.5 text-amber-700">
-      <CircleAlert className="size-3.5 shrink-0" /> Not entered yet (the {card.carriedFrom} is not submitted)
+      <CircleAlert className="size-3.5 shrink-0" /> Not entered yet (waiting for the {card.carriedFrom})
     </span>
   );
 
@@ -410,6 +416,15 @@ function OpeningSheet({
               </Button>
             </div>
           )}
+          {!card.locked && !card.saved && card.pending.length > 0 && (
+            <p className="flex items-start gap-1.5 border-b bg-amber-50 px-4 py-2 text-xs text-amber-900" data-testid="opening-pending-note">
+              <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+              <span>
+                Saving now keeps the products still waiting for the {card.pending.join(" and ")} as you leave them (blank: not counted). To carry
+                them forward, save after it is submitted.
+              </span>
+            </p>
+          )}
           <ScrollPanel testId="opening-scroll" reserve={48}>
             <table className="w-full text-sm">
               <thead className="sticky top-0 z-10 bg-muted shadow-[0_1px_0_var(--border)]">
@@ -435,7 +450,19 @@ function OpeningSheet({
                       <td className="py-1.5 pr-2">
                         <label htmlFor={`${key}:${p.id}`} className="block">
                           <span className="block font-medium break-words">{p.name}</span>
-                          <span className="block text-xs text-muted-foreground">{p.unit}</span>
+                          <span className="block text-xs text-muted-foreground">
+                            {/* Unit, and Common / Separate (Operation 2 with both kinds): only those there are, dot-separated. */}
+                            {[
+                              p.unit.trim() ? <span key="unit">{p.unit}</span> : null,
+                              p.split ? (
+                                <span key="split" className={p.split === "separate" ? "font-medium text-amber-700" : undefined} data-testid={`opening-split-${p.name}`}>
+                                  {p.split === "common" ? "Common" : "Separate per shift"}
+                                </span>
+                              ) : null,
+                            ]
+                              .filter((part) => part !== null)
+                              .flatMap((part, i) => (i === 0 ? [part] : [" · ", part]))}
+                          </span>
                           {errors[p.id] && <span className="block text-xs text-destructive">{errors[p.id]}</span>}
                         </label>
                       </td>
@@ -508,7 +535,9 @@ function OpeningSheet({
         onOpenChange={setClearing}
         title={`Remove the saved ${card.section} opening?`}
         description={
-          card.carried ? `The sheet goes back to the ${card.carried.label}.` : `The sheet's physical opening stays blank until the ${card.carriedFrom} is submitted.`
+          card.carried
+            ? `The sheet goes back to the ${card.carried.label}.`
+            : `The sheet's physical opening stays blank until the ${card.carriedFrom} ${card.carriedFrom.includes(" and ") ? "are" : "is"} submitted.`
         }
         confirmLabel="Remove"
         destructive

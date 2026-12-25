@@ -6,14 +6,25 @@ import { z } from "zod";
 import { atomic, db, withTransaction } from "@/db";
 import { appSettings, products, sectionProducts, sections } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
-import { auditStatement, dataAudit } from "@/lib/audit";
+import { audit, auditStatement, dataAudit } from "@/lib/audit";
 import { assertAdmin, assertClosingEditor } from "@/lib/auth/dal";
 import { isCountShift, SHIFT_LABEL, type CountShift } from "@/lib/count-shift";
 import { serializeClosingPeriod } from "@/lib/data/closing";
 import { dataTables } from "@/lib/data/mode";
-import { getModeOn, getOperationMode, locationOf, OPENING_SLUGS } from "@/lib/data/openings";
+import { getOperationMode, getStockPlan, locationOf, OPENING_SLUGS } from "@/lib/data/openings";
 import { getBusinessDate } from "@/lib/dates";
-import { isOperationMode, OPERATION_MODE_KEY, OPERATION_MODE_LABEL, periodsUsingOpening, withModeChange } from "@/lib/operation-mode";
+import {
+  commonOn,
+  isOperationMode,
+  OPERATION_MODE_KEY,
+  OPERATION_MODE_LABEL,
+  planPeriodsUsingOpening,
+  readCommonHistory,
+  SHEET_PRODUCT_KEYS,
+  SHIFT_PRODUCTS_KEY,
+  withCommonChange,
+  withModeChange,
+} from "@/lib/operation-mode";
 import { readOpeningFigures } from "@/lib/physical-opening";
 import { normalizeExpression, parseQuantity } from "@/lib/quantity";
 import { isoDateSchema } from "@/lib/validation";
@@ -43,8 +54,7 @@ async function target(input: unknown): Promise<OpeningTarget & { name: string; s
  * and uploads do), then refuses when one of them is locked.
  */
 async function assertOpen(tx: Parameters<Parameters<typeof withTransaction>[0]>[0], t: OpeningTarget & { name: string; location: string }) {
-  const mode = await getModeOn(t.date);
-  const periods = periodsUsingOpening(mode, t.shift);
+  const periods = planPeriodsUsingOpening(await getStockPlan(t.date), t.shift);
   for (const p of periods) await serializeClosingPeriod(tx, t.date, p);
   const { closingSheets } = await dataTables();
   const locked = await tx
@@ -225,5 +235,71 @@ export async function setOperationMode(input: { mode: string }): Promise<ActionR
     ]);
     refresh();
     return { ok: true, message: `Stock operation: ${OPERATION_MODE_LABEL[mode]}, from today` };
+  });
+}
+
+/**
+ * Physical opening → Shift products (Operation 2): the Stock Closing products common to both
+ * shifts (`common`, by vistaKey); every other product is separate per shift. The store person,
+ * the admin or a duty officer; from today's business date on, so earlier days keep the split
+ * they had. `base`: when the split the form was opened on was saved (null: never), so a
+ * change made meanwhile on another device is never overwritten unseen.
+ */
+export async function setShiftProducts(input: { common: string[]; base: string | null }): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertClosingEditor();
+    const raw = input?.common;
+    const known = new Set(SHEET_PRODUCT_KEYS);
+    if (!Array.isArray(raw) || raw.length > SHEET_PRODUCT_KEYS.length || raw.some((k) => typeof k !== "string"))
+      throw new UserError("Invalid request. Reload the page and try again.");
+    if (raw.some((k) => !known.has(k))) throw new UserError("A product is no longer on the Stock Closing Sheet. Reload the page and try again.");
+    const common = SHEET_PRODUCT_KEYS.filter((k) => raw.includes(k));
+    const base = typeof input.base === "string" ? input.base : null;
+    const from = getBusinessDate();
+    const nameOf = new Map(VISTA_PRODUCTS.map((n) => [vistaKey(n), n]));
+    const changedMeanwhile = (by: unknown) =>
+      new UserError(`${typeof by === "string" ? by : "Someone"} changed the shift products meanwhile. Reload to see them, then save again.`);
+
+    const saved = await withTransaction(async (tx) => {
+      const [row] = await tx.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, SHIFT_PRODUCTS_KEY)).for("update");
+      const v = (row?.value ?? {}) as { since?: unknown; byName?: unknown };
+      if ((typeof v.since === "string" ? v.since : null) !== base) throw changedMeanwhile(v.byName);
+      const history = readCommonHistory(row?.value);
+      const before = commonOn(history, from);
+      const nowCommon = common.filter((k) => !before.has(k));
+      const nowSeparate = SHEET_PRODUCT_KEYS.filter((k) => before.has(k) && !common.includes(k));
+      if (nowCommon.length === 0 && nowSeparate.length === 0) return false;
+      const value = { since: new Date().toISOString(), byName: session.fullName, history: withCommonChange(history, common, from) };
+      if (row) await tx.update(appSettings).set({ value, updatedBy: session.userId, updatedAt: new Date() }).where(eq(appSettings.key, SHIFT_PRODUCTS_KEY));
+      else {
+        // Two first saves at once: the second finds the row and is refused, never overwriting the first.
+        const inserted = await tx
+          .insert(appSettings)
+          .values({ key: SHIFT_PRODUCTS_KEY, value, updatedBy: session.userId })
+          .onConflictDoNothing()
+          .returning({ key: appSettings.key });
+        if (inserted.length === 0) throw changedMeanwhile(null);
+      }
+      await audit(
+        {
+          userId: session.userId,
+          action: "SHIFT_PRODUCTS_SET",
+          entityType: "settings",
+          entityId: SHIFT_PRODUCTS_KEY,
+          oldValue: { common: SHEET_PRODUCT_KEYS.filter((k) => before.has(k)).map((k) => nameOf.get(k) ?? k) },
+          newValue: {
+            from,
+            common: common.length,
+            separate: SHEET_PRODUCT_KEYS.length - common.length,
+            nowCommon: nowCommon.map((k) => nameOf.get(k) ?? k),
+            nowSeparate: nowSeparate.map((k) => nameOf.get(k) ?? k),
+          },
+        },
+        tx,
+      );
+      return true;
+    });
+    refresh();
+    return { ok: true, message: saved ? "Shift products saved, from today" : "Nothing changed" };
   });
 }
