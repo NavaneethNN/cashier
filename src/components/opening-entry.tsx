@@ -8,6 +8,7 @@ import { clearOpening, saveOpening } from "@/actions/openings";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DayNav, Segmented } from "@/components/day-nav";
 import { startNavigationProgress } from "@/components/navigation-progress";
+import { ScrollPanel } from "@/components/scroll-panel";
 import { StickyBar } from "@/components/sticky-bar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -336,7 +337,7 @@ function OpeningSheet({
   );
 
   return (
-    <section hidden={hidden} className="rounded-xl border bg-card shadow-xs" data-testid={`opening-${card.section.toLowerCase()}-${card.shift.toLowerCase()}`}>
+    <section hidden={hidden} data-scroll-frame className="overflow-hidden rounded-xl border bg-card shadow-xs" data-testid={`opening-${card.section.toLowerCase()}-${card.shift.toLowerCase()}`}>
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 border-b px-4 py-3">
         <div className="min-w-0">
           <h2 className="text-base font-semibold">
@@ -409,72 +410,73 @@ function OpeningSheet({
               </Button>
             </div>
           )}
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
-                <th className="w-10 py-2 pl-4 font-medium">#</th>
-                <th className="py-2 pr-2 font-medium">Product</th>
-                <th className="w-20 py-2 pr-3 text-right font-medium sm:w-28">
-                  <span className="hidden sm:inline">Closing count</span>
-                  <span className="sm:hidden">Closing</span>
-                </th>
-                <th className="w-28 py-2 pr-4 text-right font-medium sm:w-36">Opening</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {shown.map((p) => {
-                const carried = card.carried?.figures[p.id];
-                const value = figures[p.id] ?? "";
-                const edited = value !== (initial[p.id] ?? "");
-                const differs = carried !== undefined && value.trim() !== "" && value.trim() !== openingText(carried);
-                return (
-                  <tr key={p.id} className={cn("transition-colors hover:bg-muted/30", edited && "bg-amber-50/70")}>
-                    <td className="py-1.5 pl-4 text-xs text-muted-foreground tabular-nums">{card.products.indexOf(p) + 1}</td>
-                    <td className="py-1.5 pr-2">
-                      <label htmlFor={`${key}:${p.id}`} className="block">
-                        <span className="block font-medium break-words">{p.name}</span>
-                        <span className="block text-xs text-muted-foreground">{p.unit}</span>
-                        {errors[p.id] && <span className="block text-xs text-destructive">{errors[p.id]}</span>}
-                      </label>
-                    </td>
-                    <td
-                      className={cn("py-1.5 pr-3 text-right tabular-nums", differs ? "font-medium text-amber-700" : "text-muted-foreground")}
-                      title={differs ? "The opening differs from the closing count" : undefined}
-                    >
-                      {carried !== undefined ? formatQuantity(carried) : "–"}
-                    </td>
-                    <td className="py-1.5 pr-4">
-                      <Input
-                        id={`${key}:${p.id}`}
-                        data-figure
-                        value={value}
-                        onChange={(e) => set(p.id, e.target.value)}
-                        onKeyDown={nextField}
-                        onFocus={(e) => e.currentTarget.select()}
-                        enterKeyHint="next"
-                        inputMode="decimal"
-                        autoComplete="off"
-                        disabled={card.locked}
-                        aria-invalid={Boolean(errors[p.id]) || undefined}
-                        className={cn("h-9 w-full text-right font-medium tabular-nums", errors[p.id] && "border-destructive")}
-                        data-testid={`opening-input-${p.name}`}
-                      />
+          <ScrollPanel testId="opening-scroll" reserve={48}>
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 z-10 bg-muted shadow-[0_1px_0_var(--border)]">
+                <tr className="text-left text-xs text-muted-foreground">
+                  <th className="w-10 py-2 pl-4 font-medium">#</th>
+                  <th className="py-2 pr-2 font-medium">Product</th>
+                  <th className="w-20 py-2 pr-3 text-right font-medium sm:w-28">
+                    <span className="hidden sm:inline">Closing count</span>
+                    <span className="sm:hidden">Closing</span>
+                  </th>
+                  <th className="w-28 py-2 pr-4 text-right font-medium sm:w-36">Opening</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {shown.map((p) => {
+                  const carried = card.carried?.figures[p.id];
+                  const value = figures[p.id] ?? "";
+                  const edited = value !== (initial[p.id] ?? "");
+                  const differs = carried !== undefined && value.trim() !== "" && value.trim() !== openingText(carried);
+                  return (
+                    <tr key={p.id} className={cn("transition-colors hover:bg-muted/30", edited && "bg-amber-50/70")}>
+                      <td className="py-1.5 pl-4 text-xs text-muted-foreground tabular-nums">{card.products.indexOf(p) + 1}</td>
+                      <td className="py-1.5 pr-2">
+                        <label htmlFor={`${key}:${p.id}`} className="block">
+                          <span className="block font-medium break-words">{p.name}</span>
+                          <span className="block text-xs text-muted-foreground">{p.unit}</span>
+                          {errors[p.id] && <span className="block text-xs text-destructive">{errors[p.id]}</span>}
+                        </label>
+                      </td>
+                      <td
+                        className={cn("py-1.5 pr-3 text-right tabular-nums", differs ? "font-medium text-amber-700" : "text-muted-foreground")}
+                        title={differs ? "The opening differs from the closing count" : undefined}
+                      >
+                        {carried !== undefined ? formatQuantity(carried) : "–"}
+                      </td>
+                      <td className="py-1.5 pr-4">
+                        <Input
+                          id={`${key}:${p.id}`}
+                          data-figure
+                          value={value}
+                          onChange={(e) => set(p.id, e.target.value)}
+                          onKeyDown={nextField}
+                          onFocus={(e) => e.currentTarget.select()}
+                          enterKeyHint="next"
+                          inputMode="decimal"
+                          autoComplete="off"
+                          disabled={card.locked}
+                          aria-invalid={Boolean(errors[p.id]) || undefined}
+                          className={cn("h-9 w-full text-right font-medium tabular-nums", errors[p.id] && "border-destructive")}
+                          data-testid={`opening-input-${p.name}`}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+                {shown.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="p-6 text-center text-sm text-muted-foreground">
+                      {blankOnly && !q ? "Every product has a figure." : "No product matches."}
                     </td>
                   </tr>
-                );
-              })}
-              {shown.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="p-6 text-center text-sm text-muted-foreground">
-                    {blankOnly && !q ? "Every product has a figure." : "No product matches."}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+                )}
+              </tbody>
+            </table>
+          </ScrollPanel>
           {!card.locked && (
-            // Stays at the bottom of the screen while this section is open.
-            <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t bg-card/95 px-4 py-3 backdrop-blur">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-card px-4 py-3">
               <p className="text-xs text-muted-foreground" aria-live="polite" data-testid="opening-save-state">
                 {changed > 0 ? (
                   <span className="font-medium text-amber-700">

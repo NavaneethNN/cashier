@@ -26,6 +26,7 @@ export function StickyBar({ children, className, testId }: { children: ReactNode
   return (
     <div
       style={{ top }}
+      data-sticky-bar
       data-testid={testId}
       className={cn(
         "sticky z-20 -mx-4 border-b bg-background/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/85 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8",
