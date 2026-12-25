@@ -1,6 +1,7 @@
 import { VISTA_GROUPS, vistaKey } from "./vista-products";
 import { formatQuantity, normalizeExpression, parseAdjustment, parseQuantity } from "./quantity";
 import { MILLI, type StockRow } from "./vista-sheet";
+import { physicalVarianceOf } from "./physical-opening";
 
 /**
  * The admin's Stock Closing table (Admin → Stock Closing): one sheet per period
@@ -119,6 +120,10 @@ export type RowSource = {
   physical: number | null;
   staffReceipt: number | null;
   staffRejection: number | null;
+  /** The sheet's physical opening (the store's, or carried forward; sections added), or null. */
+  physicalOpening: number | null;
+  /** The sheet's Vista report is in (Physical variance is blank without it). Missing: in. */
+  vistaIn?: boolean;
   /** Every section of the sheet has submitted (a product nobody counted is then flagged). */
   ready: boolean;
   remark: string | null;
@@ -146,6 +151,13 @@ export type ClosingRow = StockRow & {
   note: string | null;
   /** The staff's physical closing (sections added), before any adjustment. */
   staff: number | null;
+  /** The physical opening (see physical-opening.ts), or null when not entered. */
+  physicalOpening: number | null;
+  /**
+   * Physical closing − (Physical opening + Received − Sales − Wastage); null without a
+   * physical opening, a physical closing or the Vista report.
+   */
+  physicalVariance: number | null;
   /** The admin changed Physical Closing for this product. */
   adjusted: boolean;
   /**
@@ -313,6 +325,7 @@ export function rowSource(
   row: StockRow,
   ready: boolean,
   staff?: { receipt: number | null; rejection: number | null },
+  opening: { physicalOpening: number | null; vistaIn: boolean } = { physicalOpening: null, vistaIn: true },
 ): RowSource {
   const split = hasSplit(row);
   const older =
@@ -333,6 +346,8 @@ export function rowSource(
     physical: row.physical,
     staffReceipt: staff?.receipt ?? null,
     staffRejection: staff?.rejection ?? null,
+    physicalOpening: opening.physicalOpening,
+    vistaIn: opening.vistaIn,
     ready,
     remark: row.remark,
     flags: [
@@ -449,6 +464,15 @@ export function computeRow(s: RowSource, adjustments: Adjustments): ClosingRow {
     returnToStore,
     note,
     staff: s.physical,
+    physicalOpening: s.physicalOpening ?? null,
+    physicalVariance: physicalVarianceOf({
+      physical,
+      physicalOpening: s.physicalOpening ?? null,
+      received,
+      sales,
+      wastage,
+      vistaIn: s.vistaIn !== false,
+    }),
     adjusted: changed.includes("physical"),
     staffReceipt,
     staffRejection,
@@ -473,10 +497,15 @@ export function applyAdjustments(
   adjustments: Adjustments,
   ready: boolean,
   staff: StaffFigures = new Map(),
+  /** The sheet's physical opening by vistaKey (null: not entered) and whether its Vista report is in. */
+  opening: { figures: Map<string, number> | null; vistaIn: boolean } = { figures: null, vistaIn: true },
 ): ClosingRow[] {
   return rows.map((row) =>
     computeRow(
-      rowSource(row, ready, staff.get(vistaKey(row.name))),
+      rowSource(row, ready, staff.get(vistaKey(row.name)), {
+        physicalOpening: opening.figures?.get(vistaKey(row.name)) ?? null,
+        vistaIn: opening.vistaIn,
+      }),
       adjustments,
     ),
   );
@@ -532,6 +561,10 @@ export function combineLocations(
     const vistaClosing = vistaField("vistaClosing");
     const raw = variance(physical, vistaClosing);
     const prevShortage = sum(all.map((r, k) => (!carrying || opts.carry![k] ? r.prevShortage : null)));
+    // Physical variance: the locations' added, blank when any location with a physical closing has none (no opening).
+    const physicalVariance = all.some((r) => r.physical !== null && r.physicalVariance === null)
+      ? null
+      : sum(all.map((r) => r.physicalVariance));
     const changed = ADJUST_FIELDS.filter((f) =>
       all.some((r) => isChanged(r, f)),
     );
@@ -577,6 +610,8 @@ export function combineLocations(
       returnToStore: sum(all.map((r) => r.returnToStore)),
       note: null,
       staff: sum(all.map((r) => r.staff)),
+      physicalOpening: sum(all.map((r) => r.physicalOpening)),
+      physicalVariance,
       adjusted: all.some((r) => r.adjusted),
       staffReceipt: sum(all.map((r) => r.staffReceipt)),
       staffRejection: sum(all.map((r) => r.staffRejection)),
@@ -643,6 +678,11 @@ export function withShortage(row: ClosingRow, prevShortage: number | null, carry
 export function toneOf(row: Pick<ClosingRow, "variance">): Tone {
   if (row.variance === null) return "none";
   return row.variance < 0 ? "short" : row.variance > 0 ? "excess" : "even";
+}
+
+/** Physical variance's colour, by the same rule as the Vista variance. */
+export function physicalToneOf(row: Pick<ClosingRow, "physicalVariance">): Tone {
+  return toneOf({ variance: row.physicalVariance });
 }
 
 export type ClosingSummary = {
@@ -726,6 +766,7 @@ function blankSnapshotRow(name: string): ClosingRow {
         physical: null,
         staffReceipt: null,
         staffRejection: null,
+        physicalOpening: null,
         ready: false,
         remark: null,
         flags: [],
@@ -740,6 +781,7 @@ function blankSnapshotRow(name: string): ClosingRow {
 const hasFigures = (r: ClosingRow) =>
   r.inReport ||
   r.physical !== null ||
+  r.physicalOpening !== null ||
   r.staffReceipt !== null ||
   r.staffRejection !== null ||
   r.complimentary !== null ||
@@ -838,6 +880,9 @@ export function readSnapshot(
         // Snapshots from before the checkbox: the variance was the raw one, nothing carried.
         rawVariance: r.rawVariance === undefined ? num(r.variance) : num(r.rawVariance),
         prevShortage: num(r.prevShortage),
+        // Snapshots from before the physical opening: blank.
+        physicalOpening: num(r.physicalOpening),
+        physicalVariance: num(r.physicalVariance),
         flags: strings(r.flags),
         adjusted: r.adjusted === true,
         inReport: r.inReport === true,

@@ -58,6 +58,7 @@ import {
   toneOf,
   type VariancePart,
   varianceSummary,
+  physicalToneOf,
   withShortage,
 } from "@/lib/closing-sheet";
 import type { DayStatus } from "@/lib/constants";
@@ -79,6 +80,10 @@ type Base = {
   previous: string;
   rows: ClosingRow[];
   downloadHref: string;
+  /** The admin pages (lock and unlock, staff counts) or the store person. */
+  viewer: "admin" | "store";
+  /** The physical opening screen for the date. */
+  openingHref: string;
 };
 
 export type SheetViewData =
@@ -108,6 +113,8 @@ export type SheetViewData =
       lock: { at: string; by: string | null } | null;
       receiptDiffs: ReceiptDiff[];
       receiptsEntered: number;
+      /** The physical opening: sections and shifts still missing it, and how many were entered or carried forward (null when locked). */
+      opening: { missing: string[]; entered: number; carried: number } | null;
     })
   | (Base & {
       kind: "overall";
@@ -182,7 +189,15 @@ const COLUMNS: { key: string; label: string; sub?: string; staff?: boolean; clas
   { key: "vistaClosing", label: "Vista", sub: "closing", field: "vistaClosing" },
   { key: "physical", label: "Physical", sub: "closing", className: "min-w-24", field: "physical" },
   { key: "prevShortage", label: "Prev. shift", sub: "difference", className: "min-w-28" },
-  { key: "variance", label: "Variance", sub: "= Physical − Vista", className: "min-w-28", formula: "Physical closing − Vista closing" },
+  { key: "variance", label: "Vista variance", sub: "= Physical − Vista", className: "min-w-28", formula: "Physical closing − Vista closing" },
+  { key: "physicalOpening", label: "Physical", sub: "opening", className: "min-w-24" },
+  {
+    key: "physicalVariance",
+    label: "Physical variance",
+    sub: "= Phys. − (Opening + Rec. − Sales − Wast.)",
+    className: "min-w-32",
+    formula: "Physical closing − (Physical opening + Received − Sales − Wastage)",
+  },
   { key: "returnToStore", label: "Return", sub: "to store", field: "returnToStore" },
   { key: "remarks", label: "Remarks", className: "min-w-44 text-left", field: "note" },
 ];
@@ -521,7 +536,7 @@ function SheetTable({
           <a href={data.downloadHref} className={buttonVariants({ variant: "outline" })} data-testid="closing-download">
             <Download /> Download sheet
           </a>
-          {data.kind === "location" && <LockButton data={data} />}
+          {data.kind === "location" && data.viewer === "admin" && <LockButton data={data} />}
         </div>
       </div>
 
@@ -1035,6 +1050,18 @@ function Row({
           <VarianceCell row={row} tone={tone} maxAbs={maxAbs} />
         ),
       )}
+      {td(
+        COL.physicalOpening,
+        "bg-muted/40",
+        row.physicalOpening === null ? (
+          <span className="text-muted-foreground" title="No physical opening entered">
+            —
+          </span>
+        ) : (
+          <span className="font-medium">{q(row.physicalOpening)}</span>
+        ),
+      )}
+      {td(COL.physicalVariance, CELL_TONE[physicalToneOf(row)], <PhysicalVarianceCell row={row} />)}
       {field(COL.returnToStore, "returnToStore", undefined)}
       {field(
         COL.remarks,
@@ -1092,6 +1119,22 @@ function FieldValue({
           {ORIGIN[field]} {f.original === null ? "blank" : show(f.original)}
         </span>
       )}
+    </span>
+  );
+}
+
+/** Physical variance: Short / Excess / Balanced, coloured as the Vista variance; blank without a physical opening. */
+function PhysicalVarianceCell({ row }: { row: ClosingRow }) {
+  const v = row.physicalVariance;
+  if (v === null) return <span className="text-muted-foreground">—</span>;
+  const tone = physicalToneOf(row);
+  return (
+    <span
+      className="block font-semibold tabular-nums"
+      title={`${varianceWords(v)} · Physical ${q(row.physical)} − (opening ${q(row.physicalOpening)} + received ${q(row.received ?? 0)} − sales ${q(row.sales ?? 0)} − wastage ${q(row.wastage ?? 0)})`}
+      data-testid={`closing-physical-variance-${vistaKey(row.name)}`}
+    >
+      {tone === "even" ? "0" : signed(v)}
     </span>
   );
 }
@@ -1517,7 +1560,7 @@ function LocationHeader({ data }: { data: Extract<SheetViewData, { kind: "locati
           <p className="text-xs font-medium text-muted-foreground">Staff closing count → Physical closing</p>
           <div className="flex flex-wrap gap-1.5">
             {data.sections.map((s) => (
-              <SectionChip key={s.slug} name={s.name} status={s.status} entryId={s.entryId} />
+              <SectionChip key={s.slug} name={s.name} status={s.status} entryId={data.viewer === "admin" ? s.entryId : null} />
             ))}
           </div>
           <p className="text-xs text-muted-foreground">
@@ -1554,8 +1597,39 @@ function LocationHeader({ data }: { data: Extract<SheetViewData, { kind: "locati
         </div>
       </div>
 
+      <OpeningNote data={data} />
       <Checks data={data} />
     </div>
+  );
+}
+
+/** Where the sheet's physical opening comes from, and what is still missing (Physical variance stays blank until then). */
+function OpeningNote({ data }: { data: Extract<SheetViewData, { kind: "location" }> }) {
+  const o = data.opening;
+  if (!o) return null;
+  const link = (
+    <Link href={data.openingHref} className="font-medium underline underline-offset-2">
+      Physical opening
+    </Link>
+  );
+  if (o.missing.length > 0)
+    return (
+      <p className="flex items-start gap-1.5 text-xs text-amber-800" data-testid="closing-opening-missing">
+        <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+        <span>
+          No physical opening for {o.missing.join(" and ")}, so Physical variance is blank. Enter it in {link}.
+        </span>
+      </p>
+    );
+  return (
+    <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-testid="closing-opening-note">
+      <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-success" />
+      <span>
+        Physical opening: {o.entered > 0 && `${o.entered} entered by the store`}
+        {o.entered > 0 && o.carried > 0 && ", "}
+        {o.carried > 0 && `${o.carried} carried forward from the closing count`}. {link}
+      </span>
+    </p>
   );
 }
 

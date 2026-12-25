@@ -1,0 +1,213 @@
+"use server";
+
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { refresh } from "next/cache";
+import { z } from "zod";
+import { atomic, db, withTransaction } from "@/db";
+import { appSettings, products, sectionProducts, sections } from "@/db/schema";
+import { type ActionResult, runAction, UserError } from "@/lib/action";
+import { auditStatement, dataAudit } from "@/lib/audit";
+import { assertAdmin, assertClosingEditor } from "@/lib/auth/dal";
+import { isCountShift, SHIFT_LABEL, type CountShift } from "@/lib/count-shift";
+import { serializeClosingPeriod } from "@/lib/data/closing";
+import { dataTables } from "@/lib/data/mode";
+import { getOperationMode, locationOf, OPENING_SLUGS } from "@/lib/data/openings";
+import { getBusinessDate } from "@/lib/dates";
+import { isOperationMode, OPERATION_MODE_KEY, OPERATION_MODE_LABEL, periodsUsingOpening } from "@/lib/operation-mode";
+import { readOpeningFigures } from "@/lib/physical-opening";
+import { normalizeExpression, parseQuantity } from "@/lib/quantity";
+import { isoDateSchema } from "@/lib/validation";
+import { VISTA_PRODUCTS, vistaKey } from "@/lib/vista-products";
+
+type OpeningTarget = { date: string; sectionId: string; shift: CountShift };
+
+const TITLE: Record<string, string> = { gold: "Gold", "lobby-lounge": "Lobby + Lounge", kitchen: "Kitchen" };
+
+/** The section (one whose opening is entered) and its location sheet, or a refusal. */
+async function target(input: unknown): Promise<OpeningTarget & { name: string; slug: string; location: string }> {
+  const t = (input ?? {}) as Partial<OpeningTarget>;
+  if (!isoDateSchema.safeParse(t.date).success || !isCountShift(t.shift) || !z.uuid().safeParse(t.sectionId).success)
+    throw new UserError("Invalid request. Reload the page and try again.");
+  if (t.date! > getBusinessDate()) throw new UserError("You can't enter an opening for a future date.");
+  const [section] = await db.select({ name: sections.name, slug: sections.slug }).from(sections).where(eq(sections.id, t.sectionId!));
+  const location = section ? locationOf(section.slug) : null;
+  if (!section || !OPENING_SLUGS.includes(section.slug) || !location) throw new UserError("This section has no physical opening.");
+  return { date: t.date!, sectionId: t.sectionId!, shift: t.shift, name: section.name, slug: section.slug, location };
+}
+
+/**
+ * Inside the transaction: waits for the closing sheets that use this opening (as locking
+ * and uploads do), then refuses when one of them is locked.
+ */
+async function assertOpen(tx: Parameters<Parameters<typeof withTransaction>[0]>[0], t: OpeningTarget & { name: string; location: string }) {
+  const { mode } = await getOperationMode();
+  const periods = periodsUsingOpening(mode, t.shift);
+  for (const p of periods) await serializeClosingPeriod(tx, t.date, p);
+  const { closingSheets } = await dataTables();
+  const locked = await tx
+    .select({ period: closingSheets.period })
+    .from(closingSheets)
+    .where(
+      and(
+        eq(closingSheets.businessDate, t.date),
+        eq(closingSheets.sheet, t.location),
+        inArray(closingSheets.period, periods),
+        isNotNull(closingSheets.lockedAt),
+      ),
+    );
+  if (locked.length > 0)
+    throw new UserError(
+      `The ${TITLE[t.location]} closing that uses this opening is locked, so the ${t.name} ${SHIFT_LABEL[t.shift].toLowerCase()} opening can't change. Ask the admin to unlock it first.`,
+    );
+}
+
+const MAX_FIGURE = 200;
+
+/**
+ * Saves a section's physical opening for a date and shift (the store person, the admin or
+ * a duty officer): `figures` is product id → quantity as typed (sums such as 10+2 allowed;
+ * blank: not counted). Only the section's products on the Stock Closing Sheet. `base`: the
+ * saved version the form was opened on (null: nothing saved yet), so a change made
+ * meanwhile on another device is never overwritten unseen. Refused once a closing sheet
+ * that uses the opening is locked.
+ */
+export async function saveOpening(input: OpeningTarget & { figures: Record<string, string>; base: string | null }): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertClosingEditor();
+    const t = await target(input);
+    const raw = input?.figures;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new UserError("Invalid request. Reload the page and try again.");
+    const onSheet = new Set(VISTA_PRODUCTS.map(vistaKey));
+    const allowed = await db
+      .select({ id: products.id, name: products.productName })
+      .from(sectionProducts)
+      .innerJoin(products, eq(products.id, sectionProducts.productId))
+      .where(and(eq(sectionProducts.sectionId, t.sectionId), eq(sectionProducts.isActive, true)));
+    const names = new Map(allowed.filter((p) => onSheet.has(vistaKey(p.name))).map((p) => [p.id, p.name]));
+    const figures: Record<string, number> = {};
+    const errors: Record<string, string> = {};
+    for (const [id, value] of Object.entries(raw)) {
+      if (!names.has(id)) throw new UserError("A product is no longer in this section. Reload the page and try again.");
+      if (typeof value !== "string" || value.length > MAX_FIGURE) throw new UserError("Invalid request. Reload the page and try again.");
+      const text = normalizeExpression(value).replace(/^=/, "");
+      if (text === "") continue;
+      const parsed = parseQuantity(text);
+      if (parsed.ok) figures[id] = parsed.value;
+      else errors[id] = parsed.error;
+    }
+    if (Object.keys(errors).length) throw new UserError("Please correct the highlighted figures.", errors);
+    const base = typeof input.base === "string" ? input.base : null;
+    const { physicalOpenings } = await dataTables();
+
+    const result = await withTransaction(async (tx) => {
+      await assertOpen(tx, t);
+      const where = and(
+        eq(physicalOpenings.businessDate, t.date),
+        eq(physicalOpenings.sectionId, t.sectionId),
+        eq(physicalOpenings.shift, t.shift),
+      );
+      const [current] = await tx
+        .select({ id: physicalOpenings.id, figures: physicalOpenings.figures, at: physicalOpenings.updatedAt, by: physicalOpenings.enteredByName })
+        .from(physicalOpenings)
+        .where(where)
+        .for("update");
+      if ((current ? current.at.toISOString() : null) !== base)
+        throw new UserError(
+          `${current?.by ?? "Someone"} changed the ${t.name} ${SHIFT_LABEL[t.shift].toLowerCase()} opening meanwhile. Reload to see it, then save again.`,
+        );
+      const before = current ? readOpeningFigures(current.figures) : new Map<string, number>();
+      const changed = [...new Set([...before.keys(), ...Object.keys(figures)])].filter((id) => before.get(id) !== figures[id]).length;
+      if (current && changed === 0) return { id: current.id, changed: 0, same: true };
+      const values = { figures, enteredBy: session.userId, enteredByName: session.fullName, updatedAt: new Date() };
+      const [row] = current
+        ? await tx.update(physicalOpenings).set(values).where(eq(physicalOpenings.id, current.id)).returning({ id: physicalOpenings.id })
+        : await tx
+            .insert(physicalOpenings)
+            .values({ businessDate: t.date, sectionId: t.sectionId, shift: t.shift, ...values })
+            .returning({ id: physicalOpenings.id });
+      const named = (m: Map<string, number> | Record<string, number>) =>
+        Object.fromEntries([...(m instanceof Map ? m : Object.entries(m))].map(([id, q]) => [names.get(id) ?? id, q]));
+      await dataAudit(
+        {
+          userId: session.userId,
+          action: "OPENING_SAVED",
+          entityType: "physical_opening",
+          entityId: row.id,
+          oldValue: current ? named(before) : null,
+          newValue: {
+            businessDate: t.date,
+            section: t.name,
+            shift: SHIFT_LABEL[t.shift],
+            products: Object.keys(figures).length,
+            changed,
+            figures: named(figures),
+          },
+        },
+        tx,
+      );
+      return { id: row.id, changed, same: false };
+    });
+    refresh();
+    if (result.same) return { ok: true, message: "Nothing changed" };
+    return { ok: true, message: `${t.name} ${SHIFT_LABEL[t.shift].toLowerCase()} opening saved` };
+  });
+}
+
+/** Removes a saved opening, so the sheet goes back to the figures carried forward from the closing count. */
+export async function clearOpening(input: OpeningTarget & { base: string | null }): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertClosingEditor();
+    const t = await target(input);
+    const { physicalOpenings } = await dataTables();
+    await withTransaction(async (tx) => {
+      await assertOpen(tx, t);
+      const [current] = await tx
+        .select({ id: physicalOpenings.id, at: physicalOpenings.updatedAt, figures: physicalOpenings.figures })
+        .from(physicalOpenings)
+        .where(and(eq(physicalOpenings.businessDate, t.date), eq(physicalOpenings.sectionId, t.sectionId), eq(physicalOpenings.shift, t.shift)))
+        .for("update");
+      if (!current) return;
+      if (current.at.toISOString() !== input?.base) throw new UserError("This opening changed meanwhile. Reload to see it.");
+      await tx.delete(physicalOpenings).where(eq(physicalOpenings.id, current.id));
+      await dataAudit(
+        {
+          userId: session.userId,
+          action: "OPENING_CLEARED",
+          entityType: "physical_opening",
+          entityId: current.id,
+          oldValue: { figures: current.figures },
+          newValue: { businessDate: t.date, section: t.name, shift: SHIFT_LABEL[t.shift] },
+        },
+        tx,
+      );
+    });
+    refresh();
+    return { ok: true, message: `${t.name} ${SHIFT_LABEL[t.shift].toLowerCase()} opening cleared` };
+  });
+}
+
+/** Admin → Settings → Stock operation: shift-wise (Operation 1) or day-wise (Operation 2). */
+export async function setOperationMode(input: { mode: string }): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertAdmin();
+    const mode = input?.mode;
+    if (!isOperationMode(mode)) throw new UserError("Choose Operation 1 or Operation 2.");
+    if ((await getOperationMode()).mode === mode) return { ok: true };
+    const value = { mode, since: new Date().toISOString(), byName: session.fullName };
+    await atomic([
+      db
+        .insert(appSettings)
+        .values({ key: OPERATION_MODE_KEY, value, updatedBy: session.userId })
+        .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedBy: session.userId, updatedAt: new Date() } }),
+      auditStatement({
+        userId: session.userId,
+        action: "OPERATION_MODE_SET",
+        entityType: "settings",
+        entityId: OPERATION_MODE_KEY,
+        newValue: { mode, label: OPERATION_MODE_LABEL[mode] },
+      }),
+    ]);
+    refresh();
+    return { ok: true, message: `Stock operation: ${OPERATION_MODE_LABEL[mode]}` };
+  });
+}

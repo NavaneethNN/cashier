@@ -24,8 +24,8 @@ import {
 /* Enums                                                               */
 /* ------------------------------------------------------------------ */
 
-/** One admin; TLs allocate duties and count; associates count. */
-export const userRole = pgEnum("user_role", ["ADMIN", "DUTY_OFFICER", "TL", "ASSOCIATE"]);
+/** One admin; TLs allocate duties and count; associates count; the store person enters physical openings. */
+export const userRole = pgEnum("user_role", ["ADMIN", "DUTY_OFFICER", "TL", "ASSOCIATE", "STORE"]);
 
 /**
  * Which of the two stock closings a count belongs to (MORNING / EVENING; the
@@ -543,6 +543,32 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
   );
 
   /**
+   * The physical opening of a section for a business date and shift (MORNING | EVENING),
+   * entered by the store person or the admin: `figures` is { productId: quantity } for the
+   * products counted (a product left out is blank). Without a row, the sheet carries the
+   * opening forward from a closing count (src/lib/operation-mode.ts openingSource).
+   */
+  const physicalOpenings = pgTable(
+    "physical_openings",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      businessDate: date("business_date", { mode: "string" }).notNull(),
+      sectionId: uuid("section_id")
+        .notNull()
+        .references(() => sections.id, { onDelete: "restrict" }),
+      shift: shift("shift").notNull(),
+      figures: jsonb("figures").notNull().default(sql`'{}'::jsonb`),
+      enteredBy: uuid("entered_by").references(() => users.id, { onDelete: "set null" }),
+      enteredByName: varchar("entered_by_name", { length: 80 }),
+      ...timestamps,
+    },
+    (t) => [
+      uniqueIndex("physical_openings_date_section_shift_unique").on(t.businessDate, t.sectionId, t.shift),
+      check("physical_openings_shift_check", sql`${t.shift} IN ('MORNING', 'EVENING')`),
+    ],
+  );
+
+  /**
    * One per staff member per business date. Totals are computed on the server
    * from the note counts and the card amount. Once LOCKED, a database trigger
    * refuses any change or deletion (see migration 0013).
@@ -847,6 +873,7 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     auditLogs,
     vistaUploads,
     closingSheets,
+    physicalOpenings,
     cashDeclarations,
     cashDeclarationDenominations,
     cashReconciliations,
@@ -869,6 +896,7 @@ export const {
   auditLogs,
   vistaUploads,
   closingSheets,
+  physicalOpenings,
   cashDeclarations,
   cashDeclarationDenominations,
   cashReconciliations,
@@ -892,6 +920,7 @@ export const {
   auditLogs: testAuditLogs,
   vistaUploads: testVistaUploads,
   closingSheets: testClosingSheets,
+  physicalOpenings: testPhysicalOpenings,
   cashDeclarations: testCashDeclarations,
   cashDeclarationDenominations: testCashDeclarationDenominations,
   cashReconciliations: testCashReconciliations,

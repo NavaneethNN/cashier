@@ -242,8 +242,8 @@ test("the downloaded sheet carries the edits: Total and Variance results, Compli
   assert.equal(v(`J${r}`), "9", "Vista closing follows the Opening edit");
   assert.equal(v(`K${r}`), "9");
   assert.equal(v(`M${r}`), "0", "Variance");
-  assert.equal(v(`N${r}`), "0.5");
-  assert.match(cell(`O${r}`), /checked/);
+  assert.equal(v(`P${r}`), "0.5", "Return to store");
+  assert.match(cell(`Q${r}`), /checked/);
 });
 
 const groupOf = (name: string) => VISTA_GROUPS.find((g) => g.products.includes(name))!.title;

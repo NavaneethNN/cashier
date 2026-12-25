@@ -3,7 +3,7 @@
 import Link, { useLinkStatus } from "next/link";
 import { useSelectedLayoutSegment } from "next/navigation";
 import { Suspense } from "react";
-import { Activity, Boxes, Loader2, CalendarClock, Clock, FileSpreadsheet, FlaskConical, LayoutDashboard, LayoutGrid, Banknote, ScrollText, Settings, Users, Wallet } from "lucide-react";
+import { Activity, Boxes, ClipboardList, Loader2, CalendarClock, Clock, FileSpreadsheet, FlaskConical, LayoutDashboard, LayoutGrid, Banknote, ScrollText, Settings, Users, Wallet } from "lucide-react";
 import { cn } from "cn";
 import type { LucideIcon } from "lucide-react";
 
@@ -22,6 +22,7 @@ export const ADMIN_NAV = [
   { href: "/admin/products", segment: "products", label: "Products", icon: Boxes },
   { href: "/admin/sections", segment: "sections", label: "Sections", icon: LayoutGrid },
   { href: "/admin/closing", segment: "closing", label: "Stock Closing", icon: FileSpreadsheet },
+  { href: "/admin/opening", segment: "opening", label: "Physical Opening", icon: ClipboardList },
   { href: "/admin/cash", segment: "cash", label: "Cash & Card", icon: Wallet },
   { href: "/admin/activity", segment: "activity", label: "Staff Activity", icon: Activity },
   { href: "/admin/audit", segment: "audit", label: "Audit Logs", icon: ScrollText },

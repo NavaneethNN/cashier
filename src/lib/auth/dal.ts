@@ -11,14 +11,18 @@ import { countsStock } from "@/lib/constants";
 import { isTestMode } from "@/lib/data/mode";
 import { getBusinessDate } from "@/lib/dates";
 import { WEEK_OFF } from "@/lib/shifts";
-import { type AdminRole, declaresCash, isAdminRole, type StaffRole, usesPin } from "@/lib/roles";
+import { type AdminRole, declaresCash, editsClosing, isAdminRole, isStaffRole, type StaffRole, usesPin } from "@/lib/roles";
 import { SESSION_COOKIE, canAllocate, homePath, verifyToken } from "./token";
 
 type Base = { sessionId: string; userId: string; username: string; fullName: string };
 /** The admin or a duty officer (the admin pages). */
 export type AdminSession = Base & { role: AdminRole };
 export type StaffSession = Base & { role: StaffRole };
-export type Session = AdminSession | StaffSession;
+/** The store person (physical openings and the Stock Closing). */
+export type StoreSession = Base & { role: "STORE" };
+export type Session = AdminSession | StaffSession | StoreSession;
+/** Works on the Stock Closing: the admin, a duty officer or the store person. */
+export type ClosingSession = AdminSession | StoreSession;
 
 /** A section a staff member is allocated to count today. */
 export type CountingSection = { id: string; slug: string; name: string; countOrder: string[] };
@@ -117,8 +121,24 @@ export async function requireAdmin(): Promise<AdminSession> {
 export async function requireStaff(): Promise<StaffSession> {
   const session = await getSession();
   if (!session) redirect(SIGNED_OUT);
-  if (isAdminRole(session.role)) redirect(sessionHome(session));
+  if (!isStaffRole(session.role)) redirect(sessionHome(session));
   return session as StaffSession;
+}
+
+/** For pages: the store person's session, or a redirect to their home. */
+export async function requireStore(): Promise<StoreSession> {
+  const session = await getSession();
+  if (!session) redirect(SIGNED_OUT);
+  if (session.role !== "STORE") redirect(sessionHome(session));
+  return session as StoreSession;
+}
+
+/** For pages: the admin, a duty officer or the store person (the Stock Closing and physical openings), or a redirect. */
+export async function requireClosingEditor(): Promise<ClosingSession> {
+  const session = await getSession();
+  if (!session) redirect(SIGNED_OUT);
+  if (!editsClosing(session.role)) redirect(sessionHome(session));
+  return session as ClosingSession;
 }
 
 /** Someone who declares their own cash: a TL, an associate or a duty officer (never the admin). */
@@ -165,8 +185,15 @@ export async function assertAdmin(): Promise<AdminSession> {
 
 export async function assertStaff(): Promise<StaffSession> {
   const session = await getSession();
-  if (!session || isAdminRole(session.role)) throw new AuthorizationError();
+  if (!session || !isStaffRole(session.role)) throw new AuthorizationError();
   return session as StaffSession;
+}
+
+/** For actions on the Stock Closing table and physical openings: the admin, a duty officer or the store person. */
+export async function assertClosingEditor(): Promise<ClosingSession> {
+  const session = await getSession();
+  if (!session || !editsClosing(session.role)) throw new AuthorizationError();
+  return session as ClosingSession;
 }
 
 /** For actions on one's own cash: TLs, associates and duty officers (never the admin). */

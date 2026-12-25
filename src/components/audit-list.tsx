@@ -71,6 +71,9 @@ const LABELS: Record<string, string> = {
   CLOSING_UNLOCKED: "Closing unlocked",
   CLOSING_CARRY: "Previous shift difference",
   VISTA_UPLOADED: "Vista report uploaded",
+  OPENING_SAVED: "Physical opening saved",
+  OPENING_CLEARED: "Physical opening cleared",
+  OPERATION_MODE_SET: "Stock operation mode",
 }
 
 const rupees = (paise: unknown) =>
@@ -192,6 +195,12 @@ function summarize(row: AuditRow): string {
       return `${n.sheet} · ${n.period} · ${day(n.businessDate)}`
     case "VISTA_UPLOADED":
       return `${n.sheet} · ${n.period} · ${day(n.businessDate)} · ${n.fileName}`
+    case "OPENING_SAVED":
+      return `${n.section} · ${n.shift} · ${day(n.businessDate)} · ${n.products ?? 0} product(s)${n.changed ? `, ${n.changed} changed` : ""}`
+    case "OPENING_CLEARED":
+      return `${n.section} · ${n.shift} · ${day(n.businessDate)} · back to the carried-forward figures`
+    case "OPERATION_MODE_SET":
+      return String(n.label ?? n.mode ?? "")
     case "CASH_REQUEST_CANCELLED":
       return `${n.staff} · ${day(n.businessDate)} · ${n.kind === "EDIT" ? "correction" : "lock"} request withdrawn`
     default:

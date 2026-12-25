@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, or } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { atomic, db, withTransaction } from "@/db";
@@ -30,10 +30,10 @@ function parse<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
   return result.data;
 }
 
-type AccountRole = "TL" | "ASSOCIATE" | "DUTY_OFFICER";
+type AccountRole = "TL" | "ASSOCIATE" | "DUTY_OFFICER" | "STORE";
 
-/** Accounts this session may manage: the admin manages everyone but itself; a duty officer only TLs and associates. */
-const manageable = (session: AdminSession) => (session.role === "ADMIN" ? ne(users.role, "ADMIN") : isStaffAccount());
+/** Accounts this session may manage: the admin manages everyone but itself; a duty officer TLs, associates and the store person. */
+const manageable = (session: AdminSession) => (session.role === "ADMIN" ? ne(users.role, "ADMIN") : or(isStaffAccount(), eq(users.role, "STORE"))!);
 
 /** Refuses a change a duty officer may not make (to or of a duty officer). */
 function checkManage(session: AdminSession, ...roles: Role[]) {

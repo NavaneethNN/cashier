@@ -7,7 +7,7 @@ import { parseQuantity, toDbQuantity } from "@/lib/quantity";
 import { isCountShift } from "@/lib/count-shift";
 import { mayFillCountShift } from "@/lib/data/shifts";
 import { uuidSchema } from "@/lib/validation";
-import { isAdminRole } from "@/lib/roles";
+import { isStaffRole } from "@/lib/roles";
 
 /*
  * Live, shared counting for everyone allocated to a section today.
@@ -25,7 +25,7 @@ const MAX_CHANGES = 500;
 async function counter(sectionId: unknown, businessDate: string) {
   if (!uuidSchema.safeParse(sectionId).success) return null;
   const session = await getSession();
-  if (!session || isAdminRole(session.role)) return null;
+  if (!session || !isStaffRole(session.role)) return null;
   const section = (await getCountingSections(session.userId, businessDate)).find((s) => s.id === sectionId);
   return section ? { session, section } : null;
 }

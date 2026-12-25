@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { KeyRound, Loader2 } from "lucide-react";
 import { setCashLockApproval } from "@/actions/cash";
 import { changeOwnPassword } from "@/actions/settings";
+import { setOperationMode } from "@/actions/openings";
+import { OPERATION_MODE_HINT, OPERATION_MODE_LABEL, type OperationMode } from "@/lib/operation-mode";
+import { cn } from "cn";
 import { Field } from "@/components/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -74,5 +77,46 @@ export function CashLockApprovalSwitch({ enabled }: { enabled: boolean }) {
         </span>
       </span>
     </label>
+  );
+}
+
+/** Admin → Settings → Stock operation: Operation 1 (shift-wise) or Operation 2 (day-wise). Saved as soon as it is picked. */
+export function OperationModePicker({ mode }: { mode: OperationMode }) {
+  const router = useRouter();
+  const action = useAction(setOperationMode);
+  return (
+    <div role="radiogroup" aria-label="Stock operation" className="grid gap-2">
+      {(["shift", "day"] as const).map((m) => (
+        <button
+          key={m}
+          type="button"
+          role="radio"
+          aria-checked={mode === m}
+          disabled={action.pending}
+          data-testid={`operation-mode-${m}`}
+          onClick={async () => {
+            if (m !== mode && (await action.run({ mode: m }))) router.refresh();
+          }}
+          className={cn(
+            "flex items-start gap-3 rounded-xl border p-3 text-left text-sm transition-colors disabled:cursor-default",
+            mode === m ? "border-primary/50 bg-primary/5" : "hover:bg-muted/60",
+          )}
+        >
+          <span className={cn("mt-1 size-3.5 shrink-0 rounded-full border-2", mode === m ? "border-primary bg-primary" : "border-muted-foreground/40")} />
+          <span className="min-w-0">
+            <span className="flex items-center gap-2 font-medium">
+              {OPERATION_MODE_LABEL[m]}
+              {action.pending && mode !== m && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
+            </span>
+            <span className="block text-muted-foreground">{OPERATION_MODE_HINT[m]}</span>
+            <span className="block text-xs text-muted-foreground">
+              {m === "shift"
+                ? "Evening Prev. shift difference shows the Morning's."
+                : "Morning and Evening each compare with the same shift the day before."}
+            </span>
+          </span>
+        </button>
+      ))}
+    </div>
   );
 }

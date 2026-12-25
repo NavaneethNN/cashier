@@ -7,7 +7,8 @@ import { getAdminPasswordChangedAt } from "@/lib/data/accounts";
 import { getCashLockApproval } from "@/lib/data/cash";
 import { formatDateTime } from "@/lib/dates";
 import { ChangePinButton } from "@/components/change-pin";
-import { CashLockApprovalSwitch, OwnPasswordForm } from "./settings-forms";
+import { getOperationMode } from "@/lib/data/openings";
+import { CashLockApprovalSwitch, OperationModePicker, OwnPasswordForm } from "./settings-forms";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -24,10 +25,23 @@ export default function SettingsPage() {
 
 async function Settings() {
   const session = await requireAdmin();
-  const [changedAt, approval] = await Promise.all([getAdminPasswordChangedAt(session.userId), getCashLockApproval()]);
+  const [changedAt, approval, operation] = await Promise.all([getAdminPasswordChangedAt(session.userId), getCashLockApproval(), getOperationMode()]);
 
   return (
     <div className="max-w-xl space-y-4">
+      <section className="space-y-3 rounded-2xl border bg-card p-4 sm:p-5" data-testid="operation-mode-setting">
+        <div>
+          <h2 className="font-semibold">Stock operation</h2>
+          <p className="text-sm text-muted-foreground">How the physical opening carries forward, and which shift the Prev. shift difference comes from.</p>
+        </div>
+        <OperationModePicker mode={operation.mode} />
+        {operation.since && (
+          <p className="text-xs text-muted-foreground">
+            Last changed {formatDateTime(new Date(operation.since))}
+            {operation.byName ? ` by ${operation.byName}` : ""}
+          </p>
+        )}
+      </section>
       <section className="space-y-3 rounded-2xl border bg-card p-4 sm:p-5" data-testid="cash-lock-setting">
         <h2 className="font-semibold">Cash & card</h2>
         <CashLockApprovalSwitch enabled={approval.enabled} />

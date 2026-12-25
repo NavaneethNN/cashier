@@ -18,6 +18,8 @@ import {
   type VistaPeriod,
 } from "@/lib/vista-period";
 import { VISTA_PRODUCTS, vistaKey } from "@/lib/vista-products";
+import { closingShifts, type OperationMode } from "@/lib/operation-mode";
+import { mergeShiftEntries } from "@/lib/physical-opening";
 import {
   type FilledVistaSheet,
   fillVistaSheet,
@@ -126,6 +128,7 @@ export async function getPeriodSheet(
   date: string,
   key: VistaPeriod,
   locks: KitchenSplitLocks | Promise<KitchenSplitLocks>,
+  mode: OperationMode = "shift",
 ): Promise<PeriodSheet> {
   const [sections, entries, productNames, uploads, movements, kitchenOnly, locked] = await Promise.all([
     getSections(),
@@ -139,6 +142,9 @@ export async function getPeriodSheet(
   const idsOf = (slugs: string[]) => sections.filter((s) => slugs.includes(s.slug)).map((s) => s.id);
   const period = VISTA_PERIODS.find((p) => p.key === key)!;
   const shiftEntries = entries.filter((e) => e.shift === period.shift);
+  // The physical closing: the period's shift, or (day-wise full day) both shifts' stocks added.
+  const closing = closingShifts(mode, key);
+  const closingEntries = closing.length === 1 ? entries.filter((e) => e.shift === closing[0]) : mergeShiftEntries(entries.filter((e) => closing.includes(e.shift)));
   const periodMovements = movements.filter((m) => period.movementShifts.includes(m.shift));
   const upload = (sheet: UploadSheet) => uploads.get(`${key}:${sheet}`) ?? null;
 
@@ -164,7 +170,7 @@ export async function getPeriodSheet(
 
   const locations = LOCATIONS.map((loc): LocationSheet => {
     const own = upload(loc.key);
-    const locSheet = fillVistaSheet({ key: loc.key, title: loc.title, date, sections, entries: shiftEntries, productNames });
+    const locSheet = fillVistaSheet({ key: loc.key, title: loc.title, date, sections, entries: closingEntries, productNames });
     let rows = stockRows(locSheet, figures[loc.key]);
     if (loc.key === "lobby-lounge")
       rows = rows.map((r) => (toKitchen.has(vistaKey(r.name)) && !r.inReport ? { ...r, remark: ON_KITCHEN_SHEET } : r));

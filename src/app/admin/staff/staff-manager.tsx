@@ -17,7 +17,7 @@ import { STAFF_NAME_MAX } from "@/lib/constants";
 import { clearDraft, loadDraft, saveDraft, useHasDraft } from "@/lib/drafts";
 import { splitVistaUser } from "@/lib/staff-ids";
 
-type Role = "TL" | "ASSOCIATE" | "DUTY_OFFICER";
+type Role = "TL" | "ASSOCIATE" | "DUTY_OFFICER" | "STORE";
 export type StaffRow = {
   id: string;
   username: string;
@@ -38,12 +38,12 @@ const MAX_ADD = 50;
 const ManagesOfficers = createContext(false);
 
 /** The roles this viewer can give, in picker order. */
-const rolesFor = (officers: boolean): Role[] => (officers ? ["ASSOCIATE", "TL", "DUTY_OFFICER"] : ["ASSOCIATE", "TL"]);
-const ROLE_NAME: Record<Role, string> = { ASSOCIATE: "Associate", TL: "TL", DUTY_OFFICER: "Duty officer" };
-/** Add staff columns: #, name, Vista ID, role (wider with three roles), remove. */
+const rolesFor = (officers: boolean): Role[] => (officers ? ["ASSOCIATE", "TL", "STORE", "DUTY_OFFICER"] : ["ASSOCIATE", "TL", "STORE"]);
+const ROLE_NAME: Record<Role, string> = { ASSOCIATE: "Associate", TL: "TL", STORE: "Store", DUTY_OFFICER: "Duty officer" };
+/** Add staff columns: #, name, Vista ID, role (wider with more roles), remove. */
 const ADD_COLUMNS = {
-  2: "sm:grid-cols-[1.5rem_1fr_6rem_10.5rem_2.25rem]",
-  3: "sm:grid-cols-[1.5rem_1fr_6rem_17rem_2.25rem]",
+  3: "sm:grid-cols-[1.5rem_1fr_6rem_15rem_2.25rem]",
+  4: "sm:grid-cols-[1.5rem_1fr_6rem_21rem_2.25rem]",
 } as const;
 
 const FIRST_SIGN_IN = "PIN is set at first sign-in.";
@@ -62,9 +62,10 @@ export function StaffManager({ staff, takenIds, managesOfficers }: { staff: Staf
   const tls = staff.filter((s) => s.isActive && s.role === "TL").length;
   const associates = staff.filter((s) => s.isActive && s.role === "ASSOCIATE").length;
   const officers = staff.filter((s) => s.isActive && s.role === "DUTY_OFFICER").length;
+  const store = staff.filter((s) => s.isActive && s.role === "STORE").length;
   const noPin = staff.filter((s) => s.isActive && !s.hasPin).length;
-  // Reset all PINs is for TLs and associates; duty officers keep theirs.
-  const withPin = staff.filter((s) => s.hasPin && s.role !== "DUTY_OFFICER").length;
+  // Reset all PINs is for TLs and associates; duty officers and the store person keep theirs.
+  const withPin = staff.filter((s) => s.hasPin && (s.role === "TL" || s.role === "ASSOCIATE")).length;
 
   return (
     <ManagesOfficers.Provider value={managesOfficers}>
@@ -76,6 +77,7 @@ export function StaffManager({ staff, takenIds, managesOfficers }: { staff: Staf
         </div>
         <p className="text-sm text-muted-foreground">
           {officers > 0 && `${officers} duty officer${officers === 1 ? "" : "s"} · `}
+          {store > 0 && `${store} store · `}
           {tls} TL{tls === 1 ? "" : "s"} · {associates} associate{associates === 1 ? "" : "s"}
           {noPin > 0 && (
             <span className="text-warning" data-testid="staff-no-pin-count">
@@ -136,6 +138,12 @@ function RoleBadge({ role }: { role: Role }) {
     return (
       <Badge variant="outline" className="border-violet-300 bg-violet-50 text-violet-800">
         Duty officer
+      </Badge>
+    );
+  if (role === "STORE")
+    return (
+      <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800">
+        Store
       </Badge>
     );
   return role === "TL" ? <Badge>TL</Badge> : <Badge variant="secondary">Associate</Badge>;
@@ -249,7 +257,7 @@ function StaffItem({ staff }: { staff: StaffRow }) {
 function RolePicker({ value, onChange }: { value: Role; onChange: (role: Role) => void }) {
   const roles = rolesFor(useContext(ManagesOfficers));
   return (
-    <div role="radiogroup" aria-label="Role" className={cn("grid h-10 rounded-lg border p-0.5", roles.length === 3 ? "grid-cols-3" : "grid-cols-2")}>
+    <div role="radiogroup" aria-label="Role" className={cn("grid h-10 rounded-lg border p-0.5", roles.length === 4 ? "grid-cols-4" : "grid-cols-3")}>
       {roles.map((r) => (
         <button
           key={r}
@@ -286,7 +294,7 @@ function isNewRows(v: unknown): v is NewRow[] {
         typeof r.key === "string" &&
         typeof r.fullName === "string" &&
         typeof r.username === "string" &&
-        (r.role === "TL" || r.role === "ASSOCIATE" || r.role === "DUTY_OFFICER"),
+        (r.role === "TL" || r.role === "ASSOCIATE" || r.role === "DUTY_OFFICER" || r.role === "STORE"),
     )
   );
 }
@@ -301,7 +309,7 @@ function isNewRows(v: unknown): v is NewRow[] {
  */
 function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => void }) {
   const roles = rolesFor(useContext(ManagesOfficers));
-  const columns = ADD_COLUMNS[roles.length === 3 ? 3 : 2];
+  const columns = ADD_COLUMNS[roles.length === 4 ? 4 : 3];
   const [rows, setRows] = useState<NewRow[]>(() => {
     const draft = loadDraft<unknown>(ADD_DRAFT);
     if (isNewRows(draft)) return draft.map((r) => (roles.includes(r.role) ? r : { ...r, role: "ASSOCIATE" as const }));

@@ -8,6 +8,11 @@ stock: its staff only declare cash & card.
 - **Duty officers** sign in like staff (Staff ID + own PIN) and use the admin
   area with the admin's powers, except managing other duty officers. They also
   declare their own cash and card (**Admin → My Cash**, no stock counting).
+- **The store person** (role Store) signs in like staff and has two pages only:
+  **Physical opening** (`/store`: each section's opening for the Morning and Evening
+  shift) and **Stock Closing** (`/store/closing`: view, change figures, upload Vista,
+  download; not lock or unlock, no staff counts tab). Not on the roster, no counting,
+  no cash.
 - **Staff** (TLs and associates) each sign in with their own 4-digit Staff ID
   and a 4-digit PIN they choose themselves, on a large keypad, and count the sections they are
   allocated to that day. The **closing** count alone completes the day; an
@@ -176,6 +181,27 @@ stock: its staff only declare cash & card.
   repeats, double booking with the other sheet) or confirms all rules are
   met, including anyone whose availability is not marked or who is available
   but not placed.
+- **Physical opening and Physical variance.** The store person (or the admin, in
+  **Admin → Physical Opening**) enters each section's physical opening (Gold, Lobby,
+  Lounge, Kitchen) for a date and shift: one figure per Stock Closing product the
+  section holds (sums allowed, blank = not counted). Until it is saved, the form and the
+  sheet use the closing count it follows (carried forward); a saved opening can be
+  changed until a closing sheet that uses it is locked (`physical_openings`, one row per
+  date + section + shift; edits audited). Every sheet has **Physical opening** and
+  **Physical variance** after the Vista variance: Physical variance = Physical closing −
+  (Physical opening + Received − Sales − Wastage), coloured like the Vista variance, and
+  blank (never a fake shortage) without a physical opening, a physical closing or the
+  sheet's Vista report. Lobby + Lounge adds both sections' openings, and is blank while
+  either has none. The Overall adds the locations; the download has them as columns N and
+  O (Return to Store and Remarks move to P and Q).
+- **Stock operation (Admin → Settings).** *Operation 1, shift-wise* (default): one
+  stock all day; the Morning closing carries forward as the Evening opening (and the
+  Evening closing as the next Morning's), and the Evening Prev. shift difference is the
+  Morning's. *Operation 2, day-wise*: separate stock for each shift; the Morning closing
+  carries forward to the next day's Morning only and the Evening to the next day's
+  Evening, Prev. shift difference compares each period with the same period the day
+  before, and the Full day adds both shifts' openings and both shifts' closings
+  (`src/lib/operation-mode.ts`).
 - **Stock closing.** In **Admin → Stock Closing** the admin picks a date, a period
   (morning, evening, full day; no clock times are shown) and a sheet (Gold, Lobby +
   Lounge, Kitchen, Overall). Each sheet shows its staff counts, an upload button for its
@@ -426,6 +452,7 @@ takes username and password.
 | Duty officer | Staff ID + own PIN     | Everything the admin can, except managing duty officers; declares own cash (My Cash) | `/admin`  |
 | TL           | Staff ID + own PIN     | Counting their sections for the day                        | `/staff`  |
 | Associate    | Staff ID + own PIN     | Counting their section for the day                         | `/staff`  |
+| Store        | Staff ID + own PIN     | Physical openings; Stock Closing (no lock / unlock)        | `/store`  |
 
 **Duty officers** use the admin pages and can do everything the admin does (stock
 closing, cash, roster, staff, settings, test mode); their changes are audited under

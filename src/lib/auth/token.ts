@@ -16,7 +16,7 @@ export type TokenPayload = {
   role: Role;
 };
 
-const ROLES = new Set<Role>(["ADMIN", "DUTY_OFFICER", "TL", "ASSOCIATE"]);
+const ROLES = new Set<Role>(["ADMIN", "DUTY_OFFICER", "TL", "ASSOCIATE", "STORE"]);
 
 let cachedKey: Uint8Array | null = null;
 function key(): Uint8Array {
@@ -51,7 +51,7 @@ export async function verifyToken(token: string | undefined): Promise<TokenPaylo
 
 /** Where an account lands after signing in. */
 export function homePath(payload: Pick<TokenPayload, "role">): string {
-  return isAdminRole(payload.role) ? "/admin" : "/staff";
+  return isAdminRole(payload.role) ? "/admin" : payload.role === "STORE" ? "/store" : "/staff";
 }
 
 /** The admin, duty officers and team leads prepare the daily duty allocation. */

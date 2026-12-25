@@ -16,13 +16,16 @@ import { STOCK_SHEET_TEMPLATE_BASE64 } from "./stock-sheet-template";
  *   or as the admin changed them), F Complimentary and N Return to Store (blank
  *   unless the admin filled them), K Physical Closing (the staff counts, or the
  *   admin's), L Prev. Shift Difference (the previous shift's difference of the product,
- *   carried into this shift's Vista opening), O Remarks (the sheet's remark and the
- *   admin's note); H Total and M Variance are the sheet's own formulas:
+ *   carried into this shift's Vista opening), N Physical Opening (the store's, or carried
+ *   forward from the closing count), P Return to Store and Q Remarks (the sheet's remark
+ *   and the admin's note); H Total, M Variance and O Physical Variance are formulas:
  *     H = D + E          (written as the template's formula; blank when D:G and I are empty)
  *     M = K − J          (blank until a physical closing is entered)
  *     M = K − J − L      (when the sheet takes the previous shift's difference off)
- * The template has no column L of its own: it is inserted before its Variance, which
- * moves to M with Return to Store (N) and Remarks (O).
+ *     O = K − (N + E − I − G)   (blank without a physical opening, a physical closing
+ *                                or the Vista report)
+ * The template has no columns L, N and O of its own: L is inserted before its Variance
+ * (which moves to M), and N and O after it, so Return to Store and Remarks move to P and Q.
  * Each formula's value is also written (as Excel would calculate it), so the sheet
  * reads correctly in viewers that do not recalculate; Excel recalculates on open.
  */
@@ -44,6 +47,10 @@ export type StockSheetRow = {
   note?: string | null;
   /** The previous shift's difference of the product (shortage below zero, excess above), or blank. */
   prevShortage?: number | null;
+  /** The physical opening (blank when not entered). */
+  physicalOpening?: number | null;
+  /** Physical closing − (Physical opening + Received − Sales − Wastage), or blank (see physical-opening.ts). */
+  physicalVariance?: number | null;
 };
 
 export const FIRST_ROW = 4;
@@ -115,37 +122,44 @@ const num = (n: number | null): Content => (n === null ? { kind: "empty" } : { k
 
 const colNumber = (letters: string) => [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
 const colLetters = (n: number): string => (n <= 26 ? String.fromCharCode(64 + n) : colLetters(Math.floor((n - 1) / 26)) + String.fromCharCode(65 + ((n - 1) % 26)));
-const INSERTED = colNumber("L");
-
 /**
- * The template with a new column L (Prev. Shift Difference) before its Variance: cells,
- * column widths, merges and the used range from L on move one column right (Variance
- * to M, Return to Store to N, Remarks to O). No formula refers to those columns, so the
- * formulas stay as they are.
+ * The template with a new column at `letter`, after the column before it: cells, column
+ * widths, merges and the used range from `letter` on move one column right. Each row gets
+ * a new cell styled as the cell before it; row 3 holds `header`. No formula refers to the
+ * columns that move, so the formulas stay as they are.
  */
-function insertShortageColumn(xml: string): string {
+function insertColumn(xml: string, letter: string, header: string, width: number): string {
+  const at = colNumber(letter);
+  const before = colLetters(at - 1);
   const shift = (ref: string) => {
     const m = /^([A-Z]+)(\d+)$/.exec(ref);
     if (!m) return ref;
     const n = colNumber(m[1]);
-    return n >= INSERTED ? `${colLetters(n + 1)}${m[2]}` : ref;
+    return n >= at ? `${colLetters(n + 1)}${m[2]}` : ref;
   };
   let out = xml.replace(/(<c r=")([A-Z]+\d+)(")/g, (_, a: string, ref: string, b: string) => a + shift(ref) + b);
   out = out.replace(/<mergeCell ref="([A-Z]+\d+):([A-Z]+\d+)"\/>/g, (_, a: string, b: string) => `<mergeCell ref="${shift(a)}:${shift(b)}"/>`);
   out = out.replace(/<dimension ref="([A-Z]+\d+):([A-Z]+\d+)"\/>/, (_, a: string, b: string) => `<dimension ref="${a}:${shift(b)}"/>`);
   out = out.replace(/<col ([^>]*?)min="(\d+)" max="(\d+)"\/>/g, (whole, attrs: string, min: string, max: string) =>
-    Number(min) >= INSERTED ? `<col ${attrs}min="${Number(min) + 1}" max="${Number(max) + 1}"/>` : whole,
+    Number(min) >= at ? `<col ${attrs}min="${Number(min) + 1}" max="${Number(max) + 1}"/>` : whole,
   );
-  out = out.replace(/(<col [^>]*min="11" max="11"\/>)/, `$1<col width="12" customWidth="1" min="${INSERTED}" max="${INSERTED}"/>`);
-  // The new cell in every row, after Physical Closing (K), styled as its neighbours.
-  out = out.replace(/<c r="K(\d+)"([^>]*?)(\/>|>[\s\S]*?<\/c>)/g, (cell: string, row: string, attrs: string) => {
+  out = out.replace(
+    new RegExp(`(<col [^>]*min="${at - 1}" max="${at - 1}"/>)`),
+    `$1<col width="${width}" customWidth="1" min="${at}" max="${at}"/>`,
+  );
+  // The new cell in every row, after the column before it, styled as that cell.
+  out = out.replace(new RegExp(`<c r="${before}(\\d+)"([^>]*?)(/>|>[\\s\\S]*?</c>)`, "g"), (cell: string, row: string, attrs: string) => {
     const style = /\ss="(\d+)"/.exec(attrs)?.[1];
-    const next = `<c r="L${row}"${style ? ` s="${style}"` : ""}/>`;
-    if (row === "3") return `${cell}<c r="L3"${style ? ` s="${style}"` : ""} t="inlineStr"><is><t>Prev. Shift Difference</t></is></c>`;
-    return cell + next;
+    const s = style ? ` s="${style}"` : "";
+    if (row === "3") return `${cell}<c r="${letter}3"${s} t="inlineStr"><is><t>${header}</t></is></c>`;
+    return `${cell}<c r="${letter}${row}"${s}/>`;
   });
   return out;
 }
+
+/** The template's columns: L (Prev. Shift Difference) before its Variance, N and O (Physical Opening, Physical Variance) after it. */
+const extraColumns = (xml: string) =>
+  insertColumn(insertColumn(insertColumn(xml, "L", "Prev. Shift Difference", 12), "N", "Physical Opening", 12), "O", "Physical Variance", 12);
 
 /** A template row moved to another row number: its cells and its formulas' relative references. */
 function moveRow(rowXml: string, from: number, to: number): string {
@@ -225,7 +239,7 @@ export async function buildStockSheet(opts: {
 
   const zip = await JSZip.loadAsync(Buffer.from(STOCK_SHEET_TEMPLATE_BASE64, "base64"));
   const path = "xl/worksheets/sheet1.xml";
-  let xml = layoutRows(insertShortageColumn(await zip.file(path)!.async("string")), opts.rows.map((r) => r.group));
+  let xml = layoutRows(extraColumns(await zip.file(path)!.async("string")), opts.rows.map((r) => r.group));
 
   xml = setCell(xml, "C1", opts.shift ? { kind: "text", value: opts.shift } : { kind: "empty" });
   xml = setCell(xml, "G1", { kind: "text", value: ddmmyyyy(opts.date) });
@@ -249,8 +263,9 @@ export async function buildStockSheet(opts: {
       ["J", num(row.vistaClosing)],
       ["K", num(row.physical)],
       ["L", num(row.prevShortage ?? null)],
-      ["N", num(row.returnToStore ?? null)],
-      ["O", remarks ? { kind: "text", value: remarks } : { kind: "empty" }],
+      ["N", num(row.physicalOpening ?? null)],
+      ["P", num(row.returnToStore ?? null)],
+      ["Q", remarks ? { kind: "text", value: remarks } : { kind: "empty" }],
     ];
     for (const [col, content] of values) xml = setCell(xml, `${col}${r}`, content);
 
@@ -267,6 +282,15 @@ export async function buildStockSheet(opts: {
     if (opts.carry && !plain.endsWith(tail)) throw new Error(`Template Variance formula in M${r} is not K − J`);
     const formula = opts.carry ? `${plain.slice(0, -tail.length)}-IF(J${r}="",0,J${r})-IF(L${r}="",0,L${r}))` : plain;
     xml = setCell(xml, `M${r}`, { kind: "formula", formula, value: variance });
+    // Physical Variance: written as a formula only where the sheet has one (opening, closing and Vista report in).
+    const pv = row.physicalVariance ?? null;
+    xml = setCell(
+      xml,
+      `O${r}`,
+      pv === null
+        ? { kind: "empty" }
+        : { kind: "formula", formula: `IF(OR(K${r}="",N${r}=""),"",K${r}-(N${r}+N(E${r})-N(I${r})-N(G${r})))`, value: pv },
+    );
   });
   zip.file(path, xml);
 

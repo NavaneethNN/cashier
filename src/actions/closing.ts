@@ -6,7 +6,7 @@ import { db, withTransaction } from "@/db";
 import { sections } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { dataAudit } from "@/lib/audit";
-import { assertAdmin } from "@/lib/auth/dal";
+import { assertAdmin, assertClosingEditor } from "@/lib/auth/dal";
 import {
   type AdjustField,
   type Adjustments,
@@ -65,7 +65,7 @@ export async function adjustClosing(
   input: ClosingTarget & { product: string; field: AdjustField; value: string | null },
 ): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertClosingEditor();
     const t = target(input);
     const product = VISTA_PRODUCTS.find((p) => p === input?.product);
     if (!product) throw new UserError("This product is not on the Stock Closing Sheet.");
@@ -131,7 +131,7 @@ export async function adjustClosing(
  */
 export async function setClosingCarry(input: ClosingTarget & { carry: boolean }): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertClosingEditor();
     const t = target(input);
     if (typeof input?.carry !== "boolean") throw new UserError("Invalid request. Reload the page and try again.");
     const { closingSheets } = await dataTables();
@@ -170,7 +170,7 @@ export async function setClosingCarry(input: ClosingTarget & { carry: boolean })
  */
 export async function setOverallCarry(input: { date: string; period: VistaPeriod; carry: boolean }): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertClosingEditor();
     if (!isoDateSchema.safeParse(input?.date).success || !isVistaPeriod(input?.period) || typeof input?.carry !== "boolean")
       throw new UserError("Invalid request. Reload the page and try again.");
     const { date, period, carry } = input;

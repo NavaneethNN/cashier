@@ -8,7 +8,7 @@ export type StaffAccount = {
   /** 4-digit staff ID used to sign in. */
   username: string;
   fullName: string;
-  role: "TL" | "ASSOCIATE" | "DUTY_OFFICER";
+  role: "TL" | "ASSOCIATE" | "DUTY_OFFICER" | "STORE";
   isActive: boolean;
   /** They have chosen a PIN (false: new or reset, they choose one at their next sign-in). */
   hasPin: boolean;

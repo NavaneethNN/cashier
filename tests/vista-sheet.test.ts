@@ -197,7 +197,7 @@ test("stock sheet: Lobby's counts land in Physical Closing (K) while Lounge is c
   assert.equal(v(`K${r("BROWINE")}`), "42", "Physical Closing");
   assert.equal(v(`M${r("BROWINE")}`), "11", "Variance");
   assert.equal(v(`K${r("ICE CUP")}`), "34");
-  for (const col of ["D", "E", "F", "G", "I", "J", "L", "N"]) assert.equal(v(`${col}${r("ICE CUP")}`), undefined, `${col} stays blank`);
+  for (const col of ["D", "E", "F", "G", "I", "J", "L", "N", "O", "P"]) assert.equal(v(`${col}${r("ICE CUP")}`), undefined, `${col} stays blank`);
   assert.match(map.get("K1")!, /s-lobby-staff/);
   assert.match(map.get("A2")!, /Stock Closing Sheet - LOBBY \(Lounge not counted yet\)/);
 });
@@ -318,7 +318,7 @@ test("stock sheet: expected format, values, formulas and their results", async (
   assert.equal(ws.getCell("K1").value, "s-lobby-staff, s-lounge-staff");
   assert.equal(ws.getCell("A2").value, "Stock Closing Sheet - LOBBY");
   assert.deepEqual(
-    ["A3", "C3", "D3", "E3", "F3", "G3", "H3", "I3", "J3", "K3", "L3", "M3", "N3", "O3"].map((r) => ws.getCell(r).value),
+    ["A3", "C3", "D3", "E3", "F3", "G3", "H3", "I3", "J3", "K3", "L3", "M3", "N3", "O3", "P3", "Q3"].map((r) => ws.getCell(r).value),
     [
       "Sl. No",
       "Item Description",
@@ -332,6 +332,8 @@ test("stock sheet: expected format, values, formulas and their results", async (
       "Physical Closing",
       "Prev. Shift Difference",
       "Variance",
+      "Physical Opening",
+      "Physical Variance",
       "Return to Store",
       "Remarks",
     ],
@@ -379,7 +381,7 @@ test("stock sheet: expected format, values, formulas and their results", async (
   assert.equal(v(`J${samosa}`), undefined);
   assert.equal(v(`K${samosa}`), "3");
   assert.equal(v(`M${samosa}`), "3", "the sheet's formula: K − blank J");
-  assert.match(map.get(`O${samosa}`)!, /Not in Vista report/);
+  assert.match(map.get(`Q${samosa}`)!, /Not in Vista report/);
   assert.match(map.get(`H${samosa}`)!, /t="str"/, "Total blank without figures");
 
   // Every product row keeps both formulas.
@@ -429,7 +431,7 @@ test("stock sheet: the Kitchen download follows the Kitchen paper sheet, with it
   assert.match(map.get("A16")!, /HD/);
   assert.match(xml, /<mergeCell ref="A4:A15"\/>/);
   assert.match(xml, /<mergeCell ref="A16:A20"\/>/);
-  assert.match(xml, /<dimension ref="A1:O20"\/>/);
+  assert.match(xml, /<dimension ref="A1:Q20"\/>/);
   assert.doesNotMatch(xml, /<rowBreaks/);
 
   const paratha = FIRST_ROW + kitchen.indexOf("PARATHA");
