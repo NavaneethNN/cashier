@@ -31,7 +31,7 @@ type Item = { v: VoucherView; row: AdminCashRow };
 export function VouchersPanel({ rows }: { rows: AdminCashRow[] }) {
   const items: Item[] = rows.flatMap((row) => (row.declaration?.vouchers ?? []).map((v) => ({ v, row })));
   if (items.length === 0) return null;
-  const toCheck = items.filter((i) => i.v.status === "PENDING").length;
+  const toCheck = items.filter((i) => i.v.status === "PENDING" && !i.row.own).length;
   // Waiting first, then by name.
   items.sort((a, b) => Number(b.v.status === "PENDING") - Number(a.v.status === "PENDING") || a.row.fullName.localeCompare(b.row.fullName));
   return (
@@ -88,7 +88,7 @@ function Row({ item: { v, row } }: { item: Item }) {
       <span className={cn("inline-flex h-6 items-center rounded-full border px-2.5 text-xs font-medium whitespace-nowrap", TONE[v.status])} data-testid="admin-voucher-status">
         {VOUCHER_LABEL[v.status].admin}
       </span>
-      {canEdit && v.status === "PENDING" && (
+      {canEdit && !row.own && v.status === "PENDING" && (
         <span className="flex gap-2">
           <Button size="sm" onClick={() => setDialog("verify")} data-testid="admin-voucher-verify">
             <Check /> Verify

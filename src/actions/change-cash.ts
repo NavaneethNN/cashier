@@ -301,6 +301,9 @@ export async function reviewChangeCash(input: unknown): Promise<ActionResult> {
     if (!v.accept && !adminNote) throw new UserError("Write what needs fixing, so the staff member knows.", { note: "Write a note" });
     const h = await withTransaction(async (tx) => {
       const h = await lockHandover(tx, v.id);
+      // Like any cash record, change cash is never closed or sent back by someone who gave or took it.
+      if (h.fromUserId === session.userId || h.toUserId === session.userId)
+        throw new UserError("This is your own change cash. Someone else with access to Cash & Card accepts it.");
       if (h.status !== "RETURNED") throw new UserError(GONE);
       const now = new Date();
       await tx

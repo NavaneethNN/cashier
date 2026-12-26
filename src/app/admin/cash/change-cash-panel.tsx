@@ -23,9 +23,9 @@ const TONE: Record<HandoverStatus, string> = {
 };
 
 /** The day's change cash: who gave whom how much, where it stands, and Accept / Send back once returned. */
-export function ChangeCashPanel({ handovers }: { handovers: HandoverView[] }) {
+export function ChangeCashPanel({ handovers, viewerId }: { handovers: HandoverView[]; /** The signed-in person: never accepts change cash they gave or took. */ viewerId: string }) {
   if (handovers.length === 0) return null;
-  const toReview = handovers.filter((h) => h.status === "RETURNED").length;
+  const toReview = handovers.filter((h) => h.status === "RETURNED" && h.from.id !== viewerId && h.to.id !== viewerId).length;
   return (
     <section className="rounded-2xl border bg-card" data-testid="admin-change-cash">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
@@ -40,14 +40,14 @@ export function ChangeCashPanel({ handovers }: { handovers: HandoverView[] }) {
       </header>
       <ul className="divide-y">
         {handovers.map((h) => (
-          <Row key={h.id} h={h} />
+          <Row key={h.id} h={h} own={h.from.id === viewerId || h.to.id === viewerId} />
         ))}
       </ul>
     </section>
   );
 }
 
-function Row({ h }: { h: HandoverView }) {
+function Row({ h, own }: { h: HandoverView; own: boolean }) {
   const router = useRouter();
   const { canEdit } = usePermit();
   const action = useAction(reviewChangeCash);
@@ -81,7 +81,7 @@ function Row({ h }: { h: HandoverView }) {
       <span className={cn("inline-flex h-6 items-center rounded-full border px-2.5 text-xs font-medium whitespace-nowrap", TONE[h.status])} data-testid="admin-change-status">
         {HANDOVER_LABEL[h.status].admin}
       </span>
-      {canEdit && h.status === "RETURNED" && (
+      {canEdit && !own && h.status === "RETURNED" && (
         <span className="flex gap-2">
           <Button size="sm" onClick={() => setDialog("accept")} data-testid="admin-change-accept">
             <Check /> Accept

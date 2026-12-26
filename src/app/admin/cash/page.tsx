@@ -79,8 +79,8 @@ async function Cash({ searchParams }: Pick<PageProps<"/admin/cash">, "searchPara
         <p className="rounded-2xl border border-dashed p-8 text-center text-muted-foreground">This date is in the future.</p>
       ) : (
         <>
-          <ChangeCashPanel handovers={handovers} />
-          <VouchersPanel rows={rows} />
+          <ChangeCashPanel handovers={handovers} viewerId={session.userId} />
+          <VouchersPanel rows={rows.map((r) => ({ ...r, own: r.userId === session.userId }))} />
           <CashBoard
             key={date}
             date={date}
