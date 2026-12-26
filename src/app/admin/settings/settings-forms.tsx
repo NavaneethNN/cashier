@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { KeyRound, Loader2 } from "lucide-react";
 import { setCashLockApproval } from "@/actions/cash";
 import { setChangeCash } from "@/actions/change-cash";
+import { setVoucherPhoto } from "@/actions/vouchers";
 import { changeOwnPassword } from "@/actions/settings";
 import { setOperationMode } from "@/actions/openings";
 import { OPERATION_MODE_HINT, OPERATION_MODE_LABEL, type OperationMode } from "@/lib/operation-mode";
@@ -109,6 +110,38 @@ export function ChangeCashSwitch({ enabled }: { enabled: boolean }) {
           {enabled
             ? "Morning and Mid staff can hand change cash to another staff member when they declare"
             : "Off: nobody hands over change cash. Any already handed over can still be finished"}
+        </span>
+      </span>
+    </label>
+  );
+}
+
+/** Admin → Settings → Cash & card: must each voucher have a live photo? Off by default (staff describe it instead). */
+export function VoucherPhotoSwitch({ enabled }: { enabled: boolean }) {
+  const router = useRouter();
+  const action = useAction(setVoucherPhoto);
+  const { canEdit } = usePermit();
+  return (
+    <label className="flex cursor-pointer items-start gap-3 rounded-xl border p-3 has-[:disabled]:cursor-default">
+      <Switch
+        className="mt-1"
+        checked={enabled}
+        disabled={!canEdit || action.pending}
+        aria-label="Voucher photo"
+        data-testid="voucher-photo-setting"
+        onCheckedChange={async (on) => {
+          if (await action.run({ enabled: on })) router.refresh();
+        }}
+      />
+      <span className="min-w-0 text-sm">
+        <span className="flex items-center gap-2 font-medium">
+          Voucher photo
+          {action.pending && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
+        </span>
+        <span className="block text-muted-foreground">
+          {enabled
+            ? "Staff take a photo of each voucher with the app's camera"
+            : "Off: staff enter each voucher's amount and what it is for, with no photo"}
         </span>
       </span>
     </label>

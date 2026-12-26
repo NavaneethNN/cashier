@@ -20,7 +20,7 @@ import {
   reconcile,
 } from "@/lib/cash";
 import { getRoster } from "@/lib/data/allocation";
-import { CASH_LOCK_APPROVAL_KEY, getCashDay, getCashLockApproval } from "@/lib/data/cash";
+import { CASH_LOCK_APPROVAL_KEY, getCashDay, getCashLockApproval, getVoucherPhotoSetting } from "@/lib/data/cash";
 import { getMyShift } from "@/lib/data/shifts";
 import { addDays, formatDate, formatTime, getBusinessDate, isIsoDate } from "@/lib/dates";
 import { canGiveChange } from "@/lib/change-cash";
@@ -36,7 +36,7 @@ const declarationSchema = z.object({
   card: text,
   change: text.optional(),
   changeTo: z.string().max(40).optional(),
-  vouchers: z.array(z.object({ amount: text, photoId: z.string().max(40) })).max(MAX_VOUCHERS * 2).optional(),
+  vouchers: z.array(z.object({ amount: text, photoId: z.string().max(40), description: text.optional() })).max(MAX_VOUCHERS * 2).optional(),
 });
 const versionSchema = z.number().int().positive();
 
@@ -47,9 +47,9 @@ function parsed<T>(schema: z.ZodType<T>, input: unknown): T {
 }
 
 /** Figures typed on a form → validated note counts and totals (server-side; client totals are never used). */
-function figuresFrom(input: unknown) {
+function figuresFrom(input: unknown, options?: { voucherPhoto: boolean }) {
   const raw = parsed(declarationSchema, input);
-  const result = parseDeclaration(raw);
+  const result = parseDeclaration(raw, options);
   if (!result.ok) throw new UserError(result.errors.form ?? "Please correct the highlighted amounts.", result.errors);
   return result.figures;
 }
@@ -156,10 +156,10 @@ async function changeReceiver(giverId: string, businessDate: string, worksAs: Sh
  * The photos chosen for vouchers: each taken by this person with the app's
  * camera screen and not yet on any voucher.
  */
-async function assertVoucherPhotos(userId: string, vouchers: { photoId: string }[]) {
-  if (vouchers.length === 0) return;
+async function assertVoucherPhotos(userId: string, vouchers: { photoId: string | null }[]) {
+  if (vouchers.every((v) => v.photoId === null)) return;
   const { cashVoucherPhotos, cashVouchers } = await dataTables();
-  const ids = vouchers.map((v) => v.photoId);
+  const ids = vouchers.flatMap((v) => (v.photoId ? [v.photoId] : []));
   const [photos, used] = await Promise.all([
     db
       .select({ id: cashVoucherPhotos.id })
@@ -171,7 +171,7 @@ async function assertVoucherPhotos(userId: string, vouchers: { photoId: string }
   const taken = new Set(used.map((u) => u.id));
   const errors: Record<string, string> = {};
   vouchers.forEach((v, i) => {
-    if (!ok.has(v.photoId) || taken.has(v.photoId)) errors[`voucherPhoto:${i}`] = "Take the photo again.";
+    if (v.photoId && (!ok.has(v.photoId) || taken.has(v.photoId))) errors[`voucherPhoto:${i}`] = "Take the photo again.";
   });
   if (Object.keys(errors).length) throw new UserError("A voucher photo could not be found. Take it again.", errors);
 }
@@ -189,7 +189,7 @@ export async function submitCash(input: { businessDate: string; figures: unknown
   return runAction(async () => {
     const { cashDeclarations, cashDeclarationDenominations, cashHandovers, cashVouchers } = await dataTables();
     const session = await assertCashDeclarer();
-    const f = figuresFrom(input?.figures);
+    const f = figuresFrom(input?.figures, { voucherPhoto: (await getVoucherPhotoSetting()).enabled });
     // Change cash goes from a Morning / Mid person to an Evening person on the roster, so only by people on the roster.
     if (f.change > 0 && !session.access.onRoster)
       throw new UserError("Only people on the Duty Roster hand over change cash. Leave Change cash empty.", { change: "Not for your role" });
@@ -234,6 +234,7 @@ export async function submitCash(input: { businessDate: string; figures: unknown
                 businessDate: input.businessDate,
                 amountPaise: v.amount,
                 photoId: v.photoId,
+                description: v.description,
               })),
             ),
           ]

@@ -7,7 +7,7 @@
  * zero an excess, and zero is balanced (no tolerance: every paisa counts).
  */
 import { normalizeExpression } from "./quantity";
-import { MAX_VOUCHERS, type VoucherInput } from "./vouchers";
+import { cleanVoucherDescription, MAX_VOUCHERS, VOUCHER_DESCRIPTION_MAX, type VoucherInput } from "./vouchers";
 
 /** Notes counted by staff, in paise, largest first. ₹2000 is not accepted. */
 export const NOTES = [50000, 20000, 10000, 5000, 2000, 1000] as const;
@@ -256,8 +256,10 @@ export type DeclarationFigures = {
   card: number;
   change: number;
   voucher: number;
-  vouchers: { amount: number; photoId: string }[];
+  vouchers: ParsedVoucher[];
 };
+/** A voucher as submitted: a photo (when voucher photos are on), or a description (when off; optional with a photo). */
+export type ParsedVoucher = { amount: number; photoId: string | null; description: string | null };
 export type FieldErrors = Record<string, string>;
 
 /**
@@ -266,7 +268,11 @@ export type FieldErrors = Record<string, string>;
  * with per-field errors keyed "note:50000", "coins", "card" and "change". Totals are
  * computed here, never taken from the client.
  */
-export function parseDeclaration(input: unknown): { ok: true; figures: DeclarationFigures } | { ok: false; errors: FieldErrors } {
+export function parseDeclaration(
+  input: unknown,
+  /** `voucherPhoto`: each voucher needs a photo (Admin → Settings → Voucher photo); otherwise a description. */
+  { voucherPhoto = true }: { voucherPhoto?: boolean } = {},
+): { ok: true; figures: DeclarationFigures } | { ok: false; errors: FieldErrors } {
   const errors: FieldErrors = {};
   const raw = (input ?? {}) as Partial<DeclarationInput>;
   const notes = raw.notes && typeof raw.notes === "object" ? raw.notes : {};
@@ -284,7 +290,7 @@ export function parseDeclaration(input: unknown): { ok: true; figures: Declarati
   if (!card.ok) errors.card = card.error;
   const change = parseAmount(raw.change ?? "");
   if (!change.ok) errors.change = change.error;
-  const vouchers = parseVouchers(raw.vouchers, errors);
+  const vouchers = parseVouchers(raw.vouchers, errors, voucherPhoto);
   if (Object.keys(errors).length || !card.ok || !change.ok) return { ok: false, errors };
   const voucher = vouchers.reduce((s, v) => s + v.amount, 0);
   const cash = cashTotal(counts) + change.value + voucher;
@@ -295,10 +301,11 @@ export function parseDeclaration(input: unknown): { ok: true; figures: Declarati
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * The vouchers as typed: each needs an amount above zero and a photo. Errors
- * go on "voucher:<i>" (the amount) and "voucherPhoto:<i>" (the photo).
+ * The vouchers as typed: each needs an amount above zero, and a photo (`photo`) or else a
+ * description. Errors go on "voucher:<i>" (the amount), "voucherPhoto:<i>" (the photo) and
+ * "voucherNote:<i>" (the description). Without photos a photo id sent anyway is not kept.
  */
-function parseVouchers(raw: unknown, errors: FieldErrors): { amount: number; photoId: string }[] {
+function parseVouchers(raw: unknown, errors: FieldErrors, photo: boolean): ParsedVoucher[] {
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw)) {
     errors.form = "Invalid vouchers.";
@@ -308,18 +315,32 @@ function parseVouchers(raw: unknown, errors: FieldErrors): { amount: number; pho
     errors.form = `Add at most ${MAX_VOUCHERS} vouchers.`;
     return [];
   }
-  const out: { amount: number; photoId: string }[] = [];
+  const out: ParsedVoucher[] = [];
   const seen = new Set<string>();
   raw.forEach((v: unknown, i) => {
     const item = (v ?? {}) as Partial<VoucherInput>;
     const amount = parseAmount(typeof item.amount === "string" ? item.amount : "");
+    let ok = amount.ok && amount.value > 0;
     if (!amount.ok) errors[`voucher:${i}`] = amount.error;
     else if (amount.value <= 0) errors[`voucher:${i}`] = "Enter the voucher amount.";
-    const photoId = typeof item.photoId === "string" ? item.photoId : "";
-    if (!UUID.test(photoId)) errors[`voucherPhoto:${i}`] = "Take a photo of the voucher.";
-    else if (seen.has(photoId)) errors[`voucherPhoto:${i}`] = "Take a new photo for this voucher.";
-    seen.add(photoId);
-    if (amount.ok && amount.value > 0 && UUID.test(photoId)) out.push({ amount: amount.value, photoId: photoId.toLowerCase() });
+    const description = cleanVoucherDescription(item.description);
+    if (description.length > VOUCHER_DESCRIPTION_MAX) {
+      errors[`voucherNote:${i}`] = `Keep it under ${VOUCHER_DESCRIPTION_MAX} characters.`;
+      ok = false;
+    }
+    let photoId: string | null = null;
+    if (photo) {
+      const id = typeof item.photoId === "string" ? item.photoId : "";
+      if (!UUID.test(id)) errors[`voucherPhoto:${i}`] = "Take a photo of the voucher.";
+      else if (seen.has(id.toLowerCase())) errors[`voucherPhoto:${i}`] = "Take a new photo for this voucher.";
+      if (!UUID.test(id) || seen.has(id.toLowerCase())) ok = false;
+      else photoId = id.toLowerCase();
+      seen.add(id.toLowerCase());
+    } else if (!description) {
+      errors[`voucherNote:${i}`] = "Say what the voucher is for.";
+      ok = false;
+    }
+    if (ok && amount.ok) out.push({ amount: amount.value, photoId, description: description || null });
   });
   return out;
 }

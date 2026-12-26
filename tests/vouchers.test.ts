@@ -22,8 +22,8 @@ test("vouchers are part of the cash total, each with an amount and a photo", () 
   assert.equal(r.figures.voucher, 25000 + 15000);
   assert.equal(r.figures.cash, 100000 + 10000 + 40000);
   assert.deepEqual(r.figures.vouchers, [
-    { amount: 25000, photoId: P1 },
-    { amount: 15000, photoId: P2 },
+    { amount: 25000, photoId: P1, description: null },
+    { amount: 15000, photoId: P2, description: null },
   ]);
 });
 
@@ -90,4 +90,43 @@ test("captures shrink to the longest side, never grow", () => {
   assert.deepEqual(captureSize(3200, 2400), { width: 1600, height: 1200 });
   assert.deepEqual(captureSize(800, 600), { width: 800, height: 600 });
   assert.deepEqual(captureSize(0, 600), { width: 0, height: 0 });
+});
+
+test("with voucher photos off, a voucher needs a description and no photo", () => {
+  const r = parseDeclaration(
+    {
+      notes: {},
+      coins: "100",
+      card: "",
+      vouchers: [
+        { amount: "250", photoId: "", description: "  Staff   meal " },
+        { amount: "50", photoId: P1, description: "Complimentary popcorn" },
+      ],
+    },
+    { voucherPhoto: false },
+  );
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual(r.figures.vouchers, [
+    { amount: 25000, photoId: null, description: "Staff meal" },
+    { amount: 5000, photoId: null, description: "Complimentary popcorn" },
+  ], "spaces tidied; a photo sent anyway is not kept");
+  assert.equal(r.figures.cash, 10000 + 30000);
+});
+
+test("with voucher photos off, a missing or too long description is refused; no photo is asked for", () => {
+  const r = parseDeclaration(
+    { notes: {}, coins: "", card: "", vouchers: [{ amount: "10", photoId: "", description: "   " }, { amount: "10", photoId: "", description: "x".repeat(121) }] },
+    { voucherPhoto: false },
+  );
+  assert.ok(!r.ok);
+  if (r.ok) return;
+  assert.ok(r.errors["voucherNote:0"]);
+  assert.ok(r.errors["voucherNote:1"]);
+  assert.equal(r.errors["voucherPhoto:0"], undefined);
+});
+
+test("with voucher photos on, a description is optional and kept", () => {
+  const r = parseDeclaration({ notes: {}, coins: "", card: "", vouchers: [{ amount: "10", photoId: P1, description: "Snacks" }] });
+  assert.ok(r.ok && r.figures.vouchers[0].description === "Snacks" && r.figures.vouchers[0].photoId === P1);
 });

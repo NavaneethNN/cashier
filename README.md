@@ -436,16 +436,22 @@ stock: its staff only declare cash & card.
     the uploader's own line for someone else. The dashboard shows their
     cash status for the day, and My Cash has their history.
   - **Vouchers.** Anyone closing their cash can add **vouchers** taken instead
-    of cash: each one's amount and a **live photo** taken in the app's own
-    camera screen (there is no file picker or gallery upload; the browser asks
-    to allow the camera the first time). The amounts are part of their cash
-    total. Then:
-    1. The duty officer or admin sees the day's vouchers in **Cash & Card**,
-       opens each photo, and **Verifies** it or **Rejects** it with a reason.
-       Nobody checks their own voucher.
+    of cash. **Admin → Settings → Cash & card → Voucher photo** decides how
+    (`voucher_photo` in `app_settings`, audited; **off by default**):
+    - *Off*: each voucher's amount and **what it is for** (a short
+      description, up to 120 characters). No photo.
+    - *On*: each voucher's amount and a **live photo** taken in the app's own
+      camera screen (there is no file picker or gallery upload; the browser
+      asks to allow the camera the first time). A description is optional.
+    Vouchers already made keep what they have when the setting changes. The
+    amounts are part of their cash total. Then:
+    1. The duty officer or admin sees the day's vouchers in **Cash & Card**
+       with their description or photo, and **Verifies** each or **Rejects**
+       it with a reason. Nobody checks their own voucher.
     2. Rejected (only while the record is Submitted): the amount is taken off
-       the staff member's cash total. They can **send a new photo**, which puts
-       it back in their cash and waits to be checked again.
+       the staff member's cash total. They can **send it again** (a voucher
+       with a photo gets a new photo, one without gets a corrected
+       description), which puts it back in their cash and waits to be checked again.
     3. A record can't be locked (or included in *Lock all ready*) while one of
        its vouchers is waiting to be checked.
     Photos are stored in the database (JPEG, at most 1 MB, served only to the

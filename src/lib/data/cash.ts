@@ -38,6 +38,24 @@ export const getCashLockApproval = cache(async (): Promise<CashLockApproval> => 
   return { enabled: v.enabled !== false, since, byName: typeof v.byName === "string" ? v.byName : null };
 });
 
+/* Admin → Settings: voucher photo */
+
+export const VOUCHER_PHOTO_KEY = "voucher_photo";
+
+export type VoucherPhotoSetting = { enabled: boolean; since: string | null; byName: string | null };
+
+/**
+ * Must each voucher have a live photo? Off (the default, also before it was ever set): staff
+ * describe each voucher instead, and the duty officer checks it from the description. On: the
+ * camera screen comes back. Vouchers already made keep what they have. Read once per request.
+ */
+export const getVoucherPhotoSetting = cache(async (): Promise<VoucherPhotoSetting> => {
+  const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, VOUCHER_PHOTO_KEY));
+  const v = (row?.value ?? {}) as Partial<VoucherPhotoSetting>;
+  const since = typeof v.since === "string" && !Number.isNaN(Date.parse(v.since)) ? v.since : null;
+  return { enabled: v.enabled === true, since, byName: typeof v.byName === "string" ? v.byName : null };
+});
+
 export type Figures = { counts: Record<number, number>; card: number };
 export type EditChanges = { before: Figures; after: Figures };
 
@@ -75,13 +93,16 @@ export type DeclarationView = {
   notice: { createdAt: Date; seenAt: Date | null } | null;
 };
 
-/** A voucher as staff and the duty officer see it. The photo is fetched separately by its id. */
+/** A voucher as staff and the duty officer see it. The photo (if any) is fetched separately by its id. */
 export type VoucherView = {
   id: string;
   amount: number;
   status: VoucherStatus;
   note: string | null;
-  photoId: string;
+  /** Null when it was made while voucher photos were off. */
+  photoId: string | null;
+  /** What it is for, as typed. */
+  description: string | null;
   /** Earlier photos (each rejected), oldest first. */
   previousPhotoIds: string[];
   verifiedBy: string | null;
@@ -138,6 +159,7 @@ async function load(where: ReturnType<typeof and>, order: "asc" | "desc" = "desc
         status: cashVouchers.status,
         note: cashVouchers.note,
         photoId: cashVouchers.photoId,
+        description: cashVouchers.description,
         previousPhotoIds: cashVouchers.previousPhotoIds,
         verifiedBy: users.fullName,
         verifiedAt: cashVouchers.verifiedAt,
@@ -168,6 +190,7 @@ async function load(where: ReturnType<typeof and>, order: "asc" | "desc" = "desc
           status: v.status as VoucherStatus,
           note: v.note,
           photoId: v.photoId,
+          description: v.description,
           previousPhotoIds: v.previousPhotoIds ?? [],
           verifiedBy: v.verifiedBy,
           verifiedAt: v.verifiedAt,

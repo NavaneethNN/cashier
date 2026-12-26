@@ -1,7 +1,9 @@
 /**
  * Vouchers (client-safe, pure). A staff member closing their cash enters each
  * voucher they took instead of cash: its amount and a live photo taken with
- * the app's own camera screen (no file picker, no gallery). The amounts are
+ * the app's own camera screen (no file picker, no gallery). While voucher
+ * photos are turned off (Admin → Settings → Voucher photo, off by default) a
+ * description takes the photo's place; the photo code is kept for when it is on. The amounts are
  * part of their cash total (notes + coins + change cash + vouchers), compared
  * with Vista. A duty officer or the admin then checks each one:
  *
@@ -16,7 +18,7 @@ export const VOUCHER_STATUSES = ["PENDING", "VERIFIED", "REJECTED"] as const;
 export type VoucherStatus = (typeof VOUCHER_STATUSES)[number];
 
 export const VOUCHER_LABEL: Record<VoucherStatus, { staff: string; admin: string }> = {
-  PENDING: { staff: "Waiting for the duty officer to check", admin: "Check the photo" },
+  PENDING: { staff: "Waiting for the duty officer to check", admin: "To check" },
   VERIFIED: { staff: "Verified", admin: "Verified" },
   REJECTED: { staff: "Rejected: not counted in your cash", admin: "Rejected" },
 };
@@ -25,6 +27,8 @@ export const VOUCHER_LABEL: Record<VoucherStatus, { staff: string; admin: string
 export const MAX_VOUCHERS = 10;
 /** Longest note on a rejection. */
 export const VOUCHER_NOTE_MAX = 300;
+/** Longest description of a voucher (what it is for). */
+export const VOUCHER_DESCRIPTION_MAX = 120;
 
 /** The photo the camera screen sends: a JPEG, longest side at most this many pixels. */
 export const PHOTO_MAX_SIDE = 1600;
@@ -63,8 +67,11 @@ export function captureSize(width: number, height: number, maxSide = PHOTO_MAX_S
   return { width: Math.round(width * scale), height: Math.round(height * scale) };
 }
 
-/** One voucher as typed on the form: the amount text and the id of its uploaded photo. */
-export type VoucherInput = { amount: string; photoId: string };
+/** One voucher as typed on the form: the amount text, the id of its uploaded photo ("" for none) and what it is for. */
+export type VoucherInput = { amount: string; photoId: string; description?: string };
+
+/** A description as it is stored: spaces collapsed and trimmed. */
+export const cleanVoucherDescription = (raw: unknown) => (typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "");
 
 /** The voucher total that counts in the cash: every voucher not rejected. */
 export function countedVoucherTotal(vouchers: { amount: number; status: VoucherStatus }[]): number {

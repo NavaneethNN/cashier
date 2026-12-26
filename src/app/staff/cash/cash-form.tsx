@@ -22,6 +22,8 @@ type Props = {
   receivers?: ChangeReceiver[];
   /** Change cash this person holds for the day (from Morning / Mid staff): not counted here. */
   holding?: { amount: number; from: string }[];
+  /** Each voucher needs a live photo (Admin → Settings → Voucher photo); otherwise a description. */
+  voucherPhoto: boolean;
 };
 
 /** Today's cash and card declaration. Kept on this device as a draft until submitted. */
@@ -31,7 +33,7 @@ export function CashForm(props: Props) {
   return <CashFormInner key={hydrated ? "client" : "server"} restore={hydrated} {...props} />;
 }
 
-function CashFormInner({ userId, businessDate, restore, receivers, holding = [] }: Props & { restore: boolean }) {
+function CashFormInner({ userId, businessDate, restore, receivers, holding = [], voucherPhoto }: Props & { restore: boolean }) {
   const router = useRouter();
   const draftKey = `kgc:cash:${userId}:${businessDate}`;
   const [value, setValue] = useState<DeclarationInput>(() => {
@@ -47,7 +49,11 @@ function CashFormInner({ userId, businessDate, restore, receivers, holding = [] 
           vouchers: Array.isArray(d.vouchers)
             ? d.vouchers
                 .filter((x) => x && typeof x === "object")
-                .map((x) => ({ amount: typeof x.amount === "string" ? x.amount : "", photoId: typeof x.photoId === "string" ? x.photoId : "" }))
+                .map((x) => ({
+                  amount: typeof x.amount === "string" ? x.amount : "",
+                  photoId: typeof x.photoId === "string" ? x.photoId : "",
+                  description: typeof x.description === "string" ? x.description : "",
+                }))
             : [],
         };
     } catch {}
@@ -67,7 +73,7 @@ function CashFormInner({ userId, businessDate, restore, receivers, holding = [] 
     } catch {}
   }, [value, empty, draftKey, restore]);
 
-  const parsed = parseDeclaration(value);
+  const parsed = parseDeclaration(value, { voucherPhoto });
   const totals = liveTotals(value);
   const receiver = receivers?.find((r) => r.id === value.changeTo);
   // Change cash needs someone to give it to.
@@ -101,6 +107,7 @@ function CashFormInner({ userId, businessDate, restore, receivers, holding = [] 
       <DeclarationEditor
         changeCash={receivers ? { receivers } : undefined}
         vouchers
+        voucherPhoto={voucherPhoto}
         value={value}
         onChange={(v) => {
           setValue(v);

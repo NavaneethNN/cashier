@@ -133,7 +133,7 @@ export const AREAS = [
     hint: "How the app works for everyone",
     edit: true,
     read: "See how the app is set up.",
-    change: "Change the stock operation, open the evening closing early, and turn staff confirmation before locking and change cash on or off. Affects everyone.",
+    change: "Change the stock operation, open the evening closing early, and turn staff confirmation before locking, change cash and voucher photos on or off. Affects everyone.",
   },
 ] as const;
 

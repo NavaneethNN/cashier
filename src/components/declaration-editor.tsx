@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { VoucherCamera } from "@/components/voucher-camera";
 import { VoucherPhoto } from "@/components/voucher-photo";
-import { MAX_VOUCHERS } from "@/lib/vouchers";
+import { MAX_VOUCHERS, VOUCHER_DESCRIPTION_MAX } from "@/lib/vouchers";
 import {
   type DeclarationInput,
   formatRupees,
@@ -100,6 +100,7 @@ export function DeclarationEditor({
   idPrefix = "cash",
   changeCash,
   vouchers,
+  voucherPhoto = true,
 }: {
   value: DeclarationInput;
   onChange: (next: DeclarationInput) => void;
@@ -115,6 +116,8 @@ export function DeclarationEditor({
   changeCash?: { receivers: ChangeReceiver[] };
   /** The Vouchers section: each voucher's amount and a live photo taken with the app's camera (no file upload). */
   vouchers?: boolean;
+  /** Vouchers need a photo (Admin → Settings → Voucher photo). Off: each voucher has a description instead. */
+  voucherPhoto?: boolean;
 }) {
   const voucherList = vouchers ? (value.vouchers ?? []) : [];
   const FIELDS: FieldKey[] = [
@@ -322,12 +325,56 @@ export function DeclarationEditor({
             )}
           </div>
           {voucherList.length === 0 && (
-            <p className="mb-2 text-sm text-muted-foreground">Took a voucher instead of cash? Add it with its amount and a photo.</p>
+            <p className="mb-2 text-sm text-muted-foreground">
+              Took a voucher instead of cash? Add it with its amount and {voucherPhoto ? "a photo" : "what it is for"}.
+            </p>
           )}
           <ul className="space-y-2">
             {voucherList.map((x, i) => {
               const key = `v:${i}` as const;
               const photoError = errors[`voucherPhoto:${i}`];
+              const noteError = errors[`voucherNote:${i}`];
+              const setDescription = (description: string) =>
+                onChange({ ...value, vouchers: voucherList.map((y, j) => (j === i ? { ...y, description } : y)) });
+              if (!voucherPhoto)
+                return (
+                  <li key={i} data-row className="rounded-xl border p-2.5" data-testid={`${idPrefix}-voucher-${i}`}>
+                    <div className="grid gap-2 sm:grid-cols-[9rem_1fr]">
+                      <label htmlFor={id(key)} className="block">
+                        <span className="mb-1 block text-xs font-medium text-muted-foreground">Voucher {i + 1} amount</span>
+                        {input(key, "w-full")}
+                        {errorOf(key) && <span className="mt-1 block text-xs text-destructive">{errorOf(key)}</span>}
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-xs font-medium text-muted-foreground">What is it for?</span>
+                        <Input
+                          value={x.description ?? ""}
+                          maxLength={VOUCHER_DESCRIPTION_MAX}
+                          disabled={disabled}
+                          onChange={(e) => setDescription(e.target.value)}
+                          // The number keypad is for amounts: typing words uses the phone's own keyboard.
+                          onFocus={() => setActive(null)}
+                          placeholder="e.g. Staff meal, complimentary snacks"
+                          className={cn("h-11 text-base", noteError && "border-destructive")}
+                          aria-invalid={noteError ? true : undefined}
+                          data-testid={`${idPrefix}-voucher-${i}-description`}
+                        />
+                        {noteError && <span className="mt-1 block text-xs text-destructive">{noteError}</span>}
+                      </label>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="mt-1"
+                      disabled={disabled}
+                      onClick={() => onChange({ ...value, vouchers: voucherList.filter((_, j) => j !== i) })}
+                      data-testid={`${idPrefix}-voucher-${i}-remove`}
+                    >
+                      <Trash2 /> Remove
+                    </Button>
+                  </li>
+                );
               return (
                 <li key={i} data-row className="rounded-xl border p-2.5" data-testid={`${idPrefix}-voucher-${i}`}>
                   <div className="flex items-start gap-3">
@@ -385,8 +432,8 @@ export function DeclarationEditor({
               className="mt-2 h-11 w-full"
               disabled={disabled}
               onClick={() => {
-                onChange({ ...value, vouchers: [...voucherList, { amount: "", photoId: "" }] });
-                setCamera(voucherList.length);
+                onChange({ ...value, vouchers: [...voucherList, { amount: "", photoId: "", description: "" }] });
+                if (voucherPhoto) setCamera(voucherList.length);
               }}
               data-testid={`${idPrefix}-voucher-add`}
             >
@@ -394,9 +441,9 @@ export function DeclarationEditor({
             </Button>
           )}
           <p className="mt-2 text-xs text-muted-foreground">
-            Vouchers count in your cash total. The duty officer checks each photo; a rejected voucher is taken off your cash.
+            Vouchers count in your cash total. The duty officer checks each {voucherPhoto ? "photo" : "one"}; a rejected voucher is taken off your cash.
           </p>
-          <VoucherCamera
+          {voucherPhoto && <VoucherCamera
             open={camera !== null}
             onOpenChange={(o) => !o && setCamera(null)}
             title={camera !== null ? `Photo of voucher ${camera + 1}` : undefined}
@@ -405,7 +452,7 @@ export function DeclarationEditor({
               if (i === null) return;
               onChange({ ...value, vouchers: (value.vouchers ?? []).map((x, j) => (j === i ? { ...x, photoId } : x)) });
             }}
-          />
+          />}
         </section>
       )}
 

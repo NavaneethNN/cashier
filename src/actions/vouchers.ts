@@ -3,15 +3,16 @@
 import { eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
-import { type Tx, withTransaction } from "@/db";
-import { users } from "@/db/schema";
+import { atomic, db, type Tx, withTransaction } from "@/db";
+import { appSettings, users } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
-import { dataAudit } from "@/lib/audit";
+import { auditStatement, dataAudit } from "@/lib/audit";
 import { assertPermission, assertCashDeclarer } from "@/lib/auth/dal";
 import { formatRupees } from "@/lib/cash";
+import { getVoucherPhotoSetting, VOUCHER_PHOTO_KEY } from "@/lib/data/cash";
 import { dataTables } from "@/lib/data/mode";
 import { uuidSchema } from "@/lib/validation";
-import { VOUCHER_NOTE_MAX } from "@/lib/vouchers";
+import { cleanVoucherDescription, VOUCHER_DESCRIPTION_MAX, VOUCHER_NOTE_MAX } from "@/lib/vouchers";
 
 function parsed<T>(schema: z.ZodType<T>, input: unknown): T {
   const r = schema.safeParse(input);
@@ -130,43 +131,49 @@ export async function reviewVoucher(input: unknown): Promise<ActionResult> {
 /* Staff                                                               */
 /* ------------------------------------------------------------------ */
 
-const resendSchema = z.object({ id: uuidSchema, photoId: uuidSchema });
+const resendSchema = z.object({ id: uuidSchema, photoId: uuidSchema.optional(), description: z.string().max(VOUCHER_DESCRIPTION_MAX * 2).optional() });
 
 /**
- * After a rejection, the staff member sends a new live photo: the voucher is
- * waiting to be checked again and its amount counts in their cash again.
- * Only while their record is Submitted.
+ * After a rejection, the staff member sends it again: a voucher made with a photo gets a new
+ * live photo, one made without a photo gets a corrected description. It then waits to be
+ * checked again and its amount counts in their cash again. Only while their record is Submitted.
  */
 export async function resendVoucher(input: unknown): Promise<ActionResult> {
   return runAction(async () => {
     const { cashVouchers, cashDeclarations, cashVoucherPhotos } = await dataTables();
     const session = await assertCashDeclarer();
     const r = parsed(resendSchema, input);
-    const photoId = r.photoId.toLowerCase();
-    const amount = await withTransaction(async (tx) => {
+    const photoId = r.photoId?.toLowerCase() ?? null;
+    const description = cleanVoucherDescription(r.description);
+    if (description.length > VOUCHER_DESCRIPTION_MAX)
+      throw new UserError(`Keep the description under ${VOUCHER_DESCRIPTION_MAX} characters.`, { description: "Too long" });
+    const { amount, withPhoto } = await withTransaction(async (tx) => {
       const { d, v } = await lockVoucher(tx, r.id);
       if (v.userId !== session.userId) throw new UserError("This voucher is not yours.");
       if (v.status !== "REJECTED") throw new UserError(GONE);
       if (d.status !== "SUBMITTED")
         throw new UserError(d.status === "LOCKED" ? "Your cash is locked. Ask the duty officer." : "Respond to the pending request on your cash first.");
-      const [photo] = await tx
-        .select({ id: cashVoucherPhotos.id, by: cashVoucherPhotos.uploadedBy })
-        .from(cashVoucherPhotos)
-        .where(eq(cashVoucherPhotos.id, photoId));
-      const [used] = await tx.select({ id: cashVouchers.id }).from(cashVouchers).where(eq(cashVouchers.photoId, photoId));
-      if (!photo || photo.by !== session.userId || used) throw new UserError("The photo could not be found. Take it again.");
       const now = new Date();
-      await tx
-        .update(cashVouchers)
-        .set({
-          photoId,
-          previousPhotoIds: [...(v.previousPhotoIds ?? []), v.photoId],
-          status: "PENDING",
-          verifiedBy: null,
-          verifiedAt: null,
-          updatedAt: now,
-        })
-        .where(eq(cashVouchers.id, v.id));
+      // A voucher keeps the kind it was made with: a photo is replaced by a photo, a description by a description.
+      if (v.photoId) {
+        if (!photoId) throw new UserError("Take a new photo of the voucher.");
+        const [photo] = await tx
+          .select({ id: cashVoucherPhotos.id, by: cashVoucherPhotos.uploadedBy })
+          .from(cashVoucherPhotos)
+          .where(eq(cashVoucherPhotos.id, photoId));
+        const [used] = await tx.select({ id: cashVouchers.id }).from(cashVouchers).where(eq(cashVouchers.photoId, photoId));
+        if (!photo || photo.by !== session.userId || used) throw new UserError("The photo could not be found. Take it again.");
+        await tx
+          .update(cashVouchers)
+          .set({ photoId, previousPhotoIds: [...(v.previousPhotoIds ?? []), v.photoId], status: "PENDING", verifiedBy: null, verifiedAt: null, updatedAt: now })
+          .where(eq(cashVouchers.id, v.id));
+      } else {
+        if (!description) throw new UserError("Say what the voucher is for.", { description: "Say what it is for" });
+        await tx
+          .update(cashVouchers)
+          .set({ description, status: "PENDING", verifiedBy: null, verifiedAt: null, updatedAt: now })
+          .where(eq(cashVouchers.id, v.id));
+      }
       await tx
         .update(cashDeclarations)
         .set({ voucherPaise: d.voucher + v.amountPaise, cashTotalPaise: d.cash + v.amountPaise, version: d.version + 1, updatedAt: now })
@@ -177,14 +184,44 @@ export async function resendVoucher(input: unknown): Promise<ActionResult> {
           action: "VOUCHER_RESENT",
           entityType: "cash_declaration",
           entityId: d.id,
-          oldValue: { cash: d.cash, voucher: d.voucher, note: v.note },
-          newValue: { staff: session.fullName, businessDate: d.businessDate, amount: v.amountPaise, cash: d.cash + v.amountPaise, voucher: d.voucher + v.amountPaise },
+          oldValue: { cash: d.cash, voucher: d.voucher, note: v.note, ...(v.photoId ? {} : { description: v.description }) },
+          newValue: {
+            staff: session.fullName,
+            businessDate: d.businessDate,
+            amount: v.amountPaise,
+            cash: d.cash + v.amountPaise,
+            voucher: d.voucher + v.amountPaise,
+            ...(v.photoId ? {} : { description }),
+          },
         },
         tx,
       );
-      return v.amountPaise;
+      return { amount: v.amountPaise, withPhoto: v.photoId !== null };
     });
     refresh();
-    return { ok: true, message: `New photo sent. Your ${formatRupees(amount)} voucher will be checked again.` };
+    return { ok: true, message: `${withPhoto ? "New photo" : "Voucher"} sent. Your ${formatRupees(amount)} voucher will be checked again.` };
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Admin → Settings                                                    */
+/* ------------------------------------------------------------------ */
+
+/** Turns the voucher photo on or off for everyone. Logged in the real audit log (it is not test data). */
+export async function setVoucherPhoto(input: { enabled: boolean }): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertPermission("settings");
+    const enabled = parsed(z.object({ enabled: z.boolean() }), input).enabled;
+    if ((await getVoucherPhotoSetting()).enabled === enabled) return { ok: true };
+    const value = { enabled, since: new Date().toISOString(), byName: session.fullName };
+    await atomic([
+      db
+        .insert(appSettings)
+        .values({ key: VOUCHER_PHOTO_KEY, value, updatedBy: session.userId })
+        .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedBy: session.userId, updatedAt: new Date() } }),
+      auditStatement({ userId: session.userId, action: "VOUCHER_PHOTO_SETTING", entityType: "settings", entityId: VOUCHER_PHOTO_KEY, newValue: { enabled } }),
+    ]);
+    refresh();
+    return { ok: true, message: enabled ? "Voucher photo: on" : "Voucher photo: off" };
   });
 }

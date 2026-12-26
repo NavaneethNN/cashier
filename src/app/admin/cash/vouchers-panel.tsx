@@ -72,7 +72,13 @@ function Row({ item: { v, row } }: { item: Item }) {
   const label = `${row.fullName} · ${formatRupees(v.amount)}`;
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3" data-testid={`admin-voucher-${row.username}`}>
-      <VoucherPhoto photoId={v.photoId} label={label} />
+      {v.photoId ? (
+        <VoucherPhoto photoId={v.photoId} label={label} />
+      ) : (
+        <span className="flex size-16 shrink-0 items-center justify-center rounded-lg border bg-muted text-muted-foreground" aria-hidden>
+          <ReceiptText className="size-5" />
+        </span>
+      )}
       <div className="min-w-0 flex-1">
         <p className="font-medium">
           {row.fullName} <span className="font-mono text-xs text-muted-foreground">{row.username}</span>
@@ -82,6 +88,11 @@ function Row({ item: { v, row } }: { item: Item }) {
           {v.verifiedAt && ` · ${v.status === "REJECTED" ? "rejected" : "verified"} by ${v.verifiedBy ?? "someone"} ${formatDateTime(v.verifiedAt)}`}
           {v.previousPhotoIds.length > 0 && ` · new photo after ${v.previousPhotoIds.length === 1 ? "a rejection" : `${v.previousPhotoIds.length} rejections`}`}
         </p>
+        {v.description && (
+          <p className="text-sm" data-testid="admin-voucher-description">
+            “{v.description}”
+          </p>
+        )}
         {v.note && <p className="text-xs text-destructive">Reason: “{v.note}”</p>}
       </div>
       <span className="text-base font-semibold tabular-nums">{formatRupees(v.amount)}</span>
@@ -102,18 +113,22 @@ function Row({ item: { v, row } }: { item: Item }) {
         open={dialog === "verify"}
         onOpenChange={(o) => !o && setDialog(null)}
         title={`Verify ${formatRupees(v.amount)} voucher?`}
-        description={`${row.fullName}. Check that the photo shows this amount before you verify.`}
+        description={
+          v.photoId
+            ? `${row.fullName}. Check that the photo shows this amount before you verify.`
+            : `${row.fullName}${v.description ? `: “${v.description}”` : ""}. Check this voucher and its amount before you verify.`
+        }
         confirmLabel="Verify"
         pending={action.pending}
         onConfirm={() => run(true)}
       >
-        <VoucherPhoto photoId={v.photoId} label={label} className="h-48 w-full" />
+        {v.photoId && <VoucherPhoto photoId={v.photoId} label={label} className="h-48 w-full" />}
       </ConfirmDialog>
       <ConfirmDialog
         open={dialog === "reject"}
         onOpenChange={(o) => !o && setDialog(null)}
         title={`Reject ${formatRupees(v.amount)} voucher?`}
-        description={`It will be taken off ${row.fullName}'s cash total. They can send a new photo.`}
+        description={`It will be taken off ${row.fullName}'s cash total. They can send it again${v.photoId ? " with a new photo" : ""}.`}
         confirmLabel="Reject"
         destructive
         pending={action.pending}

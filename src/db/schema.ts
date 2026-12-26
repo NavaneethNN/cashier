@@ -852,7 +852,8 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
 
   /**
    * A voucher a staff member took instead of cash: its amount (part of their
-   * cash total) and a live photo. PENDING until a duty officer or the admin
+   * cash total) and a live photo, or (while voucher photos are turned off in
+   * Admin → Settings) a description. PENDING until a duty officer or the admin
    * VERIFIES it or REJECTS it (with a note; the amount is then taken off the
    * cash total). After a rejection the staff member can send a new photo,
    * which makes it PENDING again (the old photo is kept in `previous_photo_ids`).
@@ -870,9 +871,10 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
         .references(() => users.id, { onDelete: "restrict" }),
       businessDate: date("business_date", { mode: "string" }).notNull(),
       amountPaise: paise("amount_paise").notNull(),
-      photoId: uuid("photo_id")
-        .notNull()
-        .references(() => cashVoucherPhotos.id, { onDelete: "restrict" }),
+      /** The live photo; null when photos are turned off (Admin → Settings) and the voucher is described instead. */
+      photoId: uuid("photo_id").references(() => cashVoucherPhotos.id, { onDelete: "restrict" }),
+      /** What the voucher is for, as the staff member typed it (needed when there is no photo). */
+      description: varchar("description", { length: 120 }),
       previousPhotoIds: jsonb("previous_photo_ids").$type<string[]>().notNull().default([]),
       status: varchar("status", { length: 10 }).notNull().default("PENDING"),
       note: varchar("note", { length: 300 }),
@@ -885,6 +887,7 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
       index("cash_vouchers_date_idx").on(t.businessDate),
       uniqueIndex("cash_vouchers_photo_unique").on(t.photoId),
       check("cash_vouchers_amount_pos", sql`${t.amountPaise} > 0`),
+      check("cash_vouchers_photo_or_description", sql`${t.photoId} IS NOT NULL OR ${t.description} IS NOT NULL`),
       check("cash_vouchers_status_check", sql`${t.status} IN ('PENDING', 'VERIFIED', 'REJECTED')`),
     ],
   );

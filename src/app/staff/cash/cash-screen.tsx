@@ -8,7 +8,7 @@ import type { Session } from "@/lib/auth/dal";
 import { formatRupees } from "@/lib/cash";
 import { type HistorySummary, monthName, monthStart, summarizeHistory } from "@/lib/cash-history";
 import { canGiveChange, HANDOVER_LABEL } from "@/lib/change-cash";
-import { getCashDay, getCashHistory, getMyCash, type StaffCashDay } from "@/lib/data/cash";
+import { getCashDay, getCashHistory, getMyCash, getVoucherPhotoSetting, type StaffCashDay } from "@/lib/data/cash";
 import { getChangeCashSetting, getChangeReceivers, getMyHandovers, type HandoverView } from "@/lib/data/change-cash";
 import { isTestMode } from "@/lib/data/mode";
 import { formatDate, formatDateLong, formatDateTime, formatTime, getBusinessDate } from "@/lib/dates";
@@ -27,13 +27,14 @@ import { MyVouchers } from "./vouchers";
  */
 export async function CashScreen({ session, historyHref }: { session: Session; historyHref: string }) {
   const today = getBusinessDate();
-  const [days, window, handovers, test, month, changeCash] = await Promise.all([
+  const [days, window, handovers, test, month, changeCash, voucherPhoto] = await Promise.all([
     getMyCash(session.userId),
     getCashDay(session.userId),
     getMyHandovers(session.userId),
     isTestMode(),
     getCashHistory({ from: monthStart(today), to: today, userId: session.userId }),
     getChangeCashSetting(),
+    getVoucherPhotoSetting(),
   ]);
   const date = window.businessDate;
   const current = days.find((d) => d.businessDate === date) ?? null;
@@ -127,7 +128,7 @@ export async function CashScreen({ session, historyHref }: { session: Session; h
               Reopened until <b>{formatTime(window.reopenedUntil)}</b>
             </p>
           )}
-          <CashForm userId={session.userId} businessDate={date} receivers={receivers} holding={holding} />
+          <CashForm userId={session.userId} businessDate={date} receivers={receivers} holding={holding} voucherPhoto={voucherPhoto.enabled} />
         </>
       )}
 
