@@ -1,13 +1,10 @@
 import type { NextConfig } from "next";
+import { securityHeaders } from "./src/lib/security-headers";
 
-const securityHeaders = [
-  { key: "X-Frame-Options", value: "DENY" },
-  { key: "X-Content-Type-Options", value: "nosniff" },
-  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  // The camera is used only by the voucher photo screen on this site.
-  { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=()" },
-  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
-];
+const responseHeaders = securityHeaders({
+  dev: process.env.NODE_ENV !== "production",
+  preview: process.env.VERCEL_ENV === "preview",
+});
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
@@ -23,7 +20,7 @@ const nextConfig: NextConfig = {
     ];
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [{ source: "/:path*", headers: responseHeaders }];
   },
   turbopack: {
     rules: {
