@@ -39,8 +39,8 @@ export function pinSetupBuckets(ip: string, username: string): Bucket[] {
 }
 
 /**
- * Checking a Staff ID before the PIN (it shows the person's first name): every
- * lookup counts, per IP, so names can't be collected by trying every ID. Large
+ * Checking a Staff ID while the PIN is typed: every lookup counts, per IP, so
+ * valid IDs can't be collected by trying every one. Large
  * enough for a whole shift signing in on the shop's one connection.
  */
 export function staffLookupBuckets(ip: string): Bucket[] {

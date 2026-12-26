@@ -15,7 +15,7 @@ stock: its staff only declare cash & card.
   download; not lock or unlock, no staff counts tab) and **Categories** (`/store/categories`:
   the product categories, see below). Not on the roster, no counting,
   no cash.
-- **Staff** (TLs and associates) each sign in with their own 4-digit Staff ID
+- **Staff** (TLs and CREs; the stored role for a CRE is `ASSOCIATE`) each sign in with their own 4-digit Staff ID
   and a 4-digit PIN they choose themselves, on a large keypad, and count the sections they are
   allocated to that day. The **closing** count alone completes the day; an
   **opening** count is optional and can be made first when needed. When both
@@ -119,8 +119,8 @@ stock: its staff only declare cash & card.
   for anyone who counts it (an Evening shift may fill a missing one), and open on their own
   within seconds of the last one. Receipt & Rejection, the Morning closing and cash stay
   open. The server refuses every Evening save meanwhile (`src/lib/evening-gate.ts`,
-  `src/lib/data/evening-gate.ts`). On the dashboard the admin or a duty officer sees what
-  the Evening closing waits for and can **Open evening closing now** for today (for a day a
+  `src/lib/data/evening-gate.ts`). In **Admin → Settings → Evening closing** (only
+  there) the admin or a duty officer sees what it waits for and can **Open evening closing now** for today (for a day a
   section is not counted); **Undo** locks it again until an Evening count is started. Both
   are audited. Same rule in Operation 1 and 2; in test mode it uses the test counts and its
   own early openings (`evening_closing_opened` / `evening_closing_opened_test` in
@@ -180,7 +180,7 @@ stock: its staff only declare cash & card.
     possible);
   - a common TL is never put in a slot they already hold on the other sheet;
   - Lobby only: "BMS & Viben" and "Swiggy / Zomato" go to the two POS
-    associates, neither holding the same counter as yesterday;
+    CREs, neither holding the same counter as yesterday;
   - among valid sheets it favours whoever has gone longest without a counter
     (last 14 days). The result is the same every
     time for the same choices: nothing is random.
@@ -506,19 +506,19 @@ ExcelJS · pdf-lib · bcrypt · jose · dnd-kit · zod.
 
 ## Accounts and roles
 
-One login page (`/login`) with two tabs, **Staff** and **Administrator**. Staff
-sign in on a keypad in two steps. First the Staff ID: it is checked at once (an
-unknown ID says so) and the person's name is shown with **Continue** / **Use a
-different Staff ID** (Enter / Backspace on a keyboard). Then the PIN, whose 4th
-digit signs in (*Not Aron?*, with their name, goes back to the ID). The **Administrator** tab
-takes username and password.
+One login page (`/login`). Staff sign in on a keypad (or keyboard) in two steps,
+one on screen at a time: the Staff ID, whose 4th digit goes straight to the PIN,
+then the PIN, whose 4th digit signs in. The ID is checked while the PIN is being
+typed; an unknown one goes back to the first step and says so. No name is shown
+before sign-in. **Back** (or Backspace on an empty PIN) returns to the ID.
+**Administrator sign-in**, below the keypad, takes username and password.
 
 | Role         | Signs in with          | Can                                                        | Lands on  |
 | ------------ | ---------------------- | ---------------------------------------------------------- | --------- |
 | Admin        | Username + password    | Admin area, staff (duty officers too), duty roster         | `/admin`  |
 | Duty officer | Staff ID + own PIN     | Everything the admin can, except managing duty officers; declares own cash (My Cash) | `/admin`  |
 | TL           | Staff ID + own PIN     | Counting their sections for the day                        | `/staff`  |
-| Associate    | Staff ID + own PIN     | Counting their section for the day                         | `/staff`  |
+| CRE          | Staff ID + own PIN     | Counting their section for the day                         | `/staff`  |
 | Store        | Staff ID + PIN set by admin | Physical openings; Stock Closing (no lock / unlock); product categories | `/store`  |
 
 **Duty officers** use the admin pages and can do everything the admin does (stock
@@ -529,7 +529,7 @@ declare their own cash and card in **Admin → My Cash** (see Cash & card above)
 and someone else reconciles and locks it.
 Only the admin adds a duty officer (Add staff → **Duty officer**) or changes,
 disables or resets one; on the Staff page a duty officer sees other duty officers
-as *managed by the admin*. **Reset all PINs** covers TLs and associates only. A
+as *managed by the admin*. **Reset all PINs** covers TLs and CREs only. A
 duty officer changes their PIN in **Settings → Your PIN** (the admin password form
 is the admin's alone). Role checks go through `src/lib/roles.ts` (`isAdminRole`,
 `isStaffRole`, `declaresCash`, `canManageRole`); staff lists use `isStaffAccount()`,
@@ -540,15 +540,15 @@ with each section's status and team-mates. `/staff/<section>` only opens for
 people on that section on today's roster, except on their week off; the check is
 repeated on every page, action and live update.
 The admin adds staff in **Admin → Staff → Add staff**: any number at once (one
-row per person: name, Vista ID, Associate, TL or (the admin only) Duty officer; pasting a list of names makes a
+row per person: name, Vista ID, CRE, TL or (the admin only) Duty officer; pasting a list of names makes a
 row for each, and a line copied from Vista such as `GOKUL S (6022)` fills the Vista ID too; Enter goes to the next
 row, unsaved rows stay on the device). The **Vista ID** is the person's Vista user ID and becomes their Staff ID, so
 they sign in to both apps with the same number (the cash Vista upload matches people by it too). Left blank, the
 person gets an automatic Staff ID: the lowest free one from 8001 to 8999, a block Vista doesn't give out, so it
 never takes a future Vista user ID. **Edit** can change a Staff ID later (for example once someone gets a Vista
 ID); they keep their PIN and sign in with the new number. No PIN is made. Staff choose
-their own PIN the first time they sign in: Staff ID (confirmed by their first name, as
-above), then the PIN they want (any 4 digits), then the same PIN again.
+their own PIN the first time they sign in, in three steps: Staff ID, the PIN they want
+(any 4 digits; the Staff ID is shown so they can check it), then the same PIN again.
 Until then the Staff page shows *PIN not set*, so ask new staff
 to sign in soon: anyone who knows a Staff ID that has no PIN yet could choose it
 first (every request counts towards the sign-in throttle, with a separate, larger

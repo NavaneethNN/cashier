@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { CheckCircle2, Hourglass, LockOpen, Undo2 } from "lucide-react"
+import { LockOpen, Undo2 } from "lucide-react"
 import { openEveningEarly, undoEveningEarly } from "@/actions/evening-gate"
 import { AutoRefresh } from "@/components/auto-refresh"
 import { ConfirmDialog } from "@/components/confirm-dialog"
@@ -14,11 +14,11 @@ const time = (iso: string) =>
   new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" })
 
 /**
- * Today's Evening closing on the dashboard: waiting for which Morning closings, open, or
+ * Today's Evening closing in Settings (the only place it can be opened early): waiting for which Morning closings, open, or
  * opened early (by whom). The admin or a duty officer can open it early for a day a
  * section is not counted, and undo that until an Evening count has started.
  */
-export function EveningGateCard({ businessDate, gate }: { businessDate: string; gate: EveningGate }) {
+export function EveningGateSetting({ businessDate, gate }: { businessDate: string; gate: EveningGate }) {
   const [confirm, setConfirm] = useState<"open" | "undo" | null>(null)
   const open = useAction(openEveningEarly)
   const undo = useAction(undoEveningEarly)
@@ -29,33 +29,23 @@ export function EveningGateCard({ businessDate, gate }: { businessDate: string; 
   const startedEarly = !waiting && gate.override === null && gate.pending.length > 0
 
   return (
-    <section
-      className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 ${waiting ? "border-warning/40 bg-warning/10" : "bg-card"}`}
-      data-testid="evening-gate"
-    >
+    <div className="flex flex-wrap items-center justify-between gap-3" data-testid="evening-gate">
       {waiting && <AutoRefresh seconds={15} paused={busy || confirm !== null} />}
-      <div className="flex min-w-0 items-start gap-3">
-        {waiting ? (
-          <Hourglass className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden />
-        ) : (
-          <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-success" aria-hidden />
-        )}
-        <div className="min-w-0">
-          <p className="font-medium">
-            {waiting ? "Evening closing is locked for staff" : early || startedEarly ? "Evening closing opened early" : "Evening closing is open"}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            {waiting
-              ? `${eveningWaitingText(gate.pending)}. It opens on its own once they are submitted.`
-              : early
-                ? `By ${gate.override!.byName} at ${time(gate.override!.at)}, before the morning closing of ${gate.pending.map((s) => s.name).join(", ")}.`
-                : startedEarly
-                  ? `Evening counting has started before the morning closing of ${gate.pending.map((s) => s.name).join(", ")}, so it stays open today.`
-                  : gate.override
-                  ? `Every morning closing is in (also opened early by ${gate.override.byName}).`
-                  : "Every section's morning closing is in."}
-          </p>
-        </div>
+      <div className="min-w-0">
+        <p className="text-sm font-medium">
+          {waiting ? "Locked for staff today" : early || startedEarly ? "Opened early today" : "Open today"}
+        </p>
+        <p className="text-sm text-muted-foreground">
+          {waiting
+            ? `${eveningWaitingText(gate.pending)}. It opens on its own once they are submitted.`
+            : early
+              ? `By ${gate.override!.byName} at ${time(gate.override!.at)}, before the morning closing of ${gate.pending.map((s) => s.name).join(", ")}.`
+              : startedEarly
+                ? `Evening counting has started before the morning closing of ${gate.pending.map((s) => s.name).join(", ")}, so it stays open today.`
+                : gate.override
+                ? `Every morning closing is in (also opened early by ${gate.override.byName}).`
+                : "Every section's morning closing is in."}
+        </p>
       </div>
       {waiting && (
         <Button size="lg" variant="outline" onClick={() => setConfirm("open")} disabled={busy} data-testid="evening-open-early">
@@ -93,6 +83,6 @@ export function EveningGateCard({ businessDate, gate }: { businessDate: string; 
           setConfirm(null)
         }}
       />
-    </section>
+    </div>
   )
 }

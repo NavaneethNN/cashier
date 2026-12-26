@@ -103,7 +103,7 @@ async function StaffHome() {
           <p className="text-xs font-medium tracking-widest text-primary uppercase">{formatDateLong(today)}</p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">Hi, {session.fullName.split(" ")[0]}</h1>
           <p className="text-sm text-muted-foreground">
-            {isTL ? "Team Leader" : "Associate"}
+            {isTL ? "Team Leader" : "CRE"}
             {mySections.length > 0 && ` · ${mySections.join(" & ")}`} · Staff ID{" "}
             <span className="font-mono">{session.username}</span>
           </p>

@@ -47,4 +47,5 @@ export const usesPin = (role: Role) => role !== "ADMIN";
 export const canManageRole = (manager: Role, role: Role) =>
   isAdminRole(manager) && (isStaffRole(role) || role === "STORE" || (role === "DUTY_OFFICER" && manager === "ADMIN"));
 
-export const ROLE_LABEL: Record<Role, string> = { ADMIN: "Admin", DUTY_OFFICER: "Duty officer", TL: "TL", ASSOCIATE: "Associate", STORE: "Store" };
+/** Names people see. An associate is called CRE; the stored role stays ASSOCIATE. */
+export const ROLE_LABEL: Record<Role, string> = { ADMIN: "Admin", DUTY_OFFICER: "Duty officer", TL: "TL", ASSOCIATE: "CRE", STORE: "Store" };

@@ -21,7 +21,7 @@ export type LoginState = {
    * The Staff ID has no PIN yet (new, or reset by the admin): the person chooses one.
    * `confirm`: the PIN just typed is acceptable; type it again to confirm.
    */
-  setup?: { name: string; confirm: boolean };
+  setup?: { confirm: boolean };
 };
 
 const INVALID = "Invalid username or password.";
@@ -58,7 +58,6 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
         passwordHash: users.passwordHash,
         role: users.role,
         isActive: users.isActive,
-        fullName: users.fullName,
       })
       .from(users)
       .where(eq(users.username, username))
@@ -74,7 +73,7 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
     const setupBuckets = pinSetupBuckets(ip, username);
     const setupWait = await retryAfterSeconds(setupBuckets);
     if (setupWait > 0) return tooMany(setupWait, username);
-    return choosePin({ userId: account.id, name: firstName(account.fullName), username }, password, formData.get("confirm"), setupBuckets);
+    return choosePin({ userId: account.id, username }, password, formData.get("confirm"), setupBuckets);
   }
 
   const passwordOk = await verifyPassword(password, account?.passwordHash);
@@ -96,12 +95,12 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
   redirect(homePath(payload));
 }
 
-export type StaffIdCheck = { ok: true; name: string; hasPin: boolean } | { ok: false; error: string };
+export type StaffIdCheck = { ok: true; hasPin: boolean } | { ok: false; error: string };
 
 /**
- * Step one of staff sign-in: is this Staff ID right? Shows only the first name
- * (and whether a PIN must be chosen), so the person can confirm it is them
- * before typing their PIN. Every lookup is throttled per IP.
+ * Step one of staff sign-in: is this Staff ID right, and must a PIN be chosen?
+ * Runs while the PIN is already being typed and never returns a name.
+ * Every lookup is throttled per IP.
  */
 export async function checkStaffId(rawId: unknown): Promise<StaffIdCheck> {
   const id = typeof rawId === "string" ? rawId.trim() : "";
@@ -111,7 +110,7 @@ export async function checkStaffId(rawId: unknown): Promise<StaffIdCheck> {
   if (wait > 0) return { ok: false, error: tooMany(wait, id).error! };
   const [[account]] = await Promise.all([
     db
-      .select({ role: users.role, isActive: users.isActive, fullName: users.fullName, hasPin: sql<boolean>`${users.passwordHash} IS NOT NULL` })
+      .select({ role: users.role, isActive: users.isActive, hasPin: sql<boolean>`${users.passwordHash} IS NOT NULL` })
       .from(users)
       .where(eq(users.username, id))
       .limit(1),
@@ -120,18 +119,13 @@ export async function checkStaffId(rawId: unknown): Promise<StaffIdCheck> {
   if (!account || account.role === "ADMIN") return { ok: false, error: `No staff member has Staff ID ${id}. Check the number and try again.` };
   if (!account.isActive) return { ok: false, error: "This account is disabled. Please contact the administrator." };
   if (pinSetByAdmin(account.role) && !account.hasPin) return { ok: false, error: OFFICER_NO_PIN };
-  return { ok: true, name: firstName(account.fullName), hasPin: account.hasPin };
+  return { ok: true, hasPin: account.hasPin };
 }
 
 const OFFICER_NO_PIN = "Your PIN hasn't been set yet. Ask the admin to set it.";
 
 function tooMany(waitSeconds: number, username: string): LoginState {
   return { error: `Too many failed attempts. Try again in ${Math.ceil(waitSeconds / 60)} minute(s).`, username };
-}
-
-/** Only the first name is shown before sign-in, so typing a Staff ID doesn't reveal a full name. */
-function firstName(fullName: string): string {
-  return fullName.trim().split(/\s+/)[0] || "there";
 }
 
 /**
@@ -141,12 +135,12 @@ function firstName(fullName: string): string {
  * the PIN and its confirmation together, so Staff IDs cannot be probed or claimed freely.
  */
 async function choosePin(
-  { userId, name, username }: { userId: string; name: string; username: string },
+  { userId, username }: { userId: string; username: string },
   pin: string,
   confirm: FormDataEntryValue | null,
   buckets: ReturnType<typeof loginBuckets>,
 ): Promise<LoginState> {
-  const again = (error?: string): LoginState => ({ username, setup: { name, confirm: false }, ...(error ? { error } : {}) });
+  const again = (error?: string): LoginState => ({ username, setup: { confirm: false }, ...(error ? { error } : {}) });
   await recordFailure(buckets);
 
   const valid = pinSchema.safeParse(pin);
@@ -154,7 +148,7 @@ async function choosePin(
     return again(`${valid.error.issues[0]?.message ?? "Choose another PIN"}. Choose another PIN.`);
   }
   if (typeof confirm !== "string" || confirm === "") {
-    return { username, setup: { name, confirm: true } };
+    return { username, setup: { confirm: true } };
   }
   if (confirm !== pin) {
     return again("The two PINs were different. Choose your PIN again.");

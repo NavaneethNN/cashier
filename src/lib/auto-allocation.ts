@@ -495,7 +495,7 @@ export function autoAllocate(input: AutoInput): AutoResult {
   if (table.length === 0) errors.push("Put at least one member in the table.");
   const tableAssociates = table.filter((s) => s.role !== "TL");
   if (kind === "lobby" && tableAssociates.length < 2) {
-    errors.push("The Lobby needs at least 2 associates for the BMS & Viben and Swiggy / Zomato counters.");
+    errors.push("The Lobby needs at least 2 CREs for the BMS & Viben and Swiggy / Zomato counters.");
   }
   if (errors.length) return { ok: false, errors };
 
@@ -535,7 +535,7 @@ export function autoAllocate(input: AutoInput): AutoResult {
       }
     }
     if (!pair) {
-      return { ok: false, errors: ["The counters cannot go to two Lobby associates different from yesterday's holders. Add another associate to the Lobby."] };
+      return { ok: false, errors: ["The counters cannot go to two Lobby CREs different from yesterday's holders. Add another CRE to the Lobby."] };
     }
   }
 
@@ -683,7 +683,7 @@ export function checkRules({ kind, data, previous, members, shifts, sections, ot
       const ids = holders[i];
       if (ids.length !== 1) return void issues.push(`${c} needs exactly one person (has ${ids.length}).`);
       const id = ids[0];
-      if (tl(id)) issues.push(`${c}: ${name(id)} is a TL; counters go to associates.`);
+      if (tl(id)) issues.push(`${c}: ${name(id)} is a TL; counters go to CREs.`);
       if (!table.has(id)) issues.push(`${c}: ${name(id)} is not in the Lobby.`);
       if (counterHolders(previous, c).includes(id)) issues.push(`${c}: ${name(id)} had it yesterday.`);
     });

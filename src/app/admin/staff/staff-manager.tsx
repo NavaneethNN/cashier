@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { useAction } from "@/hooks/use-action";
 import { STAFF_NAME_MAX } from "@/lib/constants";
@@ -39,15 +40,18 @@ const ManagesOfficers = createContext(false);
 
 /** The roles this viewer can give, in picker order. */
 const rolesFor = (officers: boolean): Role[] => (officers ? ["ASSOCIATE", "TL", "STORE", "DUTY_OFFICER"] : ["ASSOCIATE", "TL", "STORE"]);
-const ROLE_NAME: Record<Role, string> = { ASSOCIATE: "Associate", TL: "TL", STORE: "Store", DUTY_OFFICER: "Duty officer" };
-/** Add staff columns: #, name, Vista ID, role (wider with more roles), remove. */
-const ADD_COLUMNS = {
-  3: "sm:grid-cols-[1.5rem_1fr_6rem_15rem_2.25rem]",
-  4: "sm:grid-cols-[1.5rem_1fr_6rem_21rem_2.25rem]",
-} as const;
+const ROLE_NAME: Record<Role, string> = { ASSOCIATE: "CRE", TL: "TL", STORE: "Store", DUTY_OFFICER: "Duty officer" };
+/**
+ * Staff list columns when there is room (by the list's own width): ID, name, role, PIN,
+ * status, actions. Fixed widths, so every row and the headings line up. Narrower lists
+ * stack role and PIN under the name.
+ */
+const LIST_COLUMNS = "@4xl:grid-cols-[3.5rem_minmax(0,1fr)_7rem_12rem_7rem_12.5rem] @4xl:gap-x-4";
+
+/** Add staff columns: name, Vista ID, role and, with several rows, remove. */
+const addColumns = (rows: number) => (rows > 1 ? "sm:grid-cols-[1fr_7rem_10rem_2.25rem]" : "sm:grid-cols-[1fr_7rem_10rem]");
 
 const FIRST_SIGN_IN = "PIN is set at first sign-in (duty officers and the store person: the admin sets it with Set PIN).";
-const AUTO_HINT = "Leave the Vista ID blank to get an automatic ID.";
 
 export function StaffManager({ staff, takenIds, managesOfficers }: { staff: StaffRow[]; takenIds: string[]; managesOfficers: boolean }) {
   const [adding, setAdding] = useState(false);
@@ -78,7 +82,7 @@ export function StaffManager({ staff, takenIds, managesOfficers }: { staff: Staf
         <p className="text-sm text-muted-foreground">
           {officers > 0 && `${officers} duty officer${officers === 1 ? "" : "s"} · `}
           {store > 0 && `${store} store · `}
-          {tls} TL{tls === 1 ? "" : "s"} · {associates} associate{associates === 1 ? "" : "s"}
+          {tls} TL{tls === 1 ? "" : "s"} · {associates} CRE{associates === 1 ? "" : "s"}
           {noPin > 0 && (
             <span className="text-warning" data-testid="staff-no-pin-count">
               {" "}
@@ -104,12 +108,26 @@ export function StaffManager({ staff, takenIds, managesOfficers }: { staff: Staf
           <p className="font-medium">No staff yet</p>
         </div>
       ) : (
-        <ul className="divide-y rounded-2xl border bg-card">
+        <div className="@container overflow-hidden rounded-2xl border bg-card">
+        <div
+          className={cn("hidden items-center border-b bg-muted/50 px-4 py-2.5 text-xs font-medium text-muted-foreground @4xl:grid", LIST_COLUMNS)}
+          data-testid="staff-list-head"
+          aria-hidden
+        >
+          <span>Staff ID</span>
+          <span>Name</span>
+          <span>Role</span>
+          <span>PIN</span>
+          <span>Status</span>
+          <span>Actions</span>
+        </div>
+        <ul className="divide-y">
           {shown.map((s) => (
             <StaffItem key={s.id} staff={s} />
           ))}
           {shown.length === 0 && <li className="p-6 text-center text-sm text-muted-foreground">No match.</li>}
         </ul>
+        </div>
       )}
 
       <Dialog open={adding} onOpenChange={setAdding}>
@@ -120,7 +138,7 @@ export function StaffManager({ staff, takenIds, managesOfficers }: { staff: Staf
         open={resettingAll}
         onOpenChange={setResettingAll}
         title={`Reset all ${withPin} PIN${withPin === 1 ? "" : "s"}?`}
-        description="All TLs and associates are signed out and set a new PIN at next sign-in."
+        description="All TLs and CREs are signed out and set a new PIN at next sign-in."
         confirmLabel="Reset all PINs"
         destructive
         pending={resetAll.pending}
@@ -146,7 +164,7 @@ function RoleBadge({ role }: { role: Role }) {
         Store
       </Badge>
     );
-  return role === "TL" ? <Badge>TL</Badge> : <Badge variant="secondary">Associate</Badge>;
+  return role === "TL" ? <Badge>TL</Badge> : <Badge variant="secondary">CRE</Badge>;
 }
 
 function StaffItem({ staff }: { staff: StaffRow }) {
@@ -161,58 +179,71 @@ function StaffItem({ staff }: { staff: StaffRow }) {
 
   return (
     <li
-      className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 sm:px-4", !staff.isActive && "opacity-60")}
+      className={cn("grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3", LIST_COLUMNS, !staff.isActive && "opacity-60")}
       data-testid={`staff-${staff.username}`}
     >
-      <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted font-mono text-sm font-semibold">
+      <span className="font-mono text-sm font-semibold" data-col="id">
         {staff.username}
+      </span>
+      <div className="flex min-w-0 flex-col gap-1 @4xl:contents">
+        <p className="font-medium break-words" data-col="name">
+          {staff.fullName}
+        </p>
+        <div className="flex flex-col gap-1 @xl:flex-row @xl:items-center @4xl:contents">
+          <span className="flex @xl:w-24 @4xl:w-auto" data-col="role">
+            <RoleBadge role={staff.role} />
+          </span>
+          <span className="text-xs text-muted-foreground tabular-nums" data-col="pin">
+            {staff.hasPin ? (
+              <>PIN set {staff.pinChangedAt}</>
+            ) : (
+              <span className="font-medium text-warning" data-testid="staff-pin-pending">
+                PIN not set
+              </span>
+            )}
+          </span>
+        </div>
       </div>
-      <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-center gap-2 font-medium">
-          {staff.fullName} <RoleBadge role={staff.role} />
-        </p>
-        <p className="text-xs text-muted-foreground">
-          Staff ID <span className="font-mono">{staff.username}</span> ·{" "}
-          {staff.hasPin ? (
-            <>PIN set {staff.pinChangedAt}</>
-          ) : (
-            <span className="font-medium text-warning" data-testid="staff-pin-pending">
-              PIN not set
-            </span>
-          )}
-        </p>
-      </div>
-      {!manageable ? (
-        <p className="text-xs text-muted-foreground" data-testid="staff-admin-only">
-          {staff.isActive ? "Enabled" : "Disabled"} · managed by the admin
-        </p>
-      ) : (
-      <div className="flex items-center gap-1.5">
-        <label className="mr-2 flex items-center gap-2 text-xs text-muted-foreground">
-          <Switch checked={staff.isActive} onCheckedChange={() => setToggling(true)} aria-label={`Enable ${staff.fullName}`} />
-          <span className="hidden sm:inline">{staff.isActive ? "Enabled" : "Disabled"}</span>
-        </label>
-        <Button variant="outline" size="sm" onClick={() => setEditing(true)} aria-label={`Edit ${staff.fullName}`}>
-          <Pencil /> <span className="hidden sm:inline">Edit</span>
-        </Button>
-        {staff.role === "DUTY_OFFICER" || staff.role === "STORE" ? (
-          <Button variant="outline" size="sm" onClick={() => setSettingPin(true)} aria-label={`Set PIN for ${staff.fullName}`}>
-            <KeyRound /> <span className="hidden sm:inline">Set PIN</span>
-          </Button>
+      <div className="flex items-center gap-3 @4xl:contents">
+        {manageable ? (
+          <label className="flex items-center gap-2 text-xs text-muted-foreground" data-col="status">
+            <Switch checked={staff.isActive} onCheckedChange={() => setToggling(true)} aria-label={`Enable ${staff.fullName}`} />
+            <span className="hidden w-12 @xl:inline">{staff.isActive ? "Enabled" : "Disabled"}</span>
+          </label>
         ) : (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setResetting(true)}
-            disabled={!staff.hasPin}
-            title={staff.hasPin ? undefined : "No PIN set"}
-            aria-label={`Reset PIN for ${staff.fullName}`}
-          >
-            <KeyRound /> <span className="hidden sm:inline">Reset PIN</span>
-          </Button>
+          <span className="text-xs text-muted-foreground" data-col="status">
+            {staff.isActive ? "Enabled" : "Disabled"}
+          </span>
+        )}
+        {manageable ? (
+          <div className="flex items-center gap-2" data-col="actions">
+            <Button variant="outline" size="sm" className="@xl:w-20" onClick={() => setEditing(true)} aria-label={`Edit ${staff.fullName}`}>
+              <Pencil /> <span className="hidden @xl:inline">Edit</span>
+            </Button>
+            {staff.role === "DUTY_OFFICER" || staff.role === "STORE" ? (
+              <Button variant="outline" size="sm" className="@xl:w-26" onClick={() => setSettingPin(true)} aria-label={`Set PIN for ${staff.fullName}`}>
+                <KeyRound /> <span className="hidden @xl:inline">Set PIN</span>
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                className="@xl:w-26"
+                onClick={() => setResetting(true)}
+                disabled={!staff.hasPin}
+                title={staff.hasPin ? undefined : "No PIN set"}
+                aria-label={`Reset PIN for ${staff.fullName}`}
+              >
+                <KeyRound /> <span className="hidden @xl:inline">Reset PIN</span>
+              </Button>
+            )}
+          </div>
+        ) : (
+          <span className="hidden text-xs text-muted-foreground @xl:inline" data-col="actions" data-testid="staff-admin-only">
+            Managed by the admin
+          </span>
         )}
       </div>
-      )}
 
       <Dialog open={editing} onOpenChange={setEditing}>
         <DialogContent>{editing && <EditStaff staff={staff} onClose={() => setEditing(false)} />}</DialogContent>
@@ -254,26 +285,16 @@ function StaffItem({ staff }: { staff: StaffRow }) {
   );
 }
 
-function RolePicker({ value, onChange }: { value: Role; onChange: (role: Role) => void }) {
+function RoleSelect({ value, onChange, label = "Role", className }: { value: Role; onChange: (role: Role) => void; label?: string; className?: string }) {
   const roles = rolesFor(useContext(ManagesOfficers));
   return (
-    <div role="radiogroup" aria-label="Role" className={cn("grid h-10 rounded-lg border p-0.5", roles.length === 4 ? "grid-cols-4" : "grid-cols-3")}>
+    <NativeSelect className={className} aria-label={label} value={value} onChange={(e) => onChange(e.target.value as Role)}>
       {roles.map((r) => (
-        <button
-          key={r}
-          type="button"
-          role="radio"
-          aria-checked={value === r}
-          onClick={() => onChange(r)}
-          className={cn(
-            "rounded-md px-2 text-sm font-medium transition-colors",
-            value === r ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
-          )}
-        >
+        <option key={r} value={r}>
           {ROLE_NAME[r]}
-        </button>
+        </option>
       ))}
-    </div>
+    </NativeSelect>
   );
 }
 
@@ -309,7 +330,6 @@ function isNewRows(v: unknown): v is NewRow[] {
  */
 function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => void }) {
   const roles = rolesFor(useContext(ManagesOfficers));
-  const columns = ADD_COLUMNS[roles.length === 4 ? 4 : 3];
   const [rows, setRows] = useState<NewRow[]>(() => {
     const draft = loadDraft<unknown>(ADD_DRAFT);
     if (isNewRows(draft)) return draft.map((r) => (roles.includes(r.role) ? r : { ...r, role: "ASSOCIATE" as const }));
@@ -427,146 +447,135 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
       <DialogHeader>
         <DialogTitle>Add staff</DialogTitle>
         <DialogDescription>
-          Type each person&apos;s Vista user ID so they sign in to both apps with the same number. {AUTO_HINT} Paste a list to add
-          several people (lines copied from Vista fill the ID too). {FIRST_SIGN_IN}
+          Use each person&apos;s Vista user ID, or leave it blank for an automatic one. To add several people, paste a list of names.
         </DialogDescription>
       </DialogHeader>
 
-      <div className={cn("hidden gap-2 px-1 text-xs font-medium text-muted-foreground sm:grid", columns)}>
-        <span>#</span>
-        <span>Full name</span>
-        <span>Vista ID</span>
-        <span>Role</span>
-        <span />
-      </div>
-      <ol className="-mt-2 grid max-h-[55vh] gap-2 overflow-y-auto p-1" data-testid="staff-add-rows">
-        {rows.map((row, i) => {
-          const err = errors[row.key] ?? {};
-          return (
-            <li
-              key={row.key}
-              className={cn("grid grid-cols-[5.5rem_1fr_auto] gap-2 rounded-xl border p-2 sm:items-start sm:rounded-none sm:border-0 sm:p-0", columns)}
-              data-testid="staff-add-row"
-            >
-              <span className="hidden pt-2.5 text-center text-xs text-muted-foreground sm:block">{i + 1}</span>
-              <div className="col-span-3 grid gap-1 sm:col-span-1">
-                <Input
-                  ref={(el) => {
-                    if (el) nameInputs.current.set(row.key, el);
-                    else nameInputs.current.delete(row.key);
-                  }}
-                  className="h-10"
-                  value={row.fullName}
-                  maxLength={STAFF_NAME_MAX}
-                  placeholder={`Full name ${i + 1}`}
-                  aria-label={`Full name ${i + 1}`}
-                  aria-invalid={Boolean(err.fullName)}
-                  autoComplete="off"
-                  autoFocus={i === rows.length - 1 && !row.fullName}
-                  onChange={(e) => update(row.key, { fullName: e.target.value })}
-                  onKeyDown={(e) => {
-                    if (e.key !== "Enter") return;
-                    e.preventDefault();
-                    if (i < rows.length - 1) focusRow(rows[i + 1].key);
-                    else if (row.fullName.trim()) addRow(i);
-                  }}
-                  onPaste={(e) => {
-                    const lines = e.clipboardData
-                      .getData("text")
-                      .split(/\r?\n/)
-                      .map((l) => l.trim())
-                      .filter(Boolean);
-                    if (lines.length < 2) return;
-                    e.preventDefault();
-                    const [first, ...rest] = row.fullName.trim() ? ["", ...lines] : lines;
-                    const head = first ? splitVistaUser(first) : null;
-                    const base = rows.map((r) => (r.key === row.key && head ? { ...r, fullName: head.fullName, username: head.username || r.username } : r));
-                    const next = insertRows(base, i, rest);
-                    setRows(next);
-                    if (next.length - rows.length < rest.length) toast.error(`At most ${MAX_ADD} people at a time: the rest were left out.`);
-                  }}
-                />
-                {err.fullName && <p className="text-xs text-destructive">{err.fullName}</p>}
-              </div>
-              <div className="relative grid gap-1">
-                <span className="pointer-events-none absolute top-0 left-2.5 flex h-10 items-center text-xs text-muted-foreground sm:hidden" aria-hidden>
-                  Vista
-                </span>
-                <Input
-                  className="h-10 pl-12 font-mono tracking-widest placeholder:font-sans placeholder:tracking-normal sm:pl-2.5"
-                  inputMode="numeric"
-                  pattern="\d{4}"
-                  maxLength={4}
-                  value={row.username}
-                  placeholder="Auto"
-                  aria-label={`Vista ID ${i + 1}`}
-                  aria-invalid={Boolean(err.username) || taken.has(row.username)}
-                  autoComplete="off"
-                  onChange={(e) => update(row.key, { username: e.target.value.replace(/\D/g, "").slice(0, 4) })}
-                  onKeyDown={(e) => {
-                    // Like the name: Enter moves on instead of saving everyone.
-                    if (e.key !== "Enter") return;
-                    e.preventDefault();
-                    if (i < rows.length - 1) focusRow(rows[i + 1].key);
-                    else if (row.fullName.trim()) addRow(i);
-                  }}
-                />
-                {(err.username || taken.has(row.username)) && <p className="text-xs text-destructive">{err.username ?? "Already in use"}</p>}
-              </div>
-              <div className="flex items-start gap-2">
-                <div
-                  role="radiogroup"
-                  aria-label={`Role ${i + 1}`}
-                  className={cn("grid h-10 flex-1 rounded-lg border p-0.5", roles.length === 3 ? "grid-cols-[1fr_auto_1.15fr]" : "grid-cols-2")}
-                >
-                  {roles.map((r) => (
-                    <button
-                      key={r}
-                      type="button"
-                      role="radio"
-                      aria-checked={row.role === r}
-                      onClick={() => update(row.key, { role: r })}
-                      className={cn(
-                        "rounded-md px-2 text-sm transition-colors",
-                        row.role === r ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
-                      )}
-                    >
-                      {ROLE_NAME[r]}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-lg"
-                onClick={() => removeRow(row.key)}
-                disabled={rows.length === 1}
-                aria-label={`Remove row ${i + 1}`}
+      {/* The headings scroll in the same box as the rows, so the columns line up with a scrollbar too. */}
+      <div className="-m-1 max-h-[55vh] overflow-y-auto p-1">
+        <div className={cn("sticky -top-1 z-10 hidden gap-2 bg-popover pb-1 text-xs font-medium text-muted-foreground sm:grid", addColumns(rows.length))}>
+          <span>Full name</span>
+          <span>Vista ID</span>
+          <span>Role</span>
+        </div>
+        <ol className="grid gap-2 sm:pt-1" data-testid="staff-add-rows">
+          {rows.map((row, i) => {
+            const err = errors[row.key] ?? {};
+            return (
+              <li
+                key={row.key}
+                className={cn("grid grid-cols-[1fr_1fr_2.25rem] gap-2 rounded-xl border p-2 sm:items-start sm:rounded-none sm:border-0 sm:p-0", addColumns(rows.length))}
+                data-testid="staff-add-row"
               >
-                <X />
-              </Button>
-            </li>
-          );
-        })}
-      </ol>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" variant="outline" onClick={() => addRow()} disabled={rows.length >= MAX_ADD} data-testid="staff-add-row-button">
-          <Plus /> Add another
-        </Button>
-        {idErrors && (
-          <Button type="button" variant="outline" onClick={autoIds}>
-            <CircleAlert /> Use automatic IDs
-          </Button>
-        )}
-        <span className="text-xs text-muted-foreground">
-          {people.length} {people.length === 1 ? "person" : "people"}
-          {rows.length > people.length && ` · ${rows.length - people.length} empty row${rows.length - people.length === 1 ? "" : "s"} skipped`}
-        </span>
+                <div className={cn("grid content-start gap-1 sm:col-span-1", rows.length > 1 ? "col-span-2" : "col-span-3")}>
+                  <Input
+                    ref={(el) => {
+                      if (el) nameInputs.current.set(row.key, el);
+                      else nameInputs.current.delete(row.key);
+                    }}
+                    className="h-10"
+                    value={row.fullName}
+                    maxLength={STAFF_NAME_MAX}
+                    placeholder="Full name"
+                    aria-label={`Full name ${i + 1}`}
+                    aria-invalid={Boolean(err.fullName)}
+                    autoComplete="off"
+                    autoFocus={i === rows.length - 1 && !row.fullName}
+                    onChange={(e) => update(row.key, { fullName: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter") return;
+                      e.preventDefault();
+                      if (i < rows.length - 1) focusRow(rows[i + 1].key);
+                      else if (row.fullName.trim()) addRow(i);
+                    }}
+                    onPaste={(e) => {
+                      const lines = e.clipboardData
+                        .getData("text")
+                        .split(/\r?\n/)
+                        .map((l) => l.trim())
+                        .filter(Boolean);
+                      if (lines.length < 2) return;
+                      e.preventDefault();
+                      const [first, ...rest] = row.fullName.trim() ? ["", ...lines] : lines;
+                      const head = first ? splitVistaUser(first) : null;
+                      const base = rows.map((r) => (r.key === row.key && head ? { ...r, fullName: head.fullName, username: head.username || r.username } : r));
+                      const next = insertRows(base, i, rest);
+                      setRows(next);
+                      if (next.length - rows.length < rest.length) toast.error(`At most ${MAX_ADD} people at a time: the rest were left out.`);
+                    }}
+                  />
+                  {err.fullName && <p className="text-xs text-destructive">{err.fullName}</p>}
+                </div>
+                <div className="relative order-1 grid content-start gap-1 sm:order-none">
+                  <span className="pointer-events-none absolute top-0 left-2.5 flex h-10 items-center text-xs text-muted-foreground sm:hidden" aria-hidden>
+                    Vista
+                  </span>
+                  <Input
+                    className="h-10 pl-12 font-mono tracking-widest placeholder:font-sans placeholder:tracking-normal sm:pl-2.5"
+                    inputMode="numeric"
+                    pattern="\d{4}"
+                    maxLength={4}
+                    value={row.username}
+                    placeholder="Auto"
+                    aria-label={`Vista ID ${i + 1}`}
+                    aria-invalid={Boolean(err.username) || taken.has(row.username)}
+                    autoComplete="off"
+                    onChange={(e) => update(row.key, { username: e.target.value.replace(/\D/g, "").slice(0, 4) })}
+                    onKeyDown={(e) => {
+                      // Like the name: Enter moves on instead of saving everyone.
+                      if (e.key !== "Enter") return;
+                      e.preventDefault();
+                      if (i < rows.length - 1) focusRow(rows[i + 1].key);
+                      else if (row.fullName.trim()) addRow(i);
+                    }}
+                  />
+                  {(err.username || taken.has(row.username)) && <p className="text-xs text-destructive">{err.username ?? "Already in use"}</p>}
+                </div>
+                <div className="order-1 col-span-2 grid content-start gap-1 sm:order-none sm:col-span-1">
+                  <RoleSelect className="[&>select]:h-10 [&>select]:bg-transparent" label={`Role ${i + 1}`} value={row.role} onChange={(role) => update(row.key, { role })} />
+                  {err.role && <p className="text-xs text-destructive">{err.role}</p>}
+                </div>
+                {rows.length > 1 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-lg"
+                    className="mt-0.5 text-muted-foreground"
+                    onClick={() => removeRow(row.key)}
+                    aria-label={`Remove row ${i + 1}`}
+                  >
+                    <X />
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ol>
       </div>
 
-      <DialogFooter>
+      {idErrors && (
+        <Button type="button" variant="outline" className="justify-self-start" onClick={autoIds}>
+          <CircleAlert /> Use automatic IDs
+        </Button>
+      )}
+
+      <p className="text-xs text-muted-foreground" data-testid="staff-add-pin-note">
+        {rows.some((r) => r.role === "TL" || r.role === "ASSOCIATE") && "CREs and TLs choose their own PIN at first sign-in. "}
+        {rows.some((r) => r.role === "STORE" || r.role === "DUTY_OFFICER") && "For the store person and duty officers, use Set PIN after adding them."}
+      </p>
+
+      <DialogFooter className="flex-row items-center justify-end">
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          className="mr-auto"
+          onClick={() => addRow()}
+          disabled={pending || rows.length >= MAX_ADD}
+          data-testid="staff-add-row-button"
+        >
+          <Plus /> Add row
+        </Button>
         <Button
           type="button"
           variant="outline"
@@ -580,7 +589,7 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
           Cancel
         </Button>
         <Button type="submit" size="lg" disabled={pending || people.length === 0} data-testid="staff-add-save">
-          {pending ? <Loader2 className="animate-spin" /> : <UserPlus />} Add {people.length > 1 ? `${people.length} staff` : "staff"}
+          {pending ? <Loader2 className="animate-spin" /> : <UserPlus className="hidden sm:block" />} Add {people.length > 1 ? `${people.length} staff` : "staff"}
         </Button>
       </DialogFooter>
     </form>
@@ -721,7 +730,7 @@ function EditStaff({ staff, onClose }: { staff: StaffRow; onClose: () => void })
       )}
       <div className="grid gap-1.5">
         <p className="text-sm font-medium">Role</p>
-        <RolePicker value={form.role} onChange={(role) => setForm({ ...form, role })} />
+        <RoleSelect className="[&>select]:h-11 [&>select]:bg-transparent" value={form.role} onChange={(role) => setForm({ ...form, role })} />
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={action.pending}>

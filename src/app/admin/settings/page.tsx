@@ -6,9 +6,11 @@ import { FormSkeleton } from "@/components/skeletons";
 import { requireAdmin } from "@/lib/auth/dal";
 import { getAdminPasswordChangedAt } from "@/lib/data/accounts";
 import { getCashLockApproval } from "@/lib/data/cash";
-import { formatDateTime } from "@/lib/dates";
+import { getEveningGate } from "@/lib/data/evening-gate";
+import { formatDateTime, getBusinessDate } from "@/lib/dates";
 import { ChangePinButton } from "@/components/change-pin";
 import { getOperationMode } from "@/lib/data/openings";
+import { EveningGateSetting } from "./evening-gate-setting";
 import { CashLockApprovalSwitch, OperationModePicker, OwnPasswordForm } from "./settings-forms";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -26,7 +28,13 @@ export default function SettingsPage() {
 
 async function Settings() {
   const session = await requireAdmin();
-  const [changedAt, approval, operation] = await Promise.all([getAdminPasswordChangedAt(session.userId), getCashLockApproval(), getOperationMode()]);
+  const today = getBusinessDate();
+  const [changedAt, approval, operation, gate] = await Promise.all([
+    getAdminPasswordChangedAt(session.userId),
+    getCashLockApproval(),
+    getOperationMode(),
+    getEveningGate(today),
+  ]);
 
   return (
     <div className="max-w-xl space-y-4">
@@ -54,6 +62,13 @@ async function Settings() {
           </Link>{" "}
           (the store person can set it too).
         </p>
+      </section>
+      <section className="space-y-3 rounded-2xl border bg-card p-4 sm:p-5" data-testid="evening-gate-setting">
+        <div>
+          <h2 className="font-semibold">Evening closing</h2>
+          <p className="text-sm text-muted-foreground">Opens for staff once every section&apos;s morning closing is submitted.</p>
+        </div>
+        <EveningGateSetting businessDate={today} gate={gate} />
       </section>
       <section className="space-y-3 rounded-2xl border bg-card p-4 sm:p-5" data-testid="cash-lock-setting">
         <h2 className="font-semibold">Cash & card</h2>

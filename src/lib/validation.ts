@@ -36,7 +36,7 @@ export const staffIdSchema = z.string().trim().regex(/^\d{4}$/, "Staff ID must b
 export const pinSchema = z
   .string()
   .regex(/^\d{4}$/, "PIN must be 4 digits");
-export const staffRoleSchema = z.enum(["TL", "ASSOCIATE", "DUTY_OFFICER", "STORE"], { error: "Choose Associate, TL, Store or Duty officer" });
+export const staffRoleSchema = z.enum(["TL", "ASSOCIATE", "DUTY_OFFICER", "STORE"], { error: "Choose CRE, TL, Store or Duty officer" });
 
 export const uuidSchema = z.uuid("Invalid id");
 export const isoDateSchema = z.string().refine(isIsoDate, "Invalid date");

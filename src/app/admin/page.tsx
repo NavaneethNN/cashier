@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ArrowRight, Banknote, Download, FileSpreadsheet } from "lucide-react";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { DateInput, FilterForm } from "@/components/filters";
 import { PageHeader } from "@/components/page-header";
 import { CloseDayButton, CloseEntryButton } from "@/components/close-stock-buttons";
@@ -16,8 +17,6 @@ import { dayStatus } from "@/lib/constants";
 import { COUNT_SHIFTS, type CountShift, SHIFT_LABEL } from "@/lib/count-shift";
 import { getCountableCounts } from "@/lib/data/products";
 import { getStockSections } from "@/lib/data/sections";
-import { getEveningGate } from "@/lib/data/evening-gate";
-import { EveningGateCard } from "./evening-gate-card";
 import { getEntrySummaries, type EntrySummary } from "@/lib/data/stock";
 import { formatDate, formatDateLong, formatDateTime, getBusinessDate } from "@/lib/dates";
 import { parseDate, toQuery } from "@/lib/search-params";
@@ -82,16 +81,18 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
   await requireAdmin();
   const today = getBusinessDate();
   const date = parseDate((await searchParams).date, today);
-  const [sections, summaries, counts, gate] = await Promise.all([
+  const [sections, summaries, counts] = await Promise.all([
     getStockSections(),
     getEntrySummaries(date, date),
     getCountableCounts(),
-    // Only today's evening closing can still be waiting for staff.
-    date === today ? getEveningGate(date) : null,
   ]);
   const entryOf = (sectionId: string, shift: CountShift) =>
     summaries.find((s) => s.sectionId === sectionId && s.shift === shift);
   const closed = summaries.filter((s) => s.closedAt).length;
+  // Keeps today's page current while morning closings are still coming in.
+  const morningPending =
+    date === today &&
+    sections.some((s) => s.isActive && (counts.get(s.id) ?? 0) > 0 && !["COMPLETED", "CLOSED"].includes(dayStatus(entryOf(s.id, "MORNING"))));
   const awaitingClose = summaries.filter((s) => dayStatus(s) === "COMPLETED").length;
 
   return (
@@ -124,7 +125,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
         </p>
       </div>
 
-      {gate && <EveningGateCard businessDate={date} gate={gate} />}
+      {morningPending && <AutoRefresh seconds={15} />}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {sections.map((section) => (
