@@ -141,3 +141,19 @@ test("show times are typed on a business date, late shows roll past midnight", (
   assert.equal(normalizeClock("9:05"), "09:05");
   assert.equal(normalizeClock("24:00"), null);
 });
+
+import { checkHandOver, checkPayment } from "../src/lib/qr/order-status.ts";
+
+test("payment at the counter and hand over rules", () => {
+  const counter = { prepares: false, handsOver: true, manages: false, takesPayments: true };
+  const runner = { prepares: false, handsOver: true, manages: false, takesPayments: false };
+  assert.equal(checkPayment({ status: "placed", paid: false }, true), null);
+  assert.match(checkPayment({ status: "placed", paid: false }, false)!, /doesn't take/);
+  assert.match(checkPayment({ status: "ready", paid: true }, true)!, /already paid/);
+  assert.match(checkPayment({ status: "cancelled", paid: false }, true)!, /cancelled/);
+  assert.equal(checkHandOver({ status: "ready", paid: true }, runner, null), null);
+  assert.match(checkHandOver({ status: "ready", paid: false }, runner, "cash")!, /isn't paid/);
+  assert.match(checkHandOver({ status: "ready", paid: false }, counter, null)!, /how the guest paid/);
+  assert.equal(checkHandOver({ status: "ready", paid: false }, counter, "upi"), null);
+  assert.match(checkHandOver({ status: "preparing", paid: true }, counter, null)!, /can't go from/);
+});

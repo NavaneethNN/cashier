@@ -225,6 +225,13 @@
       "when": 1798280069260,
       "tag": "0031_qr_setup",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798280836546,
+      "tag": "0032_qr_orders",
+      "breakpoints": true
     }
   ]
 }

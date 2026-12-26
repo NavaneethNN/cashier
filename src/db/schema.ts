@@ -99,6 +99,12 @@ export const roles = pgTable(
     declaresCash: boolean("declares_cash").notNull().default(false),
     teamLeader: boolean("team_leader").notNull().default(false),
     locksStock: boolean("locks_stock").notNull().default(false),
+    /** QR ordering: kitchen work (accept, prepare, mark ready). */
+    preparesOrders: boolean("prepares_orders").notNull().default(false),
+    /** QR ordering: hands ready orders to guests (runner or counter). */
+    handsOverOrders: boolean("hands_over_orders").notNull().default(false),
+    /** QR ordering: takes the guest's payment at the counter and rings it into Vista. */
+    takesQrPayments: boolean("takes_qr_payments").notNull().default(false),
     ...timestamps,
   },
   (t) => [
@@ -496,6 +502,13 @@ export const qrShows = pgTable(
     check("qr_shows_times_order", sql`${t.endsAt} > ${t.startsAt} AND (${t.intervalAt} IS NULL OR (${t.intervalAt} > ${t.startsAt} AND ${t.intervalAt} < ${t.endsAt}))`),
   ],
 );
+
+/** Fixed-window limits on the public QR order form, keyed by what is limited (screen + IP, screen). */
+export const qrRateLimits = pgTable("qr_rate_limits", {
+  key: varchar("key", { length: 120 }).primaryKey(),
+  hits: integer("hits").notNull().default(0),
+  windowStart: timestamp("window_start", { withTimezone: true }).notNull().defaultNow(),
+});
 
 /* ------------------------------------------------------------------ */
 /* Day-to-day data: real (public) and test mode (schema "test")        */
@@ -1048,6 +1061,100 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     (t) => [primaryKey({ columns: [t.userId, t.businessDate] })],
   );
 
+
+  /**
+   * QR orders (see src/lib/qr/). Numbered per business date (`qr_order_counters`); prices are
+   * copied from the menu when the order is placed. `guest_key` is the secret in the guest's
+   * tracker link. Payment is taken at the counter for now (`paid_*`): the counter rings the
+   * order into Vista, so Vista stays the record of sales and GST.
+   */
+  const qrOrders = pgTable(
+    "qr_orders",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      businessDate: date("business_date", { mode: "string" }).notNull(),
+      number: integer("number").notNull(),
+      showId: uuid("show_id")
+        .notNull()
+        .references(() => qrShows.id, { onDelete: "restrict" }),
+      screenId: uuid("screen_id")
+        .notNull()
+        .references(() => qrScreens.id, { onDelete: "restrict" }),
+      delivery: varchar("delivery", { length: 10 }).notNull(),
+      seat: varchar("seat", { length: 4 }),
+      status: varchar("status", { length: 12 }).notNull().default("placed"),
+      guestName: varchar("guest_name", { length: 60 }).notNull(),
+      guestPhone: varchar("guest_phone", { length: 15 }),
+      notes: varchar("notes", { length: 200 }),
+      subtotalPaise: paise("subtotal_paise").notNull(),
+      idempotencyKey: varchar("idempotency_key", { length: 64 }).notNull(),
+      guestKey: varchar("guest_key", { length: 32 }).notNull(),
+      paidAt: timestamp("paid_at", { withTimezone: true }),
+      paidBy: uuid("paid_by").references(() => users.id, { onDelete: "set null" }),
+      paymentMethod: varchar("payment_method", { length: 10 }),
+      handedOverAt: timestamp("handed_over_at", { withTimezone: true }),
+      handedOverBy: uuid("handed_over_by").references(() => users.id, { onDelete: "set null" }),
+      cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+      cancelledBy: uuid("cancelled_by").references(() => users.id, { onDelete: "set null" }),
+      cancelReason: varchar("cancel_reason", { length: 200 }),
+      ...timestamps,
+    },
+    (t) => [
+      uniqueIndex("qr_orders_date_number_unique").on(t.businessDate, t.number),
+      uniqueIndex("qr_orders_idempotency_unique").on(t.idempotencyKey),
+      index("qr_orders_status_idx").on(t.status, t.createdAt),
+      index("qr_orders_show_idx").on(t.showId),
+      check("qr_orders_delivery_valid", sql`${t.delivery} IN ('seat', 'interval', 'collect')`),
+      check("qr_orders_status_valid", sql`${t.status} IN ('placed', 'accepted', 'preparing', 'ready', 'served', 'cancelled')`),
+      check("qr_orders_seat_needed", sql`${t.delivery} = 'collect' OR ${t.seat} IS NOT NULL`),
+      check("qr_orders_payment_method_valid", sql`${t.paymentMethod} IS NULL OR ${t.paymentMethod} IN ('cash', 'card', 'upi')`),
+      check("qr_orders_paid_complete", sql`(${t.paidAt} IS NULL) = (${t.paymentMethod} IS NULL)`),
+      check("qr_orders_subtotal_range", sql`${t.subtotalPaise} >= 0`),
+    ],
+  );
+
+  const qrOrderItems = pgTable(
+    "qr_order_items",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      orderId: uuid("order_id")
+        .notNull()
+        .references(() => qrOrders.id, { onDelete: "cascade" }),
+      menuItemId: uuid("menu_item_id")
+        .notNull()
+        .references(() => qrMenuItems.id, { onDelete: "restrict" }),
+      name: varchar("name", { length: 80 }).notNull(),
+      pricePaise: paise("price_paise").notNull(),
+      quantity: integer("quantity").notNull(),
+      notes: varchar("notes", { length: 120 }),
+      prepSectionId: uuid("prep_section_id").references(() => sections.id, { onDelete: "set null" }),
+    },
+    (t) => [index("qr_order_items_order_idx").on(t.orderId), check("qr_order_items_quantity_range", sql`${t.quantity} >= 1 AND ${t.quantity} <= 50`)],
+  );
+
+  /** The last order number given on a business date (gap-free numbering). */
+  const qrOrderCounters = pgTable("qr_order_counters", {
+    businessDate: date("business_date", { mode: "string" }).primaryKey(),
+    last: integer("last").notNull(),
+  });
+
+  /** Every status change of an order: who and when (null user: the guest placed it). */
+  const qrOrderEvents = pgTable(
+    "qr_order_events",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      orderId: uuid("order_id")
+        .notNull()
+        .references(() => qrOrders.id, { onDelete: "cascade" }),
+      fromStatus: varchar("from_status", { length: 12 }),
+      toStatus: varchar("to_status", { length: 12 }).notNull(),
+      note: varchar("note", { length: 200 }),
+      userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+      createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [index("qr_order_events_order_idx").on(t.orderId, t.createdAt)],
+  );
+
   return {
     stockEntries,
     stockEntryItems,
@@ -1067,6 +1174,10 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     cashVistaReports,
     cashVoucherPhotos,
     cashVouchers,
+    qrOrders,
+    qrOrderItems,
+    qrOrderCounters,
+    qrOrderEvents,
   };
 }
 
@@ -1090,6 +1201,10 @@ export const {
   cashVistaReports,
   cashVoucherPhotos,
   cashVouchers,
+  qrOrders,
+  qrOrderItems,
+  qrOrderCounters,
+  qrOrderEvents,
 } = realTables;
 
 /** Test mode's copy of the data tables. */
@@ -1114,6 +1229,10 @@ export const {
   cashVistaReports: testCashVistaReports,
   cashVoucherPhotos: testCashVoucherPhotos,
   cashVouchers: testCashVouchers,
+  qrOrders: testQrOrders,
+  qrOrderItems: testQrOrderItems,
+  qrOrderCounters: testQrOrderCounters,
+  qrOrderEvents: testQrOrderEvents,
 } = testTables;
 
 /** One set of data tables (real or test); both have the same columns. */

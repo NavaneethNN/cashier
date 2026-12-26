@@ -74,3 +74,40 @@ export function nextStatus(from: OrderStatus): OrderStatus | null {
 export function isOrderStatus(value: unknown): value is OrderStatus {
   return typeof value === "string" && (ORDER_STATUSES as readonly string[]).includes(value);
 }
+
+export const PAYMENT_METHODS = ["cash", "card", "upi"] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+export const PAYMENT_LABEL: Record<PaymentMethod, string> = { cash: "Cash", card: "Card", upi: "UPI" };
+
+export function isPaymentMethod(value: unknown): value is PaymentMethod {
+  return typeof value === "string" && (PAYMENT_METHODS as readonly string[]).includes(value);
+}
+
+/**
+ * Pay at the counter (the pilot): the guest pays the counter, which rings the order into Vista.
+ * Null when `takesPayments` may record a payment now, otherwise why not.
+ */
+export function checkPayment(o: { status: OrderStatus; paid: boolean }, takesPayments: boolean): string | null {
+  if (!takesPayments) return "Your role doesn't take QR payments.";
+  if (o.paid) return "This order is already paid.";
+  if (o.status === "cancelled") return "This order is cancelled.";
+  return null;
+}
+
+/**
+ * Handing a ready order to the guest. An unpaid order is handed over only by someone who takes
+ * payments, with the method the guest paid by, so no order leaves the counter unpaid.
+ */
+export function checkHandOver(
+  o: { status: OrderStatus; paid: boolean },
+  c: QrCapabilities & { takesPayments: boolean },
+  method: PaymentMethod | null,
+): string | null {
+  const move = checkTransition(o.status, "served", c);
+  if (move) return move;
+  if (!o.paid) {
+    if (!c.takesPayments && !c.manages) return "This order isn't paid yet. Ask someone who takes QR payments to hand it over.";
+    if (!method) return "Pick how the guest paid.";
+  }
+  return null;
+}

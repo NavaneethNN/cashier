@@ -109,10 +109,16 @@ export const AUDIT_ACTIONS = [
   "QR_SHOW_RESTORED",
   "QR_SHOW_DELETED",
   "QR_SHOWS_COPIED",
+  "QR_OPTIONS_SET",
+  "QR_ORDER_PLACED",
+  "QR_ORDER_STATUS",
+  "QR_ORDER_PAID",
+  "QR_ORDER_HANDED_OVER",
+  "QR_ORDER_CANCELLED",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
-export const AUDIT_ENTITIES = ["user", "role", "product", "product_category", "section", "section_products", "stock_entry", "stock_movement", "allocation", "shift", "work_shift", "cash_declaration", "closing_sheet", "physical_opening", "settings", "qr_category", "qr_menu_item", "qr_screen", "qr_show"] as const;
+export const AUDIT_ENTITIES = ["user", "role", "product", "product_category", "section", "section_products", "stock_entry", "stock_movement", "allocation", "shift", "work_shift", "cash_declaration", "closing_sheet", "physical_opening", "settings", "qr_category", "qr_menu_item", "qr_screen", "qr_show", "qr_order"] as const;
 export type AuditEntity = (typeof AUDIT_ENTITIES)[number];
 
 export type AuditEvent = {

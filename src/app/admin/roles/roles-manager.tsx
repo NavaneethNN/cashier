@@ -32,10 +32,21 @@ import {
 
 type Form = { name: string } & Omit<Access, "isSuper">;
 
-const EMPTY: Form = { name: "", permissions: {}, onRoster: false, countsStock: false, declaresCash: false, teamLeader: false, locksStock: false };
+const EMPTY: Form = {
+  name: "",
+  permissions: {},
+  onRoster: false,
+  countsStock: false,
+  declaresCash: false,
+  teamLeader: false,
+  locksStock: false,
+  preparesOrders: false,
+  handsOverOrders: false,
+  takesQrPayments: false,
+};
 const formOf = (role: RoleView): Form => {
-  const { permissions, onRoster, countsStock, declaresCash, teamLeader, locksStock } = role.access;
-  return { name: role.name, permissions, onRoster, countsStock, declaresCash, teamLeader, locksStock };
+  const { permissions, onRoster, countsStock, declaresCash, teamLeader, locksStock, preparesOrders, handsOverOrders, takesQrPayments } = role.access;
+  return { name: role.name, permissions, onRoster, countsStock, declaresCash, teamLeader, locksStock, preparesOrders, handsOverOrders, takesQrPayments };
 };
 
 const NEW_DRAFT = "role-new";
@@ -99,6 +110,9 @@ function RoleCard({ role, onEdit, onCopy }: { role: RoleView; onEdit: () => void
     a.countsStock && "Counts stock",
     a.declaresCash && "Declares own cash",
     !a.isSuper && a.locksStock && "Locks stock closing",
+    a.preparesOrders && "Prepares QR orders",
+    a.handsOverOrders && "Hands over QR orders",
+    a.takesQrPayments && "Takes QR payments",
   ].filter((x) => x !== false);
   return (
     <li className="flex flex-col rounded-2xl border bg-card p-4" data-testid={`role-${role.name}`}>
@@ -194,6 +208,9 @@ const WORK = {
   teamLeader: "They are shown as TL on the roster and the duty sheets.",
   declaresCash: "They declare their own cash and card at the end of their duty. Someone else with Edit on Cash & Card checks and locks it.",
   locksStock: "They lock and unlock closing sheets, and close and reopen staff counts. Locked figures can no longer be changed.",
+  preparesOrders: "They see new QR orders on the Kitchen display and accept, prepare and mark them ready.",
+  handsOverOrders: "They see ready QR orders and hand them to guests at the seat or the counter.",
+  takesQrPayments: "They take a guest's payment for a QR order at the counter and ring it into Vista.",
 } as const;
 
 /** A new role or an edit. What is typed stays on this device until it is saved or cancelled. */
@@ -228,8 +245,19 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
       className="grid gap-6"
       onSubmit={async (e) => {
         e.preventDefault();
-        const { permissions, onRoster, countsStock, declaresCash, teamLeader, locksStock } = access;
-        const input = { name: form.name, permissions: permissions as Record<string, Level>, onRoster, countsStock, declaresCash, teamLeader, locksStock };
+        const { permissions, onRoster, countsStock, declaresCash, teamLeader, locksStock, preparesOrders, handsOverOrders, takesQrPayments } = access;
+        const input = {
+          name: form.name,
+          permissions: permissions as Record<string, Level>,
+          onRoster,
+          countsStock,
+          declaresCash,
+          teamLeader,
+          locksStock,
+          preparesOrders,
+          handsOverOrders,
+          takesQrPayments,
+        };
         if (await action.run(role ? { ...input, id: role.id, base: role.version } : input)) {
           clearDraft(draftKey);
           onClose();
@@ -258,7 +286,17 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
             label="On the Duty Roster"
             hint={WORK.onRoster}
             checked={form.onRoster}
-            onChange={(onRoster) => setForm({ ...form, onRoster, countsStock: onRoster && form.countsStock, teamLeader: onRoster && form.teamLeader })}
+            onChange={(onRoster) =>
+              setForm({
+                ...form,
+                onRoster,
+                countsStock: onRoster && form.countsStock,
+                teamLeader: onRoster && form.teamLeader,
+                preparesOrders: onRoster && form.preparesOrders,
+                handsOverOrders: onRoster && form.handsOverOrders,
+                takesQrPayments: onRoster && form.takesQrPayments,
+              })
+            }
             testId="role-on-roster"
           />
           <Toggle
@@ -313,6 +351,27 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
                 }
               />
             ))}
+            {g.key === "qr" && (
+              <div className="grid gap-4 p-3" data-testid="role-qr-work">
+                {(
+                  [
+                    ["preparesOrders", "Prepares orders", "role-prepares-orders"],
+                    ["handsOverOrders", "Hands over orders", "role-hands-over-orders"],
+                    ["takesQrPayments", "Takes QR payments", "role-takes-qr-payments"],
+                  ] as const
+                ).map(([key, label, testId]) => (
+                  <Toggle
+                    key={key}
+                    label={label}
+                    hint={form.onRoster ? WORK[key] : "Turn on On the Duty Roster first."}
+                    checked={access[key]}
+                    disabled={!form.onRoster}
+                    onChange={(on) => setForm({ ...form, [key]: on })}
+                    testId={testId}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         </section>
       ))}
@@ -420,6 +479,9 @@ function Summary({ access }: { access: Access }) {
     access.teamLeader && "team leader",
     access.declaresCash && "declares own cash",
     access.locksStock && "locks and unlocks the stock closing",
+    access.preparesOrders && "prepares QR orders",
+    access.handsOverOrders && "hands over QR orders",
+    access.takesQrPayments && "takes QR payments",
   ].filter((x): x is string => typeof x === "string");
   const home = homePath(access);
   return (

@@ -26,7 +26,8 @@ import { formatDate, formatDateLong, formatTime, getBusinessDate } from "@/lib/d
 import { ChangePinButton } from "@/components/change-pin";
 import { buttonVariants } from "@/components/ui/button";
 import { nothingToDeclare } from "@/lib/cash-window";
-import { hasOffice } from "@/lib/permissions";
+import { hasOffice, usesQrStaffPages } from "@/lib/permissions";
+import { QrStaffCard } from "@/components/qr/qr-staff-card";
 
 export const metadata: Metadata = { title: "My duties" };
 
@@ -137,6 +138,12 @@ async function StaffHome() {
             </p>
           )}
         </div>
+
+        {usesQrStaffPages(access) && (
+          <Suspense fallback={null}>
+            <QrStaffCard access={access} />
+          </Suspense>
+        )}
 
         {showCash && (
           <Link

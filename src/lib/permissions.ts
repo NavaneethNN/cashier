@@ -126,6 +126,16 @@ export const AREAS = [
     change: "Turn test mode on or off for everyone, and delete all test data.",
   },
   {
+    key: "qr_orders",
+    group: "qr",
+    label: "Orders",
+    href: "/admin/orders",
+    hint: "Every QR order of the day and where it stands",
+    edit: true,
+    read: "See each day's QR orders, where each one stands, who handled it and the day's totals.",
+    change: "Move any order on, take payments, hand orders over and cancel orders with a reason.",
+  },
+  {
     key: "qr_menu",
     group: "qr",
     label: "QR menu",
@@ -186,7 +196,16 @@ export type Access = {
   teamLeader: boolean;
   /** May lock, unlock, close and reopen stock counts and sheets (needs Edit on Stock Closing). */
   locksStock: boolean;
+  /** QR ordering: kitchen work on the Kitchen display (needs On the Duty Roster). */
+  preparesOrders: boolean;
+  /** QR ordering: hands ready orders to guests (needs On the Duty Roster). */
+  handsOverOrders: boolean;
+  /** QR ordering: takes guests' payments at the counter and rings them into Vista (needs On the Duty Roster). */
+  takesQrPayments: boolean;
 };
+
+/** The QR switches, optional where a role is read or built (roles saved before QR ordering have none). */
+type QrSwitches = Partial<Pick<Access, "preparesOrders" | "handsOverOrders" | "takesQrPayments">>;
 
 const AREA_KEYS = new Set<string>(AREAS.map((a) => a.key));
 const canEditArea = (key: string) => AREAS.some((a) => a.key === key && a.edit);
@@ -203,8 +222,21 @@ export function cleanPermissions(raw: unknown): Permissions {
 }
 
 /** A role's access with switches that need something else turned off when it is missing. */
-export function cleanAccess(a: Omit<Access, "permissions"> & { permissions: unknown }): Access {
-  if (a.isSuper) return { isSuper: true, permissions: {}, onRoster: false, countsStock: false, declaresCash: false, teamLeader: false, locksStock: true };
+export function cleanAccess(a: Omit<Access, "permissions" | keyof QrSwitches> & QrSwitches & { permissions: unknown }): Access {
+  if (a.isSuper) {
+    return {
+      isSuper: true,
+      permissions: {},
+      onRoster: false,
+      countsStock: false,
+      declaresCash: false,
+      teamLeader: false,
+      locksStock: true,
+      preparesOrders: false,
+      handsOverOrders: false,
+      takesQrPayments: false,
+    };
+  }
   const permissions = cleanPermissions(a.permissions);
   return {
     isSuper: false,
@@ -214,6 +246,9 @@ export function cleanAccess(a: Omit<Access, "permissions"> & { permissions: unkn
     declaresCash: a.declaresCash,
     teamLeader: a.onRoster && a.teamLeader,
     locksStock: permissions.closing === "EDIT" && a.locksStock,
+    preparesOrders: a.onRoster && a.preparesOrders === true,
+    handsOverOrders: a.onRoster && a.handsOverOrders === true,
+    takesQrPayments: a.onRoster && a.takesQrPayments === true,
   };
 }
 
@@ -232,6 +267,8 @@ export const menuAreas = (access: Access, qrOn: boolean) => openAreas(access).fi
 export const hasOffice = (access: Access) => access.isSuper || openAreas(access).length > 0;
 /** Locks and unlocks the stock closing. */
 export const canLockStock = (access: Access) => access.isSuper || (can(access, "closing", "EDIT") && access.locksStock);
+/** The QR order screens on the staff pages (Kitchen, Orders): anyone with a QR switch, or a super admin. */
+export const usesQrStaffPages = (access: Access) => access.isSuper || access.preparesOrders || access.handsOverOrders || access.takesQrPayments;
 /** Changes some team's duty sheet: with Edit on the Duty Roster every team's, a team leader their own. */
 export const canAllocate = (access: Access) => can(access, "roster", "EDIT") || (access.onRoster && access.teamLeader);
 
@@ -284,6 +321,9 @@ export function describeAccess(a: Access): string {
     a.teamLeader && "Team leader",
     (edit > 0 || read > 0) && [edit > 0 && `${edit} ${edit === 1 ? "area" : "areas"} to edit`, read > 0 && `${read} read only`].filter(Boolean).join(", "),
     a.locksStock && "Locks stock closing",
+    a.preparesOrders && "Prepares QR orders",
+    a.handsOverOrders && "Hands over QR orders",
+    a.takesQrPayments && "Takes QR payments",
   ].filter(Boolean);
   return parts.length ? parts.join(" · ") : "No access to anything yet";
 }

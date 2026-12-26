@@ -35,6 +35,9 @@ export const roleAccessColumns = {
   declaresCash: roles.declaresCash,
   teamLeader: roles.teamLeader,
   locksStock: roles.locksStock,
+  preparesOrders: roles.preparesOrders,
+  handsOverOrders: roles.handsOverOrders,
+  takesQrPayments: roles.takesQrPayments,
 };
 
 /** A section a staff member is allocated to count today. */
@@ -135,7 +138,7 @@ export const SIGNED_OUT = "/api/auth/signed-out";
 export const sessionHome = (session: Session): string => homePath(session.access);
 
 /** For pages: the session when `allowed`, or a redirect to the person's own home (or the login page). */
-async function requireThat(allowed: (session: Session) => boolean): Promise<Session> {
+export async function requireThat(allowed: (session: Session) => boolean): Promise<Session> {
   const session = await getSession();
   if (!session) redirect(SIGNED_OUT);
   if (!allowed(session)) redirect(sessionHome(session));

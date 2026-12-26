@@ -7,7 +7,16 @@ import { AREAS, LEGACY_ROLE_LABEL } from "@/lib/permissions"
 const roleLabel = (role: unknown) => LEGACY_ROLE_LABEL[String(role)] ?? String(role ?? "")
 
 type RoleValue = Record<string, unknown> & { permissions?: Record<string, string> }
-const SWITCHES = { onRoster: "on the roster", countsStock: "counts stock", declaresCash: "declares cash", teamLeader: "team leader", locksStock: "locks stock closing" }
+const SWITCHES = {
+  onRoster: "on the roster",
+  countsStock: "counts stock",
+  declaresCash: "declares cash",
+  teamLeader: "team leader",
+  locksStock: "locks stock closing",
+  preparesOrders: "prepares QR orders",
+  handsOverOrders: "hands over QR orders",
+  takesQrPayments: "takes QR payments",
+}
 const levelName = (level: string | undefined) => (level === "EDIT" ? "Edit" : level === "READ" ? "Read only" : "No access")
 
 /** What changed in a role: "Staff: Read only → Edit · counts stock on". */
@@ -43,6 +52,12 @@ const LABELS: Record<string, string> = {
   QR_SHOW_RESTORED: "Show back on",
   QR_SHOW_DELETED: "Show deleted",
   QR_SHOWS_COPIED: "Shows copied from previous day",
+  QR_OPTIONS_SET: "QR ordering options changed",
+  QR_ORDER_PLACED: "QR order placed by a guest",
+  QR_ORDER_STATUS: "QR order moved on",
+  QR_ORDER_PAID: "QR order paid at the counter",
+  QR_ORDER_HANDED_OVER: "QR order handed over",
+  QR_ORDER_CANCELLED: "QR order cancelled",
   LOGIN: "Signed in",
   LOGOUT: "Signed out",
   PRODUCT_CREATED: "Product created",

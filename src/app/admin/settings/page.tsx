@@ -13,7 +13,7 @@ import { formatDateTime, getBusinessDate } from "@/lib/dates";
 import { ChangePinButton } from "@/components/change-pin";
 import { getOperationMode } from "@/lib/data/openings";
 import { EveningGateSetting } from "./evening-gate-setting";
-import { CashLockApprovalSwitch, ChangeCashSwitch, OperationModePicker, OwnPasswordForm, QrOrderingSwitch, VoucherPhotoSwitch } from "./settings-forms";
+import { CashLockApprovalSwitch, ChangeCashSwitch, OperationModePicker, OwnPasswordForm, QrOptionsForm, QrOrderingSwitch, VoucherPhotoSwitch } from "./settings-forms";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -106,6 +106,7 @@ async function Settings() {
           <p className="text-sm text-muted-foreground">Guests scan their screen&apos;s QR code and order from their seat. Being set up: nothing changes for staff while it is off.</p>
         </div>
         <QrOrderingSwitch enabled={qr.enabled} />
+        {qr.enabled && <QrOptionsForm setting={qr} />}
         {qr.since && (
           <p className="text-xs text-muted-foreground" data-testid="qr-setting-changed">
             Last changed {formatDateTime(new Date(qr.since))}
