@@ -49,7 +49,8 @@ async function accountOf(userId: string) {
  */
 function checkManage(session: Session, target: { id: string | null; access: Access }) {
   if (target.id === session.userId) throw new UserError("You cannot change your own account here. Ask another super admin.");
-  if (!canManageRole(session.access, target.access)) throw new UserError("Only a super admin can add or change people whose role can edit staff.");
+  if (!canManageRole(session.access, target.access))
+    throw new UserError("Only a super admin can add or change people whose role can edit staff, or opens something your role does not.");
 }
 
 async function roleById(id: string): Promise<RoleView> {

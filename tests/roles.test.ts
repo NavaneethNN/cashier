@@ -88,3 +88,17 @@ test("who manages whom: Staff edit never reaches roles that edit staff; a super 
   assert.equal(canManageRole(role({ permissions: { staff: "READ" } }), cre), false);
   assert.equal(canManageRole(tl, cre), false);
 });
+
+test("Staff edit gives only roles that open nothing more than the manager's own", () => {
+  const hr = role({ permissions: { staff: "EDIT", roster: "READ" } });
+  assert.equal(canManageRole(hr, cre), true, "floor roles open no office area");
+  assert.equal(canManageRole(hr, role({ declaresCash: true })), true, "declaring own cash is not office access");
+  assert.equal(canManageRole(hr, role({ permissions: { roster: "READ" } })), true, "the same level");
+  assert.equal(canManageRole(hr, role({ permissions: { roster: "EDIT" } })), false, "a higher level");
+  assert.equal(canManageRole(hr, role({ permissions: { cash: "READ" } })), false, "an area the manager lacks");
+  assert.equal(canManageRole(hr, store), false, "the Store role edits closing and openings");
+  const closer = role({ permissions: { staff: "EDIT", closing: "EDIT" } });
+  assert.equal(canManageRole(closer, role({ permissions: { closing: "EDIT" } })), true);
+  assert.equal(canManageRole(closer, role({ permissions: { closing: "EDIT" }, locksStock: true })), false, "locking needs a manager who locks");
+  assert.equal(canManageRole(officer, role({ permissions: { closing: "EDIT" }, locksStock: true })), true);
+});

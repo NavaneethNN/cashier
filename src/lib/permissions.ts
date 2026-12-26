@@ -97,13 +97,25 @@ export const canAllocate = (access: Access) => can(access, "roster", "EDIT") || 
  */
 export const pinSetByAdmin = hasOffice;
 
+const LEVEL_RANK = { READ: 1, EDIT: 2 } as const;
+const rank = (access: Access, area: Area) => (access.isSuper ? 2 : access.permissions[area] ? LEVEL_RANK[access.permissions[area]] : 0);
+
+/**
+ * Does `manager` have at least everything `target` opens: every office area at the same level or
+ * higher, and locking the stock closing if `target` locks it? (The floor switches, such as being on
+ * the roster or declaring cash, give no office access and are not compared.)
+ */
+export const coversAccess = (manager: Access, target: Access) =>
+  manager.isSuper || (!target.isSuper && AREAS.every((a) => rank(target, a.key) <= rank(manager, a.key)) && (!target.locksStock || canLockStock(manager)));
+
 /**
  * May someone with `manager` add, change, disable or reset the PIN of an account whose role
  * has `target` (or give that role)? A super admin: anyone. With Edit on Staff: only roles
- * that cannot edit staff themselves.
+ * that cannot edit staff themselves and open nothing the manager cannot (otherwise they could
+ * add an account with more access than their own, set its PIN and sign in with it).
  */
 export const canManageRole = (manager: Access, target: Access) =>
-  manager.isSuper || (can(manager, "staff", "EDIT") && !can(target, "staff", "EDIT"));
+  manager.isSuper || (can(manager, "staff", "EDIT") && !can(target, "staff", "EDIT") && coversAccess(manager, target));
 
 export const NO_ACCESS_PATH = "/no-access";
 export const MY_CASH_PATH = "/admin/my-cash";

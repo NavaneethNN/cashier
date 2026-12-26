@@ -266,7 +266,7 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
                 )}
                 {a.key === "staff" && current === "EDIT" && (
                   <p className="text-xs text-muted-foreground sm:col-span-2">
-                    They manage everyone except themselves and people whose role can also edit staff. Only a super admin gives this role.
+                    They manage everyone except themselves, people whose role can also edit staff, and people whose role opens something theirs does not. Only a super admin gives this role.
                   </p>
                 )}
               </div>
