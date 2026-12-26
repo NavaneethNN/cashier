@@ -1,0 +1,143 @@
+// Pure QR ordering logic copied from Qros, with Qros's tests ported to node:test and KG additions.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { checkTransition, nextStatus, type QrCapabilities } from "../src/lib/qr/order-status.ts";
+import { priceLines } from "../src/lib/qr/pricing.ts";
+import { cleanDeliveries, cleanWindows, deliveryChoices, formatSeatLayout, isOrderable, normalizeSeat, parseSeatLayout } from "../src/lib/qr/seats.ts";
+import { parseCart, reconcile, setNotes, setQuantity, totals } from "../src/lib/qr/cart.ts";
+import { orderPlace } from "../src/lib/qr/order-place.ts";
+import { normalizeClock, parseShowTimes } from "../src/lib/qr/show-times.ts";
+
+const none: QrCapabilities = { prepares: false, handsOver: false, manages: false };
+
+test("order transitions follow the lifecycle and what the role allows", () => {
+  const kitchen = { ...none, prepares: true };
+  const runner = { ...none, handsOver: true };
+  const manager = { ...none, manages: true };
+  assert.equal(checkTransition("placed", "accepted", kitchen), null);
+  assert.equal(checkTransition("placed", "preparing", kitchen), null);
+  assert.equal(checkTransition("preparing", "ready", kitchen), null);
+  assert.match(checkTransition("ready", "served", kitchen)!, /can't mark/);
+  assert.equal(checkTransition("ready", "served", runner), null);
+  assert.match(checkTransition("placed", "preparing", runner)!, /can't mark/);
+  assert.match(checkTransition("placed", "ready", manager)!, /can't go from/);
+  assert.match(checkTransition("preparing", "cancelled", kitchen)!, /Edit on Orders/);
+  assert.equal(checkTransition("preparing", "cancelled", manager), null);
+  assert.match(checkTransition("served", "cancelled", manager)!, /already/);
+  assert.match(checkTransition("cancelled", "accepted", manager)!, /already/);
+  assert.match(checkTransition("placed", "accepted", none)!, /can't mark/);
+  assert.equal(nextStatus("placed"), "accepted");
+  assert.equal(nextStatus("ready"), "served");
+  assert.equal(nextStatus("served"), null);
+});
+
+test("lines are priced from the menu, not the guest", () => {
+  const menu = new Map([
+    ["a", { name: "Popcorn", pricePaise: 25000, isAvailable: true }],
+    ["b", { name: "Coke", pricePaise: 12000, isAvailable: true }],
+    ["c", { name: "Nachos", pricePaise: 18000, isAvailable: false }],
+  ]);
+  const r = priceLines([{ itemId: "a", quantity: 2, notes: "  extra butter " }, { itemId: "b", quantity: 1 }], menu);
+  assert.equal(r.subtotalPaise, 62000);
+  assert.equal(r.lines[0]!.notes, "extra butter");
+  assert.throws(() => priceLines([], menu), /empty/);
+  assert.throws(() => priceLines([{ itemId: "c", quantity: 1 }], menu), /sold out/);
+  assert.throws(() => priceLines([{ itemId: "x", quantity: 1 }], menu), /no longer/);
+  assert.throws(() => priceLines([{ itemId: "a", quantity: 0 }], menu), /Quantity/);
+  assert.throws(() => priceLines([{ itemId: "a", quantity: 21 }], menu), /Quantity/);
+  assert.throws(() => priceLines([{ itemId: "a", quantity: 1.5 }], menu), /Quantity/);
+  assert.throws(() => priceLines([{ itemId: "a", quantity: 1 }, { itemId: "a", quantity: 1 }], menu), /twice/);
+});
+
+test("seat layouts parse, round-trip and reject bad input", () => {
+  const rows = parseSeatLayout("a-c:25, D:20\nE:20");
+  assert.deepEqual(rows, [
+    { row: "A", seats: 25 },
+    { row: "B", seats: 25 },
+    { row: "C", seats: 25 },
+    { row: "D", seats: 20 },
+    { row: "E", seats: 20 },
+  ]);
+  assert.equal(formatSeatLayout(rows), "A-C:25, D-E:20");
+  assert.equal(formatSeatLayout(parseSeatLayout("A:10, C:10")), "A:10, C:10");
+  for (const bad of ["", "A", "A:0", "A:61", "C-A:10", "A:10, A:12", "AA:10"]) assert.throws(() => parseSeatLayout(bad));
+});
+
+test("seats must exist in the layout", () => {
+  const rows = parseSeatLayout("A-B:10");
+  assert.equal(normalizeSeat(rows, "b 7"), "B7");
+  assert.equal(normalizeSeat(rows, "A-10"), "A10");
+  for (const bad of ["A11", "C1", "A0", "7", "AB1"]) assert.equal(normalizeSeat(rows, bad), null);
+});
+
+const at = (hhmm: string) => new Date(`2026-11-23T${hhmm}:00+05:30`);
+
+test("ordering window and delivery choices follow the show times", () => {
+  const show = { startsAt: at("18:30"), intervalAt: at("20:00"), endsAt: at("21:30"), isCancelled: false };
+  assert.equal(isOrderable(show, at("17:59")), false);
+  assert.deepEqual(deliveryChoices(show, at("18:00")), ["seat", "interval", "collect"]);
+  assert.deepEqual(deliveryChoices(show, at("19:56")), ["seat", "collect"]);
+  assert.deepEqual(deliveryChoices(show, at("21:21")), []);
+  assert.deepEqual(deliveryChoices({ ...show, intervalAt: null }, at("19:00")), ["seat", "collect"]);
+  assert.equal(isOrderable({ ...show, isCancelled: true }, at("19:00")), false);
+});
+
+test("windows and delivery choices come from Settings", () => {
+  const show = { startsAt: at("18:30"), intervalAt: at("20:00"), endsAt: at("21:30"), isCancelled: false };
+  const w = cleanWindows({ opensMin: 60, closesMin: 30, intervalCutoffMin: 15 });
+  assert.equal(isOrderable(show, at("17:30"), w), true);
+  assert.equal(isOrderable(show, at("21:01"), w), false);
+  assert.deepEqual(deliveryChoices(show, at("19:50"), w, ["interval", "collect"]), ["collect"]);
+  assert.deepEqual(deliveryChoices(show, at("19:40"), w, ["interval", "collect"]), ["interval", "collect"]);
+  assert.deepEqual(cleanWindows({ opensMin: -1, closesMin: "10", intervalCutoffMin: 999 }), { opensMin: 30, closesMin: 10, intervalCutoffMin: 5 });
+  assert.deepEqual(cleanWindows(null), { opensMin: 30, closesMin: 10, intervalCutoffMin: 5 });
+  assert.deepEqual(cleanDeliveries(["collect", "x", "seat"]), ["seat", "collect"]);
+  assert.deepEqual(cleanDeliveries("seat"), []);
+});
+
+test("cart quantity, notes, totals and reconcile", () => {
+  let cart = setQuantity([], "a", 2);
+  cart = setQuantity(cart, "b", 1);
+  cart = setQuantity(cart, "a", 3);
+  cart = setNotes(cart, "a", "less salt");
+  assert.deepEqual(cart, [{ itemId: "a", quantity: 3, notes: "less salt" }, { itemId: "b", quantity: 1 }]);
+  assert.deepEqual(totals(cart, new Map([["a", 8000], ["b", 4050]])), { count: 4, subtotalPaise: 28050 });
+  assert.equal(setQuantity(cart, "b", 0).length, 1);
+  assert.equal(setQuantity([], "a", 99)[0]!.quantity, 20);
+  assert.deepEqual(reconcile(cart, new Set(["a"])), [{ itemId: "a", quantity: 3, notes: "less salt" }]);
+});
+
+test("stored carts are parsed defensively", () => {
+  assert.deepEqual(parseCart(null), []);
+  assert.deepEqual(parseCart("not json"), []);
+  assert.deepEqual(parseCart('{"a":1}'), []);
+  assert.deepEqual(parseCart('[{"itemId":"a","quantity":2},{"itemId":1},{"itemId":"b","quantity":-1}]'), [
+    { itemId: "a", quantity: 2, notes: undefined },
+  ]);
+});
+
+test("order place labels", () => {
+  const base = { screenName: "Screen 2", seat: "F12", intervalAt: null };
+  assert.deepEqual(orderPlace({ ...base, delivery: "seat" }), { where: "Screen 2 · Seat F12", when: "Deliver now" });
+  assert.deepEqual(orderPlace({ ...base, delivery: "collect", seat: null }), { where: "Screen 2 · Collect at counter", when: null });
+  assert.match(orderPlace({ ...base, delivery: "interval", intervalAt: new Date("2026-11-23T14:30:00Z") }).when!, /^At the interval \(8:00\s?pm\)$/i);
+});
+
+test("show times are typed on a business date, late shows roll past midnight", () => {
+  const s = parseShowTimes("2026-12-26", { start: "18:30", interval: "20:05", end: "21:40" });
+  assert.equal(s.startsAt.toISOString(), "2026-12-26T13:00:00.000Z");
+  assert.equal(s.intervalAt!.toISOString(), "2026-12-26T14:35:00.000Z");
+  assert.equal(s.endsAt.toISOString(), "2026-12-26T16:10:00.000Z");
+  const late = parseShowTimes("2026-12-26", { start: "22:45", interval: "00:30", end: "1:50" });
+  assert.equal(late.startsAt.toISOString(), "2026-12-26T17:15:00.000Z");
+  assert.equal(late.intervalAt!.toISOString(), "2026-12-26T19:00:00.000Z");
+  assert.equal(late.endsAt.toISOString(), "2026-12-26T20:20:00.000Z");
+  const night = parseShowTimes("2026-12-26", { start: "01:00", interval: "", end: "03:30" });
+  assert.equal(night.startsAt.toISOString(), "2026-12-26T19:30:00.000Z");
+  assert.equal(night.intervalAt, null);
+  assert.throws(() => parseShowTimes("2026-12-26", { start: "6pm", interval: "", end: "21:00" }), /start/);
+  assert.throws(() => parseShowTimes("2026-12-26", { start: "10:00", interval: "", end: "17:00" }), /6 hours/);
+  assert.throws(() => parseShowTimes("2026-12-26", { start: "18:00", interval: "22:00", end: "21:00" }), /between/);
+  assert.equal(normalizeClock("9:05"), "09:05");
+  assert.equal(normalizeClock("24:00"), null);
+});
