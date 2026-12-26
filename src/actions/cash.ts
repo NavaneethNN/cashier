@@ -24,7 +24,7 @@ import { CASH_LOCK_APPROVAL_KEY, getCashDay, getCashLockApproval } from "@/lib/d
 import { getMyShift } from "@/lib/data/shifts";
 import { addDays, formatDate, formatTime, getBusinessDate, isIsoDate } from "@/lib/dates";
 import { canGiveChange } from "@/lib/change-cash";
-import { getChangeReceivers } from "@/lib/data/change-cash";
+import { getChangeCashSetting, getChangeReceivers } from "@/lib/data/change-cash";
 import { formatClock, formatDuration, type Shift, WEEK_OFF } from "@/lib/shifts";
 import { uuidSchema } from "@/lib/validation";
 import { MAX_VOUCHERS } from "@/lib/vouchers";
@@ -193,6 +193,8 @@ export async function submitCash(input: { businessDate: string; figures: unknown
     // Change cash goes from a Morning / Mid person to an Evening person on the roster, so only by people on the roster.
     if (f.change > 0 && !session.access.onRoster)
       throw new UserError("Only people on the Duty Roster hand over change cash. Leave Change cash empty.", { change: "Not for your role" });
+    if (f.change > 0 && !(await getChangeCashSetting()).enabled)
+      throw new UserError("Change cash is turned off. Leave Change cash empty and count it with your cash.", { change: "Change cash is off" });
     const changeTo = f.change > 0 ? parsed(declarationSchema, input?.figures).changeTo : undefined;
     const day = await getCashDay(session.userId);
     if (input?.businessDate !== day.businessDate)

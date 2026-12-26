@@ -1,7 +1,8 @@
 import "server-only";
 import { and, desc, eq, gte, inArray, isNull, ne, or, type SQL } from "drizzle-orm";
+import { cache } from "react";
 import { db } from "@/db";
-import { users } from "@/db/schema";
+import { appSettings, users } from "@/db/schema";
 import { STAFF_CASH_HISTORY_DAYS } from "@/lib/cash";
 import { canReceiveChange, type HandoverStatus } from "@/lib/change-cash";
 import { addDays, getBusinessDate } from "@/lib/dates";
@@ -9,6 +10,23 @@ import { dataTables } from "@/lib/data/mode";
 import { getNoCashPeople } from "./cash";
 import { getRosterShifts } from "./shifts";
 import { isCashAccount, isStaffAccount } from "@/lib/data/staff-filter";
+
+export const CHANGE_CASH_KEY = "change_cash";
+
+export type ChangeCashSetting = { enabled: boolean; since: string | null; byName: string | null };
+
+/**
+ * Admin → Settings: is change cash in use? Off (the default, also before it was ever set): nobody
+ * starts a new handover (the Change cash field is gone from the cash form, and a rejected one can
+ * only be put back in the giver's own cash). Handovers already under way can still be answered,
+ * returned and accepted, so no cash is left stuck. Read once per request.
+ */
+export const getChangeCashSetting = cache(async (): Promise<ChangeCashSetting> => {
+  const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, CHANGE_CASH_KEY));
+  const v = (row?.value ?? {}) as Partial<ChangeCashSetting>;
+  const since = typeof v.since === "string" && !Number.isNaN(Date.parse(v.since)) ? v.since : null;
+  return { enabled: v.enabled === true, since, byName: typeof v.byName === "string" ? v.byName : null };
+});
 
 export type HandoverPerson = { id: string; fullName: string; username: string };
 

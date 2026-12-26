@@ -21,7 +21,8 @@ export type ChangeCashItem =
   | { kind: "answer"; h: HandoverView }
   | { kind: "return"; h: HandoverView; declared: boolean }
   | { kind: "waiting"; h: HandoverView }
-  | { kind: "rejected"; h: HandoverView; receivers: ChangeReceiver[]; putBack: { declarationId: string; version: number } | null }
+  /** `receivers` null: change cash is turned off, so it can only be put back. */
+  | { kind: "rejected"; h: HandoverView; receivers: ChangeReceiver[] | null; putBack: { declarationId: string; version: number } | null }
   | { kind: "closed"; h: HandoverView };
 
 const person = (p: { fullName: string; username: string }) => `${p.fullName} (ID ${p.username})`;
@@ -247,7 +248,7 @@ function Rejected({
 }: {
   h: HandoverView;
   today: string;
-  receivers: ChangeReceiver[];
+  receivers: ChangeReceiver[] | null;
   putBack: { declarationId: string; version: number } | null;
 }) {
   const router = useRouter();
@@ -292,11 +293,17 @@ function Rejected({
           “{h.rejectNote}”
         </p>
       )}
-      <p className="text-sm">The change cash is still part of your cash. Hand it to someone else, or put it back with your notes.</p>
+      <p className="text-sm">
+        {receivers
+          ? "The change cash is still part of your cash. Hand it to someone else, or put it back with your notes."
+          : "The change cash is still part of your cash. Change cash is turned off, so put it back with your notes."}
+      </p>
       <div className="grid gap-2 sm:grid-cols-2">
-        <Button size="lg" className="h-12" disabled={receivers.length === 0} onClick={() => setDialog("resend")} data-testid="change-resend">
-          <ArrowRightLeft /> Give to someone else
-        </Button>
+        {receivers && (
+          <Button size="lg" className="h-12" disabled={receivers.length === 0} onClick={() => setDialog("resend")} data-testid="change-resend">
+            <ArrowRightLeft /> Give to someone else
+          </Button>
+        )}
         {putBack ? (
           <Button size="lg" variant="outline" className="h-12" onClick={() => setDialog("back")} data-testid="change-put-back">
             <Undo2 /> Put it back in my cash
@@ -328,7 +335,7 @@ function Rejected({
           aria-label="Give the change cash to"
           data-testid="change-resend-to"
         >
-          <ReceiverOptions receivers={receivers.filter((r) => r.id !== h.to.id)} />
+          <ReceiverOptions receivers={(receivers ?? []).filter((r) => r.id !== h.to.id)} />
         </select>
       </ConfirmDialog>
       {putBack && (

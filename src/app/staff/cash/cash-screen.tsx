@@ -9,7 +9,7 @@ import { formatRupees } from "@/lib/cash";
 import { type HistorySummary, monthName, monthStart, summarizeHistory } from "@/lib/cash-history";
 import { canGiveChange, HANDOVER_LABEL } from "@/lib/change-cash";
 import { getCashDay, getCashHistory, getMyCash, type StaffCashDay } from "@/lib/data/cash";
-import { getChangeReceivers, getMyHandovers, type HandoverView } from "@/lib/data/change-cash";
+import { getChangeCashSetting, getChangeReceivers, getMyHandovers, type HandoverView } from "@/lib/data/change-cash";
 import { isTestMode } from "@/lib/data/mode";
 import { formatDate, formatDateLong, formatDateTime, formatTime, getBusinessDate } from "@/lib/dates";
 import { nothingToDeclare } from "@/lib/cash-window";
@@ -27,20 +27,21 @@ import { MyVouchers } from "./vouchers";
  */
 export async function CashScreen({ session, historyHref }: { session: Session; historyHref: string }) {
   const today = getBusinessDate();
-  const [days, window, handovers, test, month] = await Promise.all([
+  const [days, window, handovers, test, month, changeCash] = await Promise.all([
     getMyCash(session.userId),
     getCashDay(session.userId),
     getMyHandovers(session.userId),
     isTestMode(),
     getCashHistory({ from: monthStart(today), to: today, userId: session.userId }),
+    getChangeCashSetting(),
   ]);
   const date = window.businessDate;
   const current = days.find((d) => d.businessDate === date) ?? null;
   const declaredOn = (iso: string) => days.find((d) => d.businessDate === iso) ?? null;
   // Change cash: the form offers it to Morning / Mid shifts (any staff member in test mode) who have not declared yet.
-  // Someone not on the roster never hands it over.
-  const giving = session.access.onRoster && session.access.declaresCash && !current && window.state === "OPEN" && (test || canGiveChange(window.shift?.worksAs));
-  const changeItems = await changeCashItems(session.userId, handovers, declaredOn);
+  // Someone not on the roster never hands it over, and nobody does while change cash is off (Settings).
+  const giving = changeCash.enabled && session.access.onRoster && session.access.declaresCash && !current && window.state === "OPEN" && (test || canGiveChange(window.shift?.worksAs));
+  const changeItems = await changeCashItems(session.userId, handovers, declaredOn, changeCash.enabled);
   const holding = handovers.received
     .filter((h) => h.businessDate === date && (h.status === "PENDING" || h.status === "ACCEPTED"))
     .map((h) => ({ amount: h.amount, from: h.from.fullName }));
@@ -181,6 +182,8 @@ async function changeCashItems(
   userId: string,
   { given, received }: { given: HandoverView[]; received: HandoverView[] },
   declaredOn: (iso: string) => StaffCashDay | null,
+  /** Change cash is on (Settings): a rejected one can be given to someone else; otherwise only put back. */
+  changeCashOn: boolean,
 ): Promise<ChangeCashItem[]> {
   const items: ChangeCashItem[] = [];
   for (const h of received) {
@@ -204,7 +207,7 @@ async function changeCashItems(
       items.push({
         kind: "rejected",
         h,
-        receivers: await receiversFor(h.businessDate),
+        receivers: changeCashOn ? await receiversFor(h.businessDate) : null,
         putBack: d.status === "SUBMITTED" ? { declarationId: d.id, version: d.version } : null,
       });
     }

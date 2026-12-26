@@ -6,12 +6,13 @@ import { AreaLink, PermitProvider } from "@/components/permit";
 import { requirePermission } from "@/lib/auth/dal";
 import { getAdminPasswordChangedAt } from "@/lib/data/accounts";
 import { getCashLockApproval } from "@/lib/data/cash";
+import { getChangeCashSetting } from "@/lib/data/change-cash";
 import { getEveningGate } from "@/lib/data/evening-gate";
 import { formatDateTime, getBusinessDate } from "@/lib/dates";
 import { ChangePinButton } from "@/components/change-pin";
 import { getOperationMode } from "@/lib/data/openings";
 import { EveningGateSetting } from "./evening-gate-setting";
-import { CashLockApprovalSwitch, OperationModePicker, OwnPasswordForm } from "./settings-forms";
+import { CashLockApprovalSwitch, ChangeCashSwitch, OperationModePicker, OwnPasswordForm } from "./settings-forms";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -29,11 +30,12 @@ export default function SettingsPage() {
 async function Settings() {
   const session = await requirePermission("settings");
   const today = getBusinessDate();
-  const [changedAt, approval, operation, gate] = await Promise.all([
+  const [changedAt, approval, operation, gate, changeCash] = await Promise.all([
     getAdminPasswordChangedAt(session.userId),
     getCashLockApproval(),
     getOperationMode(),
     getEveningGate(today),
+    getChangeCashSetting(),
   ]);
 
   return (
@@ -78,6 +80,13 @@ async function Settings() {
           <p className="text-xs text-muted-foreground">
             Last changed {formatDateTime(new Date(approval.since))}
             {approval.byName ? ` by ${approval.byName}` : ""}
+          </p>
+        )}
+        <ChangeCashSwitch enabled={changeCash.enabled} />
+        {changeCash.since && (
+          <p className="text-xs text-muted-foreground" data-testid="change-cash-changed">
+            Last changed {formatDateTime(new Date(changeCash.since))}
+            {changeCash.byName ? ` by ${changeCash.byName}` : ""}
           </p>
         )}
       </section>

@@ -382,9 +382,16 @@ stock: its staff only declare cash & card.
     their history (every past day, read-only with a lock icon). They never see
     anyone else's records. A day summary (declared, Vista, net result) and an
     Excel export (reconciliation + notes and coins) are on the admin page.
-  - **Change cash.** A Morning or Mid shift person closing their cash can enter
+  - **Change cash.** Turned on and off in **Admin → Settings → Cash & card →
+    Change cash** (`change_cash` in `app_settings`, audited); **off by default**.
+    While it is off nobody hands over change cash: the Change cash field is not
+    on the cash form, a submission with change cash is refused, and a rejected
+    one can only be put back in the giver's own cash. Handovers already under way
+    when it is turned off can still be answered, returned and accepted.
+    While it is on, a Morning or Mid shift person closing their cash can enter
     **Change cash** (an amount) and choose who it goes to: any active staff
-    member of any section. People on an **Evening shift** in that day's Duty
+    member of any section who declares cash that day (not someone rostered only in
+    a section without cash, such as the Kitchen). People on an **Evening shift** in that day's Duty
     Roster are listed first, then everyone else. It is part of their cash:
     notes + coins + change cash + vouchers is compared with Vista. Then:
     1. The evening person gets a request (home card and Cash & card page) and

@@ -3,19 +3,21 @@
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
-import { type Tx, withTransaction } from "@/db";
-import { users } from "@/db/schema";
+import { atomic, db, type Tx, withTransaction } from "@/db";
+import { appSettings, users } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
-import { dataAudit } from "@/lib/audit";
+import { auditStatement, dataAudit } from "@/lib/audit";
 import { assertPermission, assertSession } from "@/lib/auth/dal";
 import { COINS, DENOMINATIONS, formatRupees, NOTES, parseAmount, parseCount } from "@/lib/cash";
 import { HANDOVER_NOTE_MAX } from "@/lib/change-cash";
-import { getChangeReceivers } from "@/lib/data/change-cash";
+import { CHANGE_CASH_KEY, getChangeCashSetting, getChangeReceivers } from "@/lib/data/change-cash";
 import { dataTables } from "@/lib/data/mode";
 import { formatDate } from "@/lib/dates";
 import { uuidSchema } from "@/lib/validation";
 
 const note = z.string().max(HANDOVER_NOTE_MAX * 2);
+
+const CHANGE_CASH_OFF = "Change cash is turned off in Settings. Put it back in your own cash instead.";
 
 function parsed<T>(schema: z.ZodType<T>, input: unknown): T {
   const r = schema.safeParse(input);
@@ -150,6 +152,7 @@ export async function resendChangeCash(input: unknown): Promise<ActionResult> {
     const { cashHandovers, cashDeclarations } = await dataTables();
     const session = await assertSession();
     const v = parsed(resendSchema, input);
+    if (!(await getChangeCashSetting()).enabled) throw new UserError(CHANGE_CASH_OFF);
     const h = await withTransaction(async (tx) => {
       const h = await lockHandover(tx, v.id);
       if (h.fromUserId !== session.userId) throw new UserError("This change cash is not yours.");
@@ -336,3 +339,26 @@ export async function reviewChangeCash(input: unknown): Promise<ActionResult> {
   });
 }
 
+
+/* ------------------------------------------------------------------ */
+/* Admin → Settings                                                    */
+/* ------------------------------------------------------------------ */
+
+/** Turns change cash on or off for everyone. Logged in the real audit log (it is not test data). */
+export async function setChangeCash(input: { enabled: boolean }): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertPermission("settings");
+    const enabled = parsed(z.object({ enabled: z.boolean() }), input).enabled;
+    if ((await getChangeCashSetting()).enabled === enabled) return { ok: true };
+    const value = { enabled, since: new Date().toISOString(), byName: session.fullName };
+    await atomic([
+      db
+        .insert(appSettings)
+        .values({ key: CHANGE_CASH_KEY, value, updatedBy: session.userId })
+        .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedBy: session.userId, updatedAt: new Date() } }),
+      auditStatement({ userId: session.userId, action: "CHANGE_CASH_SETTING", entityType: "settings", entityId: CHANGE_CASH_KEY, newValue: { enabled } }),
+    ]);
+    refresh();
+    return { ok: true, message: enabled ? "Change cash: on" : "Change cash: off" };
+  });
+}
