@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight, FlaskConical, Info } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { LogoutButton } from "@/components/logout-button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { requireStaff } from "@/lib/auth/dal";
+import { requireStockCounter } from "@/lib/auth/dal";
 import { getStockSections } from "@/lib/data/sections";
 
 export const metadata: Metadata = { title: "Practice counting" };
@@ -53,7 +53,7 @@ export default function PracticeMenuPage() {
 }
 
 async function PracticeSections() {
-  await requireStaff();
+  await requireStockCounter();
   const sections = (await getStockSections()).filter((s) => s.isActive);
   if (sections.length === 0) {
     return (

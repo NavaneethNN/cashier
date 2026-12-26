@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { Skeleton } from "@/components/ui/skeleton";
-import { requireStaff } from "@/lib/auth/dal";
+import { requireStockCounter } from "@/lib/auth/dal";
 import { getCountableProducts } from "@/lib/data/products";
 import { getCountOrder, getStockSections } from "@/lib/data/sections";
 import { getBusinessDate } from "@/lib/dates";
@@ -28,7 +28,7 @@ export default function PracticePage({
 async function Practice({
   params,
 }: Pick<PageProps<"/staff/practice/[section]">, "params">) {
-  const session = await requireStaff();
+  const session = await requireStockCounter();
   const { section: slug } = await params;
   const section = (await getStockSections()).find(
     (s) => s.slug === slug && s.isActive,

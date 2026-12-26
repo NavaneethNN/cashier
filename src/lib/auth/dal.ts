@@ -150,6 +150,8 @@ export const requireOffice = () => requireThat((s) => hasOffice(s.access));
 export const requireSuper = () => requireThat((s) => s.access.isSuper);
 /** For pages: someone on the Duty Roster (the staff pages). */
 export const requireStaff = () => requireThat((s) => s.access.onRoster);
+/** For pages: someone whose role counts stock (practice counting). */
+export const requireStockCounter = () => requireThat((s) => s.access.countsStock);
 /** For pages: someone who declares their own cash. */
 export const requireCashDeclarer = () => requireThat((s) => s.access.declaresCash);
 /** For pages: anyone signed in. */
