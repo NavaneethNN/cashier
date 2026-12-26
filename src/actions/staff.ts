@@ -145,11 +145,14 @@ export async function updateStaff(input: z.input<typeof updateSchema>): Promise<
       if (clash) throw new UserError("That Staff ID is already in use.", { username: `Already used by ${clash.fullName}` });
     }
 
-    await db
+    const [saved] = await db
       .update(users)
       // `role` is the old column, kept safe for the previous version; access comes from `roleId`, read on every request.
       .set({ fullName: data.fullName, username, ...(current.roleId === role.id ? {} : { roleId: role.id, role: "ASSOCIATE" as const }) })
-      .where(and(eq(users.id, data.userId), notLoginAccount, eq(users.roleId, current.roleId)));
+      .where(and(eq(users.id, data.userId), notLoginAccount, eq(users.roleId, current.roleId)))
+      .returning({ id: users.id });
+    // Someone changed their role a moment ago (the check above was made on the old one): nothing was saved.
+    if (!saved) throw new UserError("This person was just changed by someone else. Reload the page and try again.");
     await audit({
       userId: session.userId,
       action: "STAFF_UPDATED",
