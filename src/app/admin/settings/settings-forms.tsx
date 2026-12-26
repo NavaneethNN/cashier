@@ -6,6 +6,7 @@ import { KeyRound, Loader2 } from "lucide-react";
 import { setCashLockApproval } from "@/actions/cash";
 import { setChangeCash } from "@/actions/change-cash";
 import { setVoucherPhoto } from "@/actions/vouchers";
+import { setQrOrdering } from "@/actions/qr-setup";
 import { changeOwnPassword } from "@/actions/settings";
 import { setOperationMode } from "@/actions/openings";
 import { OPERATION_MODE_HINT, OPERATION_MODE_LABEL, type OperationMode } from "@/lib/operation-mode";
@@ -187,5 +188,37 @@ export function OperationModePicker({ mode }: { mode: OperationMode }) {
         </button>
       ))}
     </div>
+  );
+}
+
+/** Admin → Settings → QR ordering: shows the QR pages to roles that open them. Off by default. */
+export function QrOrderingSwitch({ enabled }: { enabled: boolean }) {
+  const router = useRouter();
+  const action = useAction(setQrOrdering);
+  const { canEdit } = usePermit();
+  return (
+    <label className="flex cursor-pointer items-start gap-3 rounded-xl border p-3 has-[:disabled]:cursor-default">
+      <Switch
+        className="mt-1"
+        checked={enabled}
+        disabled={!canEdit || action.pending}
+        aria-label="QR ordering"
+        data-testid="qr-ordering-setting"
+        onCheckedChange={async (on) => {
+          if (await action.run({ enabled: on })) router.refresh();
+        }}
+      />
+      <span className="min-w-0 text-sm">
+        <span className="flex items-center gap-2 font-medium">
+          QR ordering
+          {action.pending && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
+        </span>
+        <span className="block text-muted-foreground">
+          {enabled
+            ? "The QR menu and Screens and shows pages are open to roles given them in Roles. Guests can't order yet"
+            : "Off: the QR ordering pages are hidden and screen QR codes take no orders"}
+        </span>
+      </span>
+    </label>
   );
 }

@@ -7,12 +7,13 @@ import { requirePermission } from "@/lib/auth/dal";
 import { getAdminPasswordChangedAt } from "@/lib/data/accounts";
 import { getCashLockApproval, getVoucherPhotoSetting } from "@/lib/data/cash";
 import { getChangeCashSetting } from "@/lib/data/change-cash";
+import { getQrSetting } from "@/lib/data/qr-setting";
 import { getEveningGate } from "@/lib/data/evening-gate";
 import { formatDateTime, getBusinessDate } from "@/lib/dates";
 import { ChangePinButton } from "@/components/change-pin";
 import { getOperationMode } from "@/lib/data/openings";
 import { EveningGateSetting } from "./evening-gate-setting";
-import { CashLockApprovalSwitch, ChangeCashSwitch, OperationModePicker, OwnPasswordForm, VoucherPhotoSwitch } from "./settings-forms";
+import { CashLockApprovalSwitch, ChangeCashSwitch, OperationModePicker, OwnPasswordForm, QrOrderingSwitch, VoucherPhotoSwitch } from "./settings-forms";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -30,13 +31,14 @@ export default function SettingsPage() {
 async function Settings() {
   const session = await requirePermission("settings");
   const today = getBusinessDate();
-  const [changedAt, approval, operation, gate, changeCash, voucherPhoto] = await Promise.all([
+  const [changedAt, approval, operation, gate, changeCash, voucherPhoto, qr] = await Promise.all([
     getAdminPasswordChangedAt(session.userId),
     getCashLockApproval(),
     getOperationMode(),
     getEveningGate(today),
     getChangeCashSetting(),
     getVoucherPhotoSetting(),
+    getQrSetting(),
   ]);
 
   return (
@@ -95,6 +97,19 @@ async function Settings() {
           <p className="text-xs text-muted-foreground" data-testid="voucher-photo-changed">
             Last changed {formatDateTime(new Date(voucherPhoto.since))}
             {voucherPhoto.byName ? ` by ${voucherPhoto.byName}` : ""}
+          </p>
+        )}
+      </section>
+      <section className="space-y-3 rounded-2xl border bg-card p-4 sm:p-5" data-testid="qr-setting">
+        <div>
+          <h2 className="font-semibold">QR ordering</h2>
+          <p className="text-sm text-muted-foreground">Guests scan their screen&apos;s QR code and order from their seat. Being set up: nothing changes for staff while it is off.</p>
+        </div>
+        <QrOrderingSwitch enabled={qr.enabled} />
+        {qr.since && (
+          <p className="text-xs text-muted-foreground" data-testid="qr-setting-changed">
+            Last changed {formatDateTime(new Date(qr.since))}
+            {qr.byName ? ` by ${qr.byName}` : ""}
           </p>
         )}
       </section>

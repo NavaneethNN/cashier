@@ -10,12 +10,14 @@ import {
   CalendarClock,
   ClipboardCheck,
   ClipboardList,
+  Clapperboard,
   Clock,
   FileSpreadsheet,
   FlaskConical,
   LayoutDashboard,
   LayoutGrid,
   Loader2,
+  QrCode,
   type LucideIcon,
   ScrollText,
   Settings,
@@ -25,7 +27,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { cn } from "cn";
-import { type Access, type Area, can, hasOffice, MY_CASH_PATH, openAreas } from "@/lib/permissions";
+import { type Access, type Area, can, hasOffice, menuAreas, MY_CASH_PATH } from "@/lib/permissions";
 
 /** The link's icon, swapped for a spinner while the page it opens is loading. */
 function NavIcon({ icon: Icon, className }: { icon: LucideIcon; className?: string }) {
@@ -45,19 +47,21 @@ export const AREA_ICON: Record<Area, LucideIcon> = {
   activity: Activity,
   audit: ScrollText,
   test_mode: FlaskConical,
+  qr_menu: QrCode,
+  qr_screens: Clapperboard,
   settings: Settings,
 };
 
 type Item = { href: string; label: string; icon: LucideIcon };
 
-/** The menu for a role: only what it opens. */
-function navItems(access: Access): Item[] {
+/** The menu for a role: only what it opens (the QR pages only while QR ordering is on). */
+function navItems(access: Access, qrOn: boolean): Item[] {
   const items: Item[] = [];
   if (access.onRoster) items.push({ href: "/staff", label: "My shift", icon: ClipboardCheck });
   if (hasOffice(access)) items.push({ href: "/admin", label: "Dashboard", icon: LayoutDashboard });
   // People on the roster declare on their staff pages.
   if (access.declaresCash && !access.onRoster) items.push({ href: MY_CASH_PATH, label: "My Cash", icon: Banknote });
-  for (const a of openAreas(access)) {
+  for (const a of menuAreas(access, qrOn)) {
     items.push({ href: a.href, label: a.label, icon: AREA_ICON[a.key] });
     // Categories are a tab under Products; without Products they get their own page.
     if (a.key === "closing" && !can(access, "products")) items.push({ href: "/admin/categories", label: "Categories", icon: Tags });
@@ -73,9 +77,9 @@ const segmentOf = (href: string) => (href === "/admin" ? null : href.startsWith(
  * The active highlight depends on the URL, which is runtime data on dynamic
  * routes, so the links render first and the highlight streams in.
  */
-export function AdminNav({ access, kind }: { access: Access; kind: "sidebar" | "mobile" }) {
+export function AdminNav({ access, kind, qrOn = false }: { access: Access; kind: "sidebar" | "mobile"; qrOn?: boolean }) {
   const Links = kind === "sidebar" ? SidebarLinks : MobileLinks;
-  const items = navItems(access);
+  const items = navItems(access, qrOn);
   return (
     <Suspense fallback={<Links items={items} isActive={() => false} />}>
       <WithSegment render={(current) => <Links items={items} isActive={(href) => segmentOf(href) === current} />} />

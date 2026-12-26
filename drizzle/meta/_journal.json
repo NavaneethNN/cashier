@@ -218,6 +218,13 @@
       "when": 1798274258303,
       "tag": "0030_voucher_description",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798280069260,
+      "tag": "0031_qr_setup",
+      "breakpoints": true
     }
   ]
 }

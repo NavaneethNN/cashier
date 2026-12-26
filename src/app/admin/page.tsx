@@ -12,7 +12,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { CardGridSkeleton } from "@/components/skeletons";
 import { MyCashBanner } from "@/components/my-cash-banner";
 import { requireOffice } from "@/lib/auth/dal";
-import { can, canLockStock, openAreas } from "@/lib/permissions";
+import { can, canLockStock, menuAreas } from "@/lib/permissions";
+import { getQrSetting } from "@/lib/data/qr-setting";
 import { dayStatus } from "@/lib/constants";
 import { COUNT_SHIFTS, type CountShift, SHIFT_LABEL } from "@/lib/count-shift";
 import { getCountableCounts } from "@/lib/data/products";
@@ -44,7 +45,7 @@ async function OwnCash() {
 /** What the person's role opens: the day's stock counts (with Stock Closing), and a link to each area. */
 async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchParams">) {
   const { access } = await requireOffice();
-  if (!can(access, "closing")) return <AreaLinks areas={openAreas(access).map(({ key, label, href, hint }) => ({ key, label, href, hint }))} />;
+  if (!can(access, "closing")) return <AreaLinks areas={menuAreas(access, (await getQrSetting()).enabled).map(({ key, label, href, hint }) => ({ key, label, href, hint }))} />;
   const canLock = canLockStock(access);
   const today = getBusinessDate();
   const date = parseDate((await searchParams).date, today);

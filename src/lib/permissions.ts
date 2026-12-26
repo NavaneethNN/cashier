@@ -126,6 +126,26 @@ export const AREAS = [
     change: "Turn test mode on or off for everyone, and delete all test data.",
   },
   {
+    key: "qr_menu",
+    group: "qr",
+    label: "QR menu",
+    href: "/admin/qr-menu",
+    hint: "What guests can order by QR, prices and sold out",
+    edit: true,
+    read: "See the QR menu, its prices and which Vista products each item uses.",
+    change: "Add and change menu items and categories, set prices, mark items sold out, and link them to Vista products.",
+  },
+  {
+    key: "qr_screens",
+    group: "qr",
+    label: "Screens and shows",
+    href: "/admin/screens",
+    hint: "Screen QR codes, seat layouts and the day's shows",
+    edit: true,
+    read: "See the screens, their QR codes and seat layouts, and each day's shows.",
+    change: "Add and change screens, print their QR codes, and add, copy and cancel shows.",
+  },
+  {
     key: "settings",
     group: "setup",
     label: "Settings",
@@ -133,7 +153,7 @@ export const AREAS = [
     hint: "How the app works for everyone",
     edit: true,
     read: "See how the app is set up.",
-    change: "Change the stock operation, open the evening closing early, and turn staff confirmation before locking, change cash and voucher photos on or off. Affects everyone.",
+    change: "Change the stock operation, open the evening closing early, and turn staff confirmation before locking, change cash, voucher photos and QR ordering on or off. Affects everyone.",
   },
 ] as const;
 
@@ -142,7 +162,11 @@ export const AREA_GROUPS = [
   { key: "daily", label: "Daily work" },
   { key: "setup", label: "Setup" },
   { key: "records", label: "Records and testing" },
+  { key: "qr", label: "QR ordering" },
 ] as const;
+
+/** The QR ordering pages: in the menu only while Admin → Settings → QR ordering is on. */
+export const QR_AREAS: ReadonlySet<string> = new Set(AREAS.filter((a) => a.group === "qr").map((a) => a.key));
 
 export type Area = (typeof AREAS)[number]["key"];
 export type Permissions = Partial<Record<Area, Level>>;
@@ -202,6 +226,8 @@ export function can(access: Access, area: Area, level: Level = "READ"): boolean 
 
 /** The areas this role can open, in menu order. */
 export const openAreas = (access: Access) => AREAS.filter((a) => can(access, a.key));
+/** The areas this role sees in the menu and on the dashboard: the QR pages only while QR ordering is on. */
+export const menuAreas = (access: Access, qrOn: boolean) => openAreas(access).filter((a) => qrOn || !QR_AREAS.has(a.key));
 /** Uses the office pages (/admin). */
 export const hasOffice = (access: Access) => access.isSuper || openAreas(access).length > 0;
 /** Locks and unlocks the stock closing. */

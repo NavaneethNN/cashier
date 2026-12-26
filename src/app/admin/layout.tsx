@@ -4,6 +4,7 @@ import { ChangePinButton } from "@/components/change-pin";
 import { LogoutButton } from "@/components/logout-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getSession } from "@/lib/auth/dal";
+import { getQrSetting } from "@/lib/data/qr-setting";
 import { AdminNav } from "./nav";
 
 /**
@@ -14,7 +15,7 @@ import { AdminNav } from "./nav";
 export default function AdminLayout({ children }: LayoutProps<"/admin">) {
   return (
     <div className="flex min-h-full flex-1">
-      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r bg-sidebar p-4 lg:flex">
+      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r bg-sidebar p-4 lg:flex print:hidden">
         <Brand className="px-1" />
         <div className="mt-8 min-h-0 flex-1 overflow-y-auto">
           <Suspense
@@ -38,7 +39,7 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header data-app-header className="sticky top-0 z-30 border-b bg-card/90 px-4 pt-3 backdrop-blur lg:hidden">
+        <header data-app-header className="sticky top-0 z-30 border-b bg-card/90 px-4 pt-3 backdrop-blur lg:hidden print:hidden">
           <div className="mb-3 flex items-center justify-between gap-2">
             <Brand />
             <div className="flex items-center gap-2">
@@ -60,7 +61,9 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
 
 async function RoleNav({ kind }: { kind: "sidebar" | "mobile" }) {
   const session = await getSession();
-  return session && <AdminNav access={session.access} kind={kind} />;
+  if (!session) return null;
+  const qr = await getQrSetting();
+  return <AdminNav access={session.access} kind={kind} qrOn={qr.enabled} />;
 }
 
 /** Who is signed in, their role, and (for people with a PIN) changing it. */

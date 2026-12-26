@@ -377,6 +377,127 @@ export const appSettings = pgTable("app_settings", {
 const paise = (name: string) => bigint(name, { mode: "number" });
 
 /* ------------------------------------------------------------------ */
+/* QR ordering setup (shared by real and test mode)                    */
+/* ------------------------------------------------------------------ */
+
+/*
+ * QR ordering: guests scan a screen's QR code, pick their show, seat and delivery, and order
+ * from the QR menu (the order flow of Qros, skyendinnovations/qros, built into this app).
+ * Everything here is off until Admin → Settings → QR ordering is turned on, and only people
+ * whose role opens the QR pages see them. These setup tables are shared like products and
+ * sections; the orders themselves are day-to-day data (real and test).
+ */
+
+/** Groups of the guest menu (Popcorn, Beverages, Combos…), in `display_order`. */
+export const qrCategories = pgTable(
+  "qr_categories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: varchar("name", { length: 60 }).notNull(),
+    displayOrder: integer("display_order").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("qr_categories_name_unique").on(sql`lower(${t.name})`)],
+);
+
+/**
+ * What a guest can order. The price is set in the app (checked against Vista by the duty
+ * officer); `is_available` is the quick sold-out switch, `is_active` false archives the item.
+ * `prep_section_id` is the section that prepares it (null: any preparing section).
+ */
+export const qrMenuItems = pgTable(
+  "qr_menu_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    categoryId: uuid("category_id")
+      .notNull()
+      .references(() => qrCategories.id, { onDelete: "restrict" }),
+    name: varchar("name", { length: 80 }).notNull(),
+    description: varchar("description", { length: 200 }),
+    pricePaise: paise("price_paise").notNull(),
+    isVeg: boolean("is_veg").notNull().default(true),
+    isAvailable: boolean("is_available").notNull().default(true),
+    isActive: boolean("is_active").notNull().default(true),
+    displayOrder: integer("display_order").notNull(),
+    prepSectionId: uuid("prep_section_id").references(() => sections.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("qr_menu_items_name_unique").on(sql`lower(${t.name})`),
+    index("qr_menu_items_category_idx").on(t.categoryId, t.displayOrder),
+    check("qr_menu_items_price_range", sql`${t.pricePaise} >= 0 AND ${t.pricePaise} <= 10000000`),
+  ],
+);
+
+/** The Vista stock products (and quantities) one menu item uses; a combo has several. */
+export const qrMenuItemProducts = pgTable(
+  "qr_menu_item_products",
+  {
+    menuItemId: uuid("menu_item_id")
+      .notNull()
+      .references(() => qrMenuItems.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    quantity: quantity("quantity").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.menuItemId, t.productId] }),
+    index("qr_menu_item_products_product_idx").on(t.productId),
+    check("qr_menu_item_products_quantity_positive", sql`${t.quantity} > 0`),
+  ],
+);
+
+/**
+ * A screen guests order from. `token` is the random part of its QR code's address
+ * (/q/<token>); changing it makes the old printed code stop working. `seat_rows` is the layout
+ * ([{ row: "A", seats: 20 }, …]); `serve_section_id` is the section whose runners serve it.
+ */
+export const qrScreens = pgTable(
+  "qr_screens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: varchar("name", { length: 40 }).notNull(),
+    token: varchar("token", { length: 32 }).notNull().unique(),
+    seatRows: jsonb("seat_rows").notNull().default([]),
+    serveSectionId: uuid("serve_section_id").references(() => sections.id, { onDelete: "set null" }),
+    displayOrder: integer("display_order").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("qr_screens_name_unique").on(sql`lower(${t.name})`)],
+);
+
+/**
+ * A show on a screen on a business date, typed in daily (or copied from the previous day).
+ * Guests can order for it from shortly before it starts until shortly before it ends
+ * (windows in Settings).
+ */
+export const qrShows = pgTable(
+  "qr_shows",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    screenId: uuid("screen_id")
+      .notNull()
+      .references(() => qrScreens.id, { onDelete: "restrict" }),
+    businessDate: date("business_date", { mode: "string" }).notNull(),
+    title: varchar("title", { length: 80 }).notNull(),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    intervalAt: timestamp("interval_at", { withTimezone: true }),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    isCancelled: boolean("is_cancelled").notNull().default(false),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    index("qr_shows_date_screen_idx").on(t.businessDate, t.screenId, t.startsAt),
+    uniqueIndex("qr_shows_screen_start_unique").on(t.screenId, t.startsAt),
+    check("qr_shows_times_order", sql`${t.endsAt} > ${t.startsAt} AND (${t.intervalAt} IS NULL OR (${t.intervalAt} > ${t.startsAt} AND ${t.intervalAt} < ${t.endsAt}))`),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
 /* Day-to-day data: real (public) and test mode (schema "test")        */
 /* ------------------------------------------------------------------ */
 

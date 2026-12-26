@@ -86,10 +86,33 @@ export const AUDIT_ACTIONS = [
   "SHIFT_PRODUCTS_SET",
   "EVENING_OPENED_EARLY",
   "EVENING_OPEN_UNDONE",
+  "QR_SETTING",
+  "QR_CATEGORY_CREATED",
+  "QR_CATEGORY_RENAMED",
+  "QR_CATEGORIES_REORDERED",
+  "QR_CATEGORY_HIDDEN",
+  "QR_CATEGORY_RESTORED",
+  "QR_ITEM_CREATED",
+  "QR_ITEM_UPDATED",
+  "QR_ITEM_SOLD_OUT",
+  "QR_ITEM_BACK_IN_STOCK",
+  "QR_ITEM_ARCHIVED",
+  "QR_ITEM_RESTORED",
+  "QR_SCREEN_CREATED",
+  "QR_SCREEN_UPDATED",
+  "QR_SCREEN_ARCHIVED",
+  "QR_SCREEN_RESTORED",
+  "QR_SCREEN_CODE_REPLACED",
+  "QR_SHOW_ADDED",
+  "QR_SHOW_UPDATED",
+  "QR_SHOW_CANCELLED",
+  "QR_SHOW_RESTORED",
+  "QR_SHOW_DELETED",
+  "QR_SHOWS_COPIED",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
-export const AUDIT_ENTITIES = ["user", "role", "product", "product_category", "section", "section_products", "stock_entry", "stock_movement", "allocation", "shift", "work_shift", "cash_declaration", "closing_sheet", "physical_opening", "settings"] as const;
+export const AUDIT_ENTITIES = ["user", "role", "product", "product_category", "section", "section_products", "stock_entry", "stock_movement", "allocation", "shift", "work_shift", "cash_declaration", "closing_sheet", "physical_opening", "settings", "qr_category", "qr_menu_item", "qr_screen", "qr_show"] as const;
 export type AuditEntity = (typeof AUDIT_ENTITIES)[number];
 
 export type AuditEvent = {
