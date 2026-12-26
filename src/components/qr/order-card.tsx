@@ -13,7 +13,7 @@ import { useAction } from "@/hooks/use-action";
 import { formatRupees } from "@/lib/cash";
 import { formatTime } from "@/lib/dates";
 import { orderPlace } from "@/lib/qr/order-place";
-import { nextStatus, PAYMENT_LABEL, PAYMENT_METHODS, type PaymentMethod, STATUS_LABEL } from "@/lib/qr/order-status";
+import { nextStatus, PAID_VIA_LABEL, PAYMENT_LABEL, PAYMENT_METHODS, type PaymentMethod, STATUS_LABEL } from "@/lib/qr/order-status";
 import type { OrderView } from "@/lib/qr/orders";
 
 export type CardCaps = { prepares: boolean; handsOver: boolean; takesPayments: boolean; manages: boolean };
@@ -53,7 +53,7 @@ export function QrOrderCard({ order: o, caps, sections, kitchen = false }: { ord
         </div>
         <div className="flex flex-col items-end gap-1">
           <Badge variant={o.status === "cancelled" ? "destructive" : o.status === "ready" ? "default" : "secondary"}>{STATUS_LABEL[o.status]}</Badge>
-          <Badge variant={o.paid ? "outline" : "destructive"}>{o.paid ? `Paid · ${PAYMENT_LABEL[o.paymentMethod ?? "cash"]}` : "Not paid"}</Badge>
+          <Badge variant={o.paid ? "outline" : "destructive"}>{o.paid ? `Paid · ${PAID_VIA_LABEL[o.paymentMethod ?? "cash"]}` : "Not paid"}</Badge>
         </div>
       </div>
       <ul className="mt-2 space-y-0.5 text-sm">
@@ -157,7 +157,7 @@ function PayForm({ order: o, onClose }: { order: OrderView; onClose: () => void 
       <DialogHeader>
         <DialogTitle>Take payment for #{o.number}</DialogTitle>
         <DialogDescription>
-          {formatRupees(o.subtotalPaise)} from {o.guestName}. Ring the order into Vista as you take the money.
+          {formatRupees(o.subtotalPaise)} from {o.guestName}.
         </DialogDescription>
       </DialogHeader>
       <MethodPicker value={method} onChange={setMethod} />
@@ -166,7 +166,7 @@ function PayForm({ order: o, onClose }: { order: OrderView; onClose: () => void 
           Back
         </Button>
         <Button type="submit" disabled={!method || pay.pending} data-testid="qr-pay-save">
-          Paid and rung into Vista
+          Mark paid
         </Button>
       </DialogFooter>
     </form>
@@ -188,7 +188,7 @@ function HandOverForm({ order: o, onClose }: { order: OrderView; onClose: () => 
         <DialogTitle>Hand over #{o.number}</DialogTitle>
         <DialogDescription>
           {orderPlace(o).where} · {o.guestName}.{" "}
-          {o.paid ? "Already paid." : `Not paid yet: take ${formatRupees(o.subtotalPaise)}, ring it into Vista and pick how they paid.`}
+          {o.paid ? "Already paid." : `Not paid yet: take ${formatRupees(o.subtotalPaise)} and pick how they paid.`}
         </DialogDescription>
       </DialogHeader>
       {!o.paid && <MethodPicker value={method} onChange={setMethod} />}
@@ -217,7 +217,7 @@ function CancelForm({ order: o, onClose }: { order: OrderView; onClose: () => vo
     >
       <DialogHeader>
         <DialogTitle>Cancel #{o.number}?</DialogTitle>
-        <DialogDescription>{o.paid ? "It is paid: give the guest their money back and cancel it in Vista too." : "The guest's tracker will show it as cancelled."}</DialogDescription>
+        <DialogDescription>{o.paid ? "It is paid: give the guest their money back." : "The guest's tracker will show it as cancelled."}</DialogDescription>
       </DialogHeader>
       <Field label="Reason" error={cancel.fieldErrors.reason}>
         <Textarea value={reason} maxLength={200} rows={2} onChange={(e) => setReason(e.target.value)} placeholder="Guest left before the interval" data-testid="qr-cancel-reason" />

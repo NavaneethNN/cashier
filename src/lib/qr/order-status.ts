@@ -78,13 +78,16 @@ export function isOrderStatus(value: unknown): value is OrderStatus {
 export const PAYMENT_METHODS = ["cash", "card", "upi"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 export const PAYMENT_LABEL: Record<PaymentMethod, string> = { cash: "Cash", card: "Card", upi: "UPI" };
+/** How an order was paid: at the counter (cash, card, UPI) or online before it was placed (Razorpay). */
+export type PaidVia = PaymentMethod | "online";
+export const PAID_VIA_LABEL: Record<PaidVia, string> = { ...PAYMENT_LABEL, online: "Online" };
 
 export function isPaymentMethod(value: unknown): value is PaymentMethod {
   return typeof value === "string" && (PAYMENT_METHODS as readonly string[]).includes(value);
 }
 
 /**
- * Pay at the counter (the pilot): the guest pays the counter, which rings the order into Vista.
+ * Pay at the counter (the pilot): the guest pays at the counter.
  * Null when `takesPayments` may record a payment now, otherwise why not.
  */
 export function checkPayment(o: { status: OrderStatus; paid: boolean }, takesPayments: boolean): string | null {

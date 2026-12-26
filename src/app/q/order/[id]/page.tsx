@@ -2,11 +2,11 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { CheckCircle2, ChefHat, Clock, HandPlatter, XCircle } from "lucide-react";
 import { cn } from "cn";
-import { AutoRefresh } from "@/components/auto-refresh";
+import { QrLive } from "@/components/qr/qr-live";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatRupees } from "@/lib/cash";
 import { orderPlace } from "@/lib/qr/order-place";
-import { getGuestOrder } from "@/lib/qr/orders";
+import { getGuestOrder, qrGuestVersion } from "@/lib/qr/orders";
 
 export const metadata: Metadata = { title: "Your order" };
 
@@ -29,7 +29,9 @@ const RANK: Record<string, number> = { placed: 0, accepted: 0, preparing: 1, rea
 async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">, "params" | "searchParams">) {
   const { id } = await params;
   const k = (await searchParams).k;
-  const order = await getGuestOrder(id, typeof k === "string" ? k : "");
+  const key = typeof k === "string" ? k : "";
+  const version = await qrGuestVersion(id, key);
+  const order = version === null ? null : await getGuestOrder(id, key);
   if (!order) {
     return <p className="mt-10 text-center text-muted-foreground">We couldn&apos;t find this order. Please ask at the counter.</p>;
   }
@@ -38,7 +40,7 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
   const finished = order.status === "served" || order.status === "cancelled";
   return (
     <div className="space-y-5" data-testid="guest-tracker">
-      {!finished && <AutoRefresh seconds={10} />}
+      {!finished && version && <QrLive version={version} order={{ id, key }} quietMs={15000} />}
       <header className="text-center">
         <p className="text-xs tracking-widest text-muted-foreground uppercase">KG Cinemas · {order.screenName}</p>
         <p className="mt-2 text-sm text-muted-foreground">Order number</p>

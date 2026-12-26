@@ -232,6 +232,13 @@
       "when": 1798280836546,
       "tag": "0032_qr_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798284820226,
+      "tag": "0033_qr_payments_ops",
+      "breakpoints": true
     }
   ]
 }

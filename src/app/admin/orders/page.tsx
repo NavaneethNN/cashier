@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { AutoRefresh } from "@/components/auto-refresh";
 import { PageHeader } from "@/components/page-header";
 import { PermitProvider } from "@/components/permit";
 import { QrOffNote } from "@/components/qr/qr-off-note";
 import { QrOrderCard } from "@/components/qr/order-card";
+import { QrLive } from "@/components/qr/qr-live";
 import { TableSkeleton } from "@/components/skeletons";
 import { requirePermission } from "@/lib/auth/dal";
 import { qrCaps } from "@/lib/auth/qr";
@@ -12,8 +12,8 @@ import { formatRupees } from "@/lib/cash";
 import { getQrSetting } from "@/lib/data/qr-setting";
 import { getBusinessDate } from "@/lib/dates";
 import { can } from "@/lib/permissions";
-import { PAYMENT_LABEL, PAYMENT_METHODS } from "@/lib/qr/order-status";
-import { getDayOrders, sectionNames } from "@/lib/qr/orders";
+import { PAID_VIA_LABEL, PAYMENT_METHODS, type PaidVia } from "@/lib/qr/order-status";
+import { getDayOrders, qrBoardVersion, sectionNames } from "@/lib/qr/orders";
 import { parseDate } from "@/lib/search-params";
 import { OrdersDayNav } from "./orders-day-nav";
 
@@ -36,24 +36,24 @@ async function Orders({ searchParams }: Pick<PageProps<"/admin/orders">, "search
   if (!setting.enabled) return <QrOffNote canOpenSettings={can(session.access, "settings", "EDIT")} />;
   const today = getBusinessDate();
   const date = parseDate((await searchParams).date, today);
+  const version = date === today ? await qrBoardVersion() : null;
   const [orders, sections] = await Promise.all([getDayOrders(date), sectionNames()]);
   const caps = qrCaps(session);
   const live = orders.filter((o) => o.status !== "cancelled");
   const open = live.filter((o) => o.status !== "served");
   const paid = live.filter((o) => o.paid);
-  const byMethod = PAYMENT_METHODS.map((m) => ({ m, total: paid.filter((o) => o.paymentMethod === m).reduce((n, o) => n + o.subtotalPaise, 0) }));
+  const byMethod = ([...PAYMENT_METHODS, "online"] as PaidVia[]).map((m) => ({ m, total: paid.filter((o) => o.paymentMethod === m).reduce((n, o) => n + o.subtotalPaise, 0) }));
   return (
     <PermitProvider access={session.access} area="qr_orders">
-      {date === today && <AutoRefresh seconds={15} />}
+      {version !== null && <QrLive version={version} quietMs={20000} />}
       <div className="space-y-4">
         <OrdersDayNav date={date} today={today} />
         <dl className="grid gap-2 sm:grid-cols-4" data-testid="qr-orders-totals">
           <Stat label="Orders" value={`${live.length}${orders.length > live.length ? ` (+${orders.length - live.length} cancelled)` : ""}`} />
           <Stat label="Still open" value={String(open.length)} />
           <Stat label="Order value" value={formatRupees(live.reduce((n, o) => n + o.subtotalPaise, 0))} />
-          <Stat label="Paid" value={byMethod.filter((b) => b.total > 0).map((b) => `${PAYMENT_LABEL[b.m]} ${formatRupees(b.total)}`).join(" · ") || "—"} />
+          <Stat label="Paid" value={byMethod.filter((b) => b.total > 0).map((b) => `${PAID_VIA_LABEL[b.m]} ${formatRupees(b.total)}`).join(" · ") || "—"} />
         </dl>
-        <p className="text-xs text-muted-foreground">QR orders are rung into Vista at the counter when paid, so Vista stays the record for stock closing and cash.</p>
         {orders.length === 0 ? (
           <p className="rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">No QR orders on this day.</p>
         ) : (

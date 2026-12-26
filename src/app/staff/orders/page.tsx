@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { AutoRefresh } from "@/components/auto-refresh";
 import { QrOrderCard } from "@/components/qr/order-card";
+import { QrLive } from "@/components/qr/qr-live";
 import { QrStaffFrame } from "@/components/qr/staff-frame";
 import { CardGridSkeleton } from "@/components/skeletons";
 import { qrCaps, requireQrStaff } from "@/lib/auth/qr";
 import { getQrSetting } from "@/lib/data/qr-setting";
-import { getOpenOrders, sectionNames } from "@/lib/qr/orders";
+import { getOpenOrders, qrBoardVersion, sectionNames } from "@/lib/qr/orders";
 
 export const metadata: Metadata = { title: "QR orders" };
 
@@ -31,12 +31,14 @@ async function StaffOrders() {
       </QrStaffFrame>
     );
   }
+  // The stamp is read first, so a change made while the page loads makes the next check reload it.
+  const version = await qrBoardVersion();
   const [open, sections] = await Promise.all([getOpenOrders(), sectionNames()]);
   const ready = open.filter((o) => o.status === "ready");
   const making = open.filter((o) => o.status !== "ready");
   return (
     <QrStaffFrame title="QR orders" back={back}>
-      <AutoRefresh seconds={8} />
+      <QrLive version={version} />
       <section className="space-y-2">
         <h2 className="font-semibold">Ready to hand over ({ready.length})</h2>
         {ready.length === 0 ? (

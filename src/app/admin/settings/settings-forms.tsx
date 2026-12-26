@@ -231,7 +231,7 @@ export function QrOptionsForm({ setting }: { setting: QrSetting }) {
   const router = useRouter();
   const action = useAction(saveQrOptions);
   const { canEdit } = usePermit();
-  const start: QrOptionsInput = { guestsCanOrder: setting.guestsCanOrder, deliveries: setting.deliveries, windows: setting.windows };
+  const start: QrOptionsInput = { guestsCanOrder: setting.guestsCanOrder, deliveries: setting.deliveries, counterPayments: setting.counterPayments, windows: setting.windows };
   const [form, setForm] = useState(start);
   const [text, setText] = useState({ opensMin: String(start.windows.opensMin), closesMin: String(start.windows.closesMin), intervalCutoffMin: String(start.windows.intervalCutoffMin) });
   const e = action.fieldErrors;
@@ -280,6 +280,24 @@ export function QrOptionsForm({ setting }: { setting: QrSetting }) {
         ))}
         {e.deliveries && <p className="text-xs text-destructive">{e.deliveries}</p>}
       </fieldset>
+      <label className="flex cursor-pointer items-start gap-3 rounded-xl border p-3 has-[:disabled]:cursor-default">
+        <Switch
+          className="mt-1"
+          checked={form.counterPayments}
+          disabled={!canEdit}
+          aria-label="Pay at the counter"
+          data-testid="qr-counter-payments"
+          onCheckedChange={(on) => setForm({ ...form, counterPayments: on })}
+        />
+        <span className="min-w-0 text-sm">
+          <span className="block font-medium">Pay at the counter</span>
+          <span className="block text-muted-foreground">
+            {form.counterPayments ? "Guests can pay at the counter or to the staff member who brings the order" : "Off: guests must pay online"}
+            {setting.onlinePayments ? ". Online payment is on (Admin → Payments)." : ". Online payment is off; a super admin sets it up in Payments."}
+          </span>
+        </span>
+      </label>
+      {e.counterPayments && <p className="text-xs text-destructive">{e.counterPayments}</p>}
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label="Opens (min before start)" error={e["windows.opensMin"]}>
           <Input value={text.opensMin} inputMode="numeric" disabled={!canEdit} onChange={(ev) => setText({ ...text, opensMin: ev.target.value })} />

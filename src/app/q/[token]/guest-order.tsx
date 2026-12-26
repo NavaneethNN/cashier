@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Minus, Plus, ShoppingBag } from "lucide-react";
 import { cn } from "cn";
-import { placeQrOrder } from "@/actions/qr-orders";
+import { confirmQrOnlinePayment, placeQrOrder, startQrOnlineCheckout } from "@/actions/qr-orders";
+import { payWithRazorpay } from "@/lib/qr/razorpay-checkout";
 import { Field } from "@/components/field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -23,7 +24,9 @@ const cartKey = (token: string) => `qr-cart:${token}`;
 const guestKey = "qr-guest";
 
 /** The guest's menu, cart and checkout. The cart and their name stay on the phone. */
-export function GuestOrder({ token, screen, shows, menu }: { token: string; screen: { name: string; rows: SeatRow[] }; shows: Show[]; menu: GuestMenu }) {
+export type GuestPay = { counter: boolean; online: boolean };
+
+export function GuestOrder({ token, screen, shows, menu, pay }: { token: string; screen: { name: string; rows: SeatRow[] }; shows: Show[]; menu: GuestMenu; pay: GuestPay }) {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [checkout, setCheckout] = useState(false);
   const items = useMemo(() => menu.flatMap((c) => c.items), [menu]);
@@ -112,6 +115,7 @@ export function GuestOrder({ token, screen, shows, menu }: { token: string; scre
               cart={cart}
               total={subtotalPaise}
               soldOut={soldOut.length > 0}
+              pay={pay}
               onPlaced={() => localStorage.removeItem(cartKey(token))}
               onClose={() => setCheckout(false)}
             />
@@ -129,6 +133,7 @@ function Checkout({
   cart,
   total,
   soldOut,
+  pay,
   onPlaced,
   onClose,
 }: {
@@ -138,6 +143,7 @@ function Checkout({
   cart: CartLine[];
   total: number;
   soldOut: boolean;
+  pay: GuestPay;
   onPlaced: () => void;
   onClose: () => void;
 }) {
@@ -174,22 +180,57 @@ function Checkout({
       className="grid gap-4"
       onSubmit={async (e) => {
         e.preventDefault();
+        const online = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("data-pay") === "online";
         setError(null);
         setPending(true);
         localStorage.setItem(guestKey, JSON.stringify({ name: name.trim(), phone: phone.trim() }));
-        const result = await placeQrOrder({ token, showId: show.id, delivery: chosen, seat, guestName: name, guestPhone: phone, notes, lines: cart, idempotencyKey }).catch(() => null);
-        if (result?.ok && result.data) {
+        const input = { token, showId: show.id, delivery: chosen, seat, guestName: name, guestPhone: phone, notes, lines: cart, idempotencyKey };
+        const fail = (message: string) => {
+          setPending(false);
+          setError(message);
+        };
+        const offline = "Couldn't reach us. Check your connection and try again.";
+        if (!online) {
+          const result = await placeQrOrder(input).catch(() => null);
+          if (result?.ok && result.data) {
+            onPlaced();
+            router.push(result.data.path);
+            return;
+          }
+          return fail(result && !result.ok ? result.error : offline);
+        }
+        const start = await startQrOnlineCheckout(input).catch(() => null);
+        if (!start?.ok || !start.data) return fail(start && !start.ok ? start.error : offline);
+        if (start.data.kind === "order") {
           onPlaced();
-          router.push(result.data.path);
+          router.push(start.data.path);
           return;
         }
-        setPending(false);
-        setError(result && !result.ok ? result.error : "Couldn't reach us. Check your connection and try again.");
+        let paid: Awaited<ReturnType<typeof payWithRazorpay>>;
+        try {
+          paid = await payWithRazorpay({ keyId: start.data.keyId, razorpayOrderId: start.data.razorpayOrderId, amountPaise: start.data.amountPaise, payee: "KG Cinemas", name: name.trim() });
+        } catch (err) {
+          return fail(err instanceof Error ? err.message : offline);
+        }
+        if (!paid) return fail("Payment cancelled. Your order isn't placed yet.");
+        const done = await confirmQrOnlinePayment(paid).catch(() => null);
+        if (done?.ok && done.data) {
+          onPlaced();
+          router.push(done.data.path);
+          return;
+        }
+        fail(done && !done.ok ? done.error : "We couldn't confirm the payment yet. If money left your account, show this screen at the counter.");
       }}
     >
       <DialogHeader>
         <DialogTitle>Your order · {formatRupees(total)}</DialogTitle>
-        <DialogDescription>Pay at the counter, or to the staff member who brings it.</DialogDescription>
+        <DialogDescription>
+          {pay.online && pay.counter
+            ? "Pay now with UPI or card, or pay at the counter or to the staff member who brings it."
+            : pay.online
+              ? "Pay now with UPI or card."
+              : "Pay at the counter, or to the staff member who brings it."}
+        </DialogDescription>
       </DialogHeader>
       {soldOut && <p className="rounded-lg bg-destructive/10 p-2 text-sm text-destructive">Something in your order just sold out. Go back and remove it.</p>}
       {shows.length > 1 && (
@@ -247,9 +288,16 @@ function Checkout({
         <Button type="button" variant="outline" size="lg" onClick={onClose}>
           Back
         </Button>
-        <Button type="submit" size="lg" disabled={pending || soldOut || !name.trim() || !seatOk || (needsSeat && !seat)} data-testid="guest-place">
-          {pending && <Loader2 className="animate-spin" />} Place order
-        </Button>
+        {pay.counter && (
+          <Button type="submit" size="lg" variant={pay.online ? "outline" : "default"} data-pay="counter" disabled={pending || soldOut || !name.trim() || !seatOk || (needsSeat && !seat)} data-testid="guest-place">
+            {pending && !pay.online && <Loader2 className="animate-spin" />} {pay.online ? "Pay later" : "Place order"}
+          </Button>
+        )}
+        {pay.online && (
+          <Button type="submit" size="lg" data-pay="online" disabled={pending || soldOut || !name.trim() || !seatOk || (needsSeat && !seat)} data-testid="guest-pay-online">
+            {pending && <Loader2 className="animate-spin" />} Pay {formatRupees(total)}
+          </Button>
+        )}
       </DialogFooter>
     </form>
   );

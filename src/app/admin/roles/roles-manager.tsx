@@ -210,7 +210,7 @@ const WORK = {
   locksStock: "They lock and unlock closing sheets, and close and reopen staff counts. Locked figures can no longer be changed.",
   preparesOrders: "They see new QR orders on the Kitchen display and accept, prepare and mark them ready.",
   handsOverOrders: "They see ready QR orders and hand them to guests at the seat or the counter.",
-  takesQrPayments: "They take a guest's payment for a QR order at the counter and ring it into Vista.",
+  takesQrPayments: "They take a guest's payment for a QR order at the counter.",
 } as const;
 
 /** A new role or an edit. What is typed stays on this device until it is saved or cancelled. */

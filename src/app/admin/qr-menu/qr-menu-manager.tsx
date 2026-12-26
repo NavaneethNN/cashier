@@ -50,8 +50,7 @@ export function QrMenuManager({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
-          {items.filter((i) => i.isActive).length} items in {categories.length} {categories.length === 1 ? "category" : "categories"}. Prices are set here: check them
-          against Vista.
+          {items.filter((i) => i.isActive).length} items in {categories.length} {categories.length === 1 ? "category" : "categories"}. Prices are set here.
         </p>
         <EditOnly>
           <div className="flex flex-wrap gap-2">
@@ -168,8 +167,9 @@ function ItemCard({ item: i, prepSection, onEdit }: { item: QrMenuItem; prepSect
           <p className="mt-1 text-xs text-muted-foreground">
             {i.products.length
               ? `Uses ${i.products.map((p) => `${formatQuantity(p.quantity)} ${p.unit} ${p.productName}`).join(", ")}`
-              : "Not linked to a Vista product yet"}
+              : "Not linked to a stock product yet"}
             {prepSection ? ` · Prepared in ${prepSection}` : ""}
+            {i.dailyLimit !== null ? ` · ${i.dailyLimit} a day` : ""}
           </p>
         </div>
       </div>
@@ -260,6 +260,7 @@ function ItemForm({
     price: item ? rupeesText(item.pricePaise) : "",
     isVeg: item?.isVeg ?? true,
     prepSectionId: item?.prepSectionId ?? null,
+    dailyLimit: item?.dailyLimit === null || item?.dailyLimit === undefined ? "" : String(item.dailyLimit),
     products: item?.products.map((p) => ({ productId: p.productId, quantity: formatQuantity(p.quantity).replace(/,/g, "") })) ?? [],
   });
   const action = useAction(saveQrMenuItem);
@@ -276,7 +277,7 @@ function ItemForm({
     >
       <DialogHeader>
         <DialogTitle>{item ? `Edit ${item.name}` : "Add menu item"}</DialogTitle>
-        <DialogDescription>Guests see the name, price and description. Link the Vista products it uses so sales can be checked against stock.</DialogDescription>
+        <DialogDescription>Guests see the name, price and description. Link the stock products it uses so the QR sales report can show what was used.</DialogDescription>
       </DialogHeader>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Name" error={e.name} className="sm:col-span-2">
@@ -304,6 +305,9 @@ function ItemForm({
             ))}
           </NativeSelect>
         </Field>
+        <Field label="Daily limit (optional)" hint="Shows as sold out once this many are ordered by QR in a day" error={e.dailyLimit}>
+          <Input value={form.dailyLimit ?? ""} inputMode="numeric" maxLength={5} onChange={(ev) => set("dailyLimit", ev.target.value)} placeholder="No limit" data-testid="qr-item-limit" />
+        </Field>
         <label className="flex items-center gap-2 self-end pb-2 text-sm">
           <Switch checked={form.isVeg} onCheckedChange={(on) => set("isVeg", on)} aria-label="Vegetarian" />
           {form.isVeg ? "Vegetarian" : "Non-vegetarian"}
@@ -314,7 +318,7 @@ function ItemForm({
       </div>
 
       <div className="space-y-2">
-        <p className="text-sm font-medium">Vista products used</p>
+        <p className="text-sm font-medium">Stock products used</p>
         {form.products.length === 0 && <p className="text-xs text-muted-foreground">None yet. A combo uses several.</p>}
         {form.products.map((l, n) => {
           const p = products.find((x) => x.id === l.productId);
@@ -345,10 +349,10 @@ function ItemForm({
         {form.products.length < 10 && unused.length > 0 && (
           <NativeSelect
             value=""
-            aria-label="Add a Vista product"
+            aria-label="Add a stock product"
             onChange={(ev) => ev.target.value && set("products", [...form.products, { productId: ev.target.value, quantity: "1" }])}
           >
-            <option value="">Add a Vista product…</option>
+            <option value="">Add a stock product…</option>
             {unused.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name} ({p.unit})

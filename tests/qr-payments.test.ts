@@ -1,0 +1,83 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHmac, createPublicKey, verify } from "node:crypto";
+import { keyMode, KEY_ID, verifyPaymentSignature, verifyWebhookSignature } from "../src/lib/qr/razorpay.ts";
+import { open, seal } from "../src/lib/qr/secret-box.ts";
+import { encryptPayload, generateVapidKeys, vapidAuth } from "../src/lib/qr/web-push.ts";
+
+process.env.AUTH_SECRET ??= "test-secret-test-secret-test-secret-1234";
+
+test("secrets are sealed and opened, and a tampered seal is refused", () => {
+  const sealed = seal("rzp-secret-123");
+  assert.notEqual(sealed, "rzp-secret-123");
+  assert.equal(open(sealed), "rzp-secret-123");
+  assert.notEqual(seal("same"), seal("same"));
+  const parts = sealed.split(":");
+  parts[3] = Buffer.from("tampered").toString("base64");
+  assert.throws(() => open(parts.join(":")));
+  assert.throws(() => open("plain text"));
+});
+
+test("Razorpay signatures: checkout callback and webhook", () => {
+  const secret = "key_secret_abc";
+  const sig = createHmac("sha256", secret).update("order_1|pay_1").digest("hex");
+  assert.equal(verifyPaymentSignature(secret, "order_1", "pay_1", sig), true);
+  assert.equal(verifyPaymentSignature(secret, "order_1", "pay_2", sig), false);
+  assert.equal(verifyPaymentSignature("other", "order_1", "pay_1", sig), false);
+  assert.equal(verifyPaymentSignature(secret, "order_1", "pay_1", "not-hex"), false);
+  const body = '{"event":"payment.captured"}';
+  const wsig = createHmac("sha256", "hook").update(body).digest("hex");
+  assert.equal(verifyWebhookSignature("hook", body, wsig), true);
+  assert.equal(verifyWebhookSignature("hook", body + " ", wsig), false);
+  assert.ok(KEY_ID.test("rzp_test_AbCdEf123456"));
+  assert.ok(!KEY_ID.test("rzp_prod_AbCdEf123456"));
+  assert.equal(keyMode("rzp_live_AbCdEf123456"), "live");
+  assert.equal(keyMode("rzp_test_AbCdEf123456"), "test");
+});
+
+test("web push matches the RFC 8291 example and VAPID tokens verify", () => {
+  const out = encryptPayload(
+    { p256dh: "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4", auth: "BTBZMqHH6r4Tts7J_aSIgg" },
+    "When I grow up, I want to be a watermelon",
+    Buffer.from("yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw", "base64url"),
+    Buffer.from("DGv6ra1nlYgDCS1FRnbzlw", "base64url"),
+  );
+  assert.equal(out.subarray(21, 86).toString("base64url"), "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8");
+  assert.ok(out.toString("base64url").endsWith("_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN"));
+  const keys = generateVapidKeys();
+  const header = vapidAuth("https://push.example.test/send/abc", { ...keys, subject: "mailto:ops@example.test" }, 0);
+  const [, token] = /^vapid t=(.+), k=(.+)$/.exec(header)!;
+  const [h, p, s] = token!.split(".");
+  const pub = Buffer.from(keys.publicKey, "base64url");
+  const key = createPublicKey({ format: "jwk", key: { kty: "EC", crv: "P-256", x: pub.subarray(1, 33).toString("base64url"), y: pub.subarray(33).toString("base64url") } });
+  assert.ok(verify("sha256", Buffer.from(`${h}.${p}`), { key, dsaEncoding: "ieee-p1363" }, Buffer.from(s!, "base64url")));
+});
+
+import { compareSettlement, parseSettlementCsv } from "../src/lib/qr/settlement.ts";
+
+test("Razorpay settlement report is matched with the day's online payments", () => {
+  const csv = [
+    "\uFEFFentity_id,type,debit,credit,amount,currency,fee,tax,on_hold,settled,created_at,settled_at,settlement_id,description",
+    'pay_A,payment,0,250.00,"250.00",INR,5.00,0.90,0,1,26/12/2026,27/12/2026,setl_1,"QR, order"',
+    "pay_B,payment,0,120.50,120.50,INR,2.41,0.43,0,1,26/12/2026,27/12/2026,setl_1,",
+    "pay_X,payment,0,99.00,99.00,INR,1.98,0.36,0,1,26/12/2026,27/12/2026,setl_1,",
+    "rfnd_1,refund,120.50,0,120.50,INR,0,0,0,1,26/12/2026,27/12/2026,setl_1,",
+  ].join("\n");
+  const rows = parseSettlementCsv(csv)!;
+  assert.equal(rows.length, 4);
+  assert.equal(rows[0]!.amountPaise, 25000);
+  const r = compareSettlement(rows, [
+    { razorpayPaymentId: "pay_A", amountPaise: 25000, status: "paid", orderNumber: 1, refundId: null, refundedPaise: null },
+    { razorpayPaymentId: "pay_B", amountPaise: 12050, status: "refunded", orderNumber: 2, refundId: "rfnd_1", refundedPaise: 12050 },
+    { razorpayPaymentId: "pay_C", amountPaise: 5000, status: "paid", orderNumber: 3, refundId: null, refundedPaise: null },
+    { razorpayPaymentId: null, amountPaise: 7000, status: "created", orderNumber: null, refundId: null, refundedPaise: null },
+  ]);
+  assert.equal(r.matched, 2);
+  assert.equal(r.matchedPaise, 37050);
+  assert.equal(r.feesPaise, 741);
+  assert.equal(r.refundsMatched, 1);
+  assert.deepEqual(r.notSettled, [{ orderNumber: 3, paymentId: "pay_C", amountPaise: 5000 }]);
+  assert.deepEqual(r.notInApp, [{ paymentId: "pay_X", amountPaise: 9900 }]);
+  assert.equal(parseSettlementCsv("name,amount\nfoo,1"), null);
+});
+

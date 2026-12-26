@@ -2,16 +2,13 @@
 
 import { refresh } from "next/cache";
 import { z } from "zod";
-import { atomic, db } from "@/db";
-import { appSettings } from "@/db/schema";
+import { atomic } from "@/db";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
-import { auditStatement } from "@/lib/audit";
 import { assertPermission, assertThatQr } from "@/lib/auth/qr";
-import { getQrSetting } from "@/lib/data/qr-setting";
+import { getQrSetting, qrSettingWrite } from "@/lib/data/qr-setting";
 import { checkHandOver, checkPayment, checkTransition, isOrderStatus, PAYMENT_LABEL, PAYMENT_METHODS, STATUS_LABEL } from "@/lib/qr/order-status";
-import { changeOrder, getOrder, placeOrder } from "@/lib/qr/orders";
+import { changeOrder, confirmOnlinePayment, getOrder, placeOrder, refundOnlinePayment, startOnlineCheckout } from "@/lib/qr/orders";
 import { DELIVERIES } from "@/lib/qr/seats";
-import { QR_SETTING_KEY } from "@/lib/qr/settings";
 import { fieldErrorsOf, uuidSchema } from "@/lib/validation";
 
 function parsed<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
@@ -47,6 +44,32 @@ export async function placeQrOrder(input: PlaceQrOrderInput): Promise<ActionResu
   });
 }
 
+export type OnlineStart = { kind: "order"; path: string } | { kind: "pay"; keyId: string; razorpayOrderId: string; amountPaise: number };
+
+/** A guest chose to pay online: checks the order and opens a Razorpay payment (the order is made once paid). */
+export async function startQrOnlineCheckout(input: PlaceQrOrderInput): Promise<ActionResult<OnlineStart>> {
+  return runAction(async () => {
+    const r = placeSchema.safeParse(input);
+    if (!r.success) throw new UserError("Something in your order isn't right. Refresh the page and try again.");
+    const start = await startOnlineCheckout(r.data);
+    const data: OnlineStart =
+      start.kind === "order" ? { kind: "order", path: `/q/order/${start.order.id}?k=${start.order.guestKey}` } : start;
+    return { ok: true, data };
+  });
+}
+
+const confirmSchema = z.object({ razorpayOrderId: z.string().max(40), razorpayPaymentId: z.string().max(40), signature: z.string().max(128) });
+
+/** Razorpay Checkout's signed result: confirms the payment and creates the order. */
+export async function confirmQrOnlinePayment(input: z.input<typeof confirmSchema>): Promise<ActionResult<{ path: string }>> {
+  return runAction(async () => {
+    const r = confirmSchema.safeParse(input);
+    if (!r.success) throw new UserError("We couldn't confirm the payment. If money left your account, show this screen at the counter.");
+    const order = await confirmOnlinePayment(r.data);
+    return { ok: true, data: { path: `/q/order/${order.id}?k=${order.guestKey}` } };
+  });
+}
+
 /* ---------------------------------------------------------------- */
 /* Staff                                                             */
 /* ---------------------------------------------------------------- */
@@ -76,7 +99,7 @@ export async function moveQrOrder(input: { id: string; to: string }): Promise<Ac
   });
 }
 
-/** Counter: the guest paid (and the order was rung into Vista). */
+/** Counter: the guest paid. */
 export async function payQrOrder(input: { id: string; method: string }): Promise<ActionResult> {
   return runAction(async () => {
     const { session, caps } = await assertThatQr();
@@ -111,8 +134,16 @@ export async function cancelQrOrder(input: { id: string; reason: string }): Prom
     const order = await orderFor(v.id);
     const problem = checkTransition(order.status, "cancelled", caps);
     if (problem) throw new UserError(problem);
+    // Online payments are refunded through Razorpay first, so a failed refund leaves the order as it was.
+    const refunded = order.paymentMethod === "online" ? await refundOnlinePayment(order.id, session.userId, v.reason) : null;
     await changeOrder(order.id, order, { status: "cancelled", cancelReason: v.reason }, session.userId, "QR_ORDER_CANCELLED", v.reason);
-    return done(`Order ${order.number} cancelled.${order.paid ? " It was paid: give the guest their money back and cancel it in Vista." : ""}`);
+    const money =
+      order.paymentMethod === "online"
+        ? ` ${refunded ? "The online payment was refunded in full" : "The online payment was already refunded"}; it reaches the guest in a few days.`
+        : order.paid
+          ? " It was paid: give the guest their money back."
+          : "";
+    return done(`Order ${order.number} cancelled.${money}`);
   });
 }
 
@@ -123,6 +154,7 @@ export async function cancelQrOrder(input: { id: string; reason: string }): Prom
 const optionsSchema = z.object({
   guestsCanOrder: z.boolean(),
   deliveries: z.array(z.enum(DELIVERIES)).max(3),
+  counterPayments: z.boolean(),
   windows: z.object({
     opensMin: z.number().int().min(0, "0 or more").max(180, "At most 180"),
     closesMin: z.number().int().min(0, "0 or more").max(120, "At most 120"),
@@ -131,7 +163,7 @@ const optionsSchema = z.object({
 });
 export type QrOptionsInput = z.input<typeof optionsSchema>;
 
-/** Admin → Settings → QR ordering: whether guests can order, how they get it, and when shows take orders. */
+/** Admin → Settings → QR ordering: whether guests can order, how they get it and pay, and when shows take orders. */
 export async function saveQrOptions(input: QrOptionsInput): Promise<ActionResult> {
   return runAction(async () => {
     const session = await assertPermission("settings");
@@ -140,21 +172,12 @@ export async function saveQrOptions(input: QrOptionsInput): Promise<ActionResult
     if (!current.enabled) throw new UserError("Turn QR ordering on first.");
     const deliveries = DELIVERIES.filter((d) => v.deliveries.includes(d));
     if (v.guestsCanOrder && deliveries.length === 0) throw new UserError("Pick at least one way guests get their order.", { deliveries: "Pick at least one" });
-    const value = { enabled: true, guestsCanOrder: v.guestsCanOrder, deliveries, windows: v.windows, since: new Date().toISOString(), byName: session.fullName };
-    await atomic([
-      db
-        .insert(appSettings)
-        .values({ key: QR_SETTING_KEY, value, updatedBy: session.userId })
-        .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedBy: session.userId, updatedAt: new Date() } }),
-      auditStatement({
-        userId: session.userId,
-        action: "QR_OPTIONS_SET",
-        entityType: "settings",
-        entityId: QR_SETTING_KEY,
-        oldValue: { guestsCanOrder: current.guestsCanOrder, deliveries: current.deliveries, windows: current.windows },
-        newValue: { guestsCanOrder: v.guestsCanOrder, deliveries, windows: v.windows },
-      }),
-    ]);
+    if (v.guestsCanOrder && !v.counterPayments && !current.onlinePayments) {
+      throw new UserError("Guests need a way to pay: keep paying at the counter on, or ask a super admin to set up online payments.", { counterPayments: "Needed" });
+    }
+    const before = { guestsCanOrder: current.guestsCanOrder, deliveries: current.deliveries, counterPayments: current.counterPayments, windows: current.windows };
+    const after = { guestsCanOrder: v.guestsCanOrder, deliveries, counterPayments: v.counterPayments, windows: v.windows };
+    await atomic([...qrSettingWrite(current, after, session, "QR_OPTIONS_SET", { oldValue: before, newValue: after })]);
     return done(v.guestsCanOrder ? "Saved. Guests can order from their screen's QR code." : "Saved. Guests can't order yet.");
   });
 }

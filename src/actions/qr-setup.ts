@@ -5,17 +5,16 @@ import { and, eq, max, ne, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { atomic, db } from "@/db";
-import { appSettings, qrCategories, qrMenuItemProducts, qrMenuItems, qrScreens, qrShows, sections } from "@/db/schema";
+import { qrCategories, qrMenuItemProducts, qrMenuItems, qrScreens, qrShows, sections } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { auditStatement } from "@/lib/audit";
 import { assertPermission } from "@/lib/auth/dal";
 import { parseAmount } from "@/lib/cash";
-import { getQrSetting } from "@/lib/data/qr-setting";
+import { getQrSetting, qrSettingWrite } from "@/lib/data/qr-setting";
 import { getQrShows } from "@/lib/data/qr";
 import { addDays, isIsoDate } from "@/lib/dates";
 import { QrInputError } from "@/lib/qr/errors";
 import { formatSeatLayout, parseSeatLayout } from "@/lib/qr/seats";
-import { QR_SETTING_KEY } from "@/lib/qr/settings";
 import { parseShowTimes } from "@/lib/qr/show-times";
 import { parseQuantity, toDbQuantity } from "@/lib/quantity";
 import { fieldErrorsOf, uuidSchema } from "@/lib/validation";
@@ -74,21 +73,7 @@ export async function setQrOrdering(input: { enabled: boolean }): Promise<Action
     const { enabled } = parsed(z.object({ enabled: z.boolean() }), input);
     const current = await getQrSetting();
     if (current.enabled === enabled) return { ok: true };
-    const value = {
-      enabled,
-      guestsCanOrder: enabled ? current.guestsCanOrder : false,
-      deliveries: current.deliveries,
-      windows: current.windows,
-      since: new Date().toISOString(),
-      byName: session.fullName,
-    };
-    await atomic([
-      db
-        .insert(appSettings)
-        .values({ key: QR_SETTING_KEY, value, updatedBy: session.userId })
-        .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedBy: session.userId, updatedAt: new Date() } }),
-      auditStatement({ userId: session.userId, action: "QR_SETTING", entityType: "settings", entityId: QR_SETTING_KEY, newValue: { enabled } }),
-    ]);
+    await atomic([...qrSettingWrite(current, { enabled, guestsCanOrder: enabled ? current.guestsCanOrder : false }, session, "QR_SETTING", { oldValue: { enabled: current.enabled }, newValue: { enabled } })]);
     return done(enabled ? "QR ordering pages: on" : "QR ordering: off");
   });
 }
@@ -181,6 +166,8 @@ const itemSchema = z.object({
   price: z.string(),
   isVeg: z.boolean(),
   prepSectionId: uuidSchema.nullable(),
+  /** Most sold by QR in a business day ("" for no limit); it shows as sold out after that. */
+  dailyLimit: z.string().trim().regex(/^\d{0,5}$/, "A whole number, or empty").optional(),
   products: z.array(z.object({ productId: uuidSchema, quantity: z.string() })).max(10, "At most 10 products"),
 });
 export type QrItemInput = z.input<typeof itemSchema>;
@@ -215,6 +202,7 @@ export async function saveQrMenuItem(input: QrItemInput): Promise<ActionResult> 
       pricePaise: price.value,
       isVeg: v.isVeg,
       prepSectionId: v.prepSectionId,
+      dailyLimit: v.dailyLimit ? Number(v.dailyLimit) : null,
     };
     const after = { ...values, products: links };
     const linkRows = (menuItemId: string) => links.map((l) => ({ menuItemId, productId: l.productId, quantity: toDbQuantity(l.quantity) }));
@@ -231,6 +219,7 @@ export async function saveQrMenuItem(input: QrItemInput): Promise<ActionResult> 
         pricePaise: cur.pricePaise,
         isVeg: cur.isVeg,
         prepSectionId: cur.prepSectionId,
+        dailyLimit: cur.dailyLimit,
         products: curLinks.map((l) => ({ productId: l.productId, quantity: Number(l.quantity) })),
       };
       if (JSON.stringify(before) === JSON.stringify(after)) throw new UserError("Nothing changed.");

@@ -20,6 +20,7 @@ export type QrMenuItem = {
   isActive: boolean;
   displayOrder: number;
   prepSectionId: string | null;
+  dailyLimit: number | null;
   products: QrItemProduct[];
 };
 
@@ -30,7 +31,7 @@ export async function getQrCategories(): Promise<QrCategory[]> {
     .orderBy(asc(qrCategories.displayOrder), asc(qrCategories.name));
 }
 
-/** Every menu item (archived too) with the Vista products it uses, in category then display order. */
+/** Every menu item (archived too) with the stock products it uses, in category then display order. */
 export async function getQrMenuItems(): Promise<QrMenuItem[]> {
   const [items, links] = await Promise.all([
     db.select().from(qrMenuItems).orderBy(asc(qrMenuItems.displayOrder), asc(qrMenuItems.name)),
@@ -57,6 +58,7 @@ export async function getQrMenuItems(): Promise<QrMenuItem[]> {
     isActive: i.isActive,
     displayOrder: i.displayOrder,
     prepSectionId: i.prepSectionId,
+    dailyLimit: i.dailyLimit,
     products: links
       .filter((l) => l.menuItemId === i.id)
       .map((l) => ({ productId: l.productId, productName: l.productName, unit: l.unit, quantity: toNumber(l.quantity) ?? 0 })),

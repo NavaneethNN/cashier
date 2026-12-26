@@ -142,8 +142,8 @@ export const AREAS = [
     href: "/admin/qr-menu",
     hint: "What guests can order by QR, prices and sold out",
     edit: true,
-    read: "See the QR menu, its prices and which Vista products each item uses.",
-    change: "Add and change menu items and categories, set prices, mark items sold out, and link them to Vista products.",
+    read: "See the QR menu, its prices and which stock products each item uses.",
+    change: "Add and change menu items and categories, set prices, mark items sold out, and link them to stock products.",
   },
   {
     key: "qr_screens",
@@ -200,7 +200,7 @@ export type Access = {
   preparesOrders: boolean;
   /** QR ordering: hands ready orders to guests (needs On the Duty Roster). */
   handsOverOrders: boolean;
-  /** QR ordering: takes guests' payments at the counter and rings them into Vista (needs On the Duty Roster). */
+  /** QR ordering: takes guests' payments at the counter (needs On the Duty Roster). */
   takesQrPayments: boolean;
 };
 

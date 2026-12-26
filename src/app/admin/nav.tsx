@@ -7,6 +7,8 @@ import {
   Activity,
   Banknote,
   Boxes,
+  ChartColumn,
+  CreditCard,
   CalendarClock,
   ClipboardCheck,
   ClipboardList,
@@ -68,7 +70,10 @@ function navItems(access: Access, qrOn: boolean): Item[] {
     // Categories are a tab under Products; without Products they get their own page.
     if (a.key === "closing" && !can(access, "products")) items.push({ href: "/admin/categories", label: "Categories", icon: Tags });
     if (a.key === "staff" && access.isSuper) items.push({ href: "/admin/roles", label: "Roles", icon: ShieldCheck });
+    if (a.key === "qr_orders") items.push({ href: "/admin/qr-sales", label: "QR sales", icon: ChartColumn });
   }
+  // The Razorpay account and QR billing are for super admins only.
+  if (qrOn && access.isSuper) items.push({ href: "/admin/payments", label: "Payments", icon: CreditCard });
   return items;
 }
 

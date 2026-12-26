@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { AutoRefresh } from "@/components/auto-refresh";
 import { QrOrderCard } from "@/components/qr/order-card";
+import { QrLive } from "@/components/qr/qr-live";
 import { QrStaffFrame } from "@/components/qr/staff-frame";
 import { CardGridSkeleton } from "@/components/skeletons";
 import { qrCaps, requireQrStaff } from "@/lib/auth/qr";
 import { getQrSetting } from "@/lib/data/qr-setting";
-import { getOpenOrders, sectionNames } from "@/lib/qr/orders";
+import { getOpenOrders, qrBoardVersion, sectionNames } from "@/lib/qr/orders";
 
 export const metadata: Metadata = { title: "Kitchen display" };
 
@@ -31,12 +31,14 @@ async function Kitchen() {
       </QrStaffFrame>
     );
   }
+  // The stamp is read first, so a change made while the page loads makes the next check reload it.
+  const version = await qrBoardVersion();
   const [open, sections] = await Promise.all([getOpenOrders(), sectionNames()]);
   const toPrepare = open.filter((o) => o.status !== "ready");
   const ready = open.filter((o) => o.status === "ready");
   return (
     <QrStaffFrame title="Kitchen display" back={back}>
-      <AutoRefresh seconds={8} />
+      <QrLive version={version} />
       <p className="text-sm text-muted-foreground" data-testid="qr-kitchen-summary">
         {toPrepare.length} to prepare · {ready.length} ready and waiting to be handed over. Updates by itself.
       </p>
