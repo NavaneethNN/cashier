@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Copy, Eye, Loader2, Lock, Pencil, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { Check, Copy, Eye, KeyRound, Loader2, Lock, LogIn, Pencil, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { cn } from "cn";
 import { deleteRole, saveRole } from "@/actions/roles";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -15,7 +15,20 @@ import { useAction } from "@/hooks/use-action";
 import { ROLE_NAME_MAX } from "@/lib/constants";
 import type { RoleView } from "@/lib/data/roles";
 import { clearDraft, loadDraft, saveDraft, useHasDraft } from "@/lib/drafts";
-import { type Access, type Area, AREAS, can, cleanAccess, type Level, openAreas } from "@/lib/permissions";
+import {
+  type Access,
+  type Area,
+  AREA_GROUPS,
+  AREAS,
+  can,
+  cleanAccess,
+  homePath,
+  type Level,
+  MY_CASH_PATH,
+  NO_ACCESS_PATH,
+  openAreas,
+  pinSetByAdmin,
+} from "@/lib/permissions";
 
 type Form = { name: string } & Omit<Access, "isSuper">;
 
@@ -38,9 +51,15 @@ export function RolesManager({ roles }: { roles: RoleView[] }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">
-          {roles.length} {roles.length === 1 ? "role" : "roles"}. A change applies to everyone with the role right away.
-        </p>
+        <div className="max-w-2xl space-y-1 text-sm text-muted-foreground">
+          <p>
+            <span className="font-medium text-foreground">No access</span> hides a page from someone&apos;s menu. <span className="font-medium text-foreground">Read only</span> lets
+            them look and download. <span className="font-medium text-foreground">Edit</span> lets them change it too.
+          </p>
+          <p>
+            {roles.length} {roles.length === 1 ? "role" : "roles"}. A change applies to everyone with the role straight away. Give people their role in Staff.
+          </p>
+        </div>
         <Button size="lg" onClick={() => setEditing({ role: null, start: EMPTY, draftKey: NEW_DRAFT })} data-testid="role-add">
           <Plus /> {hasDraft ? "Continue new role (not saved)" : "New role"}
         </Button>
@@ -168,6 +187,15 @@ const LEVELS: { value: Level | null; label: string }[] = [
   { value: "EDIT", label: "Edit" },
 ];
 
+/** What each work switch means, in the words shown beside it. */
+const WORK = {
+  onRoster: "They get a section and a shift on the Duty Roster each day, and open My duties after signing in.",
+  countsStock: "They count opening and closing stock in the section they are rostered in, if that section counts stock.",
+  teamLeader: "They are shown as TL on the roster and the duty sheets.",
+  declaresCash: "They declare their own cash and card at the end of their duty. Someone else with Edit on Cash & Card checks and locks it.",
+  locksStock: "They lock and unlock closing sheets, and close and reopen staff counts. Locked figures can no longer be changed.",
+} as const;
+
 /** A new role or an edit. What is typed stays on this device until it is saved or cancelled. */
 function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () => void }) {
   const base = role?.version ?? null;
@@ -193,11 +221,11 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
 
   // What will be stored: switches that need another one are off without it.
   const access = cleanAccess({ ...form, isSuper: false });
-  const nothing = openAreas(access).length === 0 && !access.onRoster && !access.declaresCash;
+  const changed = JSON.stringify(form) !== initial;
 
   return (
     <form
-      className="grid gap-5"
+      className="grid gap-6"
       onSubmit={async (e) => {
         e.preventDefault();
         const { permissions, onRoster, countsStock, declaresCash, teamLeader, locksStock } = access;
@@ -211,9 +239,8 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
       <DialogHeader>
         <DialogTitle>{role ? `Edit ${role.name}` : "New role"}</DialogTitle>
         <DialogDescription>
-          {role && role.people > 0
-            ? `Applies to ${role.people} ${role.people === 1 ? "person" : "people"} as soon as you save.`
-            : "Read only lets people look and download. Edit lets them change things too."}
+          Pick what people with this role can open. Each page says what Read only and Edit allow.
+          {role && role.people > 0 && ` Saving applies to ${role.people} ${role.people === 1 ? "person" : "people"} straight away.`}
         </DialogDescription>
       </DialogHeader>
 
@@ -221,73 +248,22 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
         <Input className="h-10" value={form.name} maxLength={ROLE_NAME_MAX} onChange={(e) => setForm({ ...form, name: e.target.value })} autoComplete="off" required data-testid="role-name" />
       </Field>
 
-      <fieldset className="grid gap-2">
-        <legend className="mb-2 text-sm font-medium">Pages</legend>
-        <div className="divide-y rounded-xl border">
-          {AREAS.map((a) => {
-            const current = form.permissions[a.key] ?? null;
-            return (
-              <div key={a.key} className="grid gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_17rem] sm:items-center" data-testid={`role-area-${a.key}`}>
-                <div className="min-w-0">
-                  <p className="text-sm font-medium">{a.label}</p>
-                  <p className="text-xs text-muted-foreground">{a.hint}</p>
-                </div>
-                <div role="radiogroup" aria-label={a.label} className="grid grid-cols-3 gap-0.5 rounded-lg border bg-muted/60 p-0.5">
-                  {LEVELS.filter((l) => l.value !== "EDIT" || a.edit).map((l) => (
-                    <button
-                      key={l.label}
-                      type="button"
-                      role="radio"
-                      aria-checked={current === l.value}
-                      onClick={() => setLevel(a.key, l.value)}
-                      className={cn(
-                        "h-8 rounded-md border px-1.5 text-xs font-medium whitespace-nowrap transition-colors",
-                        current !== l.value
-                          ? "border-transparent text-muted-foreground hover:bg-card/70 hover:text-foreground"
-                          : l.value === "EDIT"
-                            ? "border-primary/30 bg-primary/10 font-semibold text-primary shadow-sm"
-                            : "bg-card font-semibold shadow-sm",
-                      )}
-                    >
-                      {l.label}
-                    </button>
-                  ))}
-                </div>
-                {a.key === "closing" && current === "EDIT" && (
-                  <Toggle
-                    className="sm:col-span-2"
-                    label="Can lock and unlock"
-                    hint="Lock and unlock closing sheets, close and reopen staff counts"
-                    checked={form.locksStock}
-                    onChange={(locksStock) => setForm({ ...form, locksStock })}
-                    testId="role-locks-stock"
-                    icon={<Lock className="size-3.5" />}
-                  />
-                )}
-                {a.key === "staff" && current === "EDIT" && (
-                  <p className="text-xs text-muted-foreground sm:col-span-2">
-                    They manage everyone except themselves, people whose role can also edit staff, and people whose role opens something theirs does not. Only a super admin gives this role.
-                  </p>
-                )}
-              </div>
-            );
-          })}
+      <section className="grid gap-3" aria-labelledby="role-work">
+        <div>
+          <h3 id="role-work" className="text-sm font-semibold">Floor work</h3>
+          <p className="text-xs text-muted-foreground">For people who work in the sections. Office staff usually need only Declares own cash.</p>
         </div>
-      </fieldset>
-
-      <fieldset className="grid gap-2">
-        <legend className="mb-2 text-sm font-medium">Work</legend>
         <div className="grid gap-4 rounded-xl border p-3">
           <Toggle
             label="On the Duty Roster"
-            hint="Gets a section and a shift, and opens on My duties"
+            hint={WORK.onRoster}
             checked={form.onRoster}
             onChange={(onRoster) => setForm({ ...form, onRoster, countsStock: onRoster && form.countsStock, teamLeader: onRoster && form.teamLeader })}
             testId="role-on-roster"
           />
           <Toggle
             label="Counts stock"
-            hint={form.onRoster ? "In the section they are rostered in, if that section counts stock" : "Needs On the Duty Roster"}
+            hint={form.onRoster ? WORK.countsStock : "Turn on On the Duty Roster first."}
             checked={access.countsStock}
             disabled={!form.onRoster}
             onChange={(countsStock) => setForm({ ...form, countsStock })}
@@ -295,7 +271,7 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
           />
           <Toggle
             label="Team leader"
-            hint={form.onRoster ? "Shown as TL on the roster" : "Needs On the Duty Roster"}
+            hint={form.onRoster ? WORK.teamLeader : "Turn on On the Duty Roster first."}
             checked={access.teamLeader}
             disabled={!form.onRoster}
             onChange={(teamLeader) => setForm({ ...form, teamLeader })}
@@ -303,15 +279,45 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
           />
           <Toggle
             label="Declares own cash"
-            hint={form.onRoster ? "Declares their cash and card, if their section that day does" : "Declares their cash and card under My Cash"}
+            hint={form.onRoster ? `${WORK.declaresCash} Not on days their section takes no cash.` : `${WORK.declaresCash} They do it under My Cash.`}
             checked={form.declaresCash}
             onChange={(declaresCash) => setForm({ ...form, declaresCash })}
             testId="role-declares-cash"
           />
         </div>
-      </fieldset>
+      </section>
 
-      {nothing && <p className="text-sm text-warning">People with this role can sign in but will not be able to open anything.</p>}
+      {AREA_GROUPS.map((g) => (
+        <section key={g.key} className="grid gap-3" aria-labelledby={`role-group-${g.key}`}>
+          <h3 id={`role-group-${g.key}`} className="text-sm font-semibold">
+            {g.label}
+          </h3>
+          <div className="divide-y rounded-xl border">
+            {AREAS.filter((a) => a.group === g.key).map((a) => (
+              <AreaRow
+                key={a.key}
+                area={a}
+                level={form.permissions[a.key] ?? null}
+                onLevel={(level) => setLevel(a.key, level)}
+                lock={
+                  a.key === "closing" && form.permissions.closing === "EDIT" ? (
+                    <Toggle
+                      label="Can lock and unlock"
+                      hint={WORK.locksStock}
+                      checked={form.locksStock}
+                      onChange={(locksStock) => setForm({ ...form, locksStock })}
+                      testId="role-locks-stock"
+                      icon={<Lock className="size-3.5" />}
+                    />
+                  ) : null
+                }
+              />
+            ))}
+          </div>
+        </section>
+      ))}
+
+      <Summary access={access} />
 
       <DialogFooter>
         <Button
@@ -326,11 +332,125 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
         >
           Cancel
         </Button>
-        <Button type="submit" size="lg" disabled={action.pending || !form.name.trim()} data-testid="role-save">
+        <Button type="submit" size="lg" disabled={action.pending || !form.name.trim() || (role !== null && !changed)} data-testid="role-save">
           {action.pending && <Loader2 className="animate-spin" />} {role ? "Save role" : "Create role"}
         </Button>
       </DialogFooter>
     </form>
+  );
+}
+
+/** One page: its three levels, and what Read only and Edit each allow there, so the choice is clear before it is made. */
+function AreaRow({
+  area: a,
+  level,
+  onLevel,
+  lock,
+}: {
+  area: (typeof AREAS)[number];
+  level: Level | null;
+  onLevel: (level: Level | null) => void;
+  lock: React.ReactNode;
+}) {
+  const levels = LEVELS.filter((l) => l.value !== "EDIT" || a.edit);
+  const change = "change" in a ? a.change : null;
+  return (
+    <div className="grid gap-2.5 p-3" data-testid={`role-area-${a.key}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-medium">{a.label}</p>
+        <div
+          role="radiogroup"
+          aria-label={a.label}
+          className={cn("grid gap-0.5 rounded-lg border bg-muted/60 p-0.5", levels.length === 3 ? "grid-cols-3" : "grid-cols-2")}
+        >
+          {levels.map((l) => (
+            <button
+              key={l.label}
+              type="button"
+              role="radio"
+              aria-checked={level === l.value}
+              onClick={() => onLevel(l.value)}
+              className={cn(
+                "h-8 rounded-md border px-2.5 text-xs font-medium whitespace-nowrap transition-colors",
+                level !== l.value
+                  ? "border-transparent text-muted-foreground hover:bg-card/70 hover:text-foreground"
+                  : l.value === "EDIT"
+                    ? "border-primary/30 bg-primary/10 font-semibold text-primary shadow-sm"
+                    : "bg-card font-semibold shadow-sm",
+              )}
+            >
+              {l.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <dl className="grid gap-1 text-xs">
+        <LevelLine term="Read only" on={level !== null} text={a.read} />
+        {change && <LevelLine term="Edit" on={level === "EDIT"} text={`Also: ${change}`} />}
+      </dl>
+      {!change && <p className="text-xs text-muted-foreground">This page is only looked at: there is nothing to change on it.</p>}
+      {lock}
+    </div>
+  );
+}
+
+/** What a level allows: in full colour once the role has it, muted until then. */
+function LevelLine({ term, on, text }: { term: string; on: boolean; text: string }) {
+  return (
+    <div className={cn("grid grid-cols-[4.5rem_1fr] gap-2", on ? "text-foreground" : "text-muted-foreground")}>
+      <dt className={cn("flex items-start gap-1 font-medium", on && "text-primary")}>
+        {on && <Check className="mt-px size-3 shrink-0" aria-hidden />}
+        {term}
+      </dt>
+      <dd>{text}</dd>
+    </div>
+  );
+}
+
+const HOME_LABEL: Record<string, string> = { "/staff": "My duties", "/admin": "the Dashboard", [MY_CASH_PATH]: "My Cash", [NO_ACCESS_PATH]: "a page saying nothing is open yet" };
+
+/** Everything the role will allow, read back in plain words before it is saved. */
+function Summary({ access }: { access: Access }) {
+  const areas = openAreas(access);
+  const edit = areas.filter((a) => a.edit && can(access, a.key, "EDIT"));
+  const read = areas.filter((a) => !edit.includes(a));
+  const work = [
+    access.onRoster && "on the Duty Roster",
+    access.countsStock && "counts stock",
+    access.teamLeader && "team leader",
+    access.declaresCash && "declares own cash",
+    access.locksStock && "locks and unlocks the stock closing",
+  ].filter((x): x is string => typeof x === "string");
+  const home = homePath(access);
+  return (
+    <section className="grid gap-2 rounded-xl border bg-muted/40 p-3 text-sm" aria-labelledby="role-summary" data-testid="role-summary">
+      <h3 id="role-summary" className="font-semibold">
+        People with this role
+      </h3>
+      <ul className="grid gap-1.5">
+        <SummaryLine icon={<LogIn className="size-3.5" />}>Open {HOME_LABEL[home] ?? home} after signing in.</SummaryLine>
+        {edit.length > 0 && <SummaryLine icon={<Pencil className="size-3.5" />}>Can change: {edit.map((a) => a.label).join(", ")}.</SummaryLine>}
+        {read.length > 0 && <SummaryLine icon={<Eye className="size-3.5" />}>Can only look at: {read.map((a) => a.label).join(", ")}.</SummaryLine>}
+        {work.length > 0 && <SummaryLine icon={<ShieldCheck className="size-3.5" />}>Floor work: {work.join(", ")}.</SummaryLine>}
+        <SummaryLine icon={<KeyRound className="size-3.5" />}>
+          {pinSetByAdmin(access)
+            ? "An admin sets their PIN in Staff, because they can open office pages."
+            : "They choose their own PIN the first time they sign in."}
+        </SummaryLine>
+      </ul>
+      {home === NO_ACCESS_PATH && <p className="text-warning">They can sign in but will not be able to open anything.</p>}
+    </section>
+  );
+}
+
+function SummaryLine({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden>
+        {icon}
+      </span>
+      <span>{children}</span>
+    </li>
   );
 }
 
