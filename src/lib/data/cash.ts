@@ -433,7 +433,7 @@ export async function getCashDay(userId: string, now: Date = new Date()): Promis
  * People rostered that day only in sections with no cash (Admin → Sections; the Kitchen). Empty in
  * test mode, which lifts the section rules. Someone with no section set yet is not included.
  */
-const getNoCashPeople = cache(async (businessDate: string): Promise<Set<string>> => {
+export const getNoCashPeople = cache(async (businessDate: string): Promise<Set<string>> => {
   const sections = await getSections();
   if (sections.every((s) => s.declaresCash) || (await isTestMode())) return new Set();
   const people = await getSectionPeople(businessDate);

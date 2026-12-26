@@ -6,6 +6,7 @@ import { STAFF_CASH_HISTORY_DAYS } from "@/lib/cash";
 import { canReceiveChange, type HandoverStatus } from "@/lib/change-cash";
 import { addDays, getBusinessDate } from "@/lib/dates";
 import { dataTables } from "@/lib/data/mode";
+import { getNoCashPeople } from "./cash";
 import { getRosterShifts } from "./shifts";
 import { isCashAccount, isStaffAccount } from "@/lib/data/staff-filter";
 
@@ -38,21 +39,25 @@ export type Receiver = HandoverPerson & { shiftName: string | null; evening: boo
 
 /**
  * Who a giver can hand change cash to on a day: every active person on
- * the roster who declares cash (any section, any shift), never themselves. People on an
+ * the roster who declares cash (any section, any shift), never themselves, and never someone
+ * rostered that day only in a section with no cash (the Kitchen): they declare no cash, so
+ * could not close it and return the change. People on an
  * Evening shift that day come first, then everyone else, each by name.
  *
  * (It used to list only people rostered on an Evening shift. The roster often
  * has one Evening person or none, so the list showed a single name.)
  */
 export async function getChangeReceivers(giverId: string, businessDate: string): Promise<Receiver[]> {
-  const [shifts, people] = await Promise.all([
+  const [shifts, noCash, people] = await Promise.all([
     getRosterShifts(businessDate),
+    getNoCashPeople(businessDate),
     db
       .select({ id: users.id, fullName: users.fullName, username: users.username })
       .from(users)
       .where(and(eq(users.isActive, true), isStaffAccount(), isCashAccount(), ne(users.id, giverId))),
   ]);
   return people
+    .filter((p) => !noCash.has(p.id))
     .map((p) => ({
       id: p.id,
       fullName: p.fullName,
