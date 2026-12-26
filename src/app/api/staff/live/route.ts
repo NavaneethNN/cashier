@@ -9,7 +9,6 @@ import { mayFillCountShift } from "@/lib/data/shifts";
 import { getEveningGate } from "@/lib/data/evening-gate";
 import { eveningLockedMessage } from "@/lib/evening-gate";
 import { uuidSchema } from "@/lib/validation";
-import { isStaffRole } from "@/lib/roles";
 
 /*
  * Live, shared counting for everyone allocated to a section today.
@@ -27,7 +26,7 @@ const MAX_CHANGES = 500;
 async function counter(sectionId: unknown, businessDate: string) {
   if (!uuidSchema.safeParse(sectionId).success) return null;
   const session = await getSession();
-  if (!session || !isStaffRole(session.role)) return null;
+  if (!session || !session.access.countsStock) return null;
   const section = (await getCountingSections(session.userId, businessDate)).find((s) => s.id === sectionId);
   return section ? { session, section } : null;
 }

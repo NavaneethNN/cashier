@@ -1,9 +1,23 @@
 import { Badge } from "@/components/ui/badge"
 import type { AuditRow } from "@/lib/data/audit"
 import { formatDateTime } from "@/lib/dates"
-import { ROLE_LABEL } from "@/lib/roles"
+import { AREAS, LEGACY_ROLE_LABEL } from "@/lib/permissions"
 
-const roleLabel = (role: unknown) => ROLE_LABEL[role as keyof typeof ROLE_LABEL] ?? String(role ?? "")
+/** Roles are kept by name; older entries hold the fixed roles there were before. */
+const roleLabel = (role: unknown) => LEGACY_ROLE_LABEL[String(role)] ?? String(role ?? "")
+
+type RoleValue = Record<string, unknown> & { permissions?: Record<string, string> }
+const SWITCHES = { onRoster: "on the roster", countsStock: "counts stock", declaresCash: "declares cash", teamLeader: "team leader", locksStock: "locks stock closing" }
+const levelName = (level: string | undefined) => (level === "EDIT" ? "Edit" : level === "READ" ? "Read only" : "No access")
+
+/** What changed in a role: "Staff: Read only → Edit · counts stock on". */
+function roleChanges(o: RoleValue, n: RoleValue): string {
+  const parts = AREAS.filter((a) => o.permissions?.[a.key] !== n.permissions?.[a.key]).map(
+    (a) => `${a.label}: ${levelName(o.permissions?.[a.key])} → ${levelName(n.permissions?.[a.key])}`,
+  )
+  for (const [key, label] of Object.entries(SWITCHES)) if (Boolean(o[key]) !== Boolean(n[key])) parts.push(`${label} ${n[key] ? "on" : "off"}`)
+  return parts.join(" · ")
+}
 
 const LABELS: Record<string, string> = {
   LOGIN: "Signed in",
@@ -83,6 +97,9 @@ const LABELS: Record<string, string> = {
   SHIFT_PRODUCTS_SET: "Shift products (Operation 2)",
   EVENING_OPENED_EARLY: "Evening closing opened early",
   EVENING_OPEN_UNDONE: "Early evening opening undone",
+  ROLE_CREATED: "Role created",
+  ROLE_UPDATED: "Role changed",
+  ROLE_DELETED: "Role deleted",
 }
 
 const rupees = (paise: unknown) =>
@@ -93,6 +110,9 @@ const day = (iso: unknown) => String(iso ?? "").split("-").reverse().join("-")
 export function auditLabel(action: string): string {
   return LABELS[action] ?? action
 }
+
+const sectionSwitch = (before: unknown, after: unknown, label: string) =>
+  typeof after === "boolean" && before !== after ? ` · ${label} ${after ? "on" : "off"}` : ""
 
 type Json = Record<string, unknown> | null
 
@@ -138,7 +158,13 @@ function summarize(row: AuditRow): string {
     case "COUNT_ORDER_CHANGED":
       return `${n.section} · ${n.reset ? "reset to admin order" : "custom order set by staff"}`
     case "SECTION_UPDATED":
-      return `${o.name} → ${n.name}${o.isActive !== n.isActive ? (n.isActive ? " (activated)" : " (deactivated)") : ""}`
+      return `${o.name} → ${n.name}${o.isActive !== n.isActive ? (n.isActive ? " (activated)" : " (deactivated)") : ""}${sectionSwitch(o.countsStock, n.countsStock, "counts stock")}${sectionSwitch(o.declaresCash, n.declaresCash, "declares cash")}`
+    case "ROLE_CREATED":
+      return [n.name, roleChanges({}, n)].filter(Boolean).join(" · ")
+    case "ROLE_UPDATED":
+      return [o.name === n.name ? n.name : `${o.name} → ${n.name}`, roleChanges(o, n)].filter(Boolean).join(" · ")
+    case "ROLE_DELETED":
+      return String(o.name ?? "")
     case "PASSWORD_RESET":
     case "ACCOUNT_ACTIVATED":
     case "ACCOUNT_DEACTIVATED":

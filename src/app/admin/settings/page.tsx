@@ -1,9 +1,9 @@
-import Link from "next/link";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
 import { FormSkeleton } from "@/components/skeletons";
-import { requireAdmin } from "@/lib/auth/dal";
+import { AreaLink, PermitProvider } from "@/components/permit";
+import { requirePermission } from "@/lib/auth/dal";
 import { getAdminPasswordChangedAt } from "@/lib/data/accounts";
 import { getCashLockApproval } from "@/lib/data/cash";
 import { getEveningGate } from "@/lib/data/evening-gate";
@@ -27,7 +27,7 @@ export default function SettingsPage() {
 }
 
 async function Settings() {
-  const session = await requireAdmin();
+  const session = await requirePermission("settings");
   const today = getBusinessDate();
   const [changedAt, approval, operation, gate] = await Promise.all([
     getAdminPasswordChangedAt(session.userId),
@@ -37,6 +37,7 @@ async function Settings() {
   ]);
 
   return (
+    <PermitProvider access={session.access} area="settings">
     <div className="max-w-xl space-y-4">
       <section className="space-y-3 rounded-2xl border bg-card p-4 sm:p-5" data-testid="operation-mode-setting">
         <div>
@@ -57,10 +58,10 @@ async function Settings() {
         </p>
         <p className="text-xs text-muted-foreground">
           In Operation 2, which products are common to both shifts and which are separate per shift is set in{" "}
-          <Link href="/admin/opening" className="underline underline-offset-2">
+          <AreaLink area="opening" href="/admin/opening" className="underline underline-offset-2">
             Physical Opening → Shift products
-          </Link>{" "}
-          (the store person can set it too).
+          </AreaLink>
+          .
         </p>
       </section>
       <section className="space-y-3 rounded-2xl border bg-card p-4 sm:p-5" data-testid="evening-gate-setting">
@@ -80,7 +81,7 @@ async function Settings() {
           </p>
         )}
       </section>
-      {session.role === "DUTY_OFFICER" ? (
+      {!session.passwordLogin ? (
         <section className="space-y-3 rounded-2xl border bg-card p-4 sm:p-5" data-testid="own-pin">
           <div>
             <h2 className="font-semibold">Your PIN</h2>
@@ -104,5 +105,6 @@ async function Settings() {
       </section>
       )}
     </div>
+    </PermitProvider>
   );
 }

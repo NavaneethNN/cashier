@@ -24,7 +24,10 @@ import {
 /* Enums                                                               */
 /* ------------------------------------------------------------------ */
 
-/** One admin; TLs allocate duties and count; associates count; the store person enters physical openings. */
+/**
+ * No longer what decides access (that is `users.role_id` → `roles`). ADMIN still marks the one
+ * account that signs in with a username and password; everyone else is written as ASSOCIATE.
+ */
 export const userRole = pgEnum("user_role", ["ADMIN", "DUTY_OFFICER", "TL", "ASSOCIATE", "STORE"]);
 
 /**
@@ -69,10 +72,41 @@ export const sections = pgTable("sections", {
   name: varchar("name", { length: 50 }).notNull().unique(),
   slug: varchar("slug", { length: 50 }).notNull().unique(),
   isActive: boolean("is_active").notNull().default(true),
+  /** People rostered here count stock (if their role does): off for the Box Office. */
+  countsStock: boolean("counts_stock").notNull().default(true),
+  /** People rostered here declare cash & card (if their role does): off for the Kitchen. */
+  declaresCash: boolean("declares_cash").notNull().default(true),
   /** Staff-chosen order (product ids) for one-by-one counting; unlisted products follow in admin order. */
   countOrder: uuid("count_order").array().notNull().default(sql`'{}'::uuid[]`),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * What people can do (Admin → Roles; see src/lib/permissions.ts). `permissions` maps an office
+ * area to READ or EDIT (absent: no access). The one super role has everything.
+ */
+export const roles = pgTable(
+  "roles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The starting roles' fixed key (super_admin, duty_officer, tl, cre, store); null for roles made in the app. */
+    key: varchar("key", { length: 40 }).unique(),
+    name: varchar("name", { length: 40 }).notNull(),
+    isSuper: boolean("is_super").notNull().default(false),
+    permissions: jsonb("permissions").notNull().default({}),
+    onRoster: boolean("on_roster").notNull().default(false),
+    countsStock: boolean("counts_stock").notNull().default(false),
+    declaresCash: boolean("declares_cash").notNull().default(false),
+    teamLeader: boolean("team_leader").notNull().default(false),
+    locksStock: boolean("locks_stock").notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("roles_name_unique").on(sql`lower(${t.name})`),
+    uniqueIndex("roles_single_super").on(t.isSuper).where(sql`${t.isSuper}`),
+    check("roles_floor_needs_roster", sql`${t.onRoster} OR NOT (${t.countsStock} OR ${t.teamLeader})`),
+  ],
+);
 
 export const users = pgTable(
   "users",
@@ -81,18 +115,23 @@ export const users = pgTable(
     /** Admin: a username. Staff: their 4-digit Staff ID. */
     username: varchar("username", { length: 50 }).notNull().unique(),
     /**
-     * bcrypt hash of the admin password or the staff member's 4-digit PIN. Null for a
-     * TL or associate who has not chosen a PIN yet (just added, or reset by the admin):
-     * they choose it themselves at their next sign-in.
+     * bcrypt hash of the admin password or the staff member's 4-digit PIN. Null until a PIN
+     * is set (just added, or reset): someone with only staff work chooses it at their next
+     * sign-in; for a role with office areas an admin sets it.
      */
     passwordHash: text("password_hash"),
-    role: userRole("role").notNull(),
+    role: userRole("role").notNull().default("ASSOCIATE"),
+    /** What this person can do. */
+    roleId: uuid("role_id")
+      .notNull()
+      .references(() => roles.id, { onDelete: "restrict" }),
     fullName: varchar("full_name", { length: 80 }).notNull(),
     isActive: boolean("is_active").notNull().default(true),
     passwordChangedAt: timestamp("password_changed_at", { withTimezone: true }).notNull().defaultNow(),
     ...timestamps,
   },
   (t) => [
+    index("users_role_id_idx").on(t.roleId),
     // Exactly one admin account.
     uniqueIndex("users_single_admin").on(t.role).where(sql`${t.role} = 'ADMIN'`),
     check("users_staff_id_format", sql`${t.role} = 'ADMIN' OR ${t.username} ~ '^[0-9]{4}$'`),

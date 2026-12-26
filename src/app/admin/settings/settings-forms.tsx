@@ -9,6 +9,7 @@ import { setOperationMode } from "@/actions/openings";
 import { OPERATION_MODE_HINT, OPERATION_MODE_LABEL, type OperationMode } from "@/lib/operation-mode";
 import { cn } from "cn";
 import { Field } from "@/components/field";
+import { usePermit } from "@/components/permit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -55,12 +56,13 @@ export function OwnPasswordForm() {
 export function CashLockApprovalSwitch({ enabled }: { enabled: boolean }) {
   const router = useRouter();
   const action = useAction(setCashLockApproval);
+  const { canEdit } = usePermit();
   return (
     <label className="flex cursor-pointer items-start gap-3 rounded-xl border p-3 has-[:disabled]:cursor-default">
       <Switch
         className="mt-1"
         checked={enabled}
-        disabled={action.pending}
+        disabled={!canEdit || action.pending}
         aria-label="Staff OK before locking"
         data-testid="cash-lock-approval"
         onCheckedChange={async (on) => {
@@ -84,6 +86,7 @@ export function CashLockApprovalSwitch({ enabled }: { enabled: boolean }) {
 export function OperationModePicker({ mode }: { mode: OperationMode }) {
   const router = useRouter();
   const action = useAction(setOperationMode);
+  const { canEdit } = usePermit();
   return (
     <div role="radiogroup" aria-label="Stock operation" className="grid gap-2">
       {(["shift", "day"] as const).map((m) => (
@@ -92,7 +95,7 @@ export function OperationModePicker({ mode }: { mode: OperationMode }) {
           type="button"
           role="radio"
           aria-checked={mode === m}
-          disabled={action.pending}
+          disabled={!canEdit || action.pending}
           data-testid={`operation-mode-${m}`}
           onClick={async () => {
             if (m !== mode && (await action.run({ mode: m }))) router.refresh();

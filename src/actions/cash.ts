@@ -6,10 +6,10 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { atomic, db, type Tx, withTransaction } from "@/db";
 import { dataTables, isTestMode } from "@/lib/data/mode";
-import { appSettings, users } from "@/db/schema";
+import { appSettings, roles, users } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { auditInto, auditStatement, auditTable, dataAudit } from "@/lib/audit";
-import { assertAdmin, assertCashDeclarer } from "@/lib/auth/dal";
+import { assertCashDeclarer, assertPermission, assertSession } from "@/lib/auth/dal";
 import {
   cashTotal,
   DENOMINATIONS,
@@ -27,7 +27,6 @@ import { canGiveChange } from "@/lib/change-cash";
 import { getChangeReceivers } from "@/lib/data/change-cash";
 import { formatClock, formatDuration, type Shift, WEEK_OFF } from "@/lib/shifts";
 import { uuidSchema } from "@/lib/validation";
-import { declaresCash, isStaffRole } from "@/lib/roles";
 import { MAX_VOUCHERS } from "@/lib/vouchers";
 
 const text = z.string().max(400);
@@ -128,10 +127,10 @@ async function lockRequestAndDeclaration(tx: Tx, requestId: string) {
 }
 
 /**
- * Nobody reconciles, corrects, locks or reopens their own cash: a duty officer's record is
- * handled by the admin or another duty officer.
+ * Nobody reconciles, corrects, locks or reopens their own cash: their record is
+ * handled by someone else with access to Cash & Card.
  */
-const OWN_CASH = "This is your own cash. The admin or another duty officer reconciles and locks it.";
+const OWN_CASH = "This is your own cash. Someone else with access to Cash & Card reconciles and locks it.";
 function assertNotOwn(sessionUserId: string, recordUserId: string) {
   if (sessionUserId === recordUserId) throw new UserError(OWN_CASH);
 }
@@ -191,9 +190,9 @@ export async function submitCash(input: { businessDate: string; figures: unknown
     const { cashDeclarations, cashDeclarationDenominations, cashHandovers, cashVouchers } = await dataTables();
     const session = await assertCashDeclarer();
     const f = figuresFrom(input?.figures);
-    // Change cash goes from a Morning / Mid person to an Evening person on the roster: duty officers are on neither.
-    if (f.change > 0 && !isStaffRole(session.role))
-      throw new UserError("Duty officers don't hand over change cash. Leave Change cash empty.", { change: "Not for duty officers" });
+    // Change cash goes from a Morning / Mid person to an Evening person on the roster, so only by people on the roster.
+    if (f.change > 0 && !session.access.onRoster)
+      throw new UserError("Only people on the Duty Roster hand over change cash. Leave Change cash empty.", { change: "Not for your role" });
     const changeTo = f.change > 0 ? parsed(declarationSchema, input?.figures).changeTo : undefined;
     const day = await getCashDay(session.userId);
     if (input?.businessDate !== day.businessDate)
@@ -203,6 +202,8 @@ export async function submitCash(input: { businessDate: string; figures: unknown
       throw new UserError("You are on week off today, so you cannot declare cash and card. Ask the admin to change your shift if you worked.");
     if (day.state === "NOT_IN_VISTA")
       throw new UserError("You are not in Vista's shift summary for this day, so there is no cash and card to declare. If you did bill, tell the admin.");
+    if (day.state === "NO_CASH_SECTION")
+      throw new UserError("Your section today does not declare cash and card. If you did bill, tell the admin.");
     if (day.state === "NOT_YET")
       throw new UserError(`Cash declaration opens when your ${shift} shift starts, at ${formatClock(day.shift!.startMinute)}.`);
     if (day.state === "CLOSED")
@@ -286,7 +287,8 @@ export async function submitCash(input: { businessDate: string; figures: unknown
 export async function approveCashEdit(input: { requestId: string }): Promise<ActionResult> {
   return runAction(async () => {
     const { cashDeclarations, cashDeclarationDenominations, cashRequests } = await dataTables();
-    const session = await assertCashDeclarer();
+    // Their own record, whatever their role is now.
+    const session = await assertSession();
     const requestId = parsed(uuidSchema, input?.requestId);
     await withTransaction(async (tx) => {
       const { req, d } = await lockRequestAndDeclaration(tx, requestId);
@@ -327,7 +329,8 @@ export async function approveCashEdit(input: { requestId: string }): Promise<Act
 export async function confirmCashLock(input: { requestId: string }): Promise<ActionResult> {
   return runAction(async () => {
     const { cashDeclarations, cashReconciliations, cashRequests } = await dataTables();
-    const session = await assertCashDeclarer();
+    // Their own record, whatever their role is now.
+    const session = await assertSession();
     const requestId = parsed(uuidSchema, input?.requestId);
     await withTransaction(async (tx) => {
       const { req, d } = await lockRequestAndDeclaration(tx, requestId);
@@ -388,7 +391,7 @@ export async function confirmCashLock(input: { requestId: string }): Promise<Act
 export async function dismissCashLockNotice(input: { declarationId: string }): Promise<ActionResult> {
   return runAction(async () => {
     const { cashLockNotices } = await dataTables();
-    const session = await assertCashDeclarer();
+    const session = await assertSession();
     const declarationId = parsed(uuidSchema, input?.declarationId);
     await db
       .update(cashLockNotices)
@@ -413,7 +416,7 @@ const vistaSchema = z.object({ userId: uuidSchema, businessDate: z.string(), cas
 export async function saveVistaFigures(input: unknown): Promise<ActionResult<{ cash: number | null; card: number | null }>> {
   return runAction(async () => {
     const { cashDeclarations, cashReconciliations } = await dataTables();
-    const session = await assertAdmin();
+    const session = await assertPermission("cash");
     const v = parsed(vistaSchema, input);
     assertNotOwn(session.userId, v.userId);
     if (!isIsoDate(v.businessDate) || v.businessDate > getBusinessDate()) throw new UserError("Pick a valid business date.");
@@ -426,13 +429,14 @@ export async function saveVistaFigures(input: unknown): Promise<ActionResult<{ c
       });
     const weekOff = !(await isTestMode()) && (await getRoster(v.businessDate))[v.userId] === WEEK_OFF;
     const saved = await withTransaction(async (tx) => {
-      const [person] = await tx.select({ role: users.role, fullName: users.fullName }).from(users).where(eq(users.id, v.userId));
-      if (!person || !declaresCash(person.role)) throw new UserError("Unknown staff member.");
+      const [person] = await tx.select({ fullName: users.fullName, declaresCash: roles.declaresCash }).from(users).innerJoin(roles, eq(roles.id, users.roleId)).where(eq(users.id, v.userId));
       const [d] = await tx
         .select({ id: cashDeclarations.id, status: cashDeclarations.status })
         .from(cashDeclarations)
         .where(and(eq(cashDeclarations.userId, v.userId), eq(cashDeclarations.businessDate, v.businessDate)))
         .for("update");
+      // Someone whose role no longer declares cash: only a record they already made can be finished.
+      if (!person || (!person.declaresCash && !d)) throw new UserError("This person does not declare cash and card.");
       // Week off: no declaration is possible, so no Vista figures either (a record made before the roster changed can still be finished).
       if (!d && weekOff) throw new UserError("This person is on week off that day and does not declare cash and card.");
       if (d && d.status !== "SUBMITTED")
@@ -491,7 +495,7 @@ const editSchema = z.object({ declarationId: uuidSchema, version: versionSchema,
 export async function requestCashEdit(input: unknown): Promise<ActionResult> {
   return runAction(async () => {
     const { cashDeclarations, cashRequests } = await dataTables();
-    const session = await assertAdmin();
+    const session = await assertPermission("cash");
     const v = parsed(editSchema, input);
     const typed = figuresFrom(v.figures);
     await withTransaction(async (tx) => {
@@ -704,7 +708,7 @@ async function assertApproval(shown: boolean) {
 /** Lock: with staff OK on, sends the final figures to the staff member, whose OK locks the record; with it off, locks now. */
 export async function requestCashLock(input: unknown): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("cash");
     const v = parsed(lockOneSchema, input);
     await assertApproval(v.approval);
     const name = await withTransaction((tx) =>
@@ -723,7 +727,7 @@ const lockAllSchema = z.object({ items: z.array(lockSchema).min(1).max(200), app
 /** "Lock all ready": everyone listed (each must still match the version the admin saw), as requests or locked now. */
 export async function requestCashLockAll(input: unknown): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("cash");
     const v = parsed(lockAllSchema, input);
     await assertApproval(v.approval);
     const names = await withTransaction(async (tx) => {
@@ -743,7 +747,7 @@ export async function requestCashLockAll(input: unknown): Promise<ActionResult> 
 /** Admin → Settings: must the staff member OK the lock? Logged in the real audit log (it is not test data). */
 export async function setCashLockApproval(input: { enabled: boolean }): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("settings");
     const enabled = parsed(z.object({ enabled: z.boolean() }), input).enabled;
     if ((await getCashLockApproval()).enabled === enabled) return { ok: true };
     const value = { enabled, since: new Date().toISOString(), byName: session.fullName };
@@ -774,7 +778,7 @@ export async function setCashLockApproval(input: { enabled: boolean }): Promise<
 export async function cancelCashRequest(input: { requestId: string }): Promise<ActionResult> {
   return runAction(async () => {
     const { cashDeclarations, cashRequests } = await dataTables();
-    const session = await assertAdmin();
+    const session = await assertPermission("cash");
     const requestId = parsed(uuidSchema, input?.requestId);
     await withTransaction(async (tx) => {
       const { req, d } = await lockRequestAndDeclaration(tx, requestId);
@@ -825,21 +829,21 @@ const reopenSchema = z.object({
 export async function reopenCash(input: unknown): Promise<ActionResult> {
   return runAction(async () => {
     const { cashDeclarations, cashReopenings } = await dataTables();
-    const session = await assertAdmin();
+    const session = await assertPermission("cash");
     const v = parsed(reopenSchema, input);
     assertNotOwn(session.userId, v.userId);
     const today = getBusinessDate();
     if (!isIsoDate(v.businessDate) || v.businessDate > today || v.businessDate < addDays(today, -1))
       throw new UserError("Cash can be reopened for today or yesterday only.");
     const [[person], [declared], entry] = await Promise.all([
-      db.select({ role: users.role, fullName: users.fullName }).from(users).where(eq(users.id, v.userId)),
+      db.select({ fullName: users.fullName, declaresCash: roles.declaresCash }).from(users).innerJoin(roles, eq(roles.id, users.roleId)).where(eq(users.id, v.userId)),
       db
         .select({ id: cashDeclarations.id })
         .from(cashDeclarations)
         .where(and(eq(cashDeclarations.userId, v.userId), eq(cashDeclarations.businessDate, v.businessDate))),
       getMyShift(v.userId, v.businessDate),
     ]);
-    if (!person || !declaresCash(person.role)) throw new UserError("Unknown staff member.");
+    if (!person || !person.declaresCash) throw new UserError("This person does not declare cash and card.");
     if (declared) throw new UserError(`${person.fullName} has already declared for this day.`);
     if (entry === WEEK_OFF) throw new UserError(`${person.fullName} is on week off that day. Change the roster first.`);
     const until = new Date(Date.now() + v.minutes * 60_000);

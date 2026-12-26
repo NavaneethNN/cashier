@@ -3,7 +3,6 @@ import type { NextRequest } from "next/server";
 import { db } from "@/db";
 import { getSession } from "@/lib/auth/dal";
 import { dataTables } from "@/lib/data/mode";
-import { declaresCash } from "@/lib/roles";
 import { PHOTO_MAX_BYTES, PHOTO_MAX_SIDE, photoRefusal } from "@/lib/vouchers";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
@@ -16,14 +15,14 @@ const LOOSE_DAYS = 3;
 
 /**
  * POST /api/cash/voucher-photos   (body: the JPEG bytes, Content-Type image/jpeg)
- * Staff only. Stores a voucher photo taken with the app's own camera screen
+ * People who declare their own cash. Stores a voucher photo taken with the app's own camera screen
  * and returns its id, which the cash form puts on the voucher. There is no
  * file picker in the app; the photo comes straight from the camera.
  */
 export async function POST(request: NextRequest) {
   const session = await getSession();
   if (!session) return error("Not signed in", 401);
-  if (!declaresCash(session.role)) return error("Forbidden", 403);
+  if (!session.access.declaresCash) return error("Forbidden", 403);
   // Same-site only: the camera screen posts from this app.
   const origin = request.headers.get("origin");
   if (origin && origin !== request.nextUrl.origin) return error("Forbidden", 403);

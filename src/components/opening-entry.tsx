@@ -10,6 +10,7 @@ import { DayNav, Segmented } from "@/components/day-nav";
 import { startNavigationProgress } from "@/components/navigation-progress";
 import { ScrollPanel } from "@/components/scroll-panel";
 import { StickyBar } from "@/components/sticky-bar";
+import { usePermit } from "@/components/permit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAction } from "@/hooks/use-action";
@@ -327,6 +328,7 @@ function OpeningSheet({
   const [blankOnly, setBlankOnly] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const save = useAction(saveOpening);
+  const { canEdit } = usePermit();
   const clear = useAction(clearOpening);
   const errors = save.fieldErrors;
 
@@ -435,7 +437,7 @@ function OpeningSheet({
             }
           }}
         >
-          {hasDraft && !typed && (
+          {canEdit && hasDraft && !typed && (
             <div className="flex flex-wrap items-center gap-2 border-b bg-amber-50 px-4 py-2 text-xs text-amber-900">
               <CircleAlert className="size-3.5" /> Figures typed on this device were not saved.
               <Button
@@ -454,7 +456,7 @@ function OpeningSheet({
               </Button>
             </div>
           )}
-          {!card.locked && !card.saved && card.pending.length > 0 && (
+          {canEdit && !card.locked && !card.saved && card.pending.length > 0 && (
             <p className="flex items-start gap-1.5 border-b bg-amber-50 px-4 py-2 text-xs text-amber-900" data-testid="opening-pending-note">
               <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
               <span>
@@ -521,7 +523,7 @@ function OpeningSheet({
                           enterKeyHint="next"
                           inputMode="decimal"
                           autoComplete="off"
-                          disabled={card.locked}
+                          disabled={!canEdit || card.locked}
                           aria-invalid={Boolean(errors[p.id]) || undefined}
                           className={cn("h-9 w-full text-right font-medium tabular-nums", errors[p.id] && "border-destructive")}
                           data-testid={`opening-input-${p.name}`}
@@ -540,7 +542,7 @@ function OpeningSheet({
               </tbody>
             </table>
           </ScrollPanel>
-          {!card.locked && (
+          {canEdit && !card.locked && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-card px-4 py-3">
               <p className="text-xs text-muted-foreground" aria-live="polite" data-testid="opening-save-state">
                 {changed > 0 ? (

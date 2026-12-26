@@ -1,10 +1,12 @@
 import "server-only";
-import { inArray } from "drizzle-orm";
-import { users } from "@/db/schema";
-import { CASH_ROLES, STAFF_ROLES } from "@/lib/roles";
+import { sql } from "drizzle-orm";
+import { roles, users } from "@/db/schema";
 
-/** Floor staff accounts only (TLs and associates): never the admin or a duty officer. */
-export const isStaffAccount = () => inArray(users.role, [...STAFF_ROLES]);
+/** Accounts on the Duty Roster, by their role. */
+export const isStaffAccount = () => sql`exists (select 1 from ${roles} where ${roles.id} = ${users.roleId} and ${roles.onRoster})`;
 
-/** Accounts that declare their own cash: floor staff and duty officers (never the admin). */
-export const isCashAccount = () => inArray(users.role, [...CASH_ROLES]);
+/** Accounts that declare their own cash, by their role. */
+export const isCashAccount = () => sql`exists (select 1 from ${roles} where ${roles.id} = ${users.roleId} and ${roles.declaresCash})`;
+
+/** TL for a team leader's role, else ASSOCIATE: the rank shown on the roster and used by duty sheets. */
+export const staffRank = sql<"TL" | "ASSOCIATE">`case when exists (select 1 from ${roles} where ${roles.id} = ${users.roleId} and ${roles.teamLeader}) then 'TL' else 'ASSOCIATE' end`;

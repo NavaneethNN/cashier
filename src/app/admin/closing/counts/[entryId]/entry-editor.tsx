@@ -6,6 +6,7 @@ import { cn } from "cn";
 import { correctStockEntry } from "@/actions/admin-stock";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Field } from "@/components/field";
+import { usePermit } from "@/components/permit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -62,7 +63,8 @@ export function EntryEditor({ entry, live: version }: { entry: EntryView; live: 
   // An unsaved correction reopens after a reload, Back or a closed browser.
   const hasDraft = useHasDraft(draftKeyOf(entry), String(entry.version));
   const [editing, setEditing] = useState(false);
-  const open = editing || hasDraft;
+  const { canEdit } = usePermit();
+  const open = canEdit && (editing || hasDraft);
   // The page updates by itself (a staff edit, a close or reopen) while the count is only looked at;
   // never under a correction being made, which instead says when the count has changed.
   const live = useLiveVersion({ url: `/api/admin/closing/counts/live?entry=${entry.id}`, version, hold: open });
@@ -82,9 +84,11 @@ export function EntryEditor({ entry, live: version }: { entry: EntryView; live: 
           <h2 className="text-lg font-semibold">Products</h2>
           <LiveStatus live={live} />
         </div>
-        <Button variant="outline" size="lg" onClick={() => setEditing(true)}>
-          <PencilLine /> {entry.status === "COMPLETED" ? "Correct count" : "Correct / complete count"}
-        </Button>
+        {canEdit && (
+          <Button variant="outline" size="lg" onClick={() => setEditing(true)}>
+            <PencilLine /> {entry.status === "COMPLETED" ? "Correct count" : "Correct / complete count"}
+          </Button>
+        )}
       </div>
       <div className="overflow-x-auto rounded-2xl border bg-card">
         <table className="w-full min-w-[640px] text-sm">

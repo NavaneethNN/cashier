@@ -8,8 +8,12 @@ import { businessDayEnd, closesAt, shiftTimes, WEEK_OFF, type WorkShift } from "
 export type CashWindow = {
   businessDate: string;
   shift: WorkShift | null;
-  /** NOT_IN_VISTA: the day's Vista report is in and this person took no cash or card in it (set by getCashDay). */
-  state: "OPEN" | "NOT_YET" | "CLOSED" | "WEEK_OFF" | "NOT_IN_VISTA";
+  /**
+   * Set by getCashDay. NOT_IN_VISTA: the day's Vista report is in and this person took no cash or
+   * card in it. NO_CASH_SECTION: they are in a section with no cash (the Kitchen) that day, and
+   * Vista does not show them billing.
+   */
+  state: "OPEN" | "NOT_YET" | "CLOSED" | "WEEK_OFF" | "NOT_IN_VISTA" | "NO_CASH_SECTION";
   opensAt: Date | null;
   /** When it closes (or closed), counting a reopening. */
   closesAt: Date;
@@ -33,3 +37,18 @@ export function cashWindow(
   return { businessDate, shift, state, opensAt, closesAt: close, reopenedUntil: reopened };
 }
 
+/** Cash states in which there is nothing to declare. */
+export const nothingToDeclare = (state: CashWindow["state"]) => state === "NOT_IN_VISTA" || state === "NO_CASH_SECTION";
+
+/**
+ * Someone in a section with no cash, for a day they have not declared. Vista shows them billing:
+ * they are asked to declare, any time until the business day ends (their shift's own closing time
+ * may have passed when the report comes in). Otherwise there is nothing to declare, unless the
+ * admin reopened it for them.
+ */
+export function noCashSectionWindow(w: CashWindow, billedInVista: boolean, now: Date = new Date()): CashWindow {
+  if (w.reopenedUntil || w.state === "WEEK_OFF") return w;
+  if (!billedInVista) return { ...w, state: "NO_CASH_SECTION" };
+  const end = businessDayEnd(w.businessDate);
+  return w.state === "CLOSED" && now < end ? { ...w, state: "OPEN", closesAt: end } : w;
+}

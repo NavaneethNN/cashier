@@ -310,14 +310,17 @@ test("one job per person all day: POS on Pass everywhere, B&F people back up at 
 
 test("slots by the TL's shift: Morning up to Special Show Interval, Evening from Special Show Finishing, Mid all", async () => {
   const { canFillRow, rowScopeFor, rowScopeViolation } = await import("../src/lib/allocation");
+  const { cleanAccess } = await import("../src/lib/permissions");
+  const access = (a: object) => cleanAccess({ isSuper: false, permissions: {}, onRoster: true, countsStock: true, declaresCash: true, teamLeader: true, locksStock: false, ...a });
+  const TL = access({});
   const rows = layouts.lobby.grid.rows;
   const labels = (scope: Parameters<typeof canFillRow>[1]) => rows.filter((r) => canFillRow(r, scope)).map((r) => r.label);
-  assert.equal(rowScopeFor("TL", "MID"), "ALL");
-  assert.equal(rowScopeFor("ADMIN", undefined), "ALL");
-  assert.equal(rowScopeFor("TL", undefined), "NONE");
-  assert.deepEqual(labels(rowScopeFor("TL", "MORNING")), rows.slice(0, 6).map((r) => r.label));
+  assert.equal(rowScopeFor(TL, "MID"), "ALL");
+  assert.equal(rowScopeFor(access({ isSuper: true }), undefined), "ALL");
+  assert.equal(rowScopeFor(TL, undefined), "NONE");
+  assert.deepEqual(labels(rowScopeFor(TL, "MORNING")), rows.slice(0, 6).map((r) => r.label));
   assert.equal(labels("MORNING").at(-1), "Special Show – Interval");
-  assert.deepEqual(labels(rowScopeFor("TL", "EVENING")), rows.slice(6).map((r) => r.label));
+  assert.deepEqual(labels(rowScopeFor(TL, "EVENING")), rows.slice(6).map((r) => r.label));
   assert.equal(labels("EVENING")[0], "Special Show – Finishing");
 
   // The Morning TL allocates: only their slots are filled; the Evening TL then fills the rest without changing the morning.

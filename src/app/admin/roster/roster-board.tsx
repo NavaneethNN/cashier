@@ -6,6 +6,7 @@ import { AlertTriangle, Check, CopyPlus, LayoutList, Loader2, Pin, Search, Table
 import { toast } from "sonner";
 import { cn } from "cn";
 import { copyRoster, removePermanent, setShift, setTeams } from "@/actions/roster";
+import { EditOnly, usePermit } from "@/components/permit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { displayName, effectiveSections, isPermanentSection, nextSections, type RosterPerson, sectionTone, sharedNames, whoWhere } from "@/lib/roster";
@@ -59,6 +60,7 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
     [staff, dayTeamOf, shiftOf, permanent],
   );
   const teamOf = useMemo(() => Object.fromEntries(Object.entries(effective).map(([id, e]) => [id, e.sections])), [effective]);
+  const { canEdit } = usePermit();
   const [saving, setSaving] = useState<Record<string, number>>({});
   const [copying, startCopy] = useTransition();
   const [filter, setFilter] = useState<Filter>("all");
@@ -223,7 +225,7 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
             <span className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-muted sm:block">
               <span className="block h-full rounded-full bg-primary transition-all" style={{ width: `${staff.length ? (doneCount / staff.length) * 100 : 0}%` }} />
             </span>
-            <span className="flex items-center gap-1 border-l pl-2.5 text-xs whitespace-nowrap text-muted-foreground" aria-live="polite">
+            <span className={cn("flex items-center gap-1 border-l pl-2.5 text-xs whitespace-nowrap text-muted-foreground", !canEdit && "hidden")} aria-live="polite">
               {pending ? (
                 <>
                   <Loader2 className="size-3.5 animate-spin" /> Saving
@@ -235,10 +237,12 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
               )}
             </span>
           </div>
+          <EditOnly>
           <Button variant={emptyDay ? "default" : "outline"} disabled={copying || incompleteCount === 0} onClick={copy} data-testid="roster-copy" className="h-9">
             {copying ? <Loader2 className="animate-spin" /> : <CopyPlus />} <span className="hidden sm:inline">Copy previous day</span>
             <span className="sm:hidden">Copy</span>
           </Button>
+          </EditOnly>
         </div>
 
         {/* Phones: one panel at a time. */}
@@ -248,7 +252,7 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
           onChange={setView}
           className="mt-2.5 w-full sm:w-80 2xl:hidden"
           options={[
-            { value: "set" as const, label: <><LayoutList className="size-4" /> Assign</> },
+            { value: "set" as const, label: <><LayoutList className="size-4" /> {canEdit ? "Assign" : "People"}</> },
             { value: "table" as const, label: <><Table2 className="size-4" /> Who&apos;s where</> },
           ]}
         />
@@ -291,7 +295,7 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
       {emptyDay && staff.length > 0 && (
         <p className="flex flex-wrap items-center gap-x-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
           <span className="font-medium">No assignments for this day yet.</span>
-          <span className="text-muted-foreground">Copy previous day fills in everyone from their last working day.</span>
+          {canEdit && <span className="text-muted-foreground">Copy previous day fills in everyone from their last working day.</span>}
         </p>
       )}
 
@@ -356,14 +360,14 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
                               <span className="inline-flex flex-wrap items-center gap-x-1.5 text-emerald-700" data-testid="roster-permanent">
                                 <Pin className="size-3" /> {home.name} every day
                                 {!byDefault && mine[0] !== home.id && !isOff && <span className="text-muted-foreground">(moved for this day)</span>}
-                                <button
+                                {canEdit && <button
                                   type="button"
                                   onClick={() => stopPermanent(p)}
                                   className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                                   data-testid="roster-permanent-stop"
                                 >
                                   Stop
-                                </button>
+                                </button>}
                               </span>
                             )}
                           </div>
@@ -388,6 +392,7 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
                                 type="button"
                                 role="radio"
                                 aria-checked={on}
+                                disabled={!canEdit}
                                 onClick={() => tapSection(p, s.id)}
                                 title={on && byDefault ? `${s.name} (permanent)` : isPermanentSection(s.slug) && !on ? `Assign to ${s.name} permanently` : s.name}
                                 className={cn(
@@ -420,6 +425,7 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
                                 role="radio"
                                 aria-checked={on}
                                 title={`${s.name}: ${shiftHours(s)}${s.isActive ? "" : " (archived)"}`}
+                                disabled={!canEdit}
                                 onClick={() => tapShift(p, s.id)}
                                 className={cn(
                                   "flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-md px-1.5 text-xs font-medium transition-colors md:px-2",
@@ -435,6 +441,7 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
                             type="button"
                             role="radio"
                             aria-checked={isOff}
+                            disabled={!canEdit}
                             onClick={() => tapShift(p, WEEK_OFF)}
                             title="Week off"
                             className={cn(

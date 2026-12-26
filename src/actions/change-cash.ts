@@ -7,7 +7,7 @@ import { type Tx, withTransaction } from "@/db";
 import { users } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { dataAudit } from "@/lib/audit";
-import { assertAdmin, assertStaff } from "@/lib/auth/dal";
+import { assertPermission, assertSession } from "@/lib/auth/dal";
 import { COINS, DENOMINATIONS, formatRupees, NOTES, parseAmount, parseCount } from "@/lib/cash";
 import { HANDOVER_NOTE_MAX } from "@/lib/change-cash";
 import { getChangeReceivers } from "@/lib/data/change-cash";
@@ -58,7 +58,7 @@ const respondSchema = z.object({ id: uuidSchema, accept: z.boolean(), note: note
 export async function respondChangeCash(input: unknown): Promise<ActionResult> {
   return runAction(async () => {
     const { cashHandovers } = await dataTables();
-    const session = await assertStaff();
+    const session = await assertSession();
     const v = parsed(respondSchema, input);
     const rejectNote = v.accept ? null : cleanNote(v.note);
     const h = await withTransaction(async (tx) => {
@@ -100,7 +100,7 @@ const returnSchema = z.object({ id: uuidSchema, returned: z.string().max(40) });
 export async function returnChangeCash(input: unknown): Promise<ActionResult> {
   return runAction(async () => {
     const { cashHandovers, cashDeclarations } = await dataTables();
-    const session = await assertStaff();
+    const session = await assertSession();
     const v = parsed(returnSchema, input);
     const amount = parseAmount(v.returned);
     if (!amount.ok || amount.value === 0) throw new UserError("Enter the change cash you are returning.", { returned: amount.ok ? "Enter the amount" : amount.error });
@@ -148,7 +148,7 @@ const resendSchema = z.object({ id: uuidSchema, toUserId: uuidSchema });
 export async function resendChangeCash(input: unknown): Promise<ActionResult> {
   return runAction(async () => {
     const { cashHandovers, cashDeclarations } = await dataTables();
-    const session = await assertStaff();
+    const session = await assertSession();
     const v = parsed(resendSchema, input);
     const h = await withTransaction(async (tx) => {
       const h = await lockHandover(tx, v.id);
@@ -206,7 +206,7 @@ const putBackSchema = z.object({
 export async function putBackChangeCash(input: unknown): Promise<ActionResult> {
   return runAction(async () => {
     const { cashHandovers, cashDeclarations, cashDeclarationDenominations } = await dataTables();
-    const session = await assertStaff();
+    const session = await assertSession();
     const v = parsed(putBackSchema, input);
     const added: Record<number, number> = {};
     const errors: Record<string, string> = {};
@@ -270,7 +270,7 @@ export async function putBackChangeCash(input: unknown): Promise<ActionResult> {
 export async function dismissChangeCashNotice(input: { id: string }): Promise<ActionResult> {
   return runAction(async () => {
     const { cashHandovers } = await dataTables();
-    const session = await assertStaff();
+    const session = await assertSession();
     const id = parsed(uuidSchema, input?.id);
     await withTransaction(async (tx) => {
       const h = await lockHandover(tx, id);
@@ -295,7 +295,7 @@ const adminSchema = z.object({ id: uuidSchema, accept: z.boolean(), note: note.o
 export async function reviewChangeCash(input: unknown): Promise<ActionResult> {
   return runAction(async () => {
     const { cashHandovers } = await dataTables();
-    const session = await assertAdmin();
+    const session = await assertPermission("cash");
     const v = parsed(adminSchema, input);
     const adminNote = v.accept ? null : cleanNote(v.note);
     if (!v.accept && !adminNote) throw new UserError("Write what needs fixing, so the staff member knows.", { note: "Write a note" });

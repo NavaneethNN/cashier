@@ -4,17 +4,17 @@ import { buildCashWorkbook, cashFileName } from "@/lib/cash-excel";
 import { getCashBoard } from "@/lib/data/cash";
 import { getDayHandovers } from "@/lib/data/change-cash";
 import { isIsoDate } from "@/lib/dates";
-import { isAdminRole } from "@/lib/roles";
+import { can } from "@/lib/permissions";
 
 /**
  * GET /api/admin/cash/export?date=YYYY-MM-DD
- * Admin-only Excel of a day's cash & card reconciliation. Once Vista's report
+ * Read access to Cash & Card: Excel of a day's cash & card reconciliation. Once Vista's report
  * is uploaded for the date, only the people in it are listed.
  */
 export async function GET(request: NextRequest) {
   const session = await getSession();
   if (!session) return Response.json({ error: "Not signed in" }, { status: 401 });
-  if (!isAdminRole(session.role)) return Response.json({ error: "Forbidden" }, { status: 403 });
+  if (!can(session.access, "cash")) return Response.json({ error: "Forbidden" }, { status: 403 });
   const date = request.nextUrl.searchParams.get("date") ?? "";
   if (!isIsoDate(date)) return Response.json({ error: "Provide a valid date (YYYY-MM-DD)" }, { status: 400 });
 

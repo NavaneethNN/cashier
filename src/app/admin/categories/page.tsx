@@ -2,14 +2,15 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { CategoryManager } from "@/components/category-manager";
 import { PageHeader } from "@/components/page-header";
+import { PermitProvider } from "@/components/permit";
 import { TableSkeleton } from "@/components/skeletons";
-import { requireStore } from "@/lib/auth/dal";
+import { requirePermission } from "@/lib/auth/dal";
 import { getCategoryBoard } from "@/lib/data/catalog";
 
 export const metadata: Metadata = { title: "Product categories" };
 
-/** The store person's Categories page: the product categories of the Stock Closing Sheet (the admin's is under Products). */
-export default function StoreCategoriesPage() {
+/** The product categories of the Stock Closing Sheet, for people with Stock Closing but not Products (there it is a tab). */
+export default function CategoriesPage() {
   return (
     <>
       <PageHeader title="Product categories" />
@@ -21,6 +22,10 @@ export default function StoreCategoriesPage() {
 }
 
 async function Categories() {
-  await requireStore();
-  return <CategoryManager board={await getCategoryBoard()} />;
+  const session = await requirePermission("closing");
+  return (
+    <PermitProvider access={session.access} area="closing">
+      <CategoryManager board={await getCategoryBoard()} />
+    </PermitProvider>
+  );
 }

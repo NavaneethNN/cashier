@@ -106,7 +106,7 @@ export function closingTotals(opts: {
   /** Count only these sections (default: the sheet's sections). */
   slugs?: string[];
   /** All sections (any order); matched by slug. */
-  sections: { id: string; name: string; slug: string }[];
+  sections: { id: string; name: string; slug: string; countsStock?: boolean }[];
   /** The date's entries (any sections). */
   entries: VistaEntry[];
   /** Product id → name of the products that may be filled. */
@@ -128,6 +128,8 @@ export function closingTotals(opts: {
     }
     const entry = opts.entries.find((e) => e.sectionId === section.id);
     if (!entry || entry.status !== "COMPLETED") {
+      // A section set to count no stock (Admin → Sections) is never waited for.
+      if (!entry && section.countsStock === false) continue;
       waitingFor.push(section.name);
       continue;
     }
@@ -163,7 +165,7 @@ export function fillVistaSheet(opts: {
   title?: string;
   date: string;
   /** All sections (any order); matched by slug. */
-  sections: { id: string; name: string; slug: string }[];
+  sections: { id: string; name: string; slug: string; countsStock?: boolean }[];
   /** The date's entries (any sections). */
   entries: VistaEntry[];
   /** Product id → name for products whose name is on the sheet (vistaKey match). */

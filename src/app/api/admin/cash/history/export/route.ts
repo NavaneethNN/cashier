@@ -4,16 +4,16 @@ import { buildCashHistoryWorkbook, cashHistoryFileName } from "@/lib/cash-excel"
 import { historyRange } from "@/lib/cash-history";
 import { getCashHistory, getCashPeople } from "@/lib/data/cash";
 import { getBusinessDate } from "@/lib/dates";
-import { isAdminRole } from "@/lib/roles";
+import { can } from "@/lib/permissions";
 
 /**
  * GET /api/admin/cash/history/export?range=…&from=…&to=…&date=…&person=<Staff ID>
- * Admin-only Excel of the cash history page as filtered (same range rules).
+ * Read access to Cash & Card: Excel of the cash history page as filtered (same range rules).
  */
 export async function GET(request: NextRequest) {
   const session = await getSession();
   if (!session) return Response.json({ error: "Not signed in" }, { status: 401 });
-  if (!isAdminRole(session.role)) return Response.json({ error: "Forbidden" }, { status: 403 });
+  if (!can(session.access, "cash")) return Response.json({ error: "Forbidden" }, { status: 403 });
   const params = Object.fromEntries(request.nextUrl.searchParams);
   const range = historyRange(params, getBusinessDate());
   const person = params.person ? (await getCashPeople()).find((p) => p.username === params.person) : undefined;

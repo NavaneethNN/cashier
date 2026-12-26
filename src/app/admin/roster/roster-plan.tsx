@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { cn } from "cn";
 import { rosterRangeTool, setRosterDays } from "@/actions/roster";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { usePermit } from "@/components/permit";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { RosterRange } from "@/lib/data/roster";
@@ -47,7 +48,8 @@ export function RosterPlan({ today, from, to, minDate, maxDate, range }: Props) 
     startNavigationProgress();
     router.push(`/admin/roster?view=plan&from=${f}&to=${t}`);
   };
-  const editable = (d: string) => d >= minDate && d <= maxDate;
+  const { canEdit } = usePermit();
+  const editable = (d: string) => canEdit && d >= minDate && d <= maxDate;
   const editableDates = dates.filter(editable);
   const sectionById = new Map(sections.map((s) => [s.id, s]));
   const shiftById = new Map(shifts.map((s) => [s.id, s]));
@@ -66,7 +68,7 @@ export function RosterPlan({ today, from, to, minDate, maxDate, range }: Props) 
     }
     return { working, missing };
   });
-  const missingTotal = perDay.reduce((n, d, i) => n + (editable(dates[i]) ? d.missing : 0), 0);
+  const missingTotal = perDay.reduce((n, d, i) => n + (dates[i] >= minDate && dates[i] <= maxDate ? d.missing : 0), 0);
 
   const presets = [
     { label: "This week", f: weekStart(today), t: addDays(weekStart(today), 6) },
@@ -161,6 +163,8 @@ export function RosterPlan({ today, from, to, minDate, maxDate, range }: Props) 
 
       {/* ---------- tools ---------- */}
       <section className="flex flex-wrap items-center gap-2" aria-label="Fill these days">
+        {canEdit && (
+          <>
         <Button variant="outline" disabled={busy || editableDates.length === 0} onClick={() => runTool("previous-day")} data-testid="plan-previous-day" title="Fill unassigned staff from their last working day">
           {busy ? <Loader2 className="animate-spin" /> : <CopyPlus />} Copy previous day
         </Button>
@@ -173,6 +177,8 @@ export function RosterPlan({ today, from, to, minDate, maxDate, range }: Props) 
         <Button variant="outline" disabled={busy || editableDates.length === 0} onClick={() => setTool("clear")} data-testid="plan-clear">
           <Eraser /> Clear
         </Button>
+          </>
+        )}
         <a
           href={`/api/admin/roster/pdf?from=${from}&to=${to}`}
           className="ml-auto inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"

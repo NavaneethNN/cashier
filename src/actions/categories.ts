@@ -7,7 +7,7 @@ import { type Tx, withTransaction } from "@/db";
 import { productCategories, products } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { audit } from "@/lib/audit";
-import { assertCategoryEditor } from "@/lib/auth/dal";
+import { assertPermission } from "@/lib/auth/dal";
 import { categoryNameSchema, fieldErrorsOf, uuidSchema } from "@/lib/validation";
 
 /*
@@ -50,7 +50,7 @@ const nameInput = z.object({ name: categoryNameSchema });
 /** Adds a category at the end of the list. */
 export async function createCategory(input: z.input<typeof nameInput>): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertCategoryEditor();
+    const session = await assertPermission("closing");
     const { name } = parse(nameInput, input);
     await withTransaction(async (tx) => {
       await serialize(tx);
@@ -70,7 +70,7 @@ const renameInput = z.object({ id: uuidSchema, name: categoryNameSchema });
 
 export async function renameCategory(input: z.input<typeof renameInput>): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertCategoryEditor();
+    const session = await assertPermission("closing");
     const { id, name } = parse(renameInput, input);
     const changed = await withTransaction(async (tx) => {
       await serialize(tx);
@@ -94,7 +94,7 @@ const deleteInput = z.object({ id: uuidSchema });
 /** Deletes a category that holds no product (active or not). */
 export async function deleteCategory(input: z.input<typeof deleteInput>): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertCategoryEditor();
+    const session = await assertPermission("closing");
     const { id } = parse(deleteInput, input);
     const name = await withTransaction(async (tx) => {
       await serialize(tx);
@@ -118,7 +118,7 @@ const orderInput = z.object({ ids: z.array(uuidSchema).min(1).max(200) });
 /** Sets the categories' order: `ids` is every category, in the new order. */
 export async function saveCategoryOrder(input: z.input<typeof orderInput>): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertCategoryEditor();
+    const session = await assertPermission("closing");
     const { ids } = parse(orderInput, input);
     await withTransaction(async (tx) => {
       await serialize(tx);
@@ -151,7 +151,7 @@ const productsOrderInput = z.object({ categoryId: uuidSchema, productIds: z.arra
 /** Sets the order of a category's products: `productIds` is every product in it, in the new order. */
 export async function saveCategoryProducts(input: z.input<typeof productsOrderInput>): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertCategoryEditor();
+    const session = await assertPermission("closing");
     const { categoryId, productIds } = parse(productsOrderInput, input);
     const name = await withTransaction(async (tx) => {
       await serialize(tx);
@@ -192,7 +192,7 @@ const setInput = z.object({ productIds: z.array(uuidSchema).min(1).max(1000), ca
  */
 export async function setProductCategory(input: z.input<typeof setInput>): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertCategoryEditor();
+    const session = await assertPermission("closing");
     const { productIds, categoryId } = parse(setInput, input);
     const ids = [...new Set(productIds)];
     const result = await withTransaction(async (tx) => {

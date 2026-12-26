@@ -5,17 +5,11 @@ Daily opening and closing stock counts for the four KG Cinemas sections
 Excel exports and audit history. A fifth section, the **Box Office**, counts no
 stock: its staff only declare cash & card.
 
-- **Duty officers** sign in like staff (Staff ID + own PIN) and use the admin
-  area with the admin's powers, except managing other duty officers. They also
-  declare their own cash and card (**Admin → My Cash**, no stock counting).
-- **The store person** (role Store) signs in with a Staff ID and a PIN that the admin
-  (or a duty officer) sets with **Set PIN**, never claimed at first sign-in, and has three pages only:
-  **Physical opening** (`/store`: each section's opening for the Morning and Evening
-  shift, and in Operation 2 the Shift products list) and **Stock Closing** (`/store/closing`: view, change figures, upload Vista,
-  download; not lock or unlock, no staff counts tab) and **Categories** (`/store/categories`:
-  the product categories, see below). Not on the roster, no counting,
-  no cash.
-- **Staff** (TLs and CREs; the stored role for a CRE is `ASSOCIATE`) each sign in with their own 4-digit Staff ID
+- **Roles are made in the app.** A super admin creates roles in **Admin → Roles** and
+  sets, for each office page, *No access*, *Read only* or *Edit*, plus the floor work the
+  role does (see [Accounts and roles](#accounts-and-roles)). The app starts with Super
+  admin, Duty officer, TL, CRE and Store.
+- **Staff** (TLs and CREs) each sign in with their own 4-digit Staff ID
   and a 4-digit PIN they choose themselves, on a large keypad, and count the sections they are
   allocated to that day. The **closing** count alone completes the day; an
   **opening** count is optional and can be made first when needed. When both
@@ -60,8 +54,12 @@ stock: its staff only declare cash & card.
     has no counting page, and the server refuses counts, receipts and live
     counting for it. The Box Office has no products, is not on the dashboard,
     Products, Stock Closing, staff counts, Activity, practice counting or the
-    stock Excel export. Which sections are cash-only is set in code
-    (`CASH_ONLY_SLUGS` in `src/lib/constants.ts`; migration 0025 adds the section).
+    stock Excel export.
+  - **What a section does** is set in **Admin → Sections**: *Counts stock* and *Declares
+    cash*. A person does a task only if both their role and the section they are in that
+    day allow it. The Box Office starts with no stock counting, the Kitchen with no cash.
+    Someone in a section with no cash is still asked to declare if Vista shows them
+    billing that day (until the business day ends). Test mode lifts the cash rule.
   - **Kitchen staff are permanent.** Putting someone in the Kitchen makes the
     Kitchen their section every day: on any day with nothing else set they show
     as Kitchen (marked with a pin) and can count it. Moving them on one day only
@@ -305,7 +303,7 @@ stock: its staff only declare cash & card.
   Excel (one day or several) and a **View** link to the count page
   (`/admin/closing/counts/<id>`): every product as counted, corrections, close /
   reopen for staff, and its history. Each sheet's section chips open the same page.
-  **Live updates:** Stock Closing (admin and store person, every tab, full screen
+  **Live updates:** Stock Closing (everyone with access, every tab, full screen
   included) keeps itself up to date while it is on screen: a staff closing count
   submitted or edited, their Receipt & Rejection, an admin correction, a Vista upload,
   a physical opening, another person's change on a sheet, a lock or unlock (here or on
@@ -420,14 +418,15 @@ stock: its staff only declare cash & card.
     shortage first, with totals), or one person's days with declared, Vista,
     differences and status (results of days not locked yet show *so far*).
     **Download Excel** gives a People sheet and a Days sheet for the same filter.
-  - **Duty officers' own cash.** Duty officers who bill in Vista declare their
+  - **Own cash of people not on the roster** (duty officers, and any role with
+    *Declares own cash* but not *On the Duty Roster*). They declare their
     cash in **Admin → My Cash** the same way staff do (notes, coins, card), with
     no stock counting. They are not on the roster, so the window is open all
     business day (and closes when it ends at 6 AM); they never give or take
     change cash. Nobody reconciles, corrects, locks or reopens their own cash:
-    the admin or another duty officer does (their row on the cash page says
-    *Your own cash* and is read-only for them), and a Vista upload by a duty
-    officer leaves their own line for someone else. The dashboard shows their
+    someone else with Edit on Cash & Card does (their row on the cash page says
+    *Your own cash* and is read-only for them), and a Vista upload leaves
+    the uploader's own line for someone else. The dashboard shows their
     cash status for the day, and My Cash has their history.
   - **Vouchers.** Anyone closing their cash can add **vouchers** taken instead
     of cash: each one's amount and a **live photo** taken in the app's own
@@ -468,8 +467,8 @@ stock: its staff only declare cash & card.
   successful save clears the draft; a correction made on an older version of a
   record is dropped instead of overwriting newer figures. Drafts older than
   three days are forgotten (`src/lib/drafts.ts`).
-- **Product categories.** Admin → Products → **Categories** (the admin and duty officers)
-  and the store person's **Categories** page: add, rename, reorder and delete (only when
+- **Product categories.** Admin → Products → **Categories**, or **Admin → Categories** for a role
+  without Products (both follow the *Stock Closing* permission): add, rename, reorder and delete (only when
   empty) categories, and put each product in one category or none (the New product dialog
   can set it too). A product with a category is a **Stock Closing product**: it is on the
   sheets, the Excel downloads (column A groups), Physical opening, Shift products and the
@@ -513,40 +512,63 @@ typed; an unknown one goes back to the first step and says so. No name is shown
 before sign-in. **Back** (or Backspace on an empty PIN) returns to the ID.
 **Administrator sign-in**, below the keypad, takes username and password.
 
-| Role         | Signs in with          | Can                                                        | Lands on  |
-| ------------ | ---------------------- | ---------------------------------------------------------- | --------- |
-| Admin        | Username + password    | Admin area, staff (duty officers too), duty roster         | `/admin`  |
-| Duty officer | Staff ID + own PIN     | Everything the admin can, except managing duty officers; declares own cash (My Cash) | `/admin`  |
-| TL           | Staff ID + own PIN     | Counting their sections for the day                        | `/staff`  |
-| CRE          | Staff ID + own PIN     | Counting their section for the day                         | `/staff`  |
-| Store        | Staff ID + PIN set by admin | Physical openings; Stock Closing (no lock / unlock); product categories | `/store`  |
+### Roles and permissions
 
-**Duty officers** use the admin pages and can do everything the admin does (stock
-closing, cash, roster, staff, settings, test mode); their changes are audited under
-their own name. They are not floor staff: they are not on the Duty Roster, don't
-count stock or take change cash, and `/staff` sends them to `/admin`. They do
-declare their own cash and card in **Admin → My Cash** (see Cash & card above),
-and someone else reconciles and locks it.
-Only the admin adds a duty officer (Add staff → **Duty officer**) or changes,
-disables or resets one; on the Staff page a duty officer sees other duty officers
-as *managed by the admin*. **Reset all PINs** covers TLs and CREs only. A
-duty officer changes their PIN in **Settings → Your PIN** (the admin password form
-is the admin's alone). Role checks go through `src/lib/roles.ts` (`isAdminRole`,
-`isStaffRole`, `declaresCash`, `canManageRole`); staff lists use `isStaffAccount()`,
-cash lists `isCashAccount()`.
+Roles are rows in the `roles` table, managed in **Admin → Roles** by super admins only.
+Each person has one role. A role holds:
+
+- **Pages**, each *No access*, *Read only* or *Edit*: Duty Roster, Shifts, Staff, Products,
+  Sections, Stock Closing, Physical Opening, Cash & Card, Test Mode, Settings; Staff
+  Activity and Audit Logs have only *No access* and *Read only*. Read only shows the page
+  and its Excel / PDF downloads; it never uploads or changes anything.
+- **Can lock and unlock** (Stock Closing, needs Edit): locking sheets, closing and
+  reopening staff counts. Edit on Cash & Card includes locking cash.
+- **Work**: *On the Duty Roster*, *Counts stock* and *Team leader* (both need the roster),
+  *Declares own cash*.
+
+| Starting role | Can | Lands on |
+| ------------- | --- | -------- |
+| Super admin   | Everything, and the only one that manages roles. Fixed: cannot be changed or deleted | `/admin` |
+| Duty officer  | Edit on every page, locking included; declares own cash in My Cash | `/admin` |
+| TL            | On the roster, team leader, counts stock, declares cash | `/staff` |
+| CRE           | On the roster, counts stock, declares cash | `/staff` |
+| Store         | Edit on Stock Closing (no lock / unlock) and Physical Opening | `/admin` |
+
+All but Super admin can be edited, renamed, copied, or deleted once nobody has them. A
+change applies to everyone with the role on their next tap, with no new sign-in. A role
+can mix floor work and pages: those people land on `/staff` and get an **Office** button.
+A role that opens nothing lands on `/no-access`.
+
+The `admin` account signs in with a username and password and is always a super admin, so
+there is always one; a super admin can give the role to other people too (they sign in
+with Staff ID + PIN).
+
+**Who manages whom.** With Edit on Staff, a person adds and changes staff, except their own
+account and anyone whose role can itself edit staff, and cannot give such a role. A super
+admin manages everyone but themselves.
+
+**PINs.** People whose role opens any office page get their PIN from an admin (**Set PIN**);
+others choose their own at first sign-in, and **Reset all PINs** covers only these.
+
+In code: `src/lib/permissions.ts` (pure rules: `can(access, area, level)`, `canLockStock`,
+`canManageRole`…), `requirePermission` / `assertPermission` and friends in
+`src/lib/auth/dal.ts` for pages and actions, and `PermitProvider` / `usePermit`
+(`src/components/permit.tsx`) to hide controls. Staff lists use `isStaffAccount()`, cash
+lists `isCashAccount()`. `users.role` is the old column: only `ADMIN` (the username and
+password account) still means anything.
 
 `/staff` shows the person's section and shift for today from the Duty Roster,
 with each section's status and team-mates. `/staff/<section>` only opens for
 people on that section on today's roster, except on their week off; the check is
 repeated on every page, action and live update.
 The admin adds staff in **Admin → Staff → Add staff**: any number at once (one
-row per person: name, Vista ID, CRE, TL or (the admin only) Duty officer; pasting a list of names makes a
+row per person: name, Vista ID and role; pasting a list of names makes a
 row for each, and a line copied from Vista such as `GOKUL S (6022)` fills the Vista ID too; Enter goes to the next
 row, unsaved rows stay on the device). The **Vista ID** is the person's Vista user ID and becomes their Staff ID, so
 they sign in to both apps with the same number (the cash Vista upload matches people by it too). Left blank, the
 person gets an automatic Staff ID: the lowest free one from 8001 to 8999, a block Vista doesn't give out, so it
 never takes a future Vista user ID. **Edit** can change a Staff ID later (for example once someone gets a Vista
-ID); they keep their PIN and sign in with the new number. No PIN is made. Staff choose
+ID); they keep their PIN and sign in with the new number. No PIN is made. People with no office page choose
 their own PIN the first time they sign in, in three steps: Staff ID, the PIN they want
 (any 4 digits; the Staff ID is shown so they can check it), then the same PIN again.
 Until then the Staff page shows *PIN not set*, so ask new staff
@@ -626,8 +648,9 @@ src/
   proxy.ts                 optimistic routing from the signed cookie (no DB)
   db/schema.ts             Drizzle schema (single source of truth)
   db/index.ts              Neon HTTP client, atomic batches, interactive transactions
-  lib/auth/                token (jose), DB sessions, DAL (getSession/requireAdmin/…),
+  lib/auth/                token (jose), DB sessions, DAL (getSession/requirePermission/…),
                            bcrypt, Postgres-backed login rate limiting
+  lib/permissions.ts       roles: page levels, work switches, who manages whom (pure)
   lib/data/                read queries (sections are cached with `use cache`)
   lib/dates.ts             IST business date, DD-MM-YYYY formatting
   lib/quantity.ts          parsing and exact (thousandths) arithmetic
@@ -647,11 +670,11 @@ src/
   app/staff/[section]      one reusable counting page for all four counting sections (not the Box Office)
   app/staff/cash           cash & card declaration, approval / lock requests, history
   app/allocation           hidden duty sheet board (the route redirects to the Duty Roster)
-  app/admin/*              dashboard, duty roster, staff, products, sections, stock closing (+ staff counts), cash & card, activity, audit, settings
-  app/api/admin/export     Excel download (admin only)
-  app/api/admin/roster/pdf Duty Roster PDF for ?from&to (admin only, up to 31 days)
-  app/api/admin/cash/export a day's cash & card reconciliation as Excel (admin only)
-  app/api/allocation/pdf   a team's duty sheet PDF (admin and the team's TLs)
+  app/admin/*              dashboard, duty roster, staff, roles, products, sections, stock closing (+ staff counts), cash & card, activity, audit, settings
+  app/api/admin/export     Excel download (Read on Stock Closing)
+  app/api/admin/roster/pdf Duty Roster PDF for ?from&to (Read on Duty Roster, up to 31 days)
+  app/api/admin/cash/export a day's cash & card reconciliation as Excel (Read on Cash & Card)
+  app/api/allocation/pdf   a team's duty sheet PDF (Duty Roster access and the team's TLs)
 drizzle/                   SQL migrations
 scripts/                   migrate + seed
 tests/                     unit tests
@@ -659,7 +682,7 @@ tests/                     unit tests
 
 ### Database
 
-`users` (`password_hash` empty for staff who have not chosen a PIN yet; the admin
+`roles` (page levels and work switches), `users` (`role_id`; `password_hash` empty for staff who have not chosen a PIN yet; the admin
 always has one), `sections`, `products`, `section_products` (per-section
 `display_order`, unique per section/product), `stock_entries` (unique per
 section + business date), `stock_entry_items`, `audit_logs`, `count_drafts`
@@ -724,9 +747,9 @@ without the locked-record triggers. Code reaches the active set through
 - HTTP-only, `SameSite=Lax`, `Secure` (in production) session cookie holding a
   signed reference to a server-side session row. A fresh session id is issued
   on every login (prevents fixation); sessions expire after 12 hours; logout,
-  password/PIN resets, role changes and disabling staff revoke sessions
-  immediately.
-- Every page, server action and route handler re-checks the session and role
+  password/PIN resets and disabling staff revoke sessions immediately. The role is
+  read from the database on every request, so a change needs no new sign-in.
+- Every page, server action and route handler re-checks the session and permission
   on the server (the proxy is only a fast pre-filter).
 - Login throttling in Postgres: 5 failures per IP+username, 20 per username or
   30 per IP in 15 minutes lock that bucket for 15 minutes (PINs are short, so

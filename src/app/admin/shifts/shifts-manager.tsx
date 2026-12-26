@@ -7,6 +7,7 @@ import { deleteShift, saveShift, setShiftActive, type ShiftInput } from "@/actio
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Field } from "@/components/field";
 import { Badge } from "@/components/ui/badge";
+import { EditOnly } from "@/components/permit";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -51,9 +52,11 @@ export function ShiftsManager({ shifts, usage, today }: { shifts: WorkShift[]; u
           {active.length} in use{archived.length ? ` · ${archived.length} archived` : ""}. Changes apply to every day the shift is on the roster,
           today included.
         </p>
-        <Button onClick={() => setEditing("new")} data-testid="shift-add">
-          <Plus /> Add shift
-        </Button>
+        <EditOnly>
+          <Button onClick={() => setEditing("new")} data-testid="shift-add">
+            <Plus /> Add shift
+          </Button>
+        </EditOnly>
       </div>
 
       <ul className="grid gap-3 md:grid-cols-2" data-testid="shift-list">
@@ -108,9 +111,11 @@ function ShiftCard({ shift: s, usage, today, onEdit }: { shift: WorkShift; usage
             </span>
           </p>
         </div>
-        <Button variant="ghost" size="sm" onClick={onEdit} data-testid={`shift-edit-${slug}`}>
-          <Pencil /> Edit
-        </Button>
+        <EditOnly>
+          <Button variant="ghost" size="sm" onClick={onEdit} data-testid={`shift-edit-${slug}`}>
+            <Pencil /> Edit
+          </Button>
+        </EditOnly>
       </div>
 
       <dl className="mt-3 grid gap-2 text-sm">
@@ -131,7 +136,7 @@ function ShiftCard({ shift: s, usage, today, onEdit }: { shift: WorkShift; usage
         <p className="text-xs text-muted-foreground">
           {usage ? `On the roster ${usage.days} time${usage.days === 1 ? "" : "s"}, last ${formatDate(usage.last ?? "")}` : "Not used on the roster yet"}
         </p>
-        <div className="flex gap-1">
+        <EditOnly><div className="flex gap-1">
           <Button
             variant="outline"
             size="sm"
@@ -147,7 +152,7 @@ function ShiftCard({ shift: s, usage, today, onEdit }: { shift: WorkShift; usage
               <Trash2 /> Delete
             </Button>
           )}
-        </div>
+        </div></EditOnly>
       </div>
       <ConfirmDialog
         open={confirm}

@@ -9,11 +9,12 @@ import { atomic, db } from "@/db";
 import { productCategories, products, sectionProducts } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { auditStatement, type AuditEvent } from "@/lib/audit";
-import { assertAdmin } from "@/lib/auth/dal";
+import { assertPermission } from "@/lib/auth/dal";
 import { getStockSections } from "@/lib/data/sections";
 import { pairKey, planAssignments } from "@/lib/section-assignments";
 import { pgArray } from "@/lib/sql-arrays";
 import { unassignStatement } from "@/lib/unassign-product";
+import { can } from "@/lib/permissions";
 import { fieldErrorsOf, productNameSchema, unitSchema, uuidSchema } from "@/lib/validation";
 
 /*
@@ -74,8 +75,10 @@ const createSchema = productFields.extend({
 
 export async function createProduct(input: z.input<typeof createSchema>): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("products");
     const data = parse(createSchema, input);
+    // Categories decide what is on the Stock Closing Sheet, so they follow that permission.
+    if (data.categoryId && !can(session.access, "closing", "EDIT")) throw new UserError("Your role cannot set a product category. Leave it at No category.");
     const sectionIds = [...new Set(data.sectionIds)];
     const names = await sectionNames(sectionIds);
     const id = randomUUID();
@@ -127,7 +130,7 @@ const updateSchema = productFields.extend({ id: uuidSchema });
 
 export async function updateProduct(input: z.input<typeof updateSchema>): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("products");
     const data = parse(updateSchema, input);
     const [current] = await db
       .select({ productName: products.productName, unit: products.unit })
@@ -157,7 +160,7 @@ const activeSchema = z.object({ id: uuidSchema, isActive: z.boolean() });
 
 export async function setProductActive(input: z.input<typeof activeSchema>): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("products");
     const data = parse(activeSchema, input);
     const [row] = await db
       .update(products)
@@ -182,7 +185,7 @@ const assignSchema = z.object({ sectionId: uuidSchema, productIds: z.array(uuidS
 
 export async function assignProducts(input: z.input<typeof assignSchema>): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("products");
     const data = parse(assignSchema, input);
     const ids = [...new Set(data.productIds)];
     const names = await sectionNames([data.sectionId]);
@@ -231,7 +234,7 @@ const assignmentsSchema = z.object({
  */
 export async function saveSectionAssignments(input: z.input<typeof assignmentsSchema>): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("products");
     const { changes } = parse(assignmentsSchema, input);
     const sectionIds = [...new Set(changes.map((c) => c.sectionId))];
     const productIds = [...new Set(changes.map((c) => c.productId))];
@@ -294,7 +297,7 @@ const unassignSchema = z.object({ sectionId: uuidSchema, productId: uuidSchema }
 /** Removes a product from a section's list. History is untouched (counts snapshot their items). */
 export async function unassignProduct(input: z.input<typeof unassignSchema>): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("products");
     const data = parse(unassignSchema, input);
     const [row] = await unassignStatement(db, data.sectionId, data.productId);
     if (!row) throw new UserError("This product is not assigned to the section.");
@@ -316,7 +319,7 @@ const orderSchema = z.object({ sectionId: uuidSchema, productIds: z.array(uuidSc
 /** Persists a section's full display order (1..n) in one statement. */
 export async function saveSectionOrder(input: z.input<typeof orderSchema>): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("products");
     const data = parse(orderSchema, input);
     const names = await sectionNames([data.sectionId]);
 

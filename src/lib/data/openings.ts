@@ -195,7 +195,7 @@ async function heldProducts(sectionIds: string[]): Promise<Map<string, Set<strin
  */
 export async function getPeriodOpenings(date: string, period: VistaPeriod, plan: StockPlan): Promise<Map<UploadSheet, LocationOpening>> {
   const shifts = planOpeningShifts(plan, period);
-  const sections = (await getSections()).filter((s) => OPENING_SLUGS.includes(s.slug));
+  const sections = (await getSections()).filter((s) => s.countsStock && OPENING_SLUGS.includes(s.slug));
   const ids = sections.map((s) => s.id);
   const [{ sets, productNames }, holds] = await Promise.all([openingSets(date, shifts, plan, ids), heldProducts(ids)]);
   return new Map(
@@ -265,7 +265,7 @@ export type OpeningCard = {
  */
 export async function getOpeningScreen(date: string): Promise<{ plan: StockPlan; cards: OpeningCard[] }> {
   const plan = await getStockPlan(date);
-  const sections = (await getSections()).filter((s) => s.isActive && OPENING_SLUGS.includes(s.slug));
+  const sections = (await getSections()).filter((s) => s.isActive && s.countsStock && OPENING_SLUGS.includes(s.slug));
   const ids = sections.map((s) => s.id);
   const onSheet = new Set(planKeys(plan));
   const [{ saved, sources, carriedOf }, assigned, locked] = await Promise.all([

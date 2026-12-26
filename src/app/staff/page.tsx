@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { CalendarClock, ChevronRight, ClipboardCheck, Info, FlaskConical, PackagePlus, Ticket, Wallet } from "lucide-react";
+import { Building2, CalendarClock, ChevronRight, ClipboardCheck, Info, FlaskConical, PackagePlus, Ticket, Wallet } from "lucide-react";
 import { CashStatusBadge } from "@/components/cash";
 import { getCashHome } from "@/lib/data/cash";
 import { getHandoverHome } from "@/lib/data/change-cash";
@@ -10,7 +10,7 @@ import { LogoutButton } from "@/components/logout-button";
 import { StatusBadge } from "@/components/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getCountingSections, requireStaff } from "@/lib/auth/dal";
-import { countsStock, DAY_STATUS_LABEL, dayStatus } from "@/lib/constants";
+import { DAY_STATUS_LABEL, dayStatus } from "@/lib/constants";
 import { allowedCountShifts, COUNT_SHIFTS, type CountShift } from "@/lib/count-shift";
 import { EveningLocked } from "@/components/evening-locked";
 import { getEveningGate } from "@/lib/data/evening-gate";
@@ -24,6 +24,9 @@ import { closesAt, formatClock, shiftHours, WEEK_OFF } from "@/lib/shifts";
 import { getEntrySummaries } from "@/lib/data/stock";
 import { formatDate, formatDateLong, formatTime, getBusinessDate } from "@/lib/dates";
 import { ChangePinButton } from "@/components/change-pin";
+import { buttonVariants } from "@/components/ui/button";
+import { nothingToDeclare } from "@/lib/cash-window";
+import { hasOffice } from "@/lib/permissions";
 
 export const metadata: Metadata = { title: "My duties" };
 
@@ -38,8 +41,8 @@ export default function StaffHomePage() {
 async function StaffHome() {
   const session = await requireStaff();
   const today = getBusinessDate();
-  const isTL = session.role === "TL";
-  const [counting, entries, mine, sections, people, dayShifts, cash, mode, change, gate] = await Promise.all([
+  const { access } = session;
+  const [countable, entries, mine, sections, people, dayShifts, cash, mode, change, gate] = await Promise.all([
     getCountingSections(session.userId, today),
     getEntrySummaries(today, today),
     getMyShift(session.userId, today),
@@ -52,6 +55,8 @@ async function StaffHome() {
     getEveningGate(today),
   ]);
   const testMode = mode.enabled;
+  // Counting needs both: the role counts stock, and the section they are in today does.
+  const counting = access.countsStock ? countable : [];
   const cashStatus = cash.status;
   // Change cash to answer, return or sort out comes first; then the admin's requests.
   const changeText =
@@ -69,8 +74,10 @@ async function StaffHome() {
   // From the roster's people per section (which also places permanent Kitchen staff with nothing set for the day).
   const myRoster = rosterSections(sections.filter((s) => (people.get(s.id) ?? []).includes(session.userId)));
   const mySections = myRoster.map((s) => s.name);
-  // Cash-only sections (the Box Office): on duty there, the person declares cash & card and counts no stock.
-  const cashOnly = myRoster.filter((s) => !countsStock(s.slug));
+  // Where they are on duty without counting stock (the Box Office, or a role that does not count).
+  const cashOnly = myRoster.filter((s) => !access.countsStock || !s.countsStock);
+  // A role that declares no cash still answers what is waiting for them, and is asked if Vista shows them billing.
+  const showCash = access.declaresCash || cashAction;
   const onlyCash = counting.length === 0 && cashOnly.length > 0;
   const weekOff = mine === WEEK_OFF;
   const shift = mine && mine !== WEEK_OFF ? mine : null;
@@ -92,6 +99,11 @@ async function StaffHome() {
         <div className="mx-auto flex h-16 max-w-3xl items-center justify-between gap-3 px-4">
           <Brand />
           <div className="flex items-center gap-2">
+            {hasOffice(access) && (
+              <Link href="/admin" className={buttonVariants({ variant: "outline", size: "lg" })} data-testid="office-link">
+                <Building2 /> Office
+              </Link>
+            )}
             <ChangePinButton />
             <LogoutButton iconOnly />
           </div>
@@ -103,7 +115,7 @@ async function StaffHome() {
           <p className="text-xs font-medium tracking-widest text-primary uppercase">{formatDateLong(today)}</p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">Hi, {session.fullName.split(" ")[0]}</h1>
           <p className="text-sm text-muted-foreground">
-            {isTL ? "Team Leader" : "CRE"}
+            {session.roleName}
             {mySections.length > 0 && ` · ${mySections.join(" & ")}`} · Staff ID{" "}
             <span className="font-mono">{session.username}</span>
           </p>
@@ -126,51 +138,55 @@ async function StaffHome() {
           )}
         </div>
 
-        <Link
-          href="/staff/cash"
-          data-testid="cash-link"
-          className={
-            cashAction
-              ? "flex items-center gap-3 rounded-2xl border-2 border-warning/60 bg-warning/10 p-4 transition-colors hover:bg-warning/15"
-              : "flex items-center gap-3 rounded-2xl border bg-card p-4 transition-colors hover:bg-muted/50"
-          }
-        >
-          <Wallet className={cashAction ? "size-7 shrink-0 text-warning" : "size-7 shrink-0 text-primary"} />
-          <div className="min-w-0 flex-1">
-            <p className="font-semibold">Cash & card</p>
-            <p className="text-sm text-muted-foreground">
-              {changeText
-                ? changeText
-                : cash.waiting === "EDIT_PENDING"
-                ? "Correction awaiting your approval"
-                : cash.waiting === "LOCK_PENDING"
-                  ? "Lock awaiting your confirmation"
-                  : cash.lockedNotice
-                    ? `Locked · ${cash.lockedNotice === today ? "today" : formatDate(cash.lockedNotice)}`
-                    : cashStatus
-                    ? cashDay.businessDate === today
-                      ? "Submitted"
-                      : `Submitted · ${formatDate(cashDay.businessDate)}`
-                    : cashDay.state === "NOT_IN_VISTA"
-                      ? "Not needed · no billing in Vista"
-                      : cashDay.state === "WEEK_OFF"
-                      ? "Week off"
-                      : cashDay.state === "NOT_YET"
-                        ? `Opens ${formatClock(cashDay.shift!.startMinute)}`
-                        : cashDay.state === "CLOSED"
-                          ? `Closed ${formatTime(cashDay.closesAt)}`
-                          : `Due by ${formatTime(cashDay.closesAt)}`}
-            </p>
-            {(cash.waiting || cash.lockedNotice || cashStatus || cashDay.state !== "NOT_IN_VISTA") && (
-              <CashStatusBadge status={cash.waiting ?? (cash.lockedNotice ? "LOCKED" : cashStatus)} className="mt-1.5" />
-            )}
-          </div>
-          <ChevronRight className="size-5 text-muted-foreground" />
-        </Link>
+        {showCash && (
+          <Link
+            href="/staff/cash"
+            data-testid="cash-link"
+            className={
+              cashAction
+                ? "flex items-center gap-3 rounded-2xl border-2 border-warning/60 bg-warning/10 p-4 transition-colors hover:bg-warning/15"
+                : "flex items-center gap-3 rounded-2xl border bg-card p-4 transition-colors hover:bg-muted/50"
+            }
+          >
+            <Wallet className={cashAction ? "size-7 shrink-0 text-warning" : "size-7 shrink-0 text-primary"} />
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">Cash & card</p>
+              <p className="text-sm text-muted-foreground">
+                {changeText
+                  ? changeText
+                  : cash.waiting === "EDIT_PENDING"
+                  ? "Correction awaiting your approval"
+                  : cash.waiting === "LOCK_PENDING"
+                    ? "Lock awaiting your confirmation"
+                    : cash.lockedNotice
+                      ? `Locked · ${cash.lockedNotice === today ? "today" : formatDate(cash.lockedNotice)}`
+                      : cashStatus
+                      ? cashDay.businessDate === today
+                        ? "Submitted"
+                        : `Submitted · ${formatDate(cashDay.businessDate)}`
+                      : nothingToDeclare(cashDay.state)
+                        ? cashDay.state === "NO_CASH_SECTION"
+                          ? "Not needed in your section today"
+                          : "Not needed · no billing in Vista"
+                        : cashDay.state === "WEEK_OFF"
+                        ? "Week off"
+                        : cashDay.state === "NOT_YET"
+                          ? `Opens ${formatClock(cashDay.shift!.startMinute)}`
+                          : cashDay.state === "CLOSED"
+                            ? `Closed ${formatTime(cashDay.closesAt)}`
+                            : `Due by ${formatTime(cashDay.closesAt)}`}
+              </p>
+              {(cash.waiting || cash.lockedNotice || cashStatus || !nothingToDeclare(cashDay.state)) && (
+                <CashStatusBadge status={cash.waiting ?? (cash.lockedNotice ? "LOCKED" : cashStatus)} className="mt-1.5" />
+              )}
+            </div>
+            <ChevronRight className="size-5 text-muted-foreground" />
+          </Link>
+        )}
 
         <section className="space-y-2">
           <h2 className="text-sm font-medium text-muted-foreground">{onlyCash ? "Today's duty" : "Count stock"}</h2>
-          {testMode && (
+          {testMode && access.countsStock && (
             <p className="rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-sm" data-testid="test-mode-pick">
               <b>Test mode</b> · all sections open
             </p>
@@ -184,7 +200,7 @@ async function StaffHome() {
                     <Ticket className="mt-0.5 size-6 shrink-0 text-primary" />
                     <div className="min-w-0 flex-1">
                       <p className="text-lg font-semibold">{s.name}</p>
-                      <p className="text-sm text-muted-foreground">No stock counting. Declare your cash & card above.</p>
+                      <p className="text-sm text-muted-foreground">{showCash && s.declaresCash ? "No stock counting. Declare your cash & card above." : "No stock counting here."}</p>
                       <p className="mt-0.5 truncate text-sm text-muted-foreground">{mates.length ? `With ${mates.join(", ")}` : "Only you"}</p>
                     </div>
                   </li>
@@ -251,18 +267,20 @@ async function StaffHome() {
           )}
         </section>
 
-        <Link
-          href="/staff/practice"
-          data-testid="practice"
-          className="flex items-center gap-3 rounded-2xl border border-dashed bg-card p-4 transition-colors hover:bg-muted/50"
-        >
-          <FlaskConical className="size-5 shrink-0 text-muted-foreground" />
-          <div className="min-w-0 flex-1">
-            <p className="font-medium">Practice counting</p>
-            <p className="text-sm text-muted-foreground">Not recorded</p>
-          </div>
-          <ChevronRight className="size-5 text-muted-foreground" />
-        </Link>
+        {access.countsStock && (
+          <Link
+            href="/staff/practice"
+            data-testid="practice"
+            className="flex items-center gap-3 rounded-2xl border border-dashed bg-card p-4 transition-colors hover:bg-muted/50"
+          >
+            <FlaskConical className="size-5 shrink-0 text-muted-foreground" />
+            <div className="min-w-0 flex-1">
+              <p className="font-medium">Practice counting</p>
+              <p className="text-sm text-muted-foreground">Not recorded</p>
+            </div>
+            <ChevronRight className="size-5 text-muted-foreground" />
+          </Link>
+        )}
       </main>
     </div>
   );

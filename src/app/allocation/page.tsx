@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import { requireAllocator } from "@/lib/auth/dal";
-import { isAdminRole } from "@/lib/roles";
+import { requireSession, sessionHome } from "@/lib/auth/dal";
+import { can } from "@/lib/permissions";
 
 /*
  * The separate duty allocation screen is switched off for now: all allocation
@@ -18,6 +18,6 @@ export default function AllocationPage() {
 }
 
 async function ToRoster(): Promise<null> {
-  const session = await requireAllocator();
-  redirect(isAdminRole(session.role) ? "/admin/roster" : "/staff");
+  const session = await requireSession();
+  redirect(can(session.access, "roster") ? "/admin/roster" : sessionHome(session));
 }

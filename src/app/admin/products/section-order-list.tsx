@@ -24,6 +24,7 @@ import { ArrowDown, ArrowUp, GripVertical, ListPlus, Loader2, PackageOpen, Save,
 import { cn } from "cn";
 import { saveSectionOrder, unassignProduct } from "@/actions/products";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { EditOnly, usePermit } from "@/components/permit";
 import { Button } from "@/components/ui/button";
 import { useAction } from "@/hooks/use-action";
 import { AssignDialog } from "./product-dialogs";
@@ -41,6 +42,7 @@ export function SectionOrderList({ section, items, allProducts, onShowHide }: Pr
   const [order, setOrder] = useState(items);
   const [assigning, setAssigning] = useState(false);
   const [removing, setRemoving] = useState<Assignment | null>(null);
+  const { canEdit } = usePermit();
   const save = useAction(saveSectionOrder);
   const remove = useAction(unassignProduct);
 
@@ -73,7 +75,7 @@ export function SectionOrderList({ section, items, allProducts, onShowHide }: Pr
           <h2 className="font-semibold">{section.name} — display order</h2>
           <p className="text-xs">
             <button type="button" className="font-medium text-primary underline-offset-2 hover:underline" onClick={onShowHide}>
-              Manage products
+              {canEdit ? "Manage products" : "All products"}
             </button>
           </p>
         </div>
@@ -92,9 +94,11 @@ export function SectionOrderList({ section, items, allProducts, onShowHide }: Pr
               </Button>
             </>
           )}
-          <Button variant="outline" size="lg" onClick={() => setAssigning(true)}>
-            <ListPlus /> Add products
-          </Button>
+          <EditOnly>
+            <Button variant="outline" size="lg" onClick={() => setAssigning(true)}>
+              <ListPlus /> Add products
+            </Button>
+          </EditOnly>
         </div>
       </div>
 
@@ -108,7 +112,9 @@ export function SectionOrderList({ section, items, allProducts, onShowHide }: Pr
         <div className="flex flex-col items-center gap-2 p-10 text-center">
           <PackageOpen className="size-8 text-muted-foreground" />
           <p className="font-medium">No products in {section.name}</p>
-          <p className="text-sm text-muted-foreground">Use “Add products” or create a new product.</p>
+          <EditOnly>
+            <p className="text-sm text-muted-foreground">Use “Add products” or create a new product.</p>
+          </EditOnly>
         </div>
       ) : (
         <DndContext
@@ -187,7 +193,7 @@ function SortableRow({
         isDragging && "relative z-10 rounded-lg shadow-lg ring-1 ring-primary/50",
       )}
     >
-      <button
+      <EditOnly><button
         ref={setActivatorNodeRef}
         type="button"
         className="grid size-9 shrink-0 cursor-grab touch-none place-items-center rounded-md text-muted-foreground hover:bg-muted active:cursor-grabbing"
@@ -196,7 +202,7 @@ function SortableRow({
         {...listeners}
       >
         <GripVertical className="size-4" />
-      </button>
+      </button></EditOnly>
       <span className="w-7 shrink-0 text-right text-sm text-muted-foreground tabular-nums">{index + 1}</span>
       <div className="min-w-0 flex-1">
         <p className={cn("truncate font-medium", !item.productActive && "text-muted-foreground line-through")}>
@@ -206,7 +212,7 @@ function SortableRow({
           {[item.unit, !item.productActive && "inactive (hidden from staff)"].filter(Boolean).join(" · ")}
         </p>
       </div>
-      <div className="flex shrink-0 items-center">
+      <EditOnly><div className="flex shrink-0 items-center">
         <Button variant="ghost" size="icon-lg" disabled={index === 0} onClick={() => onMove(index, -1)} aria-label={`Move ${item.productName} up`}>
           <ArrowUp />
         </Button>
@@ -216,7 +222,7 @@ function SortableRow({
         <Button variant="ghost" size="icon-lg" onClick={onRemove} aria-label={`Remove ${item.productName} from section`}>
           <X className="text-destructive" />
         </Button>
-      </div>
+      </div></EditOnly>
     </li>
   );
 }

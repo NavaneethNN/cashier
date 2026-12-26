@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ArrowRight, Banknote, Download, FileSpreadsheet } from "lucide-react";
+import { ArrowRight, Download, FileSpreadsheet } from "lucide-react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { DateInput, FilterForm } from "@/components/filters";
 import { PageHeader } from "@/components/page-header";
@@ -10,15 +10,15 @@ import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CardGridSkeleton } from "@/components/skeletons";
-import { CashStatusBadge } from "@/components/cash";
-import { requireAdmin } from "@/lib/auth/dal";
-import { getCashHome } from "@/lib/data/cash";
+import { MyCashBanner } from "@/components/my-cash-banner";
+import { requireOffice } from "@/lib/auth/dal";
+import { can, canLockStock, openAreas } from "@/lib/permissions";
 import { dayStatus } from "@/lib/constants";
 import { COUNT_SHIFTS, type CountShift, SHIFT_LABEL } from "@/lib/count-shift";
 import { getCountableCounts } from "@/lib/data/products";
 import { getStockSections } from "@/lib/data/sections";
 import { getEntrySummaries, type EntrySummary } from "@/lib/data/stock";
-import { formatDate, formatDateLong, formatDateTime, getBusinessDate } from "@/lib/dates";
+import { formatDateLong, formatDateTime, getBusinessDate } from "@/lib/dates";
 import { parseDate, toQuery } from "@/lib/search-params";
 
 export const metadata: Metadata = { title: "Admin dashboard" };
@@ -28,7 +28,7 @@ export default function AdminDashboardPage({ searchParams }: PageProps<"/admin">
     <>
       <PageHeader title="Dashboard" />
       <Suspense fallback={null}>
-        <MyCashBanner />
+        <OwnCash />
       </Suspense>
       <Suspense fallback={<CardsSkeleton />}>
         <Dashboard searchParams={searchParams} />
@@ -37,48 +37,15 @@ export default function AdminDashboardPage({ searchParams }: PageProps<"/admin">
   );
 }
 
-/** A duty officer's own cash for the day: one tap to declare it (Admin → My Cash). Nothing for the admin. */
-async function MyCashBanner() {
-  const session = await requireAdmin();
-  if (session.role !== "DUTY_OFFICER") return null;
-  const { day, status, waiting, lockedNotice } = await getCashHome(session.userId);
-  const action = waiting !== null || lockedNotice !== null;
-  const text = action
-    ? waiting === "EDIT_PENDING"
-      ? "A correction to your cash needs your OK"
-      : waiting === "LOCK_PENDING"
-        ? "Your final cash figures need your OK"
-        : "Your cash was locked: see the result"
-    : status
-      ? `Declared for ${formatDate(day.businessDate)}`
-      : day.state === "OPEN"
-        ? `Declare your cash for ${formatDate(day.businessDate)}`
-        : day.state === "NOT_IN_VISTA"
-          ? "No cash to declare today"
-          : `Cash for ${formatDate(day.businessDate)}`;
-  return (
-    <Link
-      href="/admin/my-cash"
-      className={`flex items-center justify-between gap-3 rounded-2xl border p-4 transition-colors hover:bg-muted/40 ${action ? "border-warning/50 bg-warning/10" : "bg-card"}`}
-      data-testid="my-cash-banner"
-    >
-      <span className="flex min-w-0 items-center gap-3">
-        <Banknote className="size-5 shrink-0 text-primary" aria-hidden />
-        <span className="min-w-0">
-          <span className="block text-sm font-medium">My cash</span>
-          <span className="block text-sm text-muted-foreground">{text}</span>
-        </span>
-      </span>
-      <span className="flex shrink-0 items-center gap-2">
-        {status && <CashStatusBadge status={status} />}
-        <ArrowRight className="size-4 text-muted-foreground" aria-hidden />
-      </span>
-    </Link>
-  );
+async function OwnCash() {
+  return <MyCashBanner session={await requireOffice()} />;
 }
 
+/** What the person's role opens: the day's stock counts (with Stock Closing), and a link to each area. */
 async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchParams">) {
-  await requireAdmin();
+  const { access } = await requireOffice();
+  if (!can(access, "closing")) return <AreaLinks areas={openAreas(access).map(({ key, label, href, hint }) => ({ key, label, href, hint }))} />;
+  const canLock = canLockStock(access);
   const today = getBusinessDate();
   const date = parseDate((await searchParams).date, today);
   const [sections, summaries, counts] = await Promise.all([
@@ -107,10 +74,10 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
           )}
         </FilterForm>
         <div className="flex flex-wrap gap-2">
-          {awaitingClose > 0 && <CloseDayButton date={date} count={awaitingClose} />}
+          {canLock && awaitingClose > 0 && <CloseDayButton date={date} count={awaitingClose} />}
           <a
             href={`/api/admin/export${toQuery({ from: date, to: date })}`}
-            className={buttonVariants({ size: "lg", variant: awaitingClose > 0 ? "outline" : "default" })}
+            className={buttonVariants({ size: "lg", variant: canLock && awaitingClose > 0 ? "outline" : "default" })}
           >
             <Download /> Download Excel
           </a>
@@ -121,7 +88,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
         <h2 className="text-lg font-semibold">{formatDateLong(date)}</h2>
         <p className="text-sm text-muted-foreground">
           {closed} of {sections.length * COUNT_SHIFTS.length} shift counts closed
-          {awaitingClose > 0 && <span className="text-primary"> · {awaitingClose} waiting for you to close</span>}
+          {awaitingClose > 0 && <span className="text-primary"> · {awaitingClose} waiting {canLock ? "for you to close" : "to be closed"}</span>}
         </p>
       </div>
 
@@ -137,6 +104,7 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
             date={date}
             entries={{ MORNING: entryOf(section.id, "MORNING"), EVENING: entryOf(section.id, "EVENING") }}
             productCount={counts.get(section.id) ?? 0}
+            canLock={canLock}
           />
         ))}
       </div>
@@ -155,6 +123,25 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
   );
 }
 
+/** The dashboard of a role without Stock Closing: a card for each area it opens. */
+function AreaLinks({ areas }: { areas: { key: string; label: string; href: string; hint: string }[] }) {
+  return (
+    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="area-links">
+      {areas.map((a) => (
+        <li key={a.key}>
+          <Link href={a.href} className="flex h-full items-center justify-between gap-3 rounded-2xl border bg-card p-4 transition-colors hover:bg-muted/40">
+            <span className="min-w-0">
+              <span className="block font-medium">{a.label}</span>
+              <span className="block text-sm text-muted-foreground">{a.hint}</span>
+            </span>
+            <ArrowRight className="size-4 shrink-0 text-muted-foreground" />
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function SectionCard({
   name,
   slug,
@@ -162,6 +149,7 @@ function SectionCard({
   date,
   entries,
   productCount,
+  canLock,
 }: {
   name: string;
   slug: string;
@@ -169,6 +157,7 @@ function SectionCard({
   date: string;
   entries: Record<CountShift, EntrySummary | undefined>;
   productCount: number;
+  canLock: boolean;
 }) {
   return (
     <article className="flex flex-col rounded-2xl border bg-card p-4">
@@ -201,7 +190,7 @@ function SectionCard({
                 />
               </div>
               <div className="flex gap-2">
-                {status === "COMPLETED" && (
+                {canLock && status === "COMPLETED" && (
                   <CloseEntryButton entryId={summary!.id} sectionName={`${name} (${SHIFT_LABEL[shift].toLowerCase()})`} className="flex-1" />
                 )}
                 {summary && (

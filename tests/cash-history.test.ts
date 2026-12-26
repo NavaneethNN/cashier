@@ -12,7 +12,6 @@ import {
   summarizeByPerson,
   summarizeHistory,
 } from "../src/lib/cash-history";
-import { declaresCash, isStaffRole } from "../src/lib/roles";
 
 const day = (over: Partial<HistoryDay>): HistoryDay => ({
   userId: "u1",
@@ -124,12 +123,4 @@ test("rangeQuery reopens the same range", () => {
     const again = historyRange(rangeQuery(r), today);
     assert.deepEqual([again.preset, again.from, again.to], [r.preset, r.from, r.to]);
   }
-});
-
-test("roles: duty officers declare cash but are not staff", () => {
-  assert.equal(declaresCash("DUTY_OFFICER"), true);
-  assert.equal(declaresCash("TL"), true);
-  assert.equal(declaresCash("ASSOCIATE"), true);
-  assert.equal(declaresCash("ADMIN"), false);
-  assert.equal(isStaffRole("DUTY_OFFICER"), false);
 });

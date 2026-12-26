@@ -4,7 +4,6 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-http";
 import * as schema from "../src/db/schema";
 import { KITCHEN_ONLY_PRODUCTS, VISTA_PRODUCTS } from "../src/lib/vista-products";
-import { countsStock } from "../src/lib/constants";
 
 /**
  * Idempotent: adds any missing Vista product and assigns them to the sections, after each
@@ -30,10 +29,10 @@ async function main() {
     throw new Error(`Products not found after insert: ${missing.join(", ")}`);
 
   const sections = await db
-    .select({ id: schema.sections.id, slug: schema.sections.slug })
+    .select({ id: schema.sections.id, slug: schema.sections.slug, countsStock: schema.sections.countsStock })
     .from(schema.sections);
-  // Cash-only sections (the Box Office) count no stock, so they get no products.
-  for (const section of sections.filter((s) => countsStock(s.slug))) {
+  // Sections that count no stock (the Box Office), so they get no products.
+  for (const section of sections.filter((s) => s.countsStock)) {
     const assigned = await db
       .select({
         productId: schema.sectionProducts.productId,

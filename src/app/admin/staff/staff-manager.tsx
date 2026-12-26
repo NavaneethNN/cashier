@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { Check, CircleAlert, Copy, KeyRound, ListRestart, Loader2, Pencil, Plus, Search, UserPlus, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
-import { type AddedStaff, addStaff, resetAllStaffPins, resetStaffPin, setOfficerPin, setStaffActive, updateStaff } from "@/actions/staff";
+import { type AddedStaff, addStaff, resetAllStaffPins, resetStaffPin, setStaffPin, setStaffActive, updateStaff } from "@/actions/staff";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Field } from "@/components/field";
 import { Badge } from "@/components/ui/badge";
@@ -13,47 +13,69 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
+import { usePermit } from "@/components/permit";
 import { useAction } from "@/hooks/use-action";
 import { STAFF_NAME_MAX } from "@/lib/constants";
 import { clearDraft, loadDraft, saveDraft, useHasDraft } from "@/lib/drafts";
 import { splitVistaUser } from "@/lib/staff-ids";
 
-type Role = "TL" | "ASSOCIATE" | "DUTY_OFFICER" | "STORE";
 export type StaffRow = {
   id: string;
   username: string;
   fullName: string;
-  role: Role;
+  roleId: string;
+  roleName: string;
+  look: RoleLook;
   isActive: boolean;
-  /** False: new or reset; they choose a PIN at their next sign-in. */
+  /** False: new or reset; they choose a PIN at their next sign-in, or an admin sets it. */
   hasPin: boolean;
+  /** Their role opens office areas: an admin sets their PIN, they never choose the first one. */
+  adminSetsPin: boolean;
+  /** This is the viewer's own account. */
+  self: boolean;
+  /** The viewer may change this account. */
+  manageable: boolean;
   pinChangedAt: string;
 };
+/** How a role's badge looks: opens office areas, a team leader, or other staff. */
+export type RoleLook = "office" | "leader" | "staff";
+/** A role the viewer may give. */
+export type RoleOption = { id: string; name: string; adminSetsPin: boolean };
 
 /** Unsaved rows of the Add staff form, kept on this device. */
 const ADD_DRAFT = "staff-add";
 /** Most people added in one go (as the server allows). */
 const MAX_ADD = 50;
 
-/** The admin (not a duty officer) adds and manages duty officers. */
-const ManagesOfficers = createContext(false);
-
 /** The roles this viewer can give, in picker order. */
-const rolesFor = (officers: boolean): Role[] => (officers ? ["ASSOCIATE", "TL", "STORE", "DUTY_OFFICER"] : ["ASSOCIATE", "TL", "STORE"]);
-const ROLE_NAME: Record<Role, string> = { ASSOCIATE: "CRE", TL: "TL", STORE: "Store", DUTY_OFFICER: "Duty officer" };
+const RoleOptions = createContext<RoleOption[]>([]);
+
 /**
  * Staff list columns when there is room (by the list's own width): ID, name, role, PIN,
  * status, actions. Fixed widths, so every row and the headings line up. Narrower lists
  * stack role and PIN under the name.
  */
-const LIST_COLUMNS = "@4xl:grid-cols-[3.5rem_minmax(0,1fr)_7rem_12rem_7rem_12.5rem] @4xl:gap-x-4";
+const LIST_COLUMNS = "@4xl:grid-cols-[3.5rem_minmax(0,1fr)_8rem_12rem_7rem_12.5rem] @4xl:gap-x-4";
 
 /** Add staff columns: name, Vista ID, role and, with several rows, remove. */
 const addColumns = (rows: number) => (rows > 1 ? "sm:grid-cols-[1fr_7rem_10rem_2.25rem]" : "sm:grid-cols-[1fr_7rem_10rem]");
 
-const FIRST_SIGN_IN = "PIN is set at first sign-in (duty officers and the store person: the admin sets it with Set PIN).";
+/** Who sets the first PIN, for the roles in a list of new people. */
+const firstPinNote = (own: boolean, admin: boolean) =>
+  own && admin
+    ? "Counting and cash staff choose their own PIN at first sign-in. For roles with office access, an admin sets it with Set PIN."
+    : admin
+      ? "Give them a PIN with Set PIN before they sign in."
+      : "They choose their own PIN at first sign-in.";
 
-export function StaffManager({ staff, takenIds, managesOfficers }: { staff: StaffRow[]; takenIds: string[]; managesOfficers: boolean }) {
+export function StaffManager({ staff, takenIds, roles, defaultRoleId }: {
+  staff: StaffRow[];
+  takenIds: string[];
+  /** The roles the viewer may give. */
+  roles: RoleOption[];
+  defaultRoleId: string;
+}) {
+  const { canEdit } = usePermit();
   const [adding, setAdding] = useState(false);
   const [resettingAll, setResettingAll] = useState(false);
   const [query, setQuery] = useState("");
@@ -63,16 +85,15 @@ export function StaffManager({ staff, takenIds, managesOfficers }: { staff: Staf
     const q = query.trim().toLowerCase();
     return q ? staff.filter((s) => s.fullName.toLowerCase().includes(q) || s.username.includes(q)) : staff;
   }, [staff, query]);
-  const tls = staff.filter((s) => s.isActive && s.role === "TL").length;
-  const associates = staff.filter((s) => s.isActive && s.role === "ASSOCIATE").length;
-  const officers = staff.filter((s) => s.isActive && s.role === "DUTY_OFFICER").length;
-  const store = staff.filter((s) => s.isActive && s.role === "STORE").length;
+  // People per role, in the list's order.
+  const perRole = new Map<string, number>();
+  for (const s of staff) if (s.isActive) perRole.set(s.roleName, (perRole.get(s.roleName) ?? 0) + 1);
   const noPin = staff.filter((s) => s.isActive && !s.hasPin).length;
-  // Reset all PINs is for TLs and associates; duty officers and the store person keep theirs.
-  const withPin = staff.filter((s) => s.hasPin && (s.role === "TL" || s.role === "ASSOCIATE")).length;
+  // Reset all PINs is for people who choose their own; those with office access keep theirs.
+  const withPin = staff.filter((s) => s.hasPin && !s.adminSetsPin && s.manageable).length;
 
   return (
-    <ManagesOfficers.Provider value={managesOfficers}>
+    <RoleOptions.Provider value={roles}>
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-48 flex-1 sm:max-w-xs">
@@ -80,9 +101,7 @@ export function StaffManager({ staff, takenIds, managesOfficers }: { staff: Staf
           <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name or ID" className="h-10 pl-8" aria-label="Search staff" />
         </div>
         <p className="text-sm text-muted-foreground">
-          {officers > 0 && `${officers} duty officer${officers === 1 ? "" : "s"} · `}
-          {store > 0 && `${store} store · `}
-          {tls} TL{tls === 1 ? "" : "s"} · {associates} CRE{associates === 1 ? "" : "s"}
+          {[...perRole].map(([name, n]) => `${n} ${name}`).join(" · ")}
           {noPin > 0 && (
             <span className="text-warning" data-testid="staff-no-pin-count">
               {" "}
@@ -90,7 +109,7 @@ export function StaffManager({ staff, takenIds, managesOfficers }: { staff: Staf
             </span>
           )}
         </p>
-        <div className="ml-auto flex flex-wrap gap-2">
+        {canEdit && <div className="ml-auto flex flex-wrap gap-2">
           {withPin > 0 && (
             <Button variant="outline" size="lg" onClick={() => setResettingAll(true)} data-testid="staff-reset-all">
               <ListRestart /> Reset all PINs
@@ -99,7 +118,7 @@ export function StaffManager({ staff, takenIds, managesOfficers }: { staff: Staf
           <Button size="lg" onClick={() => setAdding(true)} data-testid="staff-add">
             <UserPlus /> {hasDraft ? "Continue adding (not saved)" : "Add staff"}
           </Button>
-        </div>
+        </div>}
       </div>
 
       {staff.length === 0 ? (
@@ -119,7 +138,7 @@ export function StaffManager({ staff, takenIds, managesOfficers }: { staff: Staf
           <span>Role</span>
           <span>PIN</span>
           <span>Status</span>
-          <span>Actions</span>
+          <span>{canEdit && "Actions"}</span>
         </div>
         <ul className="divide-y">
           {shown.map((s) => (
@@ -131,14 +150,14 @@ export function StaffManager({ staff, takenIds, managesOfficers }: { staff: Staf
       )}
 
       <Dialog open={adding} onOpenChange={setAdding}>
-        <DialogContent className="sm:max-w-2xl">{adding && <AddStaff takenIds={takenIds} onClose={() => setAdding(false)} />}</DialogContent>
+        <DialogContent className="sm:max-w-2xl">{adding && <AddStaff takenIds={takenIds} defaultRoleId={defaultRoleId} onClose={() => setAdding(false)} />}</DialogContent>
       </Dialog>
 
       <ConfirmDialog
         open={resettingAll}
         onOpenChange={setResettingAll}
         title={`Reset all ${withPin} PIN${withPin === 1 ? "" : "s"}?`}
-        description="All TLs and CREs are signed out and set a new PIN at next sign-in."
+        description="Everyone who chooses their own PIN is signed out and sets a new one at next sign-in. People with office access keep theirs."
         confirmLabel="Reset all PINs"
         destructive
         pending={resetAll.pending}
@@ -147,24 +166,22 @@ export function StaffManager({ staff, takenIds, managesOfficers }: { staff: Staf
         }}
       />
     </div>
-    </ManagesOfficers.Provider>
+    </RoleOptions.Provider>
   );
 }
 
-function RoleBadge({ role }: { role: Role }) {
-  if (role === "DUTY_OFFICER")
-    return (
-      <Badge variant="outline" className="border-violet-300 bg-violet-50 text-violet-800">
-        Duty officer
-      </Badge>
-    );
-  if (role === "STORE")
-    return (
-      <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800">
-        Store
-      </Badge>
-    );
-  return role === "TL" ? <Badge>TL</Badge> : <Badge variant="secondary">CRE</Badge>;
+const BADGE: Record<RoleLook, { variant: "default" | "secondary" | "outline"; className?: string }> = {
+  office: { variant: "outline", className: "border-violet-300 bg-violet-50 text-violet-800" },
+  leader: { variant: "default" },
+  staff: { variant: "secondary" },
+};
+
+function RoleBadge({ name, look }: { name: string; look: RoleLook }) {
+  return (
+    <Badge variant={BADGE[look].variant} className={cn("max-w-full", BADGE[look].className)} title={name}>
+      <span className="truncate">{name}</span>
+    </Badge>
+  );
 }
 
 function StaffItem({ staff }: { staff: StaffRow }) {
@@ -174,8 +191,8 @@ function StaffItem({ staff }: { staff: StaffRow }) {
   const [settingPin, setSettingPin] = useState(false);
   const toggle = useAction(setStaffActive);
   const reset = useAction(resetStaffPin);
-  // A duty officer sees other duty officers, but only the admin manages them.
-  const manageable = useContext(ManagesOfficers) || staff.role !== "DUTY_OFFICER";
+  const { canEdit } = usePermit();
+  const manageable = canEdit && staff.manageable;
 
   return (
     <li
@@ -190,8 +207,8 @@ function StaffItem({ staff }: { staff: StaffRow }) {
           {staff.fullName}
         </p>
         <div className="flex flex-col gap-1 @xl:flex-row @xl:items-center @4xl:contents">
-          <span className="flex @xl:w-24 @4xl:w-auto" data-col="role">
-            <RoleBadge role={staff.role} />
+          <span className="flex min-w-0 @xl:w-28 @4xl:w-auto" data-col="role">
+            <RoleBadge name={staff.roleName} look={staff.look} />
           </span>
           <span className="text-xs text-muted-foreground tabular-nums" data-col="pin">
             {staff.hasPin ? (
@@ -220,7 +237,7 @@ function StaffItem({ staff }: { staff: StaffRow }) {
             <Button variant="outline" size="sm" className="@xl:w-20" onClick={() => setEditing(true)} aria-label={`Edit ${staff.fullName}`}>
               <Pencil /> <span className="hidden @xl:inline">Edit</span>
             </Button>
-            {staff.role === "DUTY_OFFICER" || staff.role === "STORE" ? (
+            {staff.adminSetsPin ? (
               <Button variant="outline" size="sm" className="@xl:w-26" onClick={() => setSettingPin(true)} aria-label={`Set PIN for ${staff.fullName}`}>
                 <KeyRound /> <span className="hidden @xl:inline">Set PIN</span>
               </Button>
@@ -239,8 +256,8 @@ function StaffItem({ staff }: { staff: StaffRow }) {
             )}
           </div>
         ) : (
-          <span className="hidden text-xs text-muted-foreground @xl:inline" data-col="actions" data-testid="staff-admin-only">
-            Managed by the admin
+          <span className="hidden text-xs text-muted-foreground @xl:inline" data-col="actions" data-testid="staff-not-manageable">
+            {staff.self ? "You" : canEdit ? "Managed by a super admin" : ""}
           </span>
         )}
       </div>
@@ -250,7 +267,7 @@ function StaffItem({ staff }: { staff: StaffRow }) {
       </Dialog>
 
       <Dialog open={settingPin} onOpenChange={setSettingPin}>
-        <DialogContent>{settingPin && <SetOfficerPin staff={staff} onClose={() => setSettingPin(false)} />}</DialogContent>
+        <DialogContent>{settingPin && <SetPin staff={staff} onClose={() => setSettingPin(false)} />}</DialogContent>
       </Dialog>
 
       <ConfirmDialog
@@ -285,13 +302,13 @@ function StaffItem({ staff }: { staff: StaffRow }) {
   );
 }
 
-function RoleSelect({ value, onChange, label = "Role", className }: { value: Role; onChange: (role: Role) => void; label?: string; className?: string }) {
-  const roles = rolesFor(useContext(ManagesOfficers));
+function RoleSelect({ value, onChange, label = "Role", className }: { value: string; onChange: (roleId: string) => void; label?: string; className?: string }) {
+  const roles = useContext(RoleOptions);
   return (
-    <NativeSelect className={className} aria-label={label} value={value} onChange={(e) => onChange(e.target.value as Role)}>
+    <NativeSelect className={className} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
       {roles.map((r) => (
-        <option key={r} value={r}>
-          {ROLE_NAME[r]}
+        <option key={r.id} value={r.id}>
+          {r.name}
         </option>
       ))}
     </NativeSelect>
@@ -299,8 +316,8 @@ function RoleSelect({ value, onChange, label = "Role", className }: { value: Rol
 }
 
 /** One person on the Add staff form. */
-type NewRow = { key: string; fullName: string; username: string; role: Role };
-type RowErrors = Partial<Record<"fullName" | "username" | "role", string>>;
+type NewRow = { key: string; fullName: string; username: string; roleId: string };
+type RowErrors = Partial<Record<"fullName" | "username" | "roleId", string>>;
 
 let rowSeq = 0;
 const rowKey = () => `r${Date.now().toString(36)}${(rowSeq++).toString(36)}`;
@@ -309,14 +326,7 @@ function isNewRows(v: unknown): v is NewRow[] {
   return (
     Array.isArray(v) &&
     v.length > 0 &&
-    v.every(
-      (r) =>
-        r &&
-        typeof r.key === "string" &&
-        typeof r.fullName === "string" &&
-        typeof r.username === "string" &&
-        (r.role === "TL" || r.role === "ASSOCIATE" || r.role === "DUTY_OFFICER" || r.role === "STORE"),
-    )
+    v.every((r) => r && typeof r.key === "string" && typeof r.fullName === "string" && typeof r.username === "string")
   );
 }
 
@@ -328,12 +338,12 @@ function isNewRows(v: unknown): v is NewRow[] {
  * Vista ID; Enter goes to the next row. Rows left without a name are skipped. Nothing is
  * saved until "Add"; until then the rows stay on this device.
  */
-function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => void }) {
-  const roles = rolesFor(useContext(ManagesOfficers));
+function AddStaff({ takenIds, defaultRoleId, onClose }: { takenIds: string[]; defaultRoleId: string; onClose: () => void }) {
+  const roles = useContext(RoleOptions);
   const [rows, setRows] = useState<NewRow[]>(() => {
     const draft = loadDraft<unknown>(ADD_DRAFT);
-    if (isNewRows(draft)) return draft.map((r) => (roles.includes(r.role) ? r : { ...r, role: "ASSOCIATE" as const }));
-    return [{ key: rowKey(), fullName: "", username: "", role: "ASSOCIATE" }];
+    if (isNewRows(draft)) return draft.map((r) => (roles.some((o) => o.id === r.roleId) ? r : { ...r, roleId: defaultRoleId }));
+    return [{ key: rowKey(), fullName: "", username: "", roleId: defaultRoleId }];
   });
   const [errors, setErrors] = useState<Record<string, RowErrors>>({});
   const [pending, setPending] = useState(false);
@@ -366,7 +376,7 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
     const room = MAX_ADD - current.length;
     const fresh = lines
       .slice(0, Math.max(room, 0))
-      .map((line) => ({ key: rowKey(), ...splitVistaUser(line), role: current[index]?.role ?? "ASSOCIATE" }) satisfies NewRow);
+      .map((line) => ({ key: rowKey(), ...splitVistaUser(line), roleId: current[index]?.roleId ?? defaultRoleId }) satisfies NewRow);
     return [...current.slice(0, index + 1), ...fresh, ...current.slice(index + 1)];
   };
 
@@ -414,13 +424,13 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
     setPending(true);
     try {
       const result = await addStaff({
-        people: people.map((r) => ({ fullName: r.fullName, username: r.username, role: r.role })),
+        people: people.map((r) => ({ fullName: r.fullName, username: r.username, roleId: r.roleId })),
       }).catch(() => null);
       if (!result) return void toast.error("Could not reach the server. Try again.");
       if (!result.ok) {
         const byRow: Record<string, RowErrors> = {};
         for (const [path, message] of Object.entries(result.fieldErrors ?? {})) {
-          const m = /^people\.(\d+)\.(fullName|username|role)$/.exec(path);
+          const m = /^people\.(\d+)\.(fullName|username|roleId)$/.exec(path);
           const row = m ? people[Number(m[1])] : undefined;
           if (row) byRow[row.key] = { ...byRow[row.key], [m![2]]: message };
         }
@@ -433,6 +443,8 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
       setPending(false);
     }
   }
+
+  const setsPin = (roleId: string) => roles.find((o) => o.id === roleId)?.adminSetsPin ?? false;
 
   if (added) return <AddedList added={added} onDone={onClose} />;
 
@@ -532,8 +544,8 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
                   {(err.username || taken.has(row.username)) && <p className="text-xs text-destructive">{err.username ?? "Already in use"}</p>}
                 </div>
                 <div className="order-1 col-span-2 grid content-start gap-1 sm:order-none sm:col-span-1">
-                  <RoleSelect className="[&>select]:h-10 [&>select]:bg-transparent" label={`Role ${i + 1}`} value={row.role} onChange={(role) => update(row.key, { role })} />
-                  {err.role && <p className="text-xs text-destructive">{err.role}</p>}
+                  <RoleSelect className="[&>select]:h-10 [&>select]:bg-transparent" label={`Role ${i + 1}`} value={row.roleId} onChange={(roleId) => update(row.key, { roleId })} />
+                  {err.roleId && <p className="text-xs text-destructive">{err.roleId}</p>}
                 </div>
                 {rows.length > 1 && (
                   <Button
@@ -560,8 +572,7 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
       )}
 
       <p className="text-xs text-muted-foreground" data-testid="staff-add-pin-note">
-        {rows.some((r) => r.role === "TL" || r.role === "ASSOCIATE") && "CREs and TLs choose their own PIN at first sign-in. "}
-        {rows.some((r) => r.role === "STORE" || r.role === "DUTY_OFFICER") && "For the store person and duty officers, use Set PIN after adding them."}
+        {firstPinNote(rows.some((r) => !setsPin(r.roleId)), rows.some((r) => setsPin(r.roleId)))}
       </p>
 
       <DialogFooter className="flex-row items-center justify-end">
@@ -598,22 +609,23 @@ function AddStaff({ takenIds, onClose }: { takenIds: string[]; onClose: () => vo
 
 /** Who was added and their Staff IDs, with a copy button for passing them on. */
 function AddedList({ added, onDone }: { added: AddedStaff[]; onDone: () => void }) {
+  const note = firstPinNote(added.some((a) => !a.adminSetsPin), added.some((a) => a.adminSetsPin));
   const [copied, setCopied] = useState(false);
-  const text = [...added.map((a) => `${a.fullName} — Staff ID ${a.username}`), "", FIRST_SIGN_IN].join("\n");
+  const text = [...added.map((a) => `${a.fullName} — Staff ID ${a.username}`), "", note].join("\n");
   return (
     <div className="grid gap-4">
       <DialogHeader>
         <DialogTitle>
           {added.length} {added.length === 1 ? "person" : "people"} added
         </DialogTitle>
-        <DialogDescription>{FIRST_SIGN_IN}</DialogDescription>
+        <DialogDescription>{note}</DialogDescription>
       </DialogHeader>
       <ul className="max-h-[55vh] divide-y overflow-y-auto rounded-xl border" data-testid="staff-added">
         {added.map((a) => (
           <li key={a.username} className="flex items-center gap-3 px-3 py-2">
             <span className="font-mono text-xl font-semibold tracking-widest">{a.username}</span>
             <span className="min-w-0 flex-1 truncate font-medium">{a.fullName}</span>
-            <RoleBadge role={a.role} />
+            <Badge variant="secondary">{a.roleName}</Badge>
           </li>
         ))}
       </ul>
@@ -641,10 +653,10 @@ function AddedList({ added, onDone }: { added: AddedStaff[]; onDone: () => void 
   );
 }
 
-/** The admin sets a duty officer's PIN; duty officers never choose their first PIN at sign-in. */
-function SetOfficerPin({ staff, onClose }: { staff: StaffRow; onClose: () => void }) {
+/** An admin sets the PIN of someone whose role opens office areas; they never choose their first PIN at sign-in. */
+function SetPin({ staff, onClose }: { staff: StaffRow; onClose: () => void }) {
   const [pin, setPin] = useState("");
-  const action = useAction(setOfficerPin);
+  const action = useAction(setStaffPin);
   return (
     <form
       className="grid gap-4"
@@ -685,7 +697,7 @@ function SetOfficerPin({ staff, onClose }: { staff: StaffRow; onClose: () => voi
 }
 
 function EditStaff({ staff, onClose }: { staff: StaffRow; onClose: () => void }) {
-  const [form, setForm] = useState({ fullName: staff.fullName, role: staff.role, username: staff.username });
+  const [form, setForm] = useState({ fullName: staff.fullName, roleId: staff.roleId, username: staff.username });
   const action = useAction(updateStaff);
   return (
     <form
@@ -730,7 +742,7 @@ function EditStaff({ staff, onClose }: { staff: StaffRow; onClose: () => void })
       )}
       <div className="grid gap-1.5">
         <p className="text-sm font-medium">Role</p>
-        <RoleSelect className="[&>select]:h-11 [&>select]:bg-transparent" value={form.role} onChange={(role) => setForm({ ...form, role })} />
+        <RoleSelect className="[&>select]:h-11 [&>select]:bg-transparent" value={form.roleId} onChange={(roleId) => setForm({ ...form, roleId })} />
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={action.pending}>

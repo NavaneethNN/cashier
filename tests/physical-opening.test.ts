@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import JSZip from "jszip";
-import { canAllocate, homePath } from "../src/lib/auth/token";
 import {
   adjustmentKey,
   applyAdjustments,
@@ -20,7 +19,6 @@ import {
   sectionOpening,
   sheetOpening,
 } from "../src/lib/physical-opening";
-import { canManageRole, declaresCash, editsClosing, isAdminRole, isStaffRole, isStoreRole, ROLE_LABEL, usesPin } from "../src/lib/roles";
 import { buildStockSheet, FIRST_ROW, physicalVarianceFormula } from "../src/lib/stock-sheet";
 import { previousShift } from "../src/lib/vista-period";
 import { VISTA_PRODUCTS } from "../src/lib/vista-products";
@@ -246,22 +244,4 @@ test("the download has Physical Opening (N) and Physical Variance (O) after Vari
   assert.equal(cell(`O${r + 1}`), "", "no opening: no formula, no figure");
   assert.match(xml, /<mergeCell ref="K1:Q1"\/>/, "the staff names span to the last column");
   assert.match(xml, /<mergeCell ref="A2:Q2"\/>/, "the title spans every column");
-});
-
-test("the store role: its own pages, edits the Stock Closing, never counts or declares cash", () => {
-  assert.equal(homePath({ role: "STORE" }), "/store");
-  assert.equal(isStoreRole("STORE"), true);
-  assert.equal(isAdminRole("STORE"), false, "not the admin pages");
-  assert.equal(isStaffRole("STORE"), false, "no counting, roster or staff pages");
-  assert.equal(declaresCash("STORE"), false, "no cash");
-  assert.equal(canAllocate("STORE"), false, "no duty allocation");
-  assert.equal(editsClosing("STORE"), true);
-  assert.equal(editsClosing("ADMIN"), true);
-  assert.equal(editsClosing("DUTY_OFFICER"), true);
-  assert.equal(editsClosing("TL"), false);
-  assert.equal(usesPin("STORE"), true);
-  assert.equal(canManageRole("ADMIN", "STORE"), true);
-  assert.equal(canManageRole("DUTY_OFFICER", "STORE"), true);
-  assert.equal(canManageRole("TL", "STORE"), false);
-  assert.equal(ROLE_LABEL.STORE, "Store");
 });

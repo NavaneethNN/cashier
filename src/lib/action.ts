@@ -28,6 +28,8 @@ const PG_MESSAGES: Record<string, string> = {
 
 /** Friendly messages for specific constraints, which are the source of truth for these rules. */
 const CONSTRAINT_MESSAGES: Record<string, UserError> = {
+  roles_name_unique: new UserError("A role with this name already exists.", { name: "Name already in use" }),
+  users_role_id_roles_id_fk: new UserError("That role was deleted, or someone was just given it. Reload the page and try again."),
   users_username_unique: new UserError("A Staff ID was taken a moment ago. Reload the page and try again.", {}),
   products_name_unique: new UserError("A product with this name already exists.", { productName: "Name already in use" }),
   product_categories_name_unique: new UserError("A category with this name already exists.", { name: "Name already in use" }),

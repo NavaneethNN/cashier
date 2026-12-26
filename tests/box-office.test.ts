@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fixedSections, sheetSectionIds, teamSections } from "../src/lib/allocation";
-import { CASH_ONLY_SLUGS, countsStock, SECTION_SLUG_ORDER } from "../src/lib/constants";
+import { SECTION_SLUG_ORDER } from "../src/lib/constants";
 import { rosterSections, sectionTone } from "../src/lib/roster";
 
 const sections = [
@@ -9,20 +9,8 @@ const sections = [
   { id: "lobby", slug: "lobby", name: "Lobby" },
   { id: "kitchen", slug: "kitchen", name: "Kitchen" },
   { id: "lounge", slug: "lounge", name: "Lounge" },
-  { id: "box", slug: "box-office", name: "Box Office" },
+  { id: "box", slug: "box-office", name: "Box Office", countsStock: false },
 ];
-
-test("the Box Office is cash-only: no stock counting there", () => {
-  assert.deepEqual([...CASH_ONLY_SLUGS], ["box-office"]);
-  assert.equal(countsStock("box-office"), false);
-  for (const slug of ["gold", "lobby", "kitchen", "lounge"]) assert.equal(countsStock(slug), true);
-  // A section added later counts stock unless it is made cash-only.
-  assert.equal(countsStock("terrace"), true);
-  assert.deepEqual(
-    sections.filter((s) => countsStock(s.slug)).map((s) => s.id),
-    ["gold", "lobby", "kitchen", "lounge"],
-  );
-});
 
 test("the Box Office is on the roster after Gold, with its own colour", () => {
   assert.deepEqual(rosterSections(sections).map((s) => s.slug), ["lobby", "lounge", "gold", "box-office", "kitchen"]);

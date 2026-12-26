@@ -6,7 +6,8 @@ import { DateInput, FilterForm } from "@/components/filters";
 import { PageHeader } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { TableSkeleton } from "@/components/skeletons";
-import { requireAdmin } from "@/lib/auth/dal";
+import { AreaLink, EditOnly, PermitProvider } from "@/components/permit";
+import { requirePermission } from "@/lib/auth/dal";
 import { type CashBoardData, getCashBoard, getCashLockApproval } from "@/lib/data/cash";
 import { getDayHandovers } from "@/lib/data/change-cash";
 import { formatDateLong, formatDateTime, getBusinessDate } from "@/lib/dates";
@@ -30,7 +31,7 @@ export default function AdminCashPage({ searchParams }: PageProps<"/admin/cash">
 }
 
 async function Cash({ searchParams }: Pick<PageProps<"/admin/cash">, "searchParams">) {
-  const session = await requireAdmin();
+  const session = await requirePermission("cash");
   const today = getBusinessDate();
   const params = await searchParams;
   const date = parseDate(params.date, today);
@@ -44,7 +45,7 @@ async function Cash({ searchParams }: Pick<PageProps<"/admin/cash">, "searchPara
   ]);
   const { report, rows } = board;
   return (
-    <>
+    <PermitProvider access={session.access} area="cash">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <FilterForm>
           <DateInput name="date" label="Business date" value={date} />
@@ -55,7 +56,11 @@ async function Cash({ searchParams }: Pick<PageProps<"/admin/cash">, "searchPara
           )}
         </FilterForm>
         <div className="flex flex-wrap items-start gap-2">
-          {!future && <VistaCashUpload key={date} date={date} />}
+          {!future && (
+            <EditOnly>
+              <VistaCashUpload key={date} date={date} />
+            </EditOnly>
+          )}
           <Link href="/admin/cash/history" className={buttonVariants({ size: "lg", variant: "outline" })} data-testid="cash-history-link">
             <History /> History
           </Link>
@@ -91,7 +96,7 @@ async function Cash({ searchParams }: Pick<PageProps<"/admin/cash">, "searchPara
           />
         </>
       )}
-    </>
+    </PermitProvider>
   );
 }
 
@@ -142,9 +147,9 @@ function ReportBar({ date, board, everyone }: { date: string; board: CashBoardDa
           <span>
             <span className="font-medium text-destructive">In Vista, but no staff has this user number as Staff ID:</span>{" "}
             {unmatched.map((l) => `${l.vistaName} (${l.vistaId})`).join(", ")}.{" "}
-            <Link href="/admin/staff" className="text-primary hover:underline">
+            <AreaLink area="staff" href="/admin/staff" className="text-primary hover:underline">
               Set their Staff ID
-            </Link>{" "}
+            </AreaLink>{" "}
             and upload the report again.
           </span>
         </p>

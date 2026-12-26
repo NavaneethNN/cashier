@@ -3,9 +3,9 @@ import { cacheLife, cacheTag } from "next/cache";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { sections } from "@/db/schema";
-import { countsStock, SECTION_SLUG_ORDER } from "@/lib/constants";
+import { SECTION_SLUG_ORDER } from "@/lib/constants";
 
-export type SectionInfo = { id: string; name: string; slug: string; isActive: boolean };
+export type SectionInfo = { id: string; name: string; slug: string; isActive: boolean; countsStock: boolean; declaresCash: boolean };
 
 export const SECTIONS_TAG = "sections";
 
@@ -20,17 +20,17 @@ export async function getSections(): Promise<SectionInfo[]> {
   cacheTag(SECTIONS_TAG);
   cacheLife("days");
   const rows = await db
-    .select({ id: sections.id, name: sections.name, slug: sections.slug, isActive: sections.isActive })
+    .select({ id: sections.id, name: sections.name, slug: sections.slug, isActive: sections.isActive, countsStock: sections.countsStock, declaresCash: sections.declaresCash })
     .from(sections);
   return rows.sort((a, b) => rank(a.slug) - rank(b.slug) || a.name.localeCompare(b.name));
 }
 
 /**
- * The sections where stock is counted, in canonical order: every section but the
- * cash-only ones (the Box Office). Use this for products, counts, closing and exports.
+ * The sections where stock is counted (Admin → Sections), in canonical order: every
+ * section but the Box Office to start with. Use this for products, counts, closing and exports.
  */
 export async function getStockSections(): Promise<SectionInfo[]> {
-  return (await getSections()).filter((s) => countsStock(s.slug));
+  return (await getSections()).filter((s) => s.countsStock);
 }
 
 /** A section's staff-chosen counting order (product ids). */

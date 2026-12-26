@@ -4,6 +4,7 @@ import ExcelJS from "exceljs";
 import JSZip from "jszip";
 import { KITCHEN_ONLY_PRODUCTS, SHEET_GROUPS, VISTA_GROUPS, VISTA_PRODUCTS } from "../src/lib/vista-products";
 import {
+  closingTotals,
   fillVistaSheet,
   sheetLocation,
   stockRows,
@@ -459,4 +460,14 @@ test("wrongLocation refuses a report for another location, and a Kitchen report 
   assert.equal(wrongLocation("kitchen", "LOBBY KITCHEN"), false);
   assert.equal(wrongLocation("kitchen", "Main Store"), false);
   assert.equal(wrongLocation("lobby-lounge", null), false);
+});
+
+test("a section that counts no stock is never waited for, but a count it already has is kept", () => {
+  const noLounge = sections.map((s) => (s.slug === "lounge" ? { ...s, countsStock: false } : s));
+  const run = (entries: Parameters<typeof closingTotals>[0]["entries"]) =>
+    closingTotals({ key: "lobby-lounge", sections: noLounge, entries, productNames: new Map() });
+  const lounge = noLounge.find((s) => s.slug === "lounge")!;
+  assert.deepEqual(run([]).waitingFor, [noLounge.find((s) => s.slug === "lobby")!.name]);
+  const started = { sectionId: lounge.id, status: "OPENED", closedAt: null, closingStaffName: null, items: [] } as unknown as Parameters<typeof closingTotals>[0]["entries"][number];
+  assert.ok(run([started]).waitingFor.includes(lounge.name));
 });

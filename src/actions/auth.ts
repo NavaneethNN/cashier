@@ -4,14 +4,13 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { users } from "@/db/schema";
+import { roles, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
-import { getSession } from "@/lib/auth/dal";
+import { getSession, roleAccessColumns } from "@/lib/auth/dal";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { clearFailures, loginBuckets, pinSetupBuckets, recordFailure, retryAfterSeconds, staffLookupBuckets } from "@/lib/auth/rate-limit";
 import { endSession, startSession } from "@/lib/auth/session";
-import { homePath } from "@/lib/auth/token";
-import { pinSetByAdmin } from "@/lib/roles";
+import { type Access, cleanAccess, homePath, pinSetByAdmin } from "@/lib/permissions";
 import { pinSchema } from "@/lib/validation";
 
 export type LoginState = {
@@ -56,28 +55,31 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
       .select({
         id: users.id,
         passwordHash: users.passwordHash,
-        role: users.role,
+        login: users.role,
         isActive: users.isActive,
+        access: roleAccessColumns,
       })
       .from(users)
+      .innerJoin(roles, eq(roles.id, users.roleId))
       .where(eq(users.username, username))
       .limit(1),
   ]);
   if (wait > 0) return tooMany(wait, username);
 
-  // Duty officers and the store person change closing figures: their first PIN comes from the admin, never from whoever types the ID first.
-  if (isStaffId && account && account.isActive && pinSetByAdmin(account.role) && account.passwordHash === null) {
-    return { error: OFFICER_NO_PIN, username };
+  const access = account ? cleanAccess(account.access) : null;
+  // A role with office areas can change records: its first PIN comes from an admin, never from whoever types the ID first.
+  if (isStaffId && account && access && account.isActive && pinSetByAdmin(access) && account.passwordHash === null) {
+    return { error: PIN_NOT_SET, username };
   }
-  if (isStaffId && account && account.isActive && account.role !== "ADMIN" && account.passwordHash === null) {
+  if (isStaffId && account && access && account.isActive && account.login !== "ADMIN" && account.passwordHash === null) {
     const setupBuckets = pinSetupBuckets(ip, username);
     const setupWait = await retryAfterSeconds(setupBuckets);
     if (setupWait > 0) return tooMany(setupWait, username);
-    return choosePin({ userId: account.id, username }, password, formData.get("confirm"), setupBuckets);
+    return choosePin({ userId: account.id, username, access }, password, formData.get("confirm"), setupBuckets);
   }
 
   const passwordOk = await verifyPassword(password, account?.passwordHash);
-  if (!account || !passwordOk) {
+  if (!account || !access || !passwordOk) {
     await recordFailure(buckets);
     return { error: invalid, username };
   }
@@ -85,14 +87,13 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
     return { error: "This account is disabled. Please contact the administrator.", username };
   }
 
-  const payload = { role: account.role };
   await Promise.all([
     clearFailures(buckets),
-    startSession(account.id, payload),
+    startSession(account.id),
     audit({ userId: account.id, action: "LOGIN", entityType: "user", entityId: account.id }),
   ]);
 
-  redirect(homePath(payload));
+  redirect(homePath(access));
 }
 
 export type StaffIdCheck = { ok: true; hasPin: boolean } | { ok: false; error: string };
@@ -110,19 +111,20 @@ export async function checkStaffId(rawId: unknown): Promise<StaffIdCheck> {
   if (wait > 0) return { ok: false, error: tooMany(wait, id).error! };
   const [[account]] = await Promise.all([
     db
-      .select({ role: users.role, isActive: users.isActive, hasPin: sql<boolean>`${users.passwordHash} IS NOT NULL` })
+      .select({ login: users.role, isActive: users.isActive, hasPin: sql<boolean>`${users.passwordHash} IS NOT NULL`, access: roleAccessColumns })
       .from(users)
+      .innerJoin(roles, eq(roles.id, users.roleId))
       .where(eq(users.username, id))
       .limit(1),
     recordFailure(buckets),
   ]);
-  if (!account || account.role === "ADMIN") return { ok: false, error: `No staff member has Staff ID ${id}. Check the number and try again.` };
+  if (!account || account.login === "ADMIN") return { ok: false, error: `No staff member has Staff ID ${id}. Check the number and try again.` };
   if (!account.isActive) return { ok: false, error: "This account is disabled. Please contact the administrator." };
-  if (pinSetByAdmin(account.role) && !account.hasPin) return { ok: false, error: OFFICER_NO_PIN };
+  if (pinSetByAdmin(cleanAccess(account.access)) && !account.hasPin) return { ok: false, error: PIN_NOT_SET };
   return { ok: true, hasPin: account.hasPin };
 }
 
-const OFFICER_NO_PIN = "Your PIN hasn't been set yet. Ask the admin to set it.";
+const PIN_NOT_SET = "Your PIN hasn't been set yet. Ask the admin to set it.";
 
 function tooMany(waitSeconds: number, username: string): LoginState {
   return { error: `Too many failed attempts. Try again in ${Math.ceil(waitSeconds / 60)} minute(s).`, username };
@@ -135,7 +137,7 @@ function tooMany(waitSeconds: number, username: string): LoginState {
  * the PIN and its confirmation together, so Staff IDs cannot be probed or claimed freely.
  */
 async function choosePin(
-  { userId, username }: { userId: string; username: string },
+  { userId, username, access }: { userId: string; username: string; access: Access },
   pin: string,
   confirm: FormDataEntryValue | null,
   buckets: ReturnType<typeof loginBuckets>,
@@ -158,19 +160,18 @@ async function choosePin(
     .update(users)
     .set({ passwordHash: await hashPassword(pin), passwordChangedAt: new Date() })
     .where(and(eq(users.id, userId), isNull(users.passwordHash), eq(users.isActive, true)))
-    .returning({ id: users.id, role: users.role });
+    .returning({ id: users.id });
   if (!saved) return { username, error: "This Staff ID already has a PIN. Sign in with it, or ask the admin to reset it." };
 
-  const payload = { role: saved.role };
   await Promise.all([
     clearFailures(buckets),
-    startSession(saved.id, payload),
+    startSession(saved.id),
     audit([
       { userId: saved.id, action: "PIN_SET", entityType: "user", entityId: saved.id },
       { userId: saved.id, action: "LOGIN", entityType: "user", entityId: saved.id },
     ]),
   ]);
-  redirect(homePath(payload));
+  redirect(homePath(access));
 }
 
 export async function logout(): Promise<void> {

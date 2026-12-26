@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Check, ReceiptText, X } from "lucide-react";
 import { reviewVoucher } from "@/actions/vouchers";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { usePermit } from "@/components/permit";
 import { Button } from "@/components/ui/button";
 import { VoucherPhoto } from "@/components/voucher-photo";
 import { useAction } from "@/hooks/use-action";
@@ -56,6 +57,7 @@ export function VouchersPanel({ rows }: { rows: AdminCashRow[] }) {
 
 function Row({ item: { v, row } }: { item: Item }) {
   const router = useRouter();
+  const { canEdit } = usePermit();
   const action = useAction(reviewVoucher);
   const [dialog, setDialog] = useState<"verify" | "reject" | null>(null);
   const [note, setNote] = useState("");
@@ -86,7 +88,7 @@ function Row({ item: { v, row } }: { item: Item }) {
       <span className={cn("inline-flex h-6 items-center rounded-full border px-2.5 text-xs font-medium whitespace-nowrap", TONE[v.status])} data-testid="admin-voucher-status">
         {VOUCHER_LABEL[v.status].admin}
       </span>
-      {v.status === "PENDING" && (
+      {canEdit && v.status === "PENDING" && (
         <span className="flex gap-2">
           <Button size="sm" onClick={() => setDialog("verify")} data-testid="admin-voucher-verify">
             <Check /> Verify

@@ -4,10 +4,10 @@ import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { atomic, db, type Tx, withTransaction } from "@/db";
-import { auditLogs, sections, sectionStaff, staffDayTeams, staffShifts, users, workShifts } from "@/db/schema";
+import { auditLogs, roles, sections, sectionStaff, staffDayTeams, staffShifts, users, workShifts } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { audit } from "@/lib/audit";
-import { assertAdmin } from "@/lib/auth/dal";
+import { assertPermission } from "@/lib/auth/dal";
 import { addDays, formatDate, getBusinessDate } from "@/lib/dates";
 import { datesBetween, isPermanentSection, MAX_RANGE_DAYS, ROSTER_FUTURE_DAYS, ROSTER_ONLY_FROM, ROSTER_PAST_DAYS, rosterSections } from "@/lib/roster";
 import { WEEK_OFF } from "@/lib/shifts";
@@ -86,13 +86,13 @@ const auditRoster = (userId: string, date: string) =>
         AND l.created_at > now() - interval '10 minutes')
   `);
 
-async function staffRole(userId: string): Promise<"TL" | "ASSOCIATE"> {
+/** Only people whose role is on the Duty Roster can be put on it. */
+async function checkOnRoster(userId: string): Promise<void> {
   const [person] = await db
-    .select({ role: users.role })
+    .select({ id: users.id })
     .from(users)
     .where(and(eq(users.id, userId), isStaffAccount()));
-  if (!person) throw new UserError("Staff member not found.");
-  return person.role as "TL" | "ASSOCIATE";
+  if (!person) throw new UserError("Staff member not found, or their role is not on the Duty Roster.");
 }
 
 const setShiftSchema = z.object({ businessDate: isoDateSchema, userId: uuidSchema, shift: z.string().min(1).max(40).nullable() });
@@ -113,12 +113,12 @@ async function checkShift(shift: string, businessDate: string, userId: string) {
 /** Sets or clears one person's shift for a day, or marks them on week off (which also clears their team). */
 export async function setShift(input: z.input<typeof setShiftSchema>): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("roster");
     const parsed = setShiftSchema.safeParse(input);
     if (!parsed.success) throw new UserError("Invalid shift.");
     const { businessDate, userId, shift } = parsed.data;
     checkDate(businessDate);
-    await staffRole(userId);
+    await checkOnRoster(userId);
     if (shift !== null) await checkShift(shift, businessDate, userId);
     await atomic([
       shift === null
@@ -148,13 +148,13 @@ const setTeamsSchema = z.object({ businessDate: isoDateSchema, userId: uuidSchem
  */
 export async function setTeams(input: z.input<typeof setTeamsSchema>): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("roster");
     const parsed = setTeamsSchema.safeParse(input);
     if (!parsed.success) throw new UserError("Invalid section.");
     const { businessDate, userId } = parsed.data;
     const teams = [...new Set(parsed.data.teams)];
     checkDate(businessDate);
-    await staffRole(userId);
+    await checkOnRoster(userId);
     if (teams.length > 1) throw new UserError("Nobody can be in two sections at the same time. Pick one section.");
     const valid = await rosterSectionSlugs();
     if (teams.some((id) => !valid.has(id))) throw new UserError("This section is not in use. Reload the page.");
@@ -187,7 +187,7 @@ const COPY_DAYS = 14;
  */
 export async function copyRoster(input: z.input<typeof copySchema>): Promise<ActionResult<{ copied: number }>> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("roster");
     const parsed = copySchema.safeParse(input);
     if (!parsed.success) throw new UserError("Invalid date.");
     const { businessDate } = parsed.data;
@@ -218,7 +218,7 @@ async function copyLastWorkingDay(adminId: string, businessDate: string): Promis
             AND NOT EXISTS (SELECT 1 FROM ${staffShifts} o WHERE o.user_id = u.id AND o.business_date = d.day AND o.shift = 'WEEK_OFF')
         ) AS day
         FROM ${users} u
-        WHERE u.is_active AND u.role IN ('TL', 'ASSOCIATE')
+        WHERE u.is_active AND EXISTS (SELECT 1 FROM ${roles} r WHERE r.id = u.role_id AND r.on_roster)
           AND NOT EXISTS (SELECT 1 FROM ${staffShifts} x WHERE x.business_date = ${businessDate} AND x.user_id = u.id)
           AND NOT EXISTS (SELECT 1 FROM ${staffDayTeams} x WHERE x.business_date = ${businessDate} AND x.user_id = u.id)
       ),
@@ -275,13 +275,13 @@ const setDaysSchema = z.object({
  */
 export async function setRosterDays(input: z.input<typeof setDaysSchema>): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("roster");
     const parsed = setDaysSchema.safeParse(input);
     if (!parsed.success) throw new UserError("Invalid roster entry.");
     const { userId, section, shift } = parsed.data;
     const dates = [...new Set(parsed.data.dates)].sort();
     dates.forEach(checkDate);
-    await staffRole(userId);
+    await checkOnRoster(userId);
     if (shift === WEEK_OFF && section) throw new UserError("Someone on week off has no section that day.");
     const valid = await rosterSectionSlugs();
     if (section && !valid.has(section)) throw new UserError("This section is not in use. Reload the page.");
@@ -309,7 +309,7 @@ const permanentSchema = z.object({ userId: uuidSchema });
 /** Takes someone off the permanent Kitchen staff: from now on they need a section each day. Days already set stay. */
 export async function removePermanent(input: z.input<typeof permanentSchema>): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("roster");
     const parsed = permanentSchema.safeParse(input);
     if (!parsed.success) throw new UserError("Invalid request.");
     const { userId } = parsed.data;
@@ -343,7 +343,7 @@ export async function removePermanent(input: z.input<typeof permanentSchema>): P
 async function copyDay(tx: Tx, adminId: string, source: string, target: string, overwrite: boolean): Promise<number> {
   const people = await tx.execute(sql`
     SELECT u.id FROM ${users} u
-    WHERE u.is_active AND u.role IN ('TL', 'ASSOCIATE')
+    WHERE u.is_active AND EXISTS (SELECT 1 FROM ${roles} r WHERE r.id = u.role_id AND r.on_roster)
       AND (${overwrite} OR (
         NOT EXISTS (SELECT 1 FROM ${staffShifts} x WHERE x.business_date = ${target} AND x.user_id = u.id)
         AND NOT EXISTS (SELECT 1 FROM ${staffDayTeams} x WHERE x.business_date = ${target} AND x.user_id = u.id)))
@@ -402,7 +402,7 @@ const TOOL_LABEL = {
  */
 export async function rosterRangeTool(input: z.input<typeof rangeToolSchema>): Promise<ActionResult<{ changed: number }>> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("roster");
     const parsed = rangeToolSchema.safeParse(input);
     if (!parsed.success) throw new UserError("Invalid request.");
     const { from, to, tool, source, overwrite } = parsed.data;

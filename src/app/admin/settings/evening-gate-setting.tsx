@@ -5,6 +5,7 @@ import { LockOpen, Undo2 } from "lucide-react"
 import { openEveningEarly, undoEveningEarly } from "@/actions/evening-gate"
 import { AutoRefresh } from "@/components/auto-refresh"
 import { ConfirmDialog } from "@/components/confirm-dialog"
+import { usePermit } from "@/components/permit"
 import { Button } from "@/components/ui/button"
 import { useAction } from "@/hooks/use-action"
 import type { EveningGate } from "@/lib/evening-gate"
@@ -15,11 +16,12 @@ const time = (iso: string) =>
 
 /**
  * Today's Evening closing in Settings (the only place it can be opened early): waiting for which Morning closings, open, or
- * opened early (by whom). The admin or a duty officer can open it early for a day a
+ * opened early (by whom). Someone with Edit on Settings can open it early for a day a
  * section is not counted, and undo that until an Evening count has started.
  */
 export function EveningGateSetting({ businessDate, gate }: { businessDate: string; gate: EveningGate }) {
   const [confirm, setConfirm] = useState<"open" | "undo" | null>(null)
+  const { canEdit } = usePermit()
   const open = useAction(openEveningEarly)
   const undo = useAction(undoEveningEarly)
   const busy = open.pending || undo.pending
@@ -47,12 +49,12 @@ export function EveningGateSetting({ businessDate, gate }: { businessDate: strin
                 : "Every section's morning closing is in."}
         </p>
       </div>
-      {waiting && (
+      {canEdit && waiting && (
         <Button size="lg" variant="outline" onClick={() => setConfirm("open")} disabled={busy} data-testid="evening-open-early">
           <LockOpen /> Open evening closing now
         </Button>
       )}
-      {early && (
+      {canEdit && early && (
         <Button size="lg" variant="ghost" onClick={() => setConfirm("undo")} disabled={busy} data-testid="evening-undo">
           <Undo2 /> Undo
         </Button>

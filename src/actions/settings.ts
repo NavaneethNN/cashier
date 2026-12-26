@@ -7,7 +7,7 @@ import { db } from "@/db";
 import { sections, users } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { audit } from "@/lib/audit";
-import { assertAdmin } from "@/lib/auth/dal";
+import { assertPermission, assertSession } from "@/lib/auth/dal";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { revokeUserSessions } from "@/lib/auth/session";
 import { SECTIONS_TAG } from "@/lib/data/sections";
@@ -23,24 +23,26 @@ function parse<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
 /* Sections                                                          */
 /* ---------------------------------------------------------------- */
 
-const sectionSchema = z.object({ id: uuidSchema, name: sectionNameSchema, isActive: z.boolean() });
+const sectionSchema = z.object({ id: uuidSchema, name: sectionNameSchema, isActive: z.boolean(), countsStock: z.boolean(), declaresCash: z.boolean() });
 
 export async function updateSection(input: z.input<typeof sectionSchema>): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("sections");
     const data = parse(sectionSchema, input);
     const [current] = await db.select().from(sections).where(eq(sections.id, data.id));
     if (!current) throw new UserError("Section not found.");
-    if (current.name === data.name && current.isActive === data.isActive) throw new UserError("Nothing changed.");
+    const before = { name: current.name, isActive: current.isActive, countsStock: current.countsStock, declaresCash: current.declaresCash };
+    const after = { name: data.name, isActive: data.isActive, countsStock: data.countsStock, declaresCash: data.declaresCash };
+    if (JSON.stringify(before) === JSON.stringify(after)) throw new UserError("Nothing changed.");
 
-    await db.update(sections).set({ name: data.name, isActive: data.isActive }).where(eq(sections.id, data.id));
+    await db.update(sections).set(after).where(eq(sections.id, data.id));
     await audit({
       userId: session.userId,
       action: "SECTION_UPDATED",
       entityType: "section",
       entityId: data.id,
-      oldValue: { name: current.name, isActive: current.isActive },
-      newValue: { name: data.name, isActive: data.isActive },
+      oldValue: before,
+      newValue: after,
     });
     updateTag(SECTIONS_TAG);
     refresh();
@@ -56,11 +58,11 @@ const ownPasswordSchema = z
   .object({ current: z.string().min(1, "Enter your current password"), password: passwordSchema, confirm: z.string() })
   .refine((v) => v.password === v.confirm, { path: ["confirm"], message: "Passwords do not match" });
 
-/** Admin changes their own password; other admin sessions are signed out. (Duty officers have a PIN instead.) */
+/** The username-and-password account changes its own password; its other sessions are signed out. (Everyone else has a PIN.) */
 export async function changeOwnPassword(input: z.input<typeof ownPasswordSchema>): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
-    if (session.role !== "ADMIN") throw new UserError("You sign in with a PIN: use Change PIN.");
+    const session = await assertSession();
+    if (!session.passwordLogin) throw new UserError("You sign in with a PIN: use Change PIN.");
     const data = parse(ownPasswordSchema, input);
     const [me] = await db.select({ hash: users.passwordHash }).from(users).where(eq(users.id, session.userId));
     if (!(await verifyPassword(data.current, me?.hash))) {

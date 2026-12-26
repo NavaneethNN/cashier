@@ -16,9 +16,7 @@
  * The Kitchen is not on the sheets: the admin keeps its staff for every day.
  */
 import { isShift, type Shift, SHIFT_IDS } from "./shifts";
-import type { Role } from "../db/schema";
-import { isAdminRole } from "./roles";
-import { countsStock } from "./constants";
+import { type Access, can } from "./permissions";
 
 export type GridRole = { id: string; label: string };
 export type GridRow = {
@@ -45,7 +43,7 @@ export type AllocationData = {
 };
 
 export type StaffMember = { id: string; code: string; fullName: string; role: "TL" | "ASSOCIATE" };
-export type SectionRef = { id: string; slug: string; name: string };
+export type SectionRef = { id: string; slug: string; name: string; countsStock?: boolean };
 
 export const MAX_ROWS = 20;
 export const MAX_ROLES = 6;
@@ -91,7 +89,7 @@ export function sheetKindOf(sheetId: string, sections: SectionRef[]): SheetKind 
 export function fixedSections(sections: SectionRef[]): SectionRef[] {
   const teams = new Set(teamSections(sections).map((t) => t.section.id));
   const lounge = findLounge(sections);
-  return sections.filter((s) => !teams.has(s.id) && s.id !== lounge?.id && countsStock(s.slug));
+  return sections.filter((s) => !teams.has(s.id) && s.id !== lounge?.id && s.countsStock !== false);
 }
 
 /**
@@ -367,15 +365,15 @@ export function sanitizeAllocation(raw: unknown, staffIds: Set<string>, sectionI
 /* ---------------------------------------------------------------- */
 
 /**
- * Slots a person may fill on a sheet: "ALL" (the admin and a Mid shift TL),
+ * Slots a person may fill on a sheet: "ALL" (Edit on the Duty Roster, and a Mid shift TL),
  * the slots worked by one shift (a Morning TL: up to the Special Show
  * Interval; an Evening TL: from the Special Show Finishing), or "NONE"
  * (a TL without a shift that day).
  */
 export type RowScope = "ALL" | "NONE" | "MORNING" | "EVENING";
 
-export function rowScopeFor(role: Role, shift: string | undefined): RowScope {
-  if (isAdminRole(role) || shift === "MID") return "ALL";
+export function rowScopeFor(access: Access, shift: string | undefined): RowScope {
+  if (can(access, "roster", "EDIT") || shift === "MID") return "ALL";
   return shift === "MORNING" || shift === "EVENING" ? shift : "NONE";
 }
 

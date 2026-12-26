@@ -34,7 +34,7 @@ const settingsPart = (keys: string[]) => sql`
 
 /** Section names and which are active (in the sheets' and counts' order and titles). */
 const sectionsPart = sql`
-  (SELECT coalesce(string_agg(row(x.id, x.name, x.slug, x.is_active)::text, ',' ORDER BY x.id), '') FROM ${sections} x)`;
+  (SELECT coalesce(string_agg(row(x.id, x.name, x.slug, x.is_active, x.counts_stock)::text, ',' ORDER BY x.id), '') FROM ${sections} x)`;
 
 /**
  * The Stock Closing page of a date and period (every tab: the location sheets, Overall and the

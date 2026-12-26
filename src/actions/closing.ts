@@ -6,7 +6,7 @@ import { db, withTransaction } from "@/db";
 import { sections } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { dataAudit } from "@/lib/audit";
-import { assertAdmin, assertClosingEditor } from "@/lib/auth/dal";
+import { assertPermission, assertStockLocker } from "@/lib/auth/dal";
 import {
   type AdjustField,
   type Adjustments,
@@ -65,7 +65,7 @@ export async function adjustClosing(
   input: ClosingTarget & { product: string; field: AdjustField; value: string | null },
 ): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertClosingEditor();
+    const session = await assertPermission("closing");
     const t = target(input);
     const product = (await getCatalog()).products.find((p) => p === input?.product);
     if (!product) throw new UserError("This product is not on the Stock Closing Sheet.");
@@ -131,7 +131,7 @@ export async function adjustClosing(
  */
 export async function setClosingCarry(input: ClosingTarget & { carry: boolean }): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertClosingEditor();
+    const session = await assertPermission("closing");
     const t = target(input);
     if (typeof input?.carry !== "boolean") throw new UserError("Invalid request. Reload the page and try again.");
     const { closingSheets } = await dataTables();
@@ -170,7 +170,7 @@ export async function setClosingCarry(input: ClosingTarget & { carry: boolean })
  */
 export async function setOverallCarry(input: { date: string; period: VistaPeriod; carry: boolean }): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertClosingEditor();
+    const session = await assertPermission("closing");
     if (!isoDateSchema.safeParse(input?.date).success || !isVistaPeriod(input?.period) || typeof input?.carry !== "boolean")
       throw new UserError("Invalid request. Reload the page and try again.");
     const { date, period, carry } = input;
@@ -221,7 +221,7 @@ export async function setOverallCarry(input: { date: string; period: VistaPeriod
  */
 export async function lockClosingSheet(input: ClosingTarget): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertStockLocker();
     const t = target(input);
     const info = periodInfo(t.period);
     // Taken before the sheet is read: if it differs inside the lock, something changed meanwhile.
@@ -341,7 +341,7 @@ export async function lockClosingSheet(input: ClosingTarget): Promise<ActionResu
 /** Unlocks a closing sheet so it can be adjusted again. Staff counts stay closed (reopen them from the count). */
 export async function unlockClosingSheet(input: ClosingTarget): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertStockLocker();
     const t = target(input);
     const { closingSheets } = await dataTables();
     const rows = await db

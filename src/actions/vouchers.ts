@@ -7,7 +7,7 @@ import { type Tx, withTransaction } from "@/db";
 import { users } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { dataAudit } from "@/lib/audit";
-import { assertAdmin, assertCashDeclarer } from "@/lib/auth/dal";
+import { assertPermission, assertCashDeclarer } from "@/lib/auth/dal";
 import { formatRupees } from "@/lib/cash";
 import { dataTables } from "@/lib/data/mode";
 import { uuidSchema } from "@/lib/validation";
@@ -65,7 +65,7 @@ const reviewSchema = z.object({
 export async function reviewVoucher(input: unknown): Promise<ActionResult> {
   return runAction(async () => {
     const { cashVouchers, cashDeclarations } = await dataTables();
-    const session = await assertAdmin();
+    const session = await assertPermission("cash");
     const r = parsed(reviewSchema, input);
     const note = (r.note ?? "").replace(/\s+/g, " ").trim();
     if (!r.verify && !note) throw new UserError("Say why the voucher is rejected.", { note: "Add a reason" });

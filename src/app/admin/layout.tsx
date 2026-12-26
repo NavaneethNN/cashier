@@ -1,41 +1,54 @@
 import { Suspense } from "react";
 import { Brand } from "@/components/brand";
+import { ChangePinButton } from "@/components/change-pin";
 import { LogoutButton } from "@/components/logout-button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { getSession } from "@/lib/auth/dal";
-import { MobileNav, SidebarNav } from "./nav";
+import { AdminNav } from "./nav";
 
 /**
- * Static admin chrome. Authorisation is enforced by every page and action
- * (requireAdmin / assertAdmin), not by this layout.
+ * The office pages' frame. What a person may see or change is enforced by every page and
+ * action (requirePermission / assertPermission), not by this layout; the menu only hides
+ * what their role does not open.
  */
 export default function AdminLayout({ children }: LayoutProps<"/admin">) {
   return (
     <div className="flex min-h-full flex-1">
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r bg-sidebar p-4 lg:flex">
         <Brand className="px-1" />
-        <div className="mt-8 flex-1">
-          <Suspense fallback={<SidebarNav />}>
+        <div className="mt-8 min-h-0 flex-1 overflow-y-auto">
+          <Suspense
+            fallback={
+              <div className="grid gap-1" aria-hidden>
+                {[0, 1, 2, 3, 4, 5].map((i) => (
+                  <Skeleton key={i} className="h-9 rounded-lg" />
+                ))}
+              </div>
+            }
+          >
             <RoleNav kind="sidebar" />
           </Suspense>
         </div>
         <div className="space-y-3 border-t pt-4">
-          <p className="px-1 text-xs text-muted-foreground">
-            Signed in as{" "}
-            <Suspense fallback={<span className="font-medium text-foreground">…</span>}>
-              <SignedInAs />
-            </Suspense>
-          </p>
+          <Suspense fallback={<p className="px-1 text-xs text-muted-foreground">Signed in</p>}>
+            <SignedIn />
+          </Suspense>
           <LogoutButton className="[&_button]:w-full" />
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header data-app-header className="sticky top-0 z-30 border-b bg-card/90 px-4 pt-3 backdrop-blur lg:hidden">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex items-center justify-between gap-2">
             <Brand />
-            <LogoutButton iconOnly />
+            <div className="flex items-center gap-2">
+              <Suspense>
+                <OwnPin />
+              </Suspense>
+              <LogoutButton iconOnly />
+            </div>
           </div>
-          <Suspense fallback={<MobileNav />}>
+          <Suspense fallback={<div className="h-10" aria-hidden />}>
             <RoleNav kind="mobile" />
           </Suspense>
         </header>
@@ -45,24 +58,33 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
   );
 }
 
-/** The nav, with "My Cash" for a duty officer (they declare their own cash). */
 async function RoleNav({ kind }: { kind: "sidebar" | "mobile" }) {
-  const officer = (await getSession())?.role === "DUTY_OFFICER";
-  return kind === "sidebar" ? <SidebarNav officer={officer} /> : <MobileNav officer={officer} />;
+  const session = await getSession();
+  return session && <AdminNav access={session.access} kind={kind} />;
 }
 
-/** The admin, or the duty officer by name. */
-async function SignedInAs() {
+/** Who is signed in, their role, and (for people with a PIN) changing it. */
+async function SignedIn() {
   const session = await getSession();
-  if (session?.role === "DUTY_OFFICER")
-    return (
-      <span className="font-medium text-foreground" data-testid="signed-in-as">
-        {session.fullName} <span className="font-normal text-muted-foreground">· Duty officer</span>
-      </span>
-    );
+  if (!session) return null;
   return (
-    <span className="font-medium text-foreground" data-testid="signed-in-as">
-      admin
-    </span>
+    <>
+      <p className="px-1 text-xs text-muted-foreground">
+        Signed in as{" "}
+        <span className="font-medium text-foreground" data-testid="signed-in-as">
+          {session.passwordLogin ? session.username : session.fullName} <span className="font-normal text-muted-foreground">· {session.roleName}</span>
+        </span>
+      </p>
+      {!session.passwordLogin && (
+        <div className="[&_button]:w-full">
+          <ChangePinButton labelled />
+        </div>
+      )}
+    </>
   );
+}
+
+async function OwnPin() {
+  const session = await getSession();
+  return session && !session.passwordLogin ? <ChangePinButton /> : null;
 }

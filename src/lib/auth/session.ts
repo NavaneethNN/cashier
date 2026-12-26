@@ -4,14 +4,14 @@ import { and, eq, lt, ne } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { db } from "@/db";
 import { sessions } from "@/db/schema";
-import { SESSION_COOKIE, SESSION_TTL_SECONDS, signToken, verifyToken, type TokenPayload } from "./token";
+import { SESSION_COOKIE, SESSION_TTL_SECONDS, signToken, verifyToken } from "./token";
 
 /**
  * Starts a brand-new session (a fresh id on every login prevents session
  * fixation) and sets the HTTP-only cookie. Any previous session carried by
  * this browser is destroyed first.
  */
-export async function startSession(userId: string, payload: Omit<TokenPayload, "sid">): Promise<void> {
+export async function startSession(userId: string): Promise<void> {
   const jar = await cookies();
   const previous = await verifyToken(jar.get(SESSION_COOKIE)?.value);
 
@@ -25,7 +25,7 @@ export async function startSession(userId: string, payload: Omit<TokenPayload, "
     db.delete(sessions).where(and(eq(sessions.userId, userId), lt(sessions.expiresAt, new Date()))),
   ]);
 
-  jar.set(SESSION_COOKIE, await signToken({ sid, ...payload }, expiresAt), {
+  jar.set(SESSION_COOKIE, await signToken({ sid }, expiresAt), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",

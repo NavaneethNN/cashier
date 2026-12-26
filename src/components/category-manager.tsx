@@ -13,6 +13,7 @@ import {
 } from "@/actions/categories";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Field } from "@/components/field";
+import { usePermit } from "@/components/permit";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -30,7 +31,10 @@ const NONE = "__none__";
  * or out of every category (then it is not on the Stock Closing Sheet). Every change saves at
  * once. Used by Admin → Products → Categories and the store person's Categories page.
  */
-export function CategoryManager({ board }: { board: CategoryBoard }) {
+/** `canEdit`: given by the Products page (categories follow Stock Closing, not Products); elsewhere the page's own permission. */
+export function CategoryManager({ board, canEdit: given }: { board: CategoryBoard; canEdit?: boolean }) {
+  const permit = usePermit();
+  const canEdit = given ?? permit.canEdit;
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
@@ -98,9 +102,11 @@ export function CategoryManager({ board }: { board: CategoryBoard }) {
               </button>
             )}
           </div>
-          <Button size="lg" onClick={() => setCreating(true)}>
-            <FolderPlus /> New category
-          </Button>
+          {canEdit && (
+            <Button size="lg" onClick={() => setCreating(true)}>
+              <FolderPlus /> New category
+            </Button>
+          )}
         </div>
       </div>
 
@@ -117,7 +123,7 @@ export function CategoryManager({ board }: { board: CategoryBoard }) {
           </div>
           <ul className="divide-y">
             {activeUncategorised.filter(matches).map((p) => (
-              <ProductRow key={p.id} product={p} options={options} current={NONE} busy={busy} onSet={(v) => setCategory(p.id, v)} />
+              <ProductRow key={p.id} product={p} options={options} current={NONE} busy={busy} canEdit={canEdit} onSet={(v) => setCategory(p.id, v)} />
             ))}
           </ul>
         </section>
@@ -126,7 +132,7 @@ export function CategoryManager({ board }: { board: CategoryBoard }) {
       {board.categories.length === 0 && (
         <div className="rounded-2xl border bg-card p-10 text-center">
           <p className="font-medium">No categories yet</p>
-          <p className="text-sm text-muted-foreground">Add one with “New category”.</p>
+          {canEdit && <p className="text-sm text-muted-foreground">Add one with “New category”.</p>}
         </div>
       )}
 
@@ -143,7 +149,7 @@ export function CategoryManager({ board }: { board: CategoryBoard }) {
                 </h3>
                 <span className="rounded-full bg-muted px-2 text-xs tabular-nums">{c.products.length}</span>
               </div>
-              <div className="flex shrink-0 items-center">
+              {canEdit && <div className="flex shrink-0 items-center">
                 <Button variant="ghost" size="icon-lg" disabled={busy || ci === 0} onClick={() => moveCategory(ci, -1)} aria-label={`Move ${c.name} up`}>
                   <ArrowUp />
                 </Button>
@@ -169,10 +175,10 @@ export function CategoryManager({ board }: { board: CategoryBoard }) {
                 >
                   <Trash2 className={c.products.length > 0 ? undefined : "text-destructive"} />
                 </Button>
-              </div>
+              </div>}
             </div>
             {c.products.length === 0 ? (
-              <p className="p-4 text-sm text-muted-foreground">No products yet. Move products here with their category list.</p>
+              <p className="p-4 text-sm text-muted-foreground">No products yet.{canEdit && " Move products here with their category list."}</p>
             ) : (
               <ol className="divide-y">
                 {shown.map((p) => {
@@ -185,8 +191,9 @@ export function CategoryManager({ board }: { board: CategoryBoard }) {
                       options={options}
                       current={c.id}
                       busy={busy}
+                      canEdit={canEdit}
                       onSet={(v) => setCategory(p.id, v)}
-                      onMove={q ? undefined : (delta) => moveProduct(c.id, c.products, index, delta)}
+                      onMove={q || !canEdit ? undefined : (delta) => moveProduct(c.id, c.products, index, delta)}
                       last={index === c.products.length - 1}
                     />
                   );
@@ -204,7 +211,7 @@ export function CategoryManager({ board }: { board: CategoryBoard }) {
           </summary>
           <ul className="divide-y border-t">
             {inactiveUncategorised.filter(matches).map((p) => (
-              <ProductRow key={p.id} product={p} options={options} current={NONE} busy={busy} onSet={(v) => setCategory(p.id, v)} />
+              <ProductRow key={p.id} product={p} options={options} current={NONE} busy={busy} canEdit={canEdit} onSet={(v) => setCategory(p.id, v)} />
             ))}
           </ul>
         </details>
@@ -251,6 +258,7 @@ function ProductRow({
   options,
   current,
   busy,
+  canEdit,
   onSet,
   onMove,
 }: {
@@ -260,6 +268,7 @@ function ProductRow({
   options: { id: string; name: string }[];
   current: string;
   busy: boolean;
+  canEdit: boolean;
   onSet: (value: string) => void;
   onMove?: (delta: number) => void;
 }) {
@@ -282,7 +291,7 @@ function ProductRow({
         <NativeSelect
           id={id}
           value={current}
-          disabled={busy}
+          disabled={!canEdit || busy}
           onChange={(e) => onSet(e.target.value)}
           className="min-w-0 flex-1 sm:w-44 sm:flex-none"
         >

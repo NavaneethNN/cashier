@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { CategoryManager } from "@/components/category-manager";
 import type { CategoryBoard } from "@/lib/data/catalog";
+import { EditOnly } from "@/components/permit";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useHasDraft } from "@/lib/drafts";
@@ -19,9 +20,11 @@ type Props = {
   units: string[];
   board: CategoryBoard;
   initialTab: string;
+  /** The Categories tab follows Stock Closing: hidden, to look at, or to change. */
+  categories: "none" | "read" | "edit";
 };
 
-export function ProductManager({ sections, products, assignments, units, board, initialTab }: Props) {
+export function ProductManager({ sections, products, assignments, units, board, initialTab, categories }: Props) {
   const [tab, setTab] = useState(initialTab);
   const [creating, setCreating] = useState(false);
   const unsavedTicks = useHasDraft(SECTIONS_DRAFT_KEY);
@@ -56,18 +59,20 @@ export function ProductManager({ sections, products, assignments, units, board, 
             {unsavedTicks && <span className="size-2 rounded-full bg-warning" aria-label="unsaved changes" />}
             <span className="rounded-full bg-muted px-1.5 text-[11px] tabular-nums">{products.length}</span>
           </TabsTrigger>
-          <TabsTrigger value="categories" className="px-3">
+          {categories !== "none" && <TabsTrigger value="categories" className="px-3">
             Categories
             {uncategorised > 0 && (
               <span className="rounded-full bg-warning/15 px-1.5 text-[11px] text-warning tabular-nums" aria-label={`${uncategorised} products with no category`}>
                 {uncategorised}
               </span>
             )}
-          </TabsTrigger>
+          </TabsTrigger>}
         </TabsList>
-        <Button size="lg" onClick={() => setCreating(true)}>
-          <Plus /> New product
-        </Button>
+        <EditOnly>
+          <Button size="lg" onClick={() => setCreating(true)}>
+            <Plus /> New product
+          </Button>
+        </EditOnly>
       </div>
 
       {sections.map((s) => {
@@ -90,9 +95,11 @@ export function ProductManager({ sections, products, assignments, units, board, 
         <CatalogTable products={products} sections={sections} units={units} />
       </TabsContent>
 
-      <TabsContent value="categories" className="mt-2">
-        <CategoryManager board={board} />
-      </TabsContent>
+      {categories !== "none" && (
+        <TabsContent value="categories" className="mt-2">
+          <CategoryManager board={board} canEdit={categories === "edit"} />
+        </TabsContent>
+      )}
 
       <ProductFormDialog
         open={creating}
@@ -100,7 +107,7 @@ export function ProductManager({ sections, products, assignments, units, board, 
         sections={sections}
         units={units}
         defaultSectionIds={current ? [current.id] : []}
-        categories={board.categories}
+        categories={categories === "edit" ? board.categories : undefined}
       />
     </Tabs>
   );

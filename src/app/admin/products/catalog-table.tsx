@@ -5,6 +5,7 @@ import { Loader2, Pencil, Save, Search, Undo2 } from "lucide-react";
 import { cn } from "cn";
 import { saveSectionAssignments, setProductActive } from "@/actions/products";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { EditOnly, usePermit } from "@/components/permit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -45,22 +46,23 @@ type InnerProps = Props & { restore: boolean; query: string; setQuery: (query: s
 function CatalogTableInner({ products, sections, units, restore, query, setQuery }: InnerProps) {
   const [editing, setEditing] = useState<ProductRow | null>(null);
   const [toggling, setToggling] = useState<ProductRow | null>(null);
+  const { canEdit } = usePermit();
   const toggle = useAction(setProductActive);
   const save = useAction(saveSectionAssignments);
 
   const saved = useMemo(() => shownPairs(products), [products]);
   const [edits, setEdits] = useState<AssignmentEdits>(() =>
-    restore ? pendingEdits(saved, loadDraft<AssignmentEdits>(SECTIONS_DRAFT_KEY) ?? {}) : {},
+    restore && canEdit ? pendingEdits(saved, loadDraft<AssignmentEdits>(SECTIONS_DRAFT_KEY) ?? {}) : {},
   );
   // Ticks that differ from the server (edits matching it, e.g. after a save, drop out).
   const pending = useMemo(() => pendingEdits(saved, edits), [saved, edits]);
   const changeCount = Object.keys(pending).length;
 
   useEffect(() => {
-    if (!restore) return;
+    if (!restore || !canEdit) return;
     if (changeCount > 0) saveDraft(SECTIONS_DRAFT_KEY, pending);
     else clearDraft(SECTIONS_DRAFT_KEY);
-  }, [restore, pending, changeCount]);
+  }, [restore, canEdit, pending, changeCount]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -140,7 +142,7 @@ function CatalogTableInner({ products, sections, units, restore, query, setQuery
                             type="checkbox"
                             className={checkboxClass}
                             checked={isShown(s.id, p.id)}
-                            disabled={save.pending}
+                            disabled={!canEdit || save.pending}
                             onChange={(e) => setShown(s.id, [p.id], e.target.checked)}
                             aria-label={`${p.productName} in ${s.name}`}
                           />
@@ -151,14 +153,17 @@ function CatalogTableInner({ products, sections, units, restore, query, setQuery
                   <td className="px-3 py-2">
                     <Switch
                       checked={p.isActive}
+                      disabled={!canEdit}
                       onCheckedChange={() => setToggling(p)}
                       aria-label={`${p.isActive ? "Deactivate" : "Activate"} ${p.productName}`}
                     />
                   </td>
                   <td className="px-3 py-2 text-right">
-                    <Button variant="ghost" size="sm" onClick={() => setEditing(p)}>
-                      <Pencil /> Edit
-                    </Button>
+                    <EditOnly>
+                      <Button variant="ghost" size="sm" onClick={() => setEditing(p)}>
+                        <Pencil /> Edit
+                      </Button>
+                    </EditOnly>
                   </td>
                 </tr>
               );
@@ -235,6 +240,7 @@ function SectionHeader({
   visibleCount: number;
   onSetAll: (shown: boolean) => void;
 }) {
+  const { canEdit } = usePermit();
   const all = visibleCount > 0 && visibleShown === visibleCount;
   const some = visibleShown > 0 && !all;
   return (
@@ -249,7 +255,7 @@ function SectionHeader({
           ref={(el) => {
             if (el) el.indeterminate = some;
           }}
-          disabled={visibleCount === 0}
+          disabled={!canEdit || visibleCount === 0}
           onChange={() => onSetAll(!all)}
           aria-label={`${all ? "Untick" : "Tick"} all listed products in ${section.name}`}
         />

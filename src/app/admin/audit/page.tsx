@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { TableSkeleton } from "@/components/skeletons";
 import { AUDIT_ACTIONS, AUDIT_ENTITIES } from "@/lib/audit";
-import { requireAdmin } from "@/lib/auth/dal";
+import { requirePermission } from "@/lib/auth/dal";
 import { AUDIT_PAGE_SIZE, getAuditLogs } from "@/lib/data/audit";
 import { getTestMode } from "@/lib/data/mode";
 import { addDays } from "@/lib/dates";
@@ -46,7 +46,7 @@ export default function AuditPage({ searchParams }: PageProps<"/admin/audit">) {
 }
 
 async function Audit({ searchParams }: Pick<PageProps<"/admin/audit">, "searchParams">) {
-  await requireAdmin();
+  await requirePermission("audit");
   const sp = await searchParams;
   const today = parseRange({}).to;
   const range = parseRange(sp.from || sp.to ? sp : { from: addDays(today, -29), to: today });

@@ -1,6 +1,6 @@
 import { HistorySummaryCards, OwnHistoryList, ownDays, RangePicker } from "@/components/cash-history";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { CashSession } from "@/lib/auth/dal";
+import type { Session } from "@/lib/auth/dal";
 import { historyRange, summarizeHistory } from "@/lib/cash-history";
 import { getCashHistory } from "@/lib/data/cash";
 import { getBusinessDate } from "@/lib/dates";
@@ -8,14 +8,14 @@ import { getBusinessDate } from "@/lib/dates";
 /**
  * One person's own cash closing history: pick a day, this month, last month or
  * any dates, and see the shortage and excess they add up to. Used by staff
- * (/staff/cash/history) and duty officers (Admin → My Cash → History).
+ * (/staff/cash/history) and people not on the roster (My Cash → History).
  */
 export async function OwnHistory({
   session,
   path,
   params,
 }: {
-  session: CashSession;
+  session: Session;
   path: string;
   params: Record<string, string | string[] | undefined>;
 }) {

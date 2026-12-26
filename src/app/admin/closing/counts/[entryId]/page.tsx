@@ -8,7 +8,8 @@ import { CloseEntryButton, ReopenEntryButton } from "@/components/close-stock-bu
 import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { TableSkeleton } from "@/components/skeletons";
-import { requireAdmin } from "@/lib/auth/dal";
+import { LockOnly, PermitProvider } from "@/components/permit";
+import { requirePermission } from "@/lib/auth/dal";
 import { dayStatus } from "@/lib/constants";
 import { getEntityHistory } from "@/lib/data/audit";
 import { stockEntryVersion } from "@/lib/data/live-version";
@@ -31,7 +32,7 @@ export default function EntryPage({ params }: PageProps<"/admin/closing/counts/[
 }
 
 async function EntryDetail({ params }: Pick<PageProps<"/admin/closing/counts/[entryId]">, "params">) {
-  await requireAdmin();
+  const session = await requirePermission("closing");
   const { entryId } = await params;
   if (!uuidSchema.safeParse(entryId).success) notFound();
   // The live version first, then the data (see src/lib/data/live-version.ts).
@@ -47,7 +48,7 @@ async function EntryDetail({ params }: Pick<PageProps<"/admin/closing/counts/[en
   const sectionName = section?.name ?? "section";
 
   return (
-    <>
+    <PermitProvider access={session.access} area="closing">
       <div className="space-y-3">
         <Link
           href={`/admin/closing${toQuery({ date: entry.businessDate, period: entry.shift === "MORNING" ? "morning" : "evening", sheet: "counts" })}`}
@@ -64,8 +65,10 @@ async function EntryDetail({ params }: Pick<PageProps<"/admin/closing/counts/[en
           </div>
           <div className="flex items-center gap-2">
             <StatusBadge status={status} />
-            {status === "COMPLETED" && <CloseEntryButton entryId={entry.id} sectionName={sectionName} />}
-            {status === "CLOSED" && <ReopenEntryButton entryId={entry.id} sectionName={sectionName} />}
+            <LockOnly>
+              {status === "COMPLETED" && <CloseEntryButton entryId={entry.id} sectionName={sectionName} />}
+              {status === "CLOSED" && <ReopenEntryButton entryId={entry.id} sectionName={sectionName} />}
+            </LockOnly>
             <a
               href={`/api/admin/export${toQuery({ from: entry.businessDate, to: entry.businessDate, section: section?.slug })}`}
               className={buttonVariants({ variant: "outline", size: "lg" })}
@@ -122,6 +125,6 @@ async function EntryDetail({ params }: Pick<PageProps<"/admin/closing/counts/[en
         <h2 className="text-lg font-semibold">History</h2>
         <AuditList rows={history} empty="No history recorded." />
       </section>
-    </>
+    </PermitProvider>
   );
 }

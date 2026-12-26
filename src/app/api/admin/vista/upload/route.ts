@@ -15,7 +15,7 @@ import {
 import { isVistaPeriod, periodInfo, previousShift } from "@/lib/vista-period";
 import { isUploadSheet, sheetTitle, wrongLocation } from "@/lib/vista-sheet";
 import { readSpreadsheet, SpreadsheetError } from "@/lib/xlsx-read";
-import { editsClosing } from "@/lib/roles";
+import { can } from "@/lib/permissions";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 
@@ -28,7 +28,7 @@ const error = (message: string, status: number) =>
 /**
  * POST /api/admin/vista/upload
  *   (multipart: date, period = morning | evening | day, sheet = gold | lobby-lounge | kitchen, file)
- * Admin, duty officer or store person. Reads Vista's "Cost of Sales Report - Detail" (.xls or .xlsx) for the
+ * Edit access to Stock Closing. Reads Vista's "Cost of Sales Report - Detail" (.xls or .xlsx) for the
  * location and keeps, for each Stock Closing Sheet product, its Opening, Received,
  * Sales, Wastage and Vista Closing (latest upload per date, period and sheet). The
  * file itself is not stored. The period's sheet downloads from GET /api/admin/vista.
@@ -36,7 +36,7 @@ const error = (message: string, status: number) =>
 export async function POST(request: NextRequest) {
   const session = await getSession();
   if (!session) return error("Not signed in", 401);
-  if (!editsClosing(session.role)) return error("Forbidden", 403);
+  if (!can(session.access, "closing", "EDIT")) return error("Forbidden", 403);
 
   // Refuse an oversized body before reading it (the form fields add a few KB to the file).
   if (Number(request.headers.get("content-length") ?? 0) > MAX_BYTES + 64 * 1024) return error("The file is larger than 10 MB.", 413);

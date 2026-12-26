@@ -5,16 +5,16 @@ import { getMovementsBetween } from "@/lib/data/movements";
 import { getEntriesWithItems } from "@/lib/data/stock";
 import { daySpan, isIsoDate, MAX_RANGE_DAYS } from "@/lib/dates";
 import { buildClosingWorkbook, exportFileName } from "@/lib/excel";
-import { isAdminRole } from "@/lib/roles";
+import { can } from "@/lib/permissions";
 
 /**
  * GET /api/admin/export?from=YYYY-MM-DD&to=YYYY-MM-DD[&section=slug]
- * Admin-only Excel download of closing balances.
+ * Read access to Stock Closing: Excel download of closing balances.
  */
 export async function GET(request: NextRequest) {
   const session = await getSession();
   if (!session) return Response.json({ error: "Not signed in" }, { status: 401 });
-  if (!isAdminRole(session.role)) return Response.json({ error: "Forbidden" }, { status: 403 });
+  if (!can(session.access, "closing")) return Response.json({ error: "Forbidden" }, { status: 403 });
 
   const params = request.nextUrl.searchParams;
   const from = params.get("from") ?? "";

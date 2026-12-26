@@ -4,7 +4,6 @@ import { applyAdjustments, combineLocations } from "../src/lib/closing-sheet";
 import { modeOn, readModeHistory, withModeChange } from "../src/lib/operation-mode";
 import { openingText, physicalVarianceOf, sectionOpening, sheetOpening } from "../src/lib/physical-opening";
 import { parseQuantity } from "../src/lib/quantity";
-import { canManageRole, pinSetByAdmin } from "../src/lib/roles";
 import { physicalVarianceFormula } from "../src/lib/stock-sheet";
 import type { StockRow } from "../src/lib/vista-sheet";
 
@@ -38,14 +37,6 @@ test("a figure of 1000 or more fills the opening form as plain digits and saves 
   assert.equal(openingText(1234.5), "1234.5");
   assert.equal(openingText(undefined), "");
   assert.deepEqual(parseQuantity(openingText(1200)), { ok: true, value: 1200 });
-});
-
-test("the store person's PIN is set by the admin, never claimed by whoever types the Staff ID first", () => {
-  assert.equal(pinSetByAdmin("STORE"), true);
-  assert.equal(pinSetByAdmin("DUTY_OFFICER"), true);
-  assert.equal(pinSetByAdmin("TL"), false);
-  assert.equal(pinSetByAdmin("ASSOCIATE"), false);
-  assert.equal(canManageRole("DUTY_OFFICER", "STORE"), true, "a duty officer may set the store PIN");
 });
 
 test("Overall physical variance follows the overall row's own sums, as the download's formula does", () => {

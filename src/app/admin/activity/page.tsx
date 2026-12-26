@@ -6,7 +6,8 @@ import { PageHeader } from "@/components/page-header";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TableSkeleton } from "@/components/skeletons";
-import { requireAdmin } from "@/lib/auth/dal";
+import { requirePermission } from "@/lib/auth/dal";
+import { can } from "@/lib/permissions";
 import { getStockSections } from "@/lib/data/sections";
 import { getStaffActivity } from "@/lib/data/stock";
 import { addDays, formatDate, formatDateTime } from "@/lib/dates";
@@ -28,7 +29,7 @@ export default function ActivityPage({ searchParams }: PageProps<"/admin/activit
 }
 
 async function Activity({ searchParams }: Pick<PageProps<"/admin/activity">, "searchParams">) {
-  await requireAdmin();
+  const session = await requirePermission("activity");
   const sp = await searchParams;
   // Default to the last 7 days.
   const today = parseRange({}).to;
@@ -87,9 +88,13 @@ async function Activity({ searchParams }: Pick<PageProps<"/admin/activity">, "se
                 </td>
                 <td className="px-4 py-2.5">{row.sectionName}</td>
                 <td className="px-4 py-2.5">
-                  <Link href={`/admin/closing/counts/${row.entryId}`} className="text-primary hover:underline">
-                    {formatDate(row.businessDate)}
-                  </Link>
+                  {can(session.access, "closing") ? (
+                    <Link href={`/admin/closing/counts/${row.entryId}`} className="text-primary hover:underline">
+                      {formatDate(row.businessDate)}
+                    </Link>
+                  ) : (
+                    formatDate(row.businessDate)
+                  )}
                 </td>
               </tr>
             ))}

@@ -11,7 +11,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
-import { requireAdmin } from "@/lib/auth/dal";
+import { requirePermission } from "@/lib/auth/dal";
 import { formatRupees } from "@/lib/cash";
 import {
   currentResult,
@@ -51,7 +51,7 @@ export default function CashHistoryPage({ searchParams }: PageProps<"/admin/cash
 }
 
 async function History({ searchParams }: Pick<PageProps<"/admin/cash/history">, "searchParams">) {
-  await requireAdmin();
+  await requirePermission("cash");
   const params = await searchParams;
   const range = historyRange(params, getBusinessDate());
   const people = await getCashPeople();
@@ -97,7 +97,7 @@ function PersonPicker({ people, person, range }: { people: HistoryPerson[]; pers
           <option value="">Everyone</option>
           {people.map((p) => (
             <option key={p.userId} value={p.username}>
-              {p.fullName} ({p.username}){p.officer ? " · duty officer" : ""}
+              {p.fullName} ({p.username}){` · ${p.roleName}`}
               {p.isActive ? "" : " · inactive"}
             </option>
           ))}
@@ -144,7 +144,7 @@ function PeopleTable({ days, people, range }: { days: HistoryDay[]; people: Hist
                 </Link>
                 <span className="block text-xs text-muted-foreground">
                   {p.username}
-                  {p.officer && " · Duty officer"}
+                  {` · ${p.roleName}`}
                 </span>
               </td>
               <td className="px-3 py-2 text-right">{s.declared}</td>

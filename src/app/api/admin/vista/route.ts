@@ -6,11 +6,11 @@ import { isIsoDate } from "@/lib/dates";
 import { buildStockSheet, stockSheetFileName } from "@/lib/stock-sheet";
 import { isVistaPeriod } from "@/lib/vista-period";
 import { isUploadSheet } from "@/lib/vista-sheet";
-import { editsClosing } from "@/lib/roles";
+import { can } from "@/lib/permissions";
 
 /**
  * GET /api/admin/vista?date=YYYY-MM-DD&period=morning|evening|day[&sheet=gold|lobby-lounge|kitchen]
- * Admin, duty officer or store person: download of a Stock Closing Sheet (the template format), filled per the
+ * Read access to Stock Closing: download of a Stock Closing Sheet (the template format), filled per the
  * closing guide: Opening, Received, Wastage, Sales and Vista Closing from Vista,
  * Physical Closing from the staff closing counts, with the template's Total and
  * Variance formulas. With `sheet`, one location (Gold; Lobby with Lounge; Kitchen, with
@@ -24,7 +24,7 @@ import { editsClosing } from "@/lib/roles";
 export async function GET(request: NextRequest) {
   const session = await getSession();
   if (!session) return Response.json({ error: "Not signed in" }, { status: 401 });
-  if (!editsClosing(session.role)) return Response.json({ error: "Forbidden" }, { status: 403 });
+  if (!can(session.access, "closing")) return Response.json({ error: "Forbidden" }, { status: 403 });
 
   const params = request.nextUrl.searchParams;
   const date = params.get("date") ?? "";

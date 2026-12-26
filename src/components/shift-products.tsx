@@ -6,6 +6,7 @@ import { CircleAlert, Info, Loader2, Save, Search, Undo2, X } from "lucide-react
 import { cn } from "cn";
 import { setShiftProducts } from "@/actions/openings";
 import { ScrollPanel } from "@/components/scroll-panel";
+import { usePermit } from "@/components/permit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAction } from "@/hooks/use-action";
@@ -44,6 +45,7 @@ export function ShiftProducts({ data }: { data: ShiftProductsData }) {
   const [typed, setTyped] = useState(false);
   const [query, setQuery] = useState("");
   const [show, setShow] = useState<Show>("all");
+  const { canEdit } = usePermit();
   const save = useAction(setShiftProducts);
   const hasDraft = useHasDraft(DRAFT_KEY, data.version);
 
@@ -134,7 +136,7 @@ export function ShiftProducts({ data }: { data: ShiftProductsData }) {
             </button>
           ))}
         </div>
-        <div className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
+        {canEdit && <div className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
           <span>Set all to</span>
           <Button type="button" size="sm" variant="outline" onClick={() => update(new Set(all))} disabled={save.pending}>
             Common
@@ -142,10 +144,10 @@ export function ShiftProducts({ data }: { data: ShiftProductsData }) {
           <Button type="button" size="sm" variant="outline" onClick={() => update(new Set())} disabled={save.pending}>
             Separate
           </Button>
-        </div>
+        </div>}
       </div>
 
-      {hasDraft && !typed && (
+      {canEdit && hasDraft && !typed && (
         <div className="flex flex-wrap items-center gap-2 border-b bg-amber-50 px-4 py-2 text-xs text-amber-900">
           <CircleAlert className="size-3.5" /> Shift product choices made on this device were not saved.
           <Button
@@ -207,7 +209,7 @@ export function ShiftProducts({ data }: { data: ShiftProductsData }) {
                             type="button"
                             aria-pressed={isCommon === o.value}
                             onClick={() => toggle(p.key, o.value)}
-                            disabled={save.pending}
+                            disabled={!canEdit || save.pending}
                             className={cn(
                               "h-8 min-w-[4.75rem] touch-manipulation rounded-md border px-2.5 text-xs font-medium transition-colors",
                               isCommon === o.value
@@ -259,9 +261,11 @@ export function ShiftProducts({ data }: { data: ShiftProductsData }) {
                 <Undo2 /> Undo
               </Button>
             )}
-            <Button type="submit" size="lg" disabled={save.pending || changed === 0}>
-              {save.pending ? <Loader2 className="animate-spin" /> : <Save />} Save shift products
-            </Button>
+            {canEdit && (
+              <Button type="submit" size="lg" disabled={save.pending || changed === 0}>
+                {save.pending ? <Loader2 className="animate-spin" /> : <Save />} Save shift products
+              </Button>
+            )}
           </div>
         </div>
       </form>

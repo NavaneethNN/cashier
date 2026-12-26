@@ -6,7 +6,7 @@ import { atomic, db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { auditInto, auditTable } from "@/lib/audit";
-import { assertAdmin } from "@/lib/auth/dal";
+import { assertPermission } from "@/lib/auth/dal";
 import { getBusinessDate } from "@/lib/dates";
 import { eveningOverrideKey, getEveningGate, getEveningOverrides } from "@/lib/data/evening-gate";
 import { withEveningOverride } from "@/lib/evening-gate";
@@ -25,7 +25,7 @@ function today(date: unknown): string {
  */
 export async function openEveningEarly(input: { businessDate: string }): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("settings");
     const businessDate = today(input?.businessDate);
     const gate = await getEveningGate(businessDate);
     if (gate.override) return { ok: true, message: `Already opened by ${gate.override.byName}` };
@@ -65,7 +65,7 @@ export async function openEveningEarly(input: { businessDate: string }): Promise
  */
 export async function undoEveningEarly(input: { businessDate: string }): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("settings");
     const businessDate = today(input?.businessDate);
     const gate = await getEveningGate(businessDate);
     if (!gate.override) return { ok: true, message: "The evening closing was not opened early today" };

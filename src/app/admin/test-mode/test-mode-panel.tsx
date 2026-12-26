@@ -5,6 +5,7 @@ import { FlaskConical, Power, Trash2 } from "lucide-react";
 import { cn } from "cn";
 import { clearTestData, setTestMode } from "@/actions/test-mode";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { EditOnly } from "@/components/permit";
 import { Button } from "@/components/ui/button";
 import { useAction } from "@/hooks/use-action";
 import { formatDateTime } from "@/lib/dates";
@@ -30,7 +31,7 @@ export function TestModePanel({ mode, summary }: { mode: TestMode; summary: { la
               </p>
             </div>
           </div>
-          <Button
+          <EditOnly><Button
             size="lg"
             variant={on ? "outline" : "default"}
             disabled={toggle.pending}
@@ -38,7 +39,7 @@ export function TestModePanel({ mode, summary }: { mode: TestMode; summary: { la
             data-testid="test-mode-toggle"
           >
             <Power /> {on ? "Turn off" : "Turn on"}
-          </Button>
+          </Button></EditOnly>
         </div>
 
         <dl className="mt-4 grid gap-1.5 text-sm">
@@ -67,7 +68,7 @@ export function TestModePanel({ mode, summary }: { mode: TestMode; summary: { la
             </div>
           ))}
         </dl>
-        <Button
+        <EditOnly><Button
           variant="outline"
           className="mt-4 w-full text-destructive"
           disabled={total === 0 || clear.pending}
@@ -75,7 +76,7 @@ export function TestModePanel({ mode, summary }: { mode: TestMode; summary: { la
           data-testid="test-data-clear"
         >
           <Trash2 /> Delete all test data
-        </Button>
+        </Button></EditOnly>
         <p className="mt-2 text-xs text-muted-foreground">Deletes only what was entered in test mode. Real records are never touched.</p>
       </section>
 

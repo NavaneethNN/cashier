@@ -7,7 +7,7 @@ import { atomic, db, withTransaction } from "@/db";
 import { appSettings, products, sectionProducts, sections } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { audit, auditStatement, dataAudit } from "@/lib/audit";
-import { assertAdmin, assertClosingEditor } from "@/lib/auth/dal";
+import { assertPermission } from "@/lib/auth/dal";
 import { isCountShift, SHIFT_LABEL, type CountShift } from "@/lib/count-shift";
 import { serializeClosingPeriod } from "@/lib/data/closing";
 import { dataTables } from "@/lib/data/mode";
@@ -87,7 +87,7 @@ const MAX_FIGURE = 200;
  */
 export async function saveOpening(input: OpeningTarget & { figures: Record<string, string>; base: string | null }): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertClosingEditor();
+    const session = await assertPermission("opening");
     const t = await target(input);
     const raw = input?.figures;
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new UserError("Invalid request. Reload the page and try again.");
@@ -172,7 +172,7 @@ export async function saveOpening(input: OpeningTarget & { figures: Record<strin
 /** Removes a saved opening, so the sheet goes back to the figures carried forward from the closing count. */
 export async function clearOpening(input: OpeningTarget & { base: string | null }): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertClosingEditor();
+    const session = await assertPermission("opening");
     const t = await target(input);
     const { physicalOpenings } = await dataTables();
     const named = new Map(
@@ -214,7 +214,7 @@ export async function clearOpening(input: OpeningTarget & { base: string | null 
  */
 export async function setOperationMode(input: { mode: string }): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("settings");
     const mode = input?.mode;
     if (!isOperationMode(mode)) throw new UserError("Choose Operation 1 or Operation 2.");
     const current = await getOperationMode();
@@ -248,7 +248,7 @@ export async function setOperationMode(input: { mode: string }): Promise<ActionR
  */
 export async function setShiftProducts(input: { common: string[]; base: string | null }): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertClosingEditor();
+    const session = await assertPermission("opening");
     const raw = input?.common;
     const catalog = await getCatalog();
     const keys = catalogKeys(catalog);

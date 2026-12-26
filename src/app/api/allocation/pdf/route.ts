@@ -2,16 +2,16 @@ import type { NextRequest } from "next/server";
 import { countersBySection, sheetSectionIds, teamSections } from "@/lib/allocation";
 import { renderAllocationPdf } from "@/lib/allocation-pdf";
 import { canEditSheet, getSession } from "@/lib/auth/dal";
-import { canAllocate } from "@/lib/auth/token";
+import { canAllocate } from "@/lib/permissions";
 import { getAllocation, getPeople } from "@/lib/data/allocation";
 import { getRosterShifts } from "@/lib/data/shifts";
 import { getSections } from "@/lib/data/sections";
 import { formatDate, isIsoDate } from "@/lib/dates";
 
-/** GET ?date=YYYY-MM-DD&team=lobby|gold → a team's duty sheet as a PDF (admin and that team's TLs). */
+/** GET ?date=YYYY-MM-DD&team=lobby|gold → a team's duty sheet as a PDF (Edit access to Duty Roster, and that team's team leaders). */
 export async function GET(request: NextRequest) {
   const session = await getSession();
-  if (!session || !canAllocate(session.role)) return new Response("Forbidden", { status: 403 });
+  if (!session || !canAllocate(session.access)) return new Response("Forbidden", { status: 403 });
 
   const date = request.nextUrl.searchParams.get("date");
   if (!isIsoDate(date)) return new Response("Invalid date", { status: 400 });

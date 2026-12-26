@@ -8,7 +8,7 @@ import { pgArray } from "@/lib/sql-arrays";
 import { type DataTables, sections } from "@/db/schema";
 import { type ActionResult, runAction, UserError, type FieldErrors } from "@/lib/action";
 import { dataAudit } from "@/lib/audit";
-import { assertAdmin } from "@/lib/auth/dal";
+import { assertPermission, assertStockLocker } from "@/lib/auth/dal";
 import { available, parseAdjustment, parseQuantity, sameQuantity, toDbQuantity, toNumber } from "@/lib/quantity";
 import { fieldErrorsOf, isoDateSchema, reasonSchema, staffNameSchema, uuidSchema } from "@/lib/validation";
 
@@ -32,7 +32,7 @@ type Snapshot = { product: string; opening: number | null; adjustment: number; c
 export async function correctStockEntry(input: CorrectionInput): Promise<ActionResult> {
   return runAction(async () => {
     const { stockEntries, stockEntryItems } = await dataTables();
-    const session = await assertAdmin();
+    const session = await assertPermission("closing");
     if (!uuidSchema.safeParse(input?.entryId).success || !Array.isArray(input.items)) {
       throw new UserError("Invalid request.");
     }
@@ -218,7 +218,7 @@ function closeStatement({ stockEntries, auditLogs }: DataTables, adminId: string
 /** Close one section's completed count. */
 export async function closeStockEntry(entryId: string): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertStockLocker();
     if (!uuidSchema.safeParse(entryId).success) throw new UserError("Invalid request.");
     const { rows } = await db.execute<Changed>(closeStatement(await dataTables(), session.userId, sql`id = ${entryId}::uuid`));
     if (rows.length === 0) throw new UserError("Only a count with its closing submitted can be closed, and it must not be closed already.");
@@ -230,7 +230,7 @@ export async function closeStockEntry(entryId: string): Promise<ActionResult> {
 /** Close every section whose count is complete for a business date. */
 export async function closeStockDay(businessDate: string): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertStockLocker();
     if (!isoDateSchema.safeParse(businessDate).success) throw new UserError("Invalid date.");
     const { rows } = await db.execute<Changed>(closeStatement(await dataTables(), session.userId, sql`business_date = ${businessDate}::date`));
     if (rows.length === 0) throw new UserError("No completed counts are waiting to be closed for this date.");
@@ -243,7 +243,7 @@ export async function closeStockDay(businessDate: string): Promise<ActionResult>
 export async function reopenStockEntry(entryId: string): Promise<ActionResult> {
   return runAction(async () => {
     const { stockEntries, auditLogs } = await dataTables();
-    const session = await assertAdmin();
+    const session = await assertStockLocker();
     if (!uuidSchema.safeParse(entryId).success) throw new UserError("Invalid request.");
     const { rows } = await db.execute<Changed>(sql`
       WITH changed AS (

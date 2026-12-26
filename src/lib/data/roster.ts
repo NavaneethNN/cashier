@@ -5,7 +5,7 @@ import { sectionAssignments, sections, sectionStaff, staffDayTeams, staffShifts,
 import { datesBetween, effectiveSections, isPermanentSection, type PlanCell, rosterOnly, rosterSections } from "@/lib/roster";
 import { WEEK_OFF, type WorkShift } from "@/lib/shifts";
 import { getWorkShifts } from "./shifts";
-import { isStaffAccount } from "@/lib/data/staff-filter";
+import { isStaffAccount, staffRank } from "@/lib/data/staff-filter";
 
 /**
  * Permanent Kitchen staff: user id → their permanent section id(s). Someone put
@@ -86,7 +86,7 @@ export async function getRosterRange(from: string, to: string): Promise<RosterRa
   const dates = datesBetween(from, to);
   const [staff, allSections, shifts, teamRows, shiftRows, permanent] = await Promise.all([
     db
-      .select({ id: users.id, fullName: users.fullName, code: users.username, role: users.role })
+      .select({ id: users.id, fullName: users.fullName, code: users.username, role: staffRank })
       .from(users)
       .where(and(eq(users.isActive, true), isStaffAccount()))
       .orderBy(asc(users.fullName)),

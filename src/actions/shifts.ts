@@ -8,7 +8,7 @@ import { atomic, db } from "@/db";
 import { staffShifts, workShifts } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { auditStatement } from "@/lib/audit";
-import { assertAdmin } from "@/lib/auth/dal";
+import { assertPermission } from "@/lib/auth/dal";
 import { closeRule, MAX_CLOSE_MINUTES, parseClock, SHIFT_COLOR_IDS, SHIFT_IDS, shiftHours, shiftInfo, type Shift } from "@/lib/shifts";
 import { fieldErrorsOf } from "@/lib/validation";
 
@@ -82,7 +82,7 @@ const done = (message: string): ActionResult => {
 /** Adds a shift, or saves changes to one (they apply to every day it is on the roster, today included). */
 export async function saveShift(input: ShiftInput): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("shifts");
     const v = parse(input);
     if (await nameTaken(v.name, v.id)) throw new UserError("A shift with this name already exists.", { name: "Name already in use" });
     const values = {
@@ -132,7 +132,7 @@ const idSchema = z.object({ id: z.string().min(1).max(40) });
 /** Archives a shift (no longer offered on the roster; days it is already on keep it), or brings it back. */
 export async function setShiftActive(input: { id: string; active: boolean }): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("shifts");
     const { id } = idSchema.parse(input);
     const active = input?.active === true;
     const row = await find(id);
@@ -161,7 +161,7 @@ export async function setShiftActive(input: { id: string; active: boolean }): Pr
 /** Deletes a shift that has never been on the roster (the database refuses otherwise). */
 export async function deleteShift(input: { id: string }): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("shifts");
     const { id } = idSchema.parse(input);
     const row = await find(id);
     const [used] = await db.select({ d: staffShifts.businessDate }).from(staffShifts).where(eq(staffShifts.shift, id)).limit(1);

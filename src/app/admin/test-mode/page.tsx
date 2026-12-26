@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
 import { FormSkeleton } from "@/components/skeletons";
-import { requireAdmin } from "@/lib/auth/dal";
+import { PermitProvider } from "@/components/permit";
+import { requirePermission } from "@/lib/auth/dal";
 import { getTestDataSummary, getTestMode } from "@/lib/data/mode";
 import { TestModePanel } from "./test-mode-panel";
 
@@ -22,7 +23,11 @@ export default function TestModePage() {
 }
 
 async function TestMode() {
-  await requireAdmin();
+  const session = await requirePermission("test_mode");
   const [mode, summary] = await Promise.all([getTestMode(), getTestDataSummary()]);
-  return <TestModePanel mode={mode} summary={summary} />;
+  return (
+    <PermitProvider access={session.access} area="test_mode">
+      <TestModePanel mode={mode} summary={summary} />
+    </PermitProvider>
+  );
 }

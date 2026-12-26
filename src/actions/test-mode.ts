@@ -7,14 +7,14 @@ import { getTableConfig } from "drizzle-orm/pg-core";
 import { appSettings, TEST_TABLES } from "@/db/schema";
 import { type ActionResult, runAction } from "@/lib/action";
 import { audit } from "@/lib/audit";
-import { assertAdmin } from "@/lib/auth/dal";
+import { assertPermission } from "@/lib/auth/dal";
 import { getTestDataCount, getTestMode, TEST_MODE_KEY } from "@/lib/data/mode";
 import { EVENING_OVERRIDE_TEST_KEY } from "@/lib/evening-gate";
 
 /** Turns test mode on or off (see src/lib/data/mode.ts). Logged in the real audit log. */
 export async function setTestMode(input: { enabled: boolean }): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("test_mode");
     const enabled = input?.enabled === true;
     const current = await getTestMode();
     if (current.enabled === enabled) return { ok: true, message: enabled ? "Test mode is already on." : "Test mode is already off." };
@@ -37,7 +37,7 @@ export async function setTestMode(input: { enabled: boolean }): Promise<ActionRe
 /** Deletes everything entered in test mode. Real data is in other tables and is never touched. */
 export async function clearTestData(): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertAdmin();
+    const session = await assertPermission("test_mode");
     const rows = await getTestDataCount();
     const tables = Object.values(TEST_TABLES);
     // Never let this reach a real table.

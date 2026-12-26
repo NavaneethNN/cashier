@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Check, HandCoins, Undo2 } from "lucide-react";
 import { reviewChangeCash } from "@/actions/change-cash";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { usePermit } from "@/components/permit";
 import { Button } from "@/components/ui/button";
 import { useAction } from "@/hooks/use-action";
 import { formatRupees } from "@/lib/cash";
@@ -48,6 +49,7 @@ export function ChangeCashPanel({ handovers }: { handovers: HandoverView[] }) {
 
 function Row({ h }: { h: HandoverView }) {
   const router = useRouter();
+  const { canEdit } = usePermit();
   const action = useAction(reviewChangeCash);
   const [dialog, setDialog] = useState<"accept" | "back" | null>(null);
   const [note, setNote] = useState("");
@@ -79,7 +81,7 @@ function Row({ h }: { h: HandoverView }) {
       <span className={cn("inline-flex h-6 items-center rounded-full border px-2.5 text-xs font-medium whitespace-nowrap", TONE[h.status])} data-testid="admin-change-status">
         {HANDOVER_LABEL[h.status].admin}
       </span>
-      {h.status === "RETURNED" && (
+      {canEdit && h.status === "RETURNED" && (
         <span className="flex gap-2">
           <Button size="sm" onClick={() => setDialog("accept")} data-testid="admin-change-accept">
             <Check /> Accept

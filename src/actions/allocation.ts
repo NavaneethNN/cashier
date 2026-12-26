@@ -68,7 +68,7 @@ export async function saveAllocation(input: SaveAllocationInput): Promise<Action
     );
     data.grid.sectionId = sheetId;
     // By what the TL's shift works as: a Morning-type TL fills the slots up to the Special Show Interval, an Evening shift TL from the Special Show Finishing.
-    const scope = rowScopeFor(session.role, mine ? (await getShiftMap()).get(mine.shift)?.worksAs : undefined);
+    const scope = rowScopeFor(session.access, mine ? (await getShiftMap()).get(mine.shift)?.worksAs : undefined);
     const broken = rowScopeViolation((stored?.data as AllocationData | undefined) ?? null, data, scope);
     if (broken) throw new UserError(broken);
     const pairs = [...countersBySection(data)].flatMap(([sectionId, ids]) => [...ids].map((userId) => ({ sectionId, userId })));

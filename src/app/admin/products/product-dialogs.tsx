@@ -21,7 +21,7 @@ type FormProps = {
   sections: SectionInfo[];
   units: string[];
   defaultSectionIds?: string[];
-  /** The product categories (for a new product). */
+  /** The product categories, for a new product by someone who may set them (they follow Stock Closing). */
   categories?: { id: string; name: string }[];
   /** Present when editing. */
   product?: ProductRow;
@@ -39,7 +39,7 @@ export function ProductFormDialog(props: FormProps) {
   );
 }
 
-function ProductForm({ onOpenChange, sections, units, defaultSectionIds = [], categories = [], product }: FormProps) {
+function ProductForm({ onOpenChange, sections, units, defaultSectionIds = [], categories, product }: FormProps) {
   const id = useId();
   const editing = Boolean(product);
   const [productName, setName] = useState(product?.productName ?? "");
@@ -119,21 +119,23 @@ function ProductForm({ onOpenChange, sections, units, defaultSectionIds = [], ca
             </div>
           </fieldset>
 
-          <Field
-            label="Category"
-            htmlFor={`${id}-category`}
-            error={errors.categoryId}
-            hint="The Stock Closing Sheet lists the product under it. No category: not on the sheet."
-          >
-            <NativeSelect id={`${id}-category`} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-              <option value="">No category</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </NativeSelect>
-          </Field>
+          {categories && (
+            <Field
+              label="Category"
+              htmlFor={`${id}-category`}
+              error={errors.categoryId}
+              hint="The Stock Closing Sheet lists the product under it. No category: not on the sheet."
+            >
+              <NativeSelect id={`${id}-category`} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+                <option value="">No category</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+          )}
 
           <div className="grid grid-cols-2 gap-4">
             <Field label="Display position" htmlFor={`${id}-pos`} error={errors.position} hint="Empty = end of list">

@@ -5,7 +5,8 @@ import { CalendarDays, CalendarRange } from "lucide-react";
 import { cn } from "cn";
 import { PageHeader } from "@/components/page-header";
 import { TableSkeleton } from "@/components/skeletons";
-import { requireAdmin } from "@/lib/auth/dal";
+import { PermitProvider } from "@/components/permit";
+import { requirePermission } from "@/lib/auth/dal";
 import { getActiveStaff, getRoster, getStaffTeams } from "@/lib/data/allocation";
 import { getPermanentStaff, getRosterRange } from "@/lib/data/roster";
 import { getSections } from "@/lib/data/sections";
@@ -33,7 +34,7 @@ export default function RosterPage({ searchParams }: PageProps<"/admin/roster">)
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 
 async function Roster({ searchParams }: Pick<PageProps<"/admin/roster">, "searchParams">) {
-  await requireAdmin();
+  const session = await requirePermission("roster");
   const sp = await searchParams;
   const today = getBusinessDate();
   const minDate = addDays(today, -ROSTER_PAST_DAYS);
@@ -49,10 +50,10 @@ async function Roster({ searchParams }: Pick<PageProps<"/admin/roster">, "search
     if (datesBetween(from, to).length > MAX_RANGE_DAYS) to = addDays(from, MAX_RANGE_DAYS - 1);
     const range = await getRosterRange(from, to);
     return (
-      <>
+      <PermitProvider access={session.access} area="roster">
         <ViewTabs view="plan" />
         <RosterPlan key={`${from}:${to}`} today={today} from={from} to={to} minDate={minDate} maxDate={maxDate} range={range} />
-      </>
+      </PermitProvider>
     );
   }
 
@@ -68,7 +69,7 @@ async function Roster({ searchParams }: Pick<PageProps<"/admin/roster">, "search
   const offered = rosterSections(sections);
   const onDay = new Set(Object.values(shifts));
   return (
-    <>
+    <PermitProvider access={session.access} area="roster">
       <ViewTabs view="day" date={date} />
       <RosterBoard
         key={date}
@@ -83,7 +84,7 @@ async function Roster({ searchParams }: Pick<PageProps<"/admin/roster">, "search
         initialShifts={shifts}
         initialPermanent={Object.fromEntries(permanent)}
       />
-    </>
+    </PermitProvider>
   );
 }
 

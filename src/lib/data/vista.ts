@@ -201,7 +201,7 @@ export async function getPeriodSheet(
     period,
     locations,
     sections: sections
-      .filter((s) => s.isActive)
+      .filter((s) => s.isActive && (s.countsStock || shiftEntries.some((e) => e.sectionId === s.id)))
       .map((s) => {
         const entry = shiftEntries.find((e) => e.sectionId === s.id);
         // Day-wise full day: submitted only once both shifts are (the merged count); the link opens the period's shift.

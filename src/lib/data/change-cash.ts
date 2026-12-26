@@ -7,7 +7,7 @@ import { canReceiveChange, type HandoverStatus } from "@/lib/change-cash";
 import { addDays, getBusinessDate } from "@/lib/dates";
 import { dataTables } from "@/lib/data/mode";
 import { getRosterShifts } from "./shifts";
-import { isStaffAccount } from "@/lib/data/staff-filter";
+import { isCashAccount, isStaffAccount } from "@/lib/data/staff-filter";
 
 export type HandoverPerson = { id: string; fullName: string; username: string };
 
@@ -30,15 +30,15 @@ export type HandoverView = {
 };
 
 /**
- * Someone the change cash can be handed to: any active staff member, of any
- * section. `shiftName` is their roster shift that day (null when the roster
+ * Someone the change cash can be handed to: any active person on the roster who
+ * declares cash, of any section. `shiftName` is their roster shift that day (null when the roster
  * has none); `evening` is true when that shift works as Evening.
  */
 export type Receiver = HandoverPerson & { shiftName: string | null; evening: boolean };
 
 /**
- * Who a giver can hand change cash to on a day: every active staff member
- * (TL or associate, any section, any shift), never themselves. People on an
+ * Who a giver can hand change cash to on a day: every active person on
+ * the roster who declares cash (any section, any shift), never themselves. People on an
  * Evening shift that day come first, then everyone else, each by name.
  *
  * (It used to list only people rostered on an Evening shift. The roster often
@@ -50,7 +50,7 @@ export async function getChangeReceivers(giverId: string, businessDate: string):
     db
       .select({ id: users.id, fullName: users.fullName, username: users.username })
       .from(users)
-      .where(and(eq(users.isActive, true), isStaffAccount(), ne(users.id, giverId))),
+      .where(and(eq(users.isActive, true), isStaffAccount(), isCashAccount(), ne(users.id, giverId))),
   ]);
   return people
     .map((p) => ({

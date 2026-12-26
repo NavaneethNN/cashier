@@ -4,7 +4,7 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { Breakdown, CashStatusBadge, OutcomeBadge, ResultTable } from "@/components/cash";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { CashSession } from "@/lib/auth/dal";
+import type { Session } from "@/lib/auth/dal";
 import { formatRupees } from "@/lib/cash";
 import { type HistorySummary, monthName, monthStart, summarizeHistory } from "@/lib/cash-history";
 import { canGiveChange, HANDOVER_LABEL } from "@/lib/change-cash";
@@ -12,7 +12,7 @@ import { getCashDay, getCashHistory, getMyCash, type StaffCashDay } from "@/lib/
 import { getChangeReceivers, getMyHandovers, type HandoverView } from "@/lib/data/change-cash";
 import { isTestMode } from "@/lib/data/mode";
 import { formatDate, formatDateLong, formatDateTime, formatTime, getBusinessDate } from "@/lib/dates";
-import { isStaffRole } from "@/lib/roles";
+import { nothingToDeclare } from "@/lib/cash-window";
 import { formatClock, shiftHours } from "@/lib/shifts";
 import { CashForm } from "./cash-form";
 import { type ChangeCashItem, ChangeCashInbox } from "./change-cash";
@@ -22,10 +22,10 @@ import { MyVouchers } from "./vouchers";
 /**
  * One person's own cash & card: today's declaration (or why there is none), the
  * admin's requests, change cash, this month's result and the latest days. Used by
- * staff (/staff/cash) and by duty officers (Admin → My Cash), who declare the same
+ * staff (/staff/cash) and by people not on the roster (My Cash), who declare the same
  * way but have no roster shift (open all business day) and no change cash.
  */
-export async function CashScreen({ session, historyHref }: { session: CashSession; historyHref: string }) {
+export async function CashScreen({ session, historyHref }: { session: Session; historyHref: string }) {
   const today = getBusinessDate();
   const [days, window, handovers, test, month] = await Promise.all([
     getMyCash(session.userId),
@@ -38,8 +38,8 @@ export async function CashScreen({ session, historyHref }: { session: CashSessio
   const current = days.find((d) => d.businessDate === date) ?? null;
   const declaredOn = (iso: string) => days.find((d) => d.businessDate === iso) ?? null;
   // Change cash: the form offers it to Morning / Mid shifts (any staff member in test mode) who have not declared yet.
-  // Duty officers never hand it over (they are not on the roster).
-  const giving = isStaffRole(session.role) && !current && window.state === "OPEN" && (test || canGiveChange(window.shift?.worksAs));
+  // Someone not on the roster never hands it over.
+  const giving = session.access.onRoster && session.access.declaresCash && !current && window.state === "OPEN" && (test || canGiveChange(window.shift?.worksAs));
   const changeItems = await changeCashItems(session.userId, handovers, declaredOn);
   const holding = handovers.received
     .filter((h) => h.businessDate === date && (h.status === "PENDING" || h.status === "ACCEPTED"))
@@ -58,14 +58,14 @@ export async function CashScreen({ session, historyHref }: { session: CashSessio
   return (
     <>
       {/* Pick up the admin's requests, and the window opening or being reopened, without a reload. */}
-      {(waiting || (!current && window.state !== "WEEK_OFF" && window.state !== "NOT_IN_VISTA")) && <AutoRefresh seconds={waiting ? 15 : 30} />}
+      {(waiting || (!current && window.state !== "WEEK_OFF" && !nothingToDeclare(window.state))) && <AutoRefresh seconds={waiting ? 15 : 30} />}
       <section>
         <p className="text-xs font-medium tracking-widest text-primary uppercase">Cash & card · {formatDateLong(date)}</p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight">{isToday ? "Today's cash" : `Cash for ${formatDate(date)}`}</h1>
         {shift && (
           <p className="text-sm text-muted-foreground" data-testid="cash-shift">
             {shift.name} shift · {shiftHours(shift)}
-            {!current && window.state === "OPEN" && (
+            {!current && session.access.declaresCash && window.state === "OPEN" && (
               <>
                 {" "}
                 · declare by <span className="font-medium text-foreground">{formatTime(window.closesAt)}</span>
@@ -73,7 +73,7 @@ export async function CashScreen({ session, historyHref }: { session: CashSessio
             )}
           </p>
         )}
-        {!current && window.state === "OPEN" && (
+        {!current && session.access.declaresCash && window.state === "OPEN" && (
           <p className="text-sm text-muted-foreground">At the end of your {shift ? "shift" : "duty"}, count your notes and coins and enter your card total.</p>
         )}
       </section>
@@ -101,9 +101,17 @@ export async function CashScreen({ session, historyHref }: { session: CashSessio
         ) : (
           <DayCard day={current} today={isToday} handovers={handovers} />
         )
+      ) : !session.access.declaresCash ? (
+        <Notice icon={CheckCircle2} testId="cash-not-in-role" title="No declaration needed">
+          Your role does not declare cash.
+        </Notice>
       ) : window.state === "NOT_IN_VISTA" ? (
         <Notice icon={CheckCircle2} testId="cash-not-in-vista" title="No declaration needed">
           You did not take any cash or card in Vista on {formatDate(date)}, so there is nothing to declare. If you did bill, tell the admin.
+        </Notice>
+      ) : window.state === "NO_CASH_SECTION" ? (
+        <Notice icon={CheckCircle2} testId="cash-no-cash-section" title="No declaration needed">
+          The section you are in on {formatDate(date)} does not take cash. If you did bill, tell the admin: once Vista shows it, you can declare here.
         </Notice>
       ) : window.state === "WEEK_OFF" ? (
         <Notice icon={CalendarOff} testId="cash-week-off" title="Week off" />

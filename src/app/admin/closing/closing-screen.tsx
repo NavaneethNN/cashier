@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, CircleDashed, Lock } from "lucide-react";
 import { cn } from "cn";
+import { AreaLink } from "@/components/permit";
 import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { sheetRows } from "@/lib/closing-sheet";
@@ -8,6 +9,7 @@ import { getClosingPeriod, type ClosingLocation } from "@/lib/data/closing";
 import { closingPageVersion } from "@/lib/data/live-version";
 import { addDays, formatDateLong, formatDateTime, getBusinessDate } from "@/lib/dates";
 import { OPERATION_MODE_LABEL, type PreviousSheet } from "@/lib/operation-mode";
+import { type Access, can } from "@/lib/permissions";
 import { one, parseDate, toQuery } from "@/lib/search-params";
 import { isVistaPeriod, periodInfo, VISTA_PERIODS, type VistaPeriod } from "@/lib/vista-period";
 import { sheetTitle, type UploadSheet } from "@/lib/vista-sheet";
@@ -25,24 +27,19 @@ const SHEET_TABS: { key: SheetTab; label: string }[] = [
 ];
 
 /**
- * The Stock Closing screen (Admin → Stock Closing, and the store person's Stock Closing).
- * `viewer`: the admin pages (every tab, lock and unlock, the staff counts) or the store
- * person (the sheets: view, change and upload; no lock or unlock, no staff counts tab).
- * The caller checks who may see it; every action checks again on the server.
+ * The Stock Closing screen (Admin → Stock Closing). What can be changed, and whether sheets
+ * can be locked, comes from the PermitProvider around it; every action checks again on the server.
  */
 export async function ClosingScreen({
   searchParams: sp,
-  basePath,
-  viewer,
-  openingHref,
+  access,
 }: {
+  access: Access;
   searchParams: Record<string, string | string[] | undefined>;
-  basePath: string;
-  viewer: "admin" | "store";
-  /** Where the physical openings are entered. */
-  openingHref: string;
 }) {
-  const tabs = viewer === "admin" ? SHEET_TABS : SHEET_TABS.filter((t) => t.key !== "counts");
+  const tabs = SHEET_TABS;
+  const basePath = "/admin/closing";
+  const openingHref = "/admin/opening";
   const today = getBusinessDate();
   const date = parseDate(sp.date, today);
   const periodParam = one(sp.period);
@@ -80,7 +77,6 @@ export async function ClosingScreen({
               href: href({ sheet: l.key }),
             })),
             downloadHref: `/api/admin/vista${toQuery({ date, period })}`,
-            viewer,
             openingHref: `${openingHref}${toQuery({ date, shift: period === "evening" ? "evening" : "morning" })}`,
           }
         : sheetView(data.locations.find((l) => l.key === sheet)!, {
@@ -88,7 +84,6 @@ export async function ClosingScreen({
             period,
             periodTitle: data.period.title,
             previous: data.previous.parts.map(({ label, products }) => ({ label, products })),
-            viewer,
             openingHref: `${openingHref}${toQuery({ date, shift: period === "evening" ? "evening" : "morning" })}`,
           });
 
@@ -126,13 +121,13 @@ export async function ClosingScreen({
           {data.split && (
             <>
               {" · "}
-              <Link href={openingHref} className="underline underline-offset-2">
+              <AreaLink area="opening" href={openingHref} className="underline underline-offset-2">
                 Shift products
-              </Link>
+              </AreaLink>
               : {data.split.common} common, {data.split.separate} separate per shift
             </>
           )}
-          {viewer === "admin" && (
+          {can(access, "settings") && (
             <>
               {" · "}
               <Link href="/admin/settings" className="underline underline-offset-2">
@@ -204,7 +199,7 @@ export async function ClosingScreen({
 
 function sheetView(
   loc: ClosingLocation,
-  base: { date: string; period: VistaPeriod; periodTitle: string; previous: PreviousSheet[]; viewer: "admin" | "store"; openingHref: string },
+  base: { date: string; period: VistaPeriod; periodTitle: string; previous: PreviousSheet[]; openingHref: string },
 ): SheetViewData {
   return {
     kind: "location",

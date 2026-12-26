@@ -7,12 +7,12 @@ import * as schema from "../src/db/schema";
 import { BCRYPT_COST, MIN_PASSWORD_LENGTH } from "../src/lib/auth/password-policy";
 
 const SECTIONS = [
-  { name: "Gold", slug: "gold" },
-  { name: "Lobby", slug: "lobby" },
-  { name: "Kitchen", slug: "kitchen" },
-  { name: "Lounge", slug: "lounge" },
-  // Cash declaration only: no stock counting (see CASH_ONLY_SLUGS in src/lib/constants.ts).
-  { name: "Box Office", slug: "box-office" },
+  { name: "Gold", slug: "gold", countsStock: true, declaresCash: true },
+  { name: "Lobby", slug: "lobby", countsStock: true, declaresCash: true },
+  // Changed later in Admin → Sections.
+  { name: "Kitchen", slug: "kitchen", countsStock: true, declaresCash: false },
+  { name: "Lounge", slug: "lounge", countsStock: true, declaresCash: true },
+  { name: "Box Office", slug: "box-office", countsStock: false, declaresCash: true },
 ] as const;
 
 /**
@@ -39,7 +39,7 @@ async function main() {
     .returning({ id: schema.sections.id, slug: schema.sections.slug });
   console.log(`Sections ready: ${sectionRows.map((s) => s.slug).join(", ")}`);
 
-  // The single admin account. Staff (TLs and associates) are added by the admin in the app.
+  // The single admin account. Staff are added by the admin in the app.
   const [admin] = await db
     .select({ id: schema.users.id })
     .from(schema.users)
@@ -54,7 +54,11 @@ async function main() {
     await db.delete(schema.sessions).where(eq(schema.sessions.userId, admin.id));
     console.log("Admin password reset.");
   } else {
+    // The Super admin role comes with the migrations (0029).
+    const [superRole] = await db.select({ id: schema.roles.id }).from(schema.roles).where(eq(schema.roles.isSuper, true));
+    if (!superRole) throw new Error("No Super admin role: run the migrations first (npm run db:migrate)");
     await db.insert(schema.users).values({
+      roleId: superRole.id,
       username: "admin",
       fullName: "Administrator",
       passwordHash: await password("SEED_ADMIN_PASSWORD"),

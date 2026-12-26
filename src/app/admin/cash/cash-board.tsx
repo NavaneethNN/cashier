@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BellRing, Check, ChevronDown, Clock, Loader2, Lock, LockKeyhole, PencilLine, Send, ShieldCheck, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -12,6 +11,7 @@ import { Breakdown, CashStatusBadge, OutcomeBadge, ResultTable } from "@/compone
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DeclarationEditor } from "@/components/declaration-editor";
 import { applyKey, DOCKED_KEYPAD_SPACE, DockedKeypad, type KeypadKey, revealAboveKeypad, useCoarsePointer } from "@/components/keypad";
+import { AreaLink, usePermit } from "@/components/permit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAction } from "@/hooks/use-action";
@@ -87,12 +87,13 @@ function CashBoardInner({
   report: boolean;
 }) {
   const router = useRouter();
+  const { canEdit } = usePermit();
   const coarse = useCoarsePointer();
 
   // Vista figures as typed. Adopts the server's values for rows not being edited here.
   const [restored] = useState(() => (restore ? loadDraft<Record<string, VistaText>>(vistaDraftKey(date)) : null) ?? {});
   const [vista, setVista] = useState<Record<string, VistaText>>(() =>
-    Object.fromEntries(rows.map((r) => [r.userId, vistaEditable(r) && restored[r.userId] ? restored[r.userId] : serverText(r)])),
+    Object.fromEntries(rows.map((r) => [r.userId, vistaEditable(r, canEdit) && restored[r.userId] ? restored[r.userId] : serverText(r)])),
   );
   const [base, setBase] = useState(rows);
   if (rows !== base) {
@@ -116,7 +117,7 @@ function CashBoardInner({
   const [initialSaveState] = useState<Record<string, SaveState>>(() =>
     Object.fromEntries(
       rows
-        .filter((r) => vistaEditable(r) && restored[r.userId])
+        .filter((r) => vistaEditable(r, canEdit) && restored[r.userId])
         .filter((r) => !sameText(restored[r.userId].cash, serverText(r).cash) || !sameText(restored[r.userId].card, serverText(r).card))
         .map((r) => [r.userId, "saving" as const]),
     ),
@@ -168,16 +169,16 @@ function CashBoardInner({
 
   // Figures not saved to the server yet stay on this device (reload, Back, closed browser).
   useEffect(() => {
-    if (!restore) return;
+    if (!restore || !canEdit) return;
     const unsaved = Object.fromEntries(
       rows
-        .filter((r) => vistaEditable(r) && vista[r.userId])
+        .filter((r) => vistaEditable(r, canEdit) && vista[r.userId])
         .filter((r) => !sameText(vista[r.userId].cash, serverText(r).cash) || !sameText(vista[r.userId].card, serverText(r).card))
         .map((r) => [r.userId, vista[r.userId]]),
     );
     if (Object.keys(unsaved).length) saveDraft(vistaDraftKey(date), unsaved);
     else clearDraft(vistaDraftKey(date));
-  }, [restore, rows, vista, date]);
+  }, [restore, canEdit, rows, vista, date]);
 
   // Save the figures restored from a previous visit (as if just typed).
   useEffect(() => {
@@ -202,7 +203,7 @@ function CashBoardInner({
   };
   const counts = Object.fromEntries(FILTERS.map((f) => [f.id, rows.filter((r) => matches(r, f.id)).length])) as Record<Filter, number>;
   const shown = rows.filter((r) => matches(r, filter));
-  const fields = shown.filter((r) => vistaEditable(r)).flatMap((r) => (["cash", "card"] as const).map((field) => ({ userId: r.userId, field })));
+  const fields = shown.filter((r) => vistaEditable(r, canEdit)).flatMap((r) => (["cash", "card"] as const).map((field) => ({ userId: r.userId, field })));
   const activeIndex = active ? fields.findIndex((f) => f.userId === active.userId && f.field === active.field) : -1;
   const docked = coarse && active !== null && activeIndex >= 0;
   const inputId = (userId: string, field: Field) => `vista-${field}-${userId}`;
@@ -215,7 +216,7 @@ function CashBoardInner({
   };
   const focusField = (i: number) => document.getElementById(inputId(fields[i].userId, fields[i].field))?.focus({ preventScroll: true });
 
-  const fixing = useHasDraftWithPrefix("cash-fix:");
+  const fixing = useHasDraftWithPrefix("cash-fix:") && canEdit;
   const busy = Object.values(saveState).includes("saving") || editing !== null || fixing || active !== null;
 
   // Day summary from saved figures.
@@ -329,13 +330,13 @@ function CashBoardInner({
           {approval ? <ShieldCheck className="size-3.5 shrink-0" /> : <BellRing className="size-3.5 shrink-0" />}
           {approval ? "Staff confirm before a record locks" : "Direct lock"}
           <span aria-hidden>·</span>
-          <Link href="/admin/settings" className="text-primary hover:underline">
+          <AreaLink area="settings" href="/admin/settings" className="text-primary hover:underline">
             Settings
-          </Link>
+          </AreaLink>
         </p>
       </div>
 
-      {ready.length > 0 && <LockAll date={date} ready={ready} approval={approval} onDone={() => router.refresh()} />}
+      {canEdit && ready.length > 0 && <LockAll date={date} ready={ready} approval={approval} onDone={() => router.refresh()} />}
 
       {rows.length === 0 ? (
         <div className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground" data-testid="cash-empty">
@@ -431,7 +432,7 @@ function CashBoardInner({
 }
 
 /** Vista figures can be typed until a request is sent (and never once locked), never by the person themselves. */
-const vistaEditable = (r: AdminCashRow) => !r.own && ((!r.declaration && !r.weekOff) || r.declaration?.status === "SUBMITTED");
+const vistaEditable = (r: AdminCashRow, canEdit: boolean) => canEdit && !r.own && ((!r.declaration && !r.weekOff) || r.declaration?.status === "SUBMITTED");
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
@@ -481,16 +482,17 @@ function Person({
   onBlurField: () => void;
   onChange: (field: Field, text: string) => void;
 }) {
+  const { canEdit } = usePermit();
   const d = row.declaration;
   // An unsaved correction reopens after a reload, Back or a closed browser.
-  const hasFix = useHasDraft(d?.status === "SUBMITTED" ? fixDraftKey(d.id) : null, d ? String(d.version) : null);
+  const hasFix = useHasDraft(canEdit && d?.status === "SUBMITTED" ? fixDraftKey(d.id) : null, d ? String(d.version) : null);
   const cash = parseOptionalAmount(vista.cash);
   const card = parseOptionalAmount(vista.card);
   const vCash = cash.ok ? cash.value : null;
   const vCard = card.ok ? card.value : null;
   const both = vCash !== null && vCard !== null;
   const result = d && both ? reconcile(d, { cash: vCash, card: vCard }) : null;
-  const editable = vistaEditable(row);
+  const editable = vistaEditable(row, canEdit);
   const slug = row.username;
 
   const vistaInput = (field: Field) => {
@@ -543,7 +545,7 @@ function Person({
                   </span>
                 </>
               ) : (
-                <span>· {row.officer ? "Duty officer" : row.weekOff ? "Week off" : "not on the roster"}</span>
+                <span>· {row.officer ? row.roleName : row.weekOff ? "Week off" : "not on the roster"}</span>
               )}
             </p>
             <div className="mt-1.5 flex flex-wrap gap-1">
@@ -552,7 +554,7 @@ function Person({
                 <span
                   className="inline-flex h-6 items-center rounded-full border border-primary/30 bg-primary/10 px-2 text-xs font-medium text-primary"
                   data-testid={`own-cash-${slug}`}
-                  title="The admin or another duty officer reconciles and locks it"
+                  title="Someone else with Cash & Card access reconciles and locks it"
                 >
                   Your own cash
                 </span>
@@ -646,9 +648,10 @@ function Person({
 function NotSubmitted({ row, date }: { row: AdminCashRow; date: string }) {
   const { run, pending } = useAction(reopenCash);
   const [choosing, setChoosing] = useState(false);
+  const { canEdit } = usePermit();
   const w = row.window;
   const today = getBusinessDate();
-  const canReopen = !row.own && date <= today && date >= addDays(today, -1) && !row.weekOff;
+  const canReopen = canEdit && !row.own && date <= today && date >= addDays(today, -1) && !row.weekOff;
   const when =
     w.state === "NOT_YET" && w.opensAt
       ? `Opens at ${formatClock(row.shift!.startMinute)}.`
@@ -752,6 +755,7 @@ function Details({
   const d = row.declaration!;
   const savedVista = row.recon?.expectedCash != null && row.recon.expectedCard != null;
   const [confirmLock, setConfirmLock] = useState(false);
+  const { canEdit } = usePermit();
   const lock = useAction(requestCashLock);
   const cancel = useAction(cancelCashRequest);
   const slug = row.username;
@@ -792,7 +796,7 @@ function Details({
               ? `Awaiting ${row.fullName}'s approval`
               : `Awaiting ${row.fullName}'s confirmation`}
           </span>
-          {!row.own && (
+          {canEdit && !row.own && (
           <span className="flex flex-wrap gap-2">
             {!approval && d.pending.kind === "LOCK" && savedVista && (
               <Button size="sm" onClick={() => setConfirmLock(true)} data-testid={`lock-now-${slug}`}>
@@ -847,9 +851,9 @@ function Details({
         </div>
       </div>
 
-      {d.status === "SUBMITTED" && row.own ? (
+      {!canEdit ? null : d.status === "SUBMITTED" && row.own ? (
         <p className="text-sm text-muted-foreground" data-testid={`own-cash-note-${slug}`}>
-          This is your own cash, so the admin or another duty officer enters its Vista figures, corrects it and locks it.
+          This is your own cash, so someone else with Cash & Card access enters its Vista figures, corrects it and locks it.
         </p>
       ) : d.status === "SUBMITTED" &&
         (editing ? (

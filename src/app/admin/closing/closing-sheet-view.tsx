@@ -41,6 +41,7 @@ import {
 import { cn } from "cn";
 import { adjustClosing, lockClosingSheet, setClosingCarry, setOverallCarry, unlockClosingSheet } from "@/actions/closing";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { AreaLink, usePermit } from "@/components/permit";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useAction } from "@/hooks/use-action";
 import { useLiveHold } from "@/hooks/use-live-hold";
@@ -83,8 +84,6 @@ type Base = {
   previous: PreviousSheet[];
   rows: ClosingRow[];
   downloadHref: string;
-  /** The admin pages (lock and unlock, staff counts) or the store person. */
-  viewer: "admin" | "store";
   /** The physical opening screen for the date. */
   openingHref: string;
 };
@@ -339,7 +338,8 @@ export function ClosingSheetView({ data: served }: { data: SheetViewData }) {
     return () => clearTimeout(timer);
   }, [flash]);
   const summary = useMemo(() => summarize(data.rows), [data.rows]);
-  const editable = data.kind === "location" && !data.lock;
+  const { canEdit } = usePermit();
+  const editable = canEdit && data.kind === "location" && !data.lock;
   const locked = data.kind === "location" ? data.lock !== null : data.locked;
 
   const visible = data.rows.filter((r) => {
@@ -512,6 +512,7 @@ function SheetTable({
   locked,
   maxAbs,
 }: SheetTableProps) {
+  const { canLock } = usePermit();
   return (
     <div className={fullScreen ? "flex min-h-0 flex-1 flex-col" : "overflow-hidden rounded-2xl border bg-card"}>
       {fullScreen && (
@@ -577,7 +578,7 @@ function SheetTable({
             <Download /> Download sheet
           </a>
           {/* Keyed by the lock: when someone else locks or unlocks the sheet, an open "Lock?" never turns into "Unlock?". */}
-          {data.kind === "location" && data.viewer === "admin" && <LockButton key={data.lock ? "locked" : "open"} data={data} />}
+          {data.kind === "location" && canLock && <LockButton key={data.lock ? "locked" : "open"} data={data} />}
         </div>
       </div>
 
@@ -887,6 +888,7 @@ function headOf(c: (typeof COLUMNS)[number], data: SheetViewData): { sub?: strin
  */
 function CarryHead({ data }: { data: SheetViewData }) {
   const toggle = useContext(CarryToggle);
+  const { canEdit } = usePermit();
   if (data.kind !== "location") {
     const all = data.carry.length === data.locations.length;
     const checked = toggle.shown ?? all;
@@ -900,7 +902,7 @@ function CarryHead({ data }: { data: SheetViewData }) {
           ref={(el) => {
             if (el) el.indeterminate = mixed;
           }}
-          disabled={data.locked || toggle.pending}
+          disabled={!canEdit || data.locked || toggle.pending}
           onChange={(e) => toggle.set(mixed ? true : e.target.checked)}
           aria-label={label}
           className="size-4 cursor-pointer accent-primary disabled:cursor-not-allowed"
@@ -915,7 +917,7 @@ function CarryHead({ data }: { data: SheetViewData }) {
       <input
         type="checkbox"
         checked={data.carry}
-        disabled={data.lock !== null || toggle.pending}
+        disabled={!canEdit || data.lock !== null || toggle.pending}
         onChange={(e) => toggle.set(e.target.checked)}
         aria-label="Take the previous shift's difference off each variance"
         className="size-4 cursor-pointer accent-primary disabled:cursor-not-allowed"
@@ -1593,6 +1595,7 @@ function SectionChip({ name, status, entryId }: { name: string; status: DayStatu
 }
 
 function LocationHeader({ data }: { data: Extract<SheetViewData, { kind: "location" }> }) {
+  const { canEdit } = usePermit();
   return (
     <div className="space-y-3 rounded-2xl border bg-card p-3 sm:p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1617,7 +1620,7 @@ function LocationHeader({ data }: { data: Extract<SheetViewData, { kind: "locati
           <p className="text-xs font-medium text-muted-foreground">Staff closing count → Physical closing</p>
           <div className="flex flex-wrap gap-1.5">
             {data.sections.map((s) => (
-              <SectionChip key={s.slug} name={s.name} status={s.status} entryId={data.viewer === "admin" ? s.entryId : null} />
+              <SectionChip key={s.slug} name={s.name} status={s.status} entryId={s.entryId} />
             ))}
           </div>
           <p className="text-xs text-muted-foreground">
@@ -1637,6 +1640,8 @@ function LocationHeader({ data }: { data: Extract<SheetViewData, { kind: "locati
             <p className="flex items-center gap-1.5 text-sm">
               <CheckCircle2 className="size-4 text-success" /> {data.upload?.fileName ?? (data.vistaIn ? "From the Lobby report" : "Uploaded")}
             </p>
+          ) : !canEdit ? (
+            !data.upload && <p className="text-sm text-muted-foreground">{data.vistaIn ? "From the Lobby report" : "Not uploaded yet"}</p>
           ) : (
             <VistaUpload date={data.date} period={data.period} sheet={data.sheet} label={data.title} uploaded={Boolean(data.upload)} />
           )}
@@ -1665,9 +1670,9 @@ function OpeningNote({ data }: { data: Extract<SheetViewData, { kind: "location"
   const o = data.opening;
   if (!o) return null;
   const link = (
-    <Link href={data.openingHref} className="font-medium underline underline-offset-2">
+    <AreaLink area="opening" href={data.openingHref} className="font-medium underline underline-offset-2">
       Physical opening
-    </Link>
+    </AreaLink>
   );
   if (o.missing.length > 0)
     return (

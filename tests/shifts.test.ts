@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cashWindow } from "../src/lib/cash-window";
+import { cashWindow, noCashSectionWindow, nothingToDeclare } from "../src/lib/cash-window";
 import {
   businessDayEnd,
   closeRule,
@@ -125,4 +125,25 @@ test("cash window: a reopening opens it until then", () => {
   const expired = cashWindow(d, morning, ist("2026-12-11T20:30:00"), now);
   assert.equal(expired.state, "CLOSED");
   assert.equal(expired.reopenedUntil, null);
+});
+
+test("cash window: a section with no cash asks only those Vista shows billing, until the business day ends", () => {
+  const d = "2026-12-11";
+  const at = ist("2026-12-11T12:00:00");
+  const open = cashWindow(d, morning, null, at);
+  assert.equal(noCashSectionWindow(open, false, at).state, "NO_CASH_SECTION");
+  assert.equal(nothingToDeclare("NO_CASH_SECTION"), true);
+  assert.equal(noCashSectionWindow(open, true, at).state, "OPEN");
+  // The report came in after their shift's own closing time.
+  const late = ist("2026-12-12T01:00:00");
+  const closed = cashWindow(d, morning, null, late);
+  assert.equal(closed.state, "CLOSED");
+  const asked = noCashSectionWindow(closed, true, late);
+  assert.equal(asked.state, "OPEN");
+  assert.equal(asked.closesAt.toISOString(), businessDayEnd(d).toISOString());
+  const over = new Date(businessDayEnd(d).getTime() + 1000);
+  assert.equal(noCashSectionWindow(cashWindow(d, morning, null, over), true, over).state, "CLOSED");
+  // Reopened by the admin, or on week off: as for anyone else.
+  assert.equal(noCashSectionWindow(cashWindow(d, morning, ist("2026-12-11T22:00:00"), ist("2026-12-11T21:00:00")), false).state, "OPEN");
+  assert.equal(noCashSectionWindow(cashWindow(d, WEEK_OFF, null, at), true, at).state, "WEEK_OFF");
 });

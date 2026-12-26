@@ -5,7 +5,7 @@ import { dutyAllocations, staffDayTeams, staffShifts, users } from "@/db/schema"
 import type { AllocationData, StaffMember } from "@/lib/allocation";
 import { type RosterEntry, type Shift } from "@/lib/shifts";
 import { getShiftMap } from "./shifts";
-import { isStaffAccount } from "@/lib/data/staff-filter";
+import { isStaffAccount, staffRank } from "@/lib/data/staff-filter";
 
 export type StoredAllocation = {
   businessDate: string;
@@ -71,7 +71,7 @@ export async function getRecentAllocations(
 /** Active TLs and associates. */
 export async function getActiveStaff(): Promise<StaffMember[]> {
   const rows = await db
-    .select({ id: users.id, code: users.username, fullName: users.fullName, role: users.role })
+    .select({ id: users.id, code: users.username, fullName: users.fullName, role: staffRank })
     .from(users)
     .where(and(eq(users.isActive, true), isStaffAccount()))
     .orderBy(asc(users.fullName));
@@ -126,6 +126,6 @@ export async function getNames(ids: string[]): Promise<Map<string, string>> {
 /** Names and roles for a set of user ids. */
 export async function getPeople(ids: string[]): Promise<Map<string, { fullName: string; role: string }>> {
   if (ids.length === 0) return new Map();
-  const rows = await db.select({ id: users.id, fullName: users.fullName, role: users.role }).from(users).where(inArray(users.id, ids));
+  const rows = await db.select({ id: users.id, fullName: users.fullName, role: staffRank }).from(users).where(inArray(users.id, ids));
   return new Map(rows.map((r) => [r.id, { fullName: r.fullName, role: r.role }]));
 }

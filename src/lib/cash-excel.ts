@@ -254,7 +254,7 @@ export async function buildCashHistoryWorkbook({
     .sort((a, b) => a.s.net - b.s.net || (a.p?.fullName ?? "").localeCompare(b.p?.fullName ?? ""));
   const line = (s: HistorySummary) => [s.declared, s.locked, s.shortDays, rs(s.shortage), s.excessDays, rs(s.excess), rs(s.cashNet), rs(s.cardNet), s.locked ? rs(s.net) : null, s.waiting, s.notDeclared];
   rows.forEach(({ p, s }, i) => {
-    const row = ws.addRow([i + 1, p?.fullName ?? "", p?.username ?? "", p?.officer ? "Duty officer" : "Staff", ...line(s)]);
+    const row = ws.addRow([i + 1, p?.fullName ?? "", p?.username ?? "", p?.roleName ?? "", ...line(s)]);
     styleDataRow(row, i % 2 === 1, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
     for (const c of money) row.getCell(c).numFmt = MONEY;
     if (s.shortage) row.getCell(8).font = { name: FONT, size: 11, bold: true, color: { argb: OUTCOME_STYLE.short.color } };
