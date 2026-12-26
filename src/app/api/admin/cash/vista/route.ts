@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth/dal";
 import { applyVistaCash, planVistaCash } from "@/lib/data/vista-cash";
 import { addDays, getBusinessDate, isIsoDate } from "@/lib/dates";
 import { can } from "@/lib/permissions";
+import { isSameOrigin } from "@/lib/same-origin";
 import { parseShiftSummary, ShiftSummaryError } from "@/lib/vista-cash";
 import { readSpreadsheet, SpreadsheetError } from "@/lib/xlsx-read";
 
@@ -22,6 +23,7 @@ export async function POST(request: NextRequest) {
   const session = await getSession();
   if (!session) return error("Not signed in", 401);
   if (!can(session.access, "cash", "EDIT")) return error("Forbidden", 403);
+  if (!isSameOrigin(request.headers)) return error("Forbidden", 403);
 
   // Refuse an oversized body before reading it (the form fields add a few KB to the file).
   if (Number(request.headers.get("content-length") ?? 0) > MAX_BYTES + 64 * 1024) return error("The file is larger than 10 MB.", 413);
