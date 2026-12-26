@@ -37,11 +37,6 @@ export default function CashHistoryPage({ searchParams }: PageProps<"/admin/cash
       <PageHeader
         title="Cash history"
         description="Each person's shortages and excesses over a day, a month or any dates. Only locked days are added up."
-        actions={
-          <Link href="/admin/cash" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
-            <ChevronLeft className="size-4" /> Cash & card
-          </Link>
-        }
       />
       <Suspense fallback={<TableSkeleton rows={8} columns={7} />}>
         <History searchParams={searchParams} />
@@ -61,6 +56,10 @@ async function History({ searchParams }: Pick<PageProps<"/admin/cash/history">, 
   const keep = { person: person?.username };
   return (
     <>
+      {/* Inside the permission check, so nobody without cash sees a link to it while the page loads. */}
+      <Link href="/admin/cash" className="inline-flex w-fit items-center gap-1 text-sm font-medium text-primary hover:underline">
+        <ChevronLeft className="size-4" /> Cash & card
+      </Link>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <RangePicker path={PATH} range={range} keep={keep} />
         <div className="flex flex-wrap items-end gap-2">
