@@ -116,8 +116,8 @@ stock: its staff only declare cash & card.
   page say which sections are still pending, with a link to that section's Morning closing
   for anyone who counts it (an Evening shift may fill a missing one), and open on their own
   within seconds of the last one. Receipt & Rejection, the Morning closing and cash stay
-  open. The server refuses every Evening save meanwhile (`src/lib/evening-gate.ts`,
-  `src/lib/data/evening-gate.ts`). In **Admin → Settings → Evening closing** (only
+  open. The server refuses every Evening save meanwhile (`apps/cashier/src/lib/evening-gate.ts`,
+  `apps/cashier/src/lib/data/evening-gate.ts`). In **Admin → Settings → Evening closing** (only
   there) the admin or a duty officer sees what it waits for and can **Open evening closing now** for today (for a day a
   section is not counted); **Undo** locks it again until an Evening count is started. Both
   are audited. Same rule in Operation 1 and 2; in test mode it uses the test counts and its
@@ -228,7 +228,7 @@ stock: its staff only declare cash & card.
   opening cards is tagged *Common* or *Separate per shift*, and Prev. shift difference names
   both previous sheets. The Full day waits for both counts while any product is separate. A
   switch of the operation, and a change of the list, applies from that business date on;
-  earlier days keep what they had, and locked sheets never change (`src/lib/operation-mode.ts`,
+  earlier days keep what they had, and locked sheets never change (`apps/cashier/src/lib/operation-mode.ts`,
   `stock_operation_mode` and `stock_shift_products` in `app_settings`, audited; a change
   made while a sheet is being locked stops the lock).
 - **Stock closing.** In **Admin → Stock Closing** the admin picks a date, a period
@@ -321,8 +321,8 @@ stock: its staff only declare cash & card.
   correction is open it is never changed under the admin: if the count changes
   meanwhile, it says so and the correction cannot be saved until it is reopened on the
   new figures. (The page asks `/api/admin/closing/live` every 3 seconds for a
-  fingerprint of everything it shows, `src/lib/data/live-version.ts`, and refreshes
-  only when it changes; `src/hooks/use-live-version.ts`.)
+  fingerprint of everything it shows, `apps/cashier/src/lib/data/live-version.ts`, and refreshes
+  only when it changes; `packages/ui/src/hooks/use-live-version.ts`.)
 - **Cash & card declaration.** At the end of the shift everyone on duty (a
   roster shift that is not a week off; staff on week off cannot declare — the
   server refuses it — and are not listed for the admin) opens **Cash & card** from `/staff` and
@@ -479,7 +479,7 @@ stock: its staff only declare cash & card.
   reopened. Unfinished sums such as `10+` are kept as typed. Cancel or a
   successful save clears the draft; a correction made on an older version of a
   record is dropped instead of overwriting newer figures. Drafts older than
-  three days are forgotten (`src/lib/drafts.ts`).
+  three days are forgotten (`apps/cashier/src/lib/drafts.ts`).
 - **Product categories.** Admin → Products → **Categories**, or **Admin → Categories** for a role
   without Products (both follow the *Stock Closing* permission): add, rename, reorder and delete (only when
   empty) categories, and put each product in one category or none (the New product dialog
@@ -491,7 +491,7 @@ stock: its staff only declare cash & card.
   open sheets at once. A locked sheet keeps the products and categories it listed (a sheet
   locked before categories keeps the paper sheet's list), and a product it holds that later
   loses its category stays on it. Every change is audited (`product_categories`,
-  `products.category_id` / `category_order`; `src/lib/catalog.ts`). Migration 0028 created
+  `products.category_id` / `category_order`; `apps/cashier/src/lib/catalog.ts`). Migration 0028 created
   Bakery Items, MRP Items, Packing Items and HD from the paper sheets, with KOREAN CHEESE
   BUN under Bakery Items and MAAZA and PULPY ORANGE under MRP Items.
 - **Each section counts its own products.** In Admin → Products → All
@@ -563,10 +563,10 @@ admin manages everyone but themselves.
 **PINs.** People whose role opens any office page get their PIN from an admin (**Set PIN**);
 others choose their own at first sign-in, and **Reset all PINs** covers only these.
 
-In code: `src/lib/permissions.ts` (pure rules: `can(access, area, level)`, `canLockStock`,
+In code: `apps/cashier/src/lib/permissions.ts` (pure rules: `can(access, area, level)`, `canLockStock`,
 `canManageRole`…), `requirePermission` / `assertPermission` and friends in
-`src/lib/auth/dal.ts` for pages and actions, and `PermitProvider` / `usePermit`
-(`src/components/permit.tsx`) to hide controls. Staff lists use `isStaffAccount()`, cash
+`apps/cashier/src/lib/auth/dal.ts` for pages and actions, and `PermitProvider` / `usePermit`
+(`apps/cashier/src/components/permit.tsx`) to hide controls. Staff lists use `isStaffAccount()`, cash
 lists `isCashAccount()`. `users.role` is the old column: only `ADMIN` (the username and
 password account) still means anything.
 
@@ -601,11 +601,14 @@ npm install
 cp .env.example .env.local      # fill in the values (see below)
 npm run db:migrate              # create tables
 npm run db:seed                 # 4 sections, the Box Office + the admin account (SEED_ADMIN_PASSWORD)
-npm run dev                     # http://localhost:3000
+npm run dev                     # cashier: http://localhost:3000, customer ordering: http://localhost:3001
 ```
 
 Tip: use a separate Neon **branch** for development (`neon branches create --name dev`)
 so production data is never touched.
+
+`npm run dev:cashier` or `npm run dev:order` starts only one of them. The env files stay at the
+repository root and serve both apps.
 
 ### Environment variables
 
@@ -615,25 +618,32 @@ so production data is never touched.
 | `DATABASE_URL_UNPOOLED` | for migrations | Direct Neon connection string |
 | `AUTH_SECRET` | yes | ≥ 32 chars, signs session cookies (`openssl rand -base64 32`) |
 | `BUSINESS_DAY_START_HOUR` | no | Business day cut-over hour in IST (default `6`, matching Vista's 6 AM – 6 AM reports) |
+| `GUEST_APP_URL` | cashier app, in production | The customer ordering site's address, e.g. `https://order.example.com`. Screen QR codes and the Razorpay webhook address are made from it; in development it defaults to port 3001 |
+| `QR_SECRET_KEY` | recommended | 32 random bytes, base64 (`openssl rand -base64 32`), the same in both apps. Encrypts the Razorpay keys. Without it they are encrypted with `AUTH_SECRET`, which the ordering app then needs too |
 | `SEED_ADMIN_PASSWORD` | seed only | Initial admin password (min 8 chars) |
 
 ### Scripts
 
 | Script | What it does |
 | --- | --- |
-| `npm run dev` / `build` / `start` | Next.js |
-| `npm run lint` / `typecheck` | ESLint / `tsc --noEmit` |
+| `npm run dev` / `build` | Both apps (Turborepo); add `-- --filter=@kg/order` for one |
+| `npm run lint` / `typecheck` | ESLint / TypeScript, in every workspace |
 | `npm test` | Unit tests (business date, quantity and cash maths, allocation, Vista and closing sheets) |
-| `npm run db:generate` | Generate a migration after editing `src/db/schema.ts` |
-| `npm run db:migrate` | Apply pending migrations in `drizzle/` |
+| `npm run db:generate` | Generate a migration after editing `packages/db/src/schema.ts` |
+| `npm run db:migrate` | Apply pending migrations in `packages/db/drizzle/` |
 | `npm run db:seed` | Idempotent: creates sections and the admin, never overwrites the admin password |
 | `npm run db:seed -- --reset-passwords` | Re-applies `SEED_ADMIN_PASSWORD` and signs the admin out |
 | `npm run db:studio` | Drizzle Studio |
 
 ## Deployment (Vercel + Neon)
 
-1. Push this repository to GitHub and import it in Vercel (framework: Next.js).
-2. In Vercel → Settings → Environment Variables, set `DATABASE_URL`,
+1. Push this repository to GitHub and import it in Vercel **twice**, one project per app (framework:
+   Next.js). Set each project's *Root Directory*: `apps/cashier` for staff and office, `apps/order`
+   for customers. Give each its own domain.
+   - Cashier project: also set `GUEST_APP_URL` to the ordering project's address.
+   - Ordering project: only `DATABASE_URL` and `QR_SECRET_KEY` (and `BUSINESS_DAY_START_HOUR` if the
+     cashier app sets it). It is public, so leave `AUTH_SECRET` out.
+2. In the cashier project → Settings → Environment Variables, set `DATABASE_URL`,
    `DATABASE_URL_UNPOOLED` and `AUTH_SECRET` for Production (and Preview, with
    a Neon preview branch if you like). The Neon ⇄ Vercel integration can fill
    the database variables automatically.
@@ -650,24 +660,19 @@ so production data is never touched.
 5. Deploy. Check `/api/health` returns `{"status":"ok"}`, sign in as admin and
    as a staff member, and download an Excel report and an allocation PDF.
 
-Future schema changes: edit `src/db/schema.ts` → `npm run db:generate` →
-commit the new file in `drizzle/` → run `npm run db:migrate` before (or as
+Future schema changes: edit `packages/db/src/schema.ts` → `npm run db:generate` →
+commit the new file in `packages/db/drizzle/` → run `npm run db:migrate` before (or as
 part of) the deploy.
 
 ## Architecture
 
 ```
-src/
+apps/cashier/src/           staff and office app (sign-in)
   proxy.ts                 optimistic routing from the signed cookie (no DB)
-  db/schema.ts             Drizzle schema (single source of truth)
-  db/index.ts              Neon HTTP client, atomic batches, interactive transactions
   lib/auth/                token (jose), DB sessions, DAL (getSession/requirePermission/…),
                            bcrypt, Postgres-backed login rate limiting
   lib/permissions.ts       roles: page levels, work switches, who manages whom (pure)
   lib/data/                read queries (sections are cached with `use cache`)
-  lib/dates.ts             IST business date, DD-MM-YYYY formatting
-  lib/quantity.ts          parsing and exact (thousandths) arithmetic
-  lib/cash.ts              money in integer paise: parsing, totals, differences, summary sentences
   lib/excel.ts             ExcelJS workbook builder
   lib/roster.ts            Duty Roster rules: roster-only date, section order and colours, who-is-where table, one-section rule, permanent Kitchen, date ranges (pure)
   lib/roster-pdf.ts        Duty Roster PDF for a date range (pdf-lib)
@@ -688,9 +693,20 @@ src/
   app/api/admin/roster/pdf Duty Roster PDF for ?from&to (Read on Duty Roster, up to 31 days)
   app/api/admin/cash/export a day's cash & card reconciliation as Excel (Read on Cash & Card)
   app/api/allocation/pdf   a team's duty sheet PDF (Duty Roster access and the team's TLs)
-drizzle/                   SQL migrations
-scripts/                   migrate + seed
-tests/                     unit tests
+apps/cashier/scripts/       seeds
+apps/order/src/             customer ordering app (public, no sign-in)
+  app/q/[token]             a screen's menu, cart and checkout
+  app/q/order/[id]          the guest's order tracker (needs the key in its link)
+  app/api/live              has this guest's order changed?
+  app/api/razorpay          Razorpay webhook (signed)
+  actions/order.ts          place an order, start and confirm an online payment
+packages/db/                Drizzle schema (single source of truth), Neon client, SQL migrations
+packages/core/              money (integer paise), quantities (thousandths), IST business dates,
+                            server action wrapper, audit log, test mode
+packages/qr/                QR ordering: cart, prices, seats, show windows, orders, Razorpay, reports, alerts
+packages/ui/                shared components, theme (globals.css), live-update hooks
+packages/config/            env loading, security headers, base tsconfig
+*/tests/                    unit tests, next to the code they test
 ```
 
 ### Database
@@ -740,7 +756,7 @@ Kitchen's also lists the products it took from the Lobby report).
 Test mode: the `test` schema holds a copy of every data table (stock entries
 and items, drafts, movements, Vista uploads, closing sheets, cash tables and `audit_logs`)
 without the locked-record triggers. Code reaches the active set through
-`dataTables()` (`src/lib/data/mode.ts`), never the real tables directly.
+`dataTables()` (`packages/core/src/test-mode.ts`), never the real tables directly.
 
 - Counted items **snapshot** the product name, unit and display order at
   opening, so renaming, reordering, removing or deactivating products never
@@ -770,7 +786,7 @@ without the locked-record triggers. Code reaches the active set through
   PIN shows only the first name and counts towards its own limit of 100
   lookups per IP in 15 minutes, so names can't be collected by trying every ID.
 - All inputs validated server-side with zod; security headers set in
-  `next.config.ts`; password hashes never leave the server.
+  each app's `next.config.ts` (`packages/config/src/security-headers.ts`); password hashes never leave the server.
 
 ### Performance
 
