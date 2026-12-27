@@ -132,10 +132,10 @@ function RangeExport({ date }: { date: string }) {
       <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Export counts for several days</summary>
       <form method="get" action="/api/admin/export" className="mt-2 flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          From <Input type="date" name="from" defaultValue={addDays(date, -6)} className="h-9 w-40" required />
+          From <Input key={date} type="date" name="from" defaultValue={addDays(date, -6)} className="h-9 w-40" required />
         </label>
         <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          To <Input type="date" name="to" defaultValue={date} className="h-9 w-40" required />
+          To <Input key={date} type="date" name="to" defaultValue={date} className="h-9 w-40" required />
         </label>
         <button type="submit" className={buttonVariants({ variant: "outline" })}>
           <Download /> Download Excel

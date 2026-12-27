@@ -1616,7 +1616,7 @@ function LocationHeader({ data }: { data: Extract<SheetViewData, { kind: "locati
       </div>
 
       <div className="grid gap-3 md:grid-cols-2">
-        <div className="space-y-1.5 rounded-xl bg-muted/50 p-3">
+        <div className="min-w-0 space-y-1.5 rounded-xl bg-muted/50 p-3">
           <p className="text-xs font-medium text-muted-foreground">Staff closing count → Physical closing</p>
           <div className="flex flex-wrap gap-1.5">
             {data.sections.map((s) => (
@@ -1634,7 +1634,7 @@ function LocationHeader({ data }: { data: Extract<SheetViewData, { kind: "locati
             {!data.lock && data.notClosed.length > 0 && <> · staff can still edit until you lock</>}
           </p>
         </div>
-        <div className="space-y-1.5 rounded-xl bg-muted/50 p-3">
+        <div className="min-w-0 space-y-1.5 rounded-xl bg-muted/50 p-3">
           <p className="text-xs font-medium text-muted-foreground">Vista Cost of Sales report</p>
           {data.lock ? (
             <p className="flex items-center gap-1.5 text-sm">

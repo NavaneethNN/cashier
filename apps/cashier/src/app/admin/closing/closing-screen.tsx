@@ -1,18 +1,17 @@
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, CircleDashed, Lock } from "lucide-react";
+import { CircleDashed, Lock } from "lucide-react";
 import { cn } from "cn";
 import { AreaLink } from "@/components/permit";
-import { buttonVariants } from "@kg/ui/button";
-import { Input } from "@kg/ui/input";
 import { sheetRows } from "@/lib/closing-sheet";
 import { getClosingPeriod, type ClosingLocation } from "@/lib/data/closing";
 import { closingPageVersion } from "@/lib/data/live-version";
-import { addDays, formatDateLong, formatDateTime, getBusinessDate } from "@kg/core/dates";
+import { formatDateTime, getBusinessDate } from "@kg/core/dates";
 import { OPERATION_MODE_LABEL, type PreviousSheet } from "@/lib/operation-mode";
 import { type Access, can } from "@/lib/permissions";
 import { one, parseDate, toQuery } from "@/lib/search-params";
 import { isVistaPeriod, periodInfo, VISTA_PERIODS, type VistaPeriod } from "@/lib/vista-period";
 import { sheetTitle, type UploadSheet } from "@/lib/vista-sheet";
+import { ClosingDayNav } from "./closing-day-nav";
 import { ClosingLive } from "./closing-live";
 import { ClosingSheetView, type SheetViewData } from "./closing-sheet-view";
 import { StaffCounts } from "./staff-counts";
@@ -89,31 +88,7 @@ export async function ClosingScreen({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <form method="get" action={basePath} className="flex items-center gap-1.5" aria-label="Business date">
-          <input type="hidden" name="period" value={period} />
-          <input type="hidden" name="sheet" value={sheet} />
-          <Link href={href({ date: addDays(date, -1) })} className={buttonVariants({ variant: "outline", size: "icon-lg" })} aria-label="Previous day">
-            <ChevronLeft />
-          </Link>
-          <Input type="date" name="date" defaultValue={date} max={today} className="h-9 w-40" aria-label="Business date" required />
-          <Link
-            href={href({ date: addDays(date, 1) })}
-            className={buttonVariants({ variant: "outline", size: "icon-lg", className: date >= today ? "pointer-events-none opacity-40" : undefined })}
-            aria-label="Next day"
-            aria-disabled={date >= today}
-          >
-            <ChevronRight />
-          </Link>
-          <button type="submit" className={buttonVariants({ variant: "secondary", size: "lg" })}>
-            Show
-          </button>
-        </form>
-        <h2 className="text-lg font-semibold">
-          {formatDateLong(date)}
-          {date === today && <span className="ml-2 text-sm font-normal text-muted-foreground">Today</span>}
-        </h2>
-      </div>
+      <ClosingDayNav date={date} today={today} period={period} sheet={sheet} />
 
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <p className="text-xs text-muted-foreground" data-testid="closing-operation-mode">
@@ -130,7 +105,7 @@ export async function ClosingScreen({
           {can(access, "settings") && (
             <>
               {" · "}
-              <Link href="/admin/settings" className="underline underline-offset-2">
+              <Link href="/admin/settings?tab=stock" className="underline underline-offset-2">
                 change in Settings
               </Link>
             </>
