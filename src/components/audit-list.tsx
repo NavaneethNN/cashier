@@ -7,7 +7,16 @@ import { AREAS, LEGACY_ROLE_LABEL } from "@/lib/permissions"
 const roleLabel = (role: unknown) => LEGACY_ROLE_LABEL[String(role)] ?? String(role ?? "")
 
 type RoleValue = Record<string, unknown> & { permissions?: Record<string, string> }
-const SWITCHES = { onRoster: "on the roster", countsStock: "counts stock", declaresCash: "declares cash", teamLeader: "team leader", locksStock: "locks stock closing" }
+const SWITCHES = {
+  onRoster: "on the roster",
+  countsStock: "counts stock",
+  declaresCash: "declares cash",
+  teamLeader: "team leader",
+  locksStock: "locks stock closing",
+  preparesOrders: "prepares QR orders",
+  handsOverOrders: "hands over QR orders",
+  takesQrPayments: "takes QR payments",
+}
 const levelName = (level: string | undefined) => (level === "EDIT" ? "Edit" : level === "READ" ? "Read only" : "No access")
 
 /** What changed in a role: "Staff: Read only → Edit · counts stock on". */
@@ -20,6 +29,41 @@ function roleChanges(o: RoleValue, n: RoleValue): string {
 }
 
 const LABELS: Record<string, string> = {
+  QR_SETTING: "QR ordering switched",
+  QR_CATEGORY_CREATED: "QR category added",
+  QR_CATEGORY_RENAMED: "QR category renamed",
+  QR_CATEGORIES_REORDERED: "QR categories reordered",
+  QR_CATEGORY_HIDDEN: "QR category hidden",
+  QR_CATEGORY_RESTORED: "QR category shown again",
+  QR_ITEM_CREATED: "QR menu item added",
+  QR_ITEM_UPDATED: "QR menu item edited",
+  QR_ITEM_SOLD_OUT: "QR item sold out",
+  QR_ITEM_BACK_IN_STOCK: "QR item available again",
+  QR_ITEM_ARCHIVED: "QR item archived",
+  QR_ITEM_RESTORED: "QR item restored",
+  QR_SCREEN_CREATED: "Screen added",
+  QR_SCREEN_UPDATED: "Screen edited",
+  QR_SCREEN_ARCHIVED: "Screen archived",
+  QR_SCREEN_RESTORED: "Screen restored",
+  QR_SCREEN_CODE_REPLACED: "Screen QR code replaced",
+  QR_SHOW_ADDED: "Show added",
+  QR_SHOW_UPDATED: "Show edited",
+  QR_SHOW_CANCELLED: "Show cancelled",
+  QR_SHOW_RESTORED: "Show back on",
+  QR_SHOW_DELETED: "Show deleted",
+  QR_SHOWS_COPIED: "Shows copied from previous day",
+  QR_OPTIONS_SET: "QR ordering options changed",
+  QR_ORDER_PLACED: "QR order placed by a guest",
+  QR_ORDER_STATUS: "QR order moved on",
+  QR_ORDER_PAID: "QR order paid at the counter",
+  QR_ORDER_HANDED_OVER: "QR order handed over",
+  QR_ORDER_CANCELLED: "QR order cancelled",
+  QR_ORDER_REFUNDED: "QR online payment refunded",
+  QR_PAYMENTS_SET: "QR payment settings changed",
+  QR_PAYMENT_KEYS_SAVED: "Razorpay keys saved",
+  QR_PAYMENT_KEYS_REMOVED: "Razorpay keys removed",
+  QR_ORDER_PAID_ONLINE: "QR order paid online",
+  QR_PUSH_SUBSCRIBED: "QR order alerts turned on",
   LOGIN: "Signed in",
   LOGOUT: "Signed out",
   PRODUCT_CREATED: "Product created",

@@ -7,15 +7,20 @@ import {
   Activity,
   Banknote,
   Boxes,
+  ChartColumn,
+  CreditCard,
   CalendarClock,
   ClipboardCheck,
   ClipboardList,
+  Clapperboard,
   Clock,
   FileSpreadsheet,
   FlaskConical,
   LayoutDashboard,
   LayoutGrid,
   Loader2,
+  QrCode,
+  ReceiptText,
   type LucideIcon,
   ScrollText,
   Settings,
@@ -46,6 +51,9 @@ export const AREA_ICON: Record<Area, LucideIcon> = {
   activity: Activity,
   audit: ScrollText,
   test_mode: FlaskConical,
+  qr_orders: ReceiptText,
+  qr_menu: QrCode,
+  qr_screens: Clapperboard,
   settings: Settings,
 };
 
@@ -56,6 +64,8 @@ const MENU_ICON: Record<MenuIcon, LucideIcon> = {
   my_cash: Banknote,
   categories: Tags,
   roles: ShieldCheck,
+  qr_sales: ChartColumn,
+  payments: CreditCard,
 };
 
 /** The first path segment under /admin a link stands for (null for the dashboard, undefined for a link that leaves it). */
@@ -65,9 +75,9 @@ const segmentOf = (href: string) => (href === "/admin" ? null : href.startsWith(
  * The active highlight depends on the URL, which is runtime data on dynamic
  * routes, so the links render first and the highlight streams in.
  */
-export function AdminNav({ access, kind }: { access: Access; kind: "sidebar" | "mobile" }) {
+export function AdminNav({ access, kind, qrOn = false }: { access: Access; kind: "sidebar" | "mobile"; qrOn?: boolean }) {
   const Links = kind === "sidebar" ? SidebarLinks : MobileLinks;
-  const sections = adminMenu(access);
+  const sections = adminMenu(access, qrOn);
   return (
     <Suspense fallback={<Links sections={sections} isActive={() => false} />}>
       <WithSegment render={(current) => <Links sections={sections} isActive={(href) => segmentOf(href) === current} />} />

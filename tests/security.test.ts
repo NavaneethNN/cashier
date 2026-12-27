@@ -29,8 +29,11 @@ test("isSameOrigin without Origin trusts only the browser's Sec-Fetch-Site same-
   assert.equal(isSameOrigin(h({ origin: "https://cashier.example" })), false, "no host");
 });
 
+/** Called by other servers, not by a browser with our cookie: they prove themselves with a signature instead. */
+const SIGNED_WEBHOOKS = [join("qr", "razorpay", "route.ts")];
+
 /** Every route handler that changes data checks the origin (server actions get it from Next.js). */
-test("every POST/PUT/PATCH/DELETE route handler calls isSameOrigin", () => {
+test("every POST/PUT/PATCH/DELETE route handler calls isSameOrigin (signed webhooks check their signature)", () => {
   const files: string[] = [];
   const walk = (dir: string) => {
     for (const name of readdirSync(dir)) {
@@ -42,7 +45,13 @@ test("every POST/PUT/PATCH/DELETE route handler calls isSameOrigin", () => {
   walk(join(__dirname, "..", "src", "app"));
   const writers = files.filter((f) => /export (async )?function (POST|PUT|PATCH|DELETE)\b/.test(readFileSync(f, "utf8")));
   assert.ok(writers.length >= 4, `found ${writers.length} writing routes`);
-  for (const f of writers) assert.match(readFileSync(f, "utf8"), /isSameOrigin\(request\.headers\)/, f);
+  for (const f of writers) {
+    const source = readFileSync(f, "utf8");
+    if (SIGNED_WEBHOOKS.some((w) => f.endsWith(w))) {
+      assert.match(source, /x-razorpay-signature/, f);
+      assert.doesNotMatch(source, /getSession|cookies\(/, `${f} must not act on a signed-in session`);
+    } else assert.match(source, /isSameOrigin\(request\.headers\)/, f);
+  }
 });
 
 /* ---------------- PIN guessing limits ---------------- */
@@ -105,4 +114,16 @@ test("every response gets the security headers", () => {
   for (const k of ["Content-Security-Policy", "X-Frame-Options", "X-Content-Type-Options", "Referrer-Policy", "Permissions-Policy", "Strict-Transport-Security", "Cross-Origin-Opener-Policy"]) {
     assert.ok(keys.includes(k), k);
   }
+});
+
+test("only the guest ordering pages may load Razorpay Checkout", () => {
+  const guest = directives(contentSecurityPolicy({ guest: true }));
+  for (const name of ["script-src", "frame-src", "connect-src", "img-src"]) assert.ok(guest.get(name)!.includes("https://*.razorpay.com"), name);
+  assert.deepEqual(guest.get("frame-ancestors"), ["'none'"]);
+  assert.ok(!guest.get("script-src")!.includes("'unsafe-eval'"));
+  assert.ok(!JSON.stringify(securityHeaders()).includes("razorpay"), "staff and office pages stay closed");
+  const value = (key: string, guest: boolean) => securityHeaders({ guest }).find((x) => x.key === key)!.value;
+  // Bank pages open in a pop-up that reports back to the page.
+  assert.equal(value("Cross-Origin-Opener-Policy", true), "same-origin-allow-popups");
+  assert.equal(value("Cross-Origin-Opener-Policy", false), "same-origin");
 });

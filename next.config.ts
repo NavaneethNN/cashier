@@ -1,10 +1,10 @@
 import type { NextConfig } from "next";
 import { securityHeaders } from "./src/lib/security-headers";
 
-const responseHeaders = securityHeaders({
+const headerOptions = {
   dev: process.env.NODE_ENV !== "production",
   preview: process.env.VERCEL_ENV === "preview",
-});
+};
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
@@ -23,7 +23,11 @@ const nextConfig: NextConfig = {
     ];
   },
   async headers() {
-    return [{ source: "/:path*", headers: responseHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders(headerOptions) },
+      // Guest QR ordering takes payments with Razorpay Checkout. The last match wins for the same header.
+      { source: "/q/:path*", headers: securityHeaders({ ...headerOptions, guest: true }) },
+    ];
   },
   turbopack: {
     rules: {

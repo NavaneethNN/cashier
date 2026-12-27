@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { adminMenu, AREA_SECTION, MENU_SECTIONS } from "../src/lib/admin-menu";
-import { type Access, AREAS, cleanAccess, type Permissions } from "../src/lib/permissions";
+import { type Access, AREAS, cleanAccess, type Permissions, QR_AREAS } from "../src/lib/permissions";
 
 const role = (a: Partial<Access> & { permissions?: Permissions } = {}): Access =>
   cleanAccess({ isSuper: false, permissions: {}, onRoster: false, countsStock: false, declaresCash: false, teamLeader: false, locksStock: false, ...a });
@@ -13,8 +13,8 @@ const cre = role({ onRoster: true, countsStock: true, declaresCash: true });
 const store = role({ permissions: { closing: "EDIT", opening: "EDIT" } });
 
 /** "Section: link, link | Section: link" for easy comparison. */
-const show = (a: Access) =>
-  adminMenu(a)
+const show = (a: Access, qrOn = false) =>
+  adminMenu(a, qrOn)
     .map((s) => `${s.label || "-"}: ${s.items.map((i) => i.label).join(", ")}`)
     .join(" | ");
 
@@ -25,7 +25,7 @@ test("super admin sees every link once, in named sections", () => {
   );
   const hrefs = adminMenu(superAdmin).flatMap((s) => s.items.map((i) => i.href));
   assert.equal(new Set(hrefs).size, hrefs.length);
-  for (const a of AREAS) assert.ok(hrefs.includes(a.href), a.href);
+  for (const a of AREAS) assert.equal(hrefs.includes(a.href), !QR_AREAS.has(a.key), a.href);
 });
 
 test("duty officer: same sections, no Roles (super admins only), and My Cash", () => {
@@ -53,4 +53,14 @@ test("a section with nothing open for the role does not show", () => {
 test("every area has a section that exists", () => {
   const keys = new Set<string>(MENU_SECTIONS.map((s) => s.key));
   for (const a of AREAS) assert.ok(keys.has(AREA_SECTION[a.key]), a.key);
+});
+
+test("QR ordering on: its own section, with sales for Orders readers and Payments for super admins only", () => {
+  assert.match(show(superAdmin, true), /\| QR ordering: Orders, QR menu, Screens and shows, QR sales, Payments \|/);
+  assert.match(show(officer, true), /\| QR ordering: Orders, QR menu, Screens and shows, QR sales \|/);
+  assert.equal(show(role({ permissions: { qr_menu: "READ" } }), true), "-: Dashboard | QR ordering: QR menu");
+  assert.equal(show(store, true), show(store), "a role without QR pages sees no QR section");
+  const hrefs = adminMenu(superAdmin, true).flatMap((s) => s.items.map((i) => i.href));
+  assert.equal(new Set(hrefs).size, hrefs.length);
+  for (const a of AREAS) assert.ok(hrefs.includes(a.href), a.href);
 });

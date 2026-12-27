@@ -38,10 +38,16 @@ export function useLiveVersion({
   url,
   version,
   hold,
+  keepAlive,
 }: {
   url: string;
   version: string;
   hold?: boolean | (() => boolean);
+  /**
+   * A screen watched without being touched (a kitchen display, a guest's order tracker): after a
+   * while with no change it checks every `keepAlive` ms instead of stopping.
+   */
+  keepAlive?: number;
 }): LiveVersion {
   const router = useRouter();
   const [refreshing, startRefresh] = useTransition();
@@ -88,7 +94,7 @@ export function useLiveVersion({
     const schedule = () => {
       clearTimeout(timer);
       if (stopped || document.hidden) return;
-      const delay = checkDelay(Date.now() - active);
+      const delay = checkDelay(Date.now() - active) ?? keepAlive ?? null;
       if (delay === null) {
         pace = "paused";
         setState("paused");
@@ -162,7 +168,7 @@ export function useLiveVersion({
       window.removeEventListener("online", onOnline);
       for (const type of ACTIVITY) window.removeEventListener(type, onActivity);
     };
-  }, [url, router]);
+  }, [url, router, keepAlive]);
 
   return {
     state,
