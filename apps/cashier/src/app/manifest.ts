@@ -3,9 +3,9 @@ import type { MetadataRoute } from "next";
 /** Lets phones add the app to the home screen with the KG Cinemas logo. */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "KG Cinemas — Stock Management System",
+    name: "KG Cinemas Operations Management",
     short_name: "KG Cinemas",
-    description: "Stock closing, cash reconciliation and duty rosters for KG Cinemas.",
+    description: "Stock, cash, duty rosters and QR ordering for KG Cinemas.",
     start_url: "/",
     display: "standalone",
     background_color: "#ffffff",

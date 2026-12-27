@@ -106,7 +106,7 @@ export async function renderAllocationPdf(opts: {
   const gridName = sectionName(data.grid.sectionId) || "Duty";
   const title = `${gridName.toUpperCase()} DUTY ALLOCATION`;
   doc.setTitle(`${title} – ${longDate(businessDate)}`);
-  doc.setCreator("KG Cinemas Stock Management");
+  doc.setCreator("KG Cinemas Operations Management");
 
   // Header (sizes and positions follow the original sheet).
   let y = H - 54;

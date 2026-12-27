@@ -39,7 +39,7 @@ export async function buildCashWorkbook(
 ): Promise<Buffer> {
   const sheet = buildCashSheet(report, rows);
   const wb = new ExcelJS.Workbook();
-  wb.creator = "KG Cinemas Stock Management System";
+  wb.creator = "KG Cinemas Operations Management";
   wb.created = new Date();
 
   const ws = wb.addWorksheet("Reconciliation", {
@@ -229,7 +229,7 @@ export async function buildCashHistoryWorkbook({
   people: HistoryPerson[];
 }): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = "KG Cinemas Stock Management System";
+  wb.creator = "KG Cinemas Operations Management";
   wb.created = new Date();
   const name = new Map(people.map((p) => [p.userId, p]));
   const title = (sheet: string) => [
