@@ -1,0 +1,22 @@
+{
+  "name": "@kg/config",
+  "version": "0.1.0",
+  "private": true,
+  "exports": {
+    "./tsconfig.json": "./tsconfig.base.json",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test \"tests/**/*.test.ts\""
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "tsx": "^4.23.15",
+    "typescript": "^5"
+  }
+}

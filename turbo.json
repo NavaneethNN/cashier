@@ -1,0 +1,52 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "globalDependencies": [
+    ".env",
+    ".env.local",
+    "packages/config/tsconfig.base.json",
+    "eslint.config.mjs"
+  ],
+  "tasks": {
+    "build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "env": [
+        "DATABASE_URL",
+        "AUTH_SECRET",
+        "QR_SECRET_KEY",
+        "BUSINESS_DAY_START_HOUR",
+        "GUEST_APP_URL",
+        "RAZORPAY_API_URL",
+        "VERCEL_ENV"
+      ],
+      "outputs": [
+        ".next/**",
+        "!.next/cache/**",
+        "!.next/dev/**"
+      ]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true,
+      "env": [
+        "DATABASE_URL",
+        "AUTH_SECRET",
+        "QR_SECRET_KEY",
+        "BUSINESS_DAY_START_HOUR",
+        "GUEST_APP_URL",
+        "RAZORPAY_API_URL",
+        "VERCEL_ENV"
+      ]
+    },
+    "lint": {},
+    "typecheck": {
+      "outputs": []
+    },
+    "test": {
+      "env": [
+        "DATABASE_URL"
+      ]
+    }
+  }
+}

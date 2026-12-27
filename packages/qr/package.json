@@ -1,0 +1,31 @@
+{
+  "name": "@kg/qr",
+  "version": "0.1.0",
+  "private": true,
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test \"tests/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@kg/core": "*",
+    "@kg/db": "*",
+    "drizzle-orm": "^0.45.4",
+    "server-only": "^0.0.1"
+  },
+  "peerDependencies": {
+    "next": "16.5.0",
+    "react": "19.3.1"
+  },
+  "devDependencies": {
+    "@kg/config": "*",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "tsx": "^4.23.15",
+    "typescript": "^5"
+  }
+}
