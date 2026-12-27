@@ -1,6 +1,7 @@
 /**
  * The few Razorpay calls QR ordering needs, with plain fetch (razorpay.com/docs/api). Copied from
- * Qros (packages/core/razorpay.ts), with refunds added. RAZORPAY_API_URL points at a stub in local
+ * Qros (packages/core/razorpay.ts). It only takes money: refunds are given in cash (./refunds.ts),
+ * so there is no refund call here. RAZORPAY_API_URL points at a stub in local
  * testing; it defaults to the real API.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -49,44 +50,34 @@ export async function checkRazorpayKeys(keys: RazorpayKeys): Promise<void> {
 }
 
 export async function createRazorpayOrder(keys: RazorpayKeys, amountPaise: number, receipt: string): Promise<{ id: string }> {
-  return call(keys, "POST", "/v1/orders", { amount: amountPaise, currency: "INR", receipt });
+  // Razorpay collects (captures) each payment itself, whatever the account's own setting is.
+  const payment = { capture: "automatic", capture_options: { automatic_expiry_period: 15, refund_speed: "normal" } };
+  return call(keys, "POST", "/v1/orders", { amount: amountPaise, currency: "INR", receipt, payment });
 }
 
 export interface RazorpayPayment {
   id: string;
   status: "created" | "authorized" | "captured" | "refunded" | "failed";
   amount: number;
+  order_id?: string | null;
+  /** Seconds since 1970. */
+  created_at?: number;
+}
+
+export const paidAt = (p: Pick<RazorpayPayment, "created_at">): Date | null => (p.created_at ? new Date(p.created_at * 1000) : null);
+
+export async function fetchPayment(keys: RazorpayKeys, paymentId: string): Promise<RazorpayPayment> {
+  return call(keys, "GET", `/v1/payments/${encodeURIComponent(paymentId)}`);
+}
+
+/** Collects a payment the guest's bank has only set aside (authorized). */
+export async function capturePayment(keys: RazorpayKeys, paymentId: string, amountPaise: number): Promise<RazorpayPayment> {
+  return call(keys, "POST", `/v1/payments/${encodeURIComponent(paymentId)}/capture`, { amount: amountPaise, currency: "INR" });
 }
 
 /** The payments tried for a Razorpay order (failed tries too). */
 export async function orderPayments(keys: RazorpayKeys, orderId: string): Promise<RazorpayPayment[]> {
   return (await call<{ items?: RazorpayPayment[] }>(keys, "GET", `/v1/orders/${encodeURIComponent(orderId)}/payments`)).items ?? [];
-}
-
-/**
- * A full refund of a captured payment. Refunds Razorpay already has for it count, so trying again
- * after a lost answer never pays the guest twice.
- */
-export async function refundRazorpayPayment(keys: RazorpayKeys, paymentId: string, amountPaise: number, note: string): Promise<{ id: string; amount: number }> {
-  const settled = async () => {
-    const { items = [] } = await call<{ items?: { id: string; amount: number; status?: string }[] }>(keys, "GET", `/v1/payments/${encodeURIComponent(paymentId)}/refunds`);
-    const live = items.filter((r) => r.status !== "failed");
-    return live.reduce((sum, r) => sum + r.amount, 0) >= amountPaise ? { id: live[0]!.id, amount: amountPaise } : null;
-  };
-  const existing = await settled();
-  if (existing) return existing;
-  try {
-    return await createRefund(keys, paymentId, amountPaise, note);
-  } catch (error) {
-    // Another request may have refunded it in between; Razorpay then refuses this one.
-    const raced = await settled().catch(() => null);
-    if (raced) return raced;
-    throw error;
-  }
-}
-
-async function createRefund(keys: RazorpayKeys, paymentId: string, amountPaise: number, note: string): Promise<{ id: string; amount: number }> {
-  return call(keys, "POST", `/v1/payments/${encodeURIComponent(paymentId)}/refund`, { amount: amountPaise, notes: { reason: note.slice(0, 200) } });
 }
 
 function hmacMatches(secret: string, payload: string, signature: string): boolean {
@@ -101,9 +92,9 @@ export function verifyPaymentSignature(keySecret: string, orderId: string, payme
   return hmacMatches(keySecret, `${orderId}|${paymentId}`, signature);
 }
 
-/** X-Razorpay-Signature on a webhook, over the raw request body. */
+/** X-Razorpay-Signature on a webhook, over the raw request body. An empty secret matches nothing: anyone could sign with it. */
 export function verifyWebhookSignature(webhookSecret: string, rawBody: string, signature: string): boolean {
-  return hmacMatches(webhookSecret, rawBody, signature);
+  return webhookSecret !== "" && hmacMatches(webhookSecret, rawBody, signature);
 }
 
 export const KEY_ID = /^rzp_(test|live)_[A-Za-z0-9]{6,40}$/;

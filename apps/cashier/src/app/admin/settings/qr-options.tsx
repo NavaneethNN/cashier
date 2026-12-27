@@ -7,13 +7,15 @@ import { type QrOptionsInput, saveQrOptions } from "@/actions/qr-orders";
 import { usePermit } from "@/components/permit";
 import { useAction } from "@/hooks/use-action";
 import { clearDraft, loadDraft, saveDraft, useHasDraft } from "@/lib/drafts";
-import { WORKFLOW_LABEL, WORKFLOWS } from "@kg/qr/routing";
+import { cleanHandledBy, WORKFLOW_LABEL, WORKFLOWS } from "@kg/qr/routing";
 import { DELIVERIES, DELIVERY_LABEL } from "@kg/qr/seats";
+import type { SectionOption } from "@kg/qr/section-people";
 import type { QrSetting } from "@kg/qr/settings";
 import { Badge } from "@kg/ui/badge";
 import { Button } from "@kg/ui/button";
 import { Field } from "@kg/ui/field";
 import { Input } from "@kg/ui/input";
+import { NativeSelect } from "@kg/ui/native-select";
 import { Switch } from "@kg/ui/switch";
 import { SettingGroup, SettingNote, SettingRow } from "./setting-layout";
 
@@ -26,8 +28,10 @@ const formOf = (s: QrSetting): Form => ({
   guestsCanOrder: s.guestsCanOrder,
   useShows: s.useShows,
   workflow: s.workflow,
+  handledBy: s.handledBy,
+  pickupStep: s.pickupStep,
+  hideGuest: s.hideGuest,
   deliveries: s.deliveries,
-  counterPayments: s.counterPayments,
   windows: { opensMin: String(s.windows.opensMin), closesMin: String(s.windows.closesMin), intervalCutoffMin: String(s.windows.intervalCutoffMin) },
 });
 
@@ -37,7 +41,7 @@ export const qrOptionsBase = (s: QrSetting) => JSON.stringify(formOf(s));
 const minutes = (v: string) => (/^\d{1,3}$/.test(v.trim()) ? Number(v) : -1);
 
 /** Admin → Settings → QR ordering, once it is on: whether guests can order, how they get it, who makes it, and show times. */
-export function QrOptionsForm({ setting }: { setting: QrSetting }) {
+export function QrOptionsForm({ setting, sections }: { setting: QrSetting; sections: SectionOption[] }) {
   const router = useRouter();
   const action = useAction(saveQrOptions);
   const { canEdit } = usePermit();
@@ -70,7 +74,7 @@ export function QrOptionsForm({ setting }: { setting: QrSetting }) {
         router.refresh();
       }}
     >
-      <SettingGroup title="Guests" description="Whether guests can order, how they get it and how they pay.">
+      <SettingGroup title="Guests" description="Whether guests can order and how they get it.">
         <SettingRow
           label
           title="Guests can order"
@@ -81,6 +85,7 @@ export function QrOptionsForm({ setting }: { setting: QrSetting }) {
                 : "Anyone who scans a screen's QR code can order, at any time"
               : "Scanning a screen's QR code shows that ordering isn't open"
           }
+          meta={e.guestsCanOrder && <span className="block text-xs text-destructive">{e.guestsCanOrder}</span>}
           control={<Switch checked={form.guestsCanOrder} disabled={!canEdit} aria-label="Guests can order" data-testid="qr-guests-can-order" onCheckedChange={(on) => set({ guestsCanOrder: on })} />}
         />
         <fieldset className="grid gap-1 p-4 text-sm sm:px-5">
@@ -103,14 +108,7 @@ export function QrOptionsForm({ setting }: { setting: QrSetting }) {
           </div>
           {e.deliveries && <p className="text-xs text-destructive">{e.deliveries}</p>}
         </fieldset>
-        <SettingRow
-          label
-          title="Pay at the counter"
-          description={form.counterPayments ? "Guests can pay at the counter or to the staff member who brings the order" : "Guests must pay online"}
-          meta={e.counterPayments && <span className="block text-xs text-destructive">{e.counterPayments}</span>}
-          control={<Switch checked={form.counterPayments} disabled={!canEdit} aria-label="Pay at the counter" data-testid="qr-counter-payments" onCheckedChange={(on) => set({ counterPayments: on })} />}
-        />
-        <SettingRow title="Pay online" description="A super admin sets this up in Payments" control={<Badge variant={setting.onlinePayments ? "default" : "secondary"}>{setting.onlinePayments ? "On" : "Off"}</Badge>} />
+        <SettingRow title="Pay online" description={setting.onlinePayments ? "Guests pay with UPI or card; the order is placed once it is paid" : "Guests can't order until a super admin turns this on in Payments. It is the only way to pay"} control={<Badge variant={setting.onlinePayments ? "default" : "secondary"}>{setting.onlinePayments ? "On" : "Off"}</Badge>} />
       </SettingGroup>
 
       <SettingGroup title="Orders from several sections" description="What happens when an order has items made in different sections." testId="qr-workflow">
@@ -125,7 +123,53 @@ export function QrOptionsForm({ setting }: { setting: QrSetting }) {
             </label>
           ))}
         </div>
-        <SettingNote>A change applies to new orders. Orders already placed go on as they were.</SettingNote>
+        {form.workflow === "parts" && (
+          <>
+            <SettingRow
+              label
+              title="Confirm the pick-up"
+              description={form.pickupStep ? "The serving section taps Order ready after picking up the other section's items, then Delivered" : "Once the other section is ready, the serving section taps Delivered straight away"}
+              control={<Switch checked={form.pickupStep} disabled={!canEdit} aria-label="Confirm the pick-up" data-testid="qr-pickup-step" onCheckedChange={(on) => set({ pickupStep: on })} />}
+            />
+            <SettingRow
+              label
+              title="Hide the guest from the other section"
+              description={form.hideGuest ? "It sees its items marked From Ground Floor (the serving section), without the guest's name, seat or payment" : "It also sees the guest's name and seat"}
+              control={<Switch checked={form.hideGuest} disabled={!canEdit} aria-label="Hide the guest from the other section" data-testid="qr-hide-guest" onCheckedChange={(on) => set({ hideGuest: on })} />}
+            />
+          </>
+        )}
+        <SettingNote>A change of who delivers applies to new orders. Orders already placed go on as they were.</SettingNote>
+      </SettingGroup>
+
+      <SettingGroup title="Who takes each section's orders" description="A section inside another one can work through it: with the Kitchen set to Lobby, kitchen items go to the Lobby's Orders screen." testId="qr-handled-by">
+        {sections.map((s) => (
+          <SettingRow
+            key={s.id}
+            title={s.name}
+            control={
+              <NativeSelect
+                aria-label={`Who takes orders for ${s.name}`}
+                className="w-48"
+                value={form.handledBy[s.id] ?? ""}
+                // One that already takes another section's orders keeps its own screen.
+                disabled={!canEdit || Object.values(form.handledBy).includes(s.id)}
+                onChange={(ev) => set({ handledBy: cleanHandledBy({ ...form.handledBy, [s.id]: ev.target.value }) })}
+                data-testid={`qr-handled-${s.name}`}
+              >
+                <option value="">Its own screen</option>
+                {sections
+                  .filter((x) => x.id !== s.id && !form.handledBy[x.id])
+                  .map((x) => (
+                    <option key={x.id} value={x.id}>
+                      Through {x.name}
+                    </option>
+                  ))}
+              </NativeSelect>
+            }
+          />
+        ))}
+        <SettingNote>Applies to new orders. Finish open ones first.</SettingNote>
       </SettingGroup>
 
       <SettingGroup title="Show times" description="Optional. Limits ordering to the time around each show.">

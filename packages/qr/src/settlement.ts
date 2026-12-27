@@ -66,14 +66,15 @@ export function parseSettlementCsv(csv: string): SettlementRow[] | null {
   return rows;
 }
 
-export type AppPayment = { razorpayPaymentId: string | null; amountPaise: number; status: "created" | "paid" | "refunded"; orderNumber: number | null; refundId: string | null; refundedPaise: number | null };
+export type AppPayment = { razorpayPaymentId: string | null; amountPaise: number; status: "created" | "paid" | "refunded"; orderNumber: number | null };
 
 export type SettlementResult = {
   matched: number;
   matchedPaise: number;
   feesPaise: number;
   taxPaise: number;
-  refundsMatched: number;
+  /** Refunds in the report: made in Razorpay itself, as the app never refunds. */
+  refunds: number;
   refundsPaise: number;
   /** Paid in the app but not in the report yet (settled later, or missing). */
   notSettled: { orderNumber: number | null; paymentId: string; amountPaise: number }[];
@@ -85,8 +86,8 @@ export type SettlementResult = {
 
 export function compareSettlement(rows: SettlementRow[], payments: AppPayment[]): SettlementResult {
   const reportPayments = new Map(rows.filter((r) => r.type === "payment").map((r) => [r.entityId, r]));
-  const reportRefunds = new Map(rows.filter((r) => r.type === "refund").map((r) => [r.entityId, r]));
-  const result: SettlementResult = { matched: 0, matchedPaise: 0, feesPaise: 0, taxPaise: 0, refundsMatched: 0, refundsPaise: 0, notSettled: [], amountMismatch: [], notInApp: [] };
+  const refunds = rows.filter((r) => r.type === "refund");
+  const result: SettlementResult = { matched: 0, matchedPaise: 0, feesPaise: 0, taxPaise: 0, refunds: refunds.length, refundsPaise: refunds.reduce((s, r) => s + r.amountPaise, 0), notSettled: [], amountMismatch: [], notInApp: [] };
   const ours = new Set<string>();
   for (const p of payments) {
     if (!p.razorpayPaymentId || p.status === "created") continue;
@@ -104,10 +105,6 @@ export function compareSettlement(rows: SettlementRow[], payments: AppPayment[])
     result.matchedPaise += r.amountPaise;
     result.feesPaise += r.feePaise;
     result.taxPaise += r.taxPaise;
-    if (p.refundId && reportRefunds.has(p.refundId)) {
-      result.refundsMatched++;
-      result.refundsPaise += reportRefunds.get(p.refundId)!.amountPaise;
-    }
   }
   for (const [id, r] of reportPayments) if (!ours.has(id)) result.notInApp.push({ paymentId: id, amountPaise: r.amountPaise });
   return result;

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Building2, CalendarClock, ChevronRight, ClipboardCheck, Info, FlaskConical, PackagePlus, Ticket, Wallet } from "lucide-react";
 import { CashStatusBadge } from "@/components/cash";
-import { getCashHome } from "@/lib/data/cash";
+import { getCashHome, hasOwnCash } from "@/lib/data/cash";
 import { getHandoverHome } from "@/lib/data/change-cash";
 import { Brand } from "@/components/brand";
 import { LogoutButton } from "@/components/logout-button";
@@ -26,7 +26,7 @@ import { formatDate, formatDateLong, formatTime, getBusinessDate } from "@kg/cor
 import { ChangePinButton } from "@/components/change-pin";
 import { buttonVariants } from "@kg/ui/button";
 import { nothingToDeclare } from "@/lib/cash-window";
-import { hasOffice, usesQrStaffPages } from "@/lib/permissions";
+import { can, hasOffice } from "@/lib/permissions";
 import { QrStaffCard } from "@/components/qr/qr-staff-card";
 
 export const metadata: Metadata = { title: "My duties" };
@@ -50,7 +50,7 @@ async function StaffHome() {
     getSections(),
     getSectionPeople(today),
     getRosterShifts(today),
-    getCashHome(session.userId),
+    getCashHome(session),
     getTestMode(),
     getHandoverHome(session.userId),
     getEveningGate(today),
@@ -70,7 +70,7 @@ async function StaffHome() {
           : change.toReturn > 0 && cashStatus
             ? "Change cash to return"
             : null;
-  const cashAction = cash.waiting !== null || cash.lockedNotice !== null || changeText !== null;
+  const cashAction = cash.waiting !== null || cash.lockedNotice !== null || cash.rejectedVoucher || changeText !== null;
   const cashDay = cash.day;
   // From the roster's people per section (which also places permanent Kitchen staff with nothing set for the day).
   const myRoster = rosterSections(sections.filter((s) => (people.get(s.id) ?? []).includes(session.userId)));
@@ -78,7 +78,7 @@ async function StaffHome() {
   // Where they are on duty without counting stock (the Box Office, or a role that does not count).
   const cashOnly = myRoster.filter((s) => !access.countsStock || !s.countsStock);
   // A role that declares no cash still answers what is waiting for them, and is asked if Vista shows them billing.
-  const showCash = access.declaresCash || cashAction;
+  const showCash = hasOwnCash(session, cash) || cashAction;
   const onlyCash = counting.length === 0 && cashOnly.length > 0;
   const weekOff = mine === WEEK_OFF;
   const shift = mine && mine !== WEEK_OFF ? mine : null;
@@ -139,9 +139,9 @@ async function StaffHome() {
           )}
         </div>
 
-        {usesQrStaffPages(access) && (
+        {can(access, "qr_orders") && (
           <Suspense fallback={null}>
-            <QrStaffCard access={access} />
+            <QrStaffCard session={session} />
           </Suspense>
         )}
 
@@ -167,6 +167,8 @@ async function StaffHome() {
                     ? "Lock awaiting your confirmation"
                     : cash.lockedNotice
                       ? `Locked · ${cash.lockedNotice === today ? "today" : formatDate(cash.lockedNotice)}`
+                      : cash.rejectedVoucher
+                      ? "Voucher rejected · correct it and send it again"
                       : cashStatus
                       ? cashDay.businessDate === today
                         ? "Submitted"

@@ -4,6 +4,7 @@ import { db, type Tx, withTransaction } from "@kg/db";
 import { appSettings, productCategories, products, sectionProducts, users } from "@kg/db/schema";
 import { type DayStatus } from "@/lib/constants";
 import { dataTables } from "@kg/core/test-mode";
+import { type AuditEvent, dataAudit } from "@kg/core/audit";
 import { getPeriodSheet, saveVistaUpload, type UploadSheet, type VistaUploadInput } from "@/lib/data/vista";
 import {
   type Adjustments,
@@ -37,6 +38,9 @@ import {
   SHIFT_PRODUCTS_KEY,
 } from "@/lib/operation-mode";
 import { sheetLocation, sheetTitle } from "@/lib/vista-sheet";
+
+/** Each location's sheet, as messages and the audit log name it. */
+export const SHEET_TITLE: Record<UploadSheet, string> = { gold: "Gold", "lobby-lounge": "Lobby + Lounge", kitchen: "Kitchen" };
 
 /** The sections counted into each location's sheet. */
 export const LOCATION_SLUGS: Record<UploadSheet, string[]> = {
@@ -299,6 +303,20 @@ export async function getClosingPeriod(date: string, period: VistaPeriod, opts: 
   };
 }
 
+/** The locked closing sheets of a day that use a section's count of a shift, e.g. "Gold evening shift". */
+export async function lockedSheetsWith(date: string, sectionSlug: string, shift: string): Promise<string[]> {
+  const { closingSheets } = await dataTables();
+  const rows = await db
+    .select({ period: closingSheets.period, sheet: closingSheets.sheet })
+    .from(closingSheets)
+    .where(and(eq(closingSheets.businessDate, date), isNotNull(closingSheets.lockedAt)));
+  return rows
+    .filter((r) => LOCATION_SLUGS[r.sheet as UploadSheet]?.includes(sectionSlug))
+    .map((r) => ({ sheet: r.sheet as UploadSheet, info: periodInfo(r.period as VistaPeriod) }))
+    .filter(({ info }) => info.shift === shift || (info.movementShifts as string[]).includes(shift))
+    .map(({ sheet, info }) => `${SHEET_TITLE[sheet]} ${info.title.toLowerCase()}`);
+}
+
 /** The closing sheet is locked (its Vista report can no longer be replaced). */
 export async function isClosingLocked(date: string, period: VistaPeriod, sheet: UploadSheet): Promise<boolean> {
   const { closingSheets } = await dataTables();
@@ -410,9 +428,9 @@ export async function closingStamp(date: string, period: VistaPeriod, sheet: Upl
 /**
  * Saves an uploaded Vista report unless its sheet is locked (or, for the Lobby report, a
  * locked Kitchen sheet holds figures from it), checked in the same transaction as the save.
- * Returns why it was refused, or null once saved.
+ * `event` is its audit entry, saved with it. Returns why it was refused, or null once saved.
  */
-export async function saveVistaUploadUnlessLocked(opts: VistaUploadInput): Promise<"locked" | "kitchen-holds-lobby" | null> {
+export async function saveVistaUploadUnlessLocked(opts: VistaUploadInput, event: AuditEvent): Promise<"locked" | "kitchen-holds-lobby" | null> {
   const { closingSheets } = await dataTables();
   return withTransaction(async (tx) => {
     await serializeClosingPeriod(tx, opts.date, opts.period);
@@ -428,6 +446,7 @@ export async function saveVistaUploadUnlessLocked(opts: VistaUploadInput): Promi
       if (kitchen && (!snapshot || (snapshot.fromLobby ?? []).length > 0)) return "kitchen-holds-lobby";
     }
     await saveVistaUpload(opts, tx);
+    await dataAudit(event, tx);
     return null;
   });
 }

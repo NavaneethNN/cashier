@@ -1,31 +1,32 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, type SQL, sql } from "drizzle-orm";
 import { headers } from "next/headers";
 import { after } from "next/server";
-import { db, withTransaction } from "@kg/db";
-import { type DataTables, qrCategories, qrMenuItems, qrMenuItemSections, qrMenuItemSizes, qrRateLimits, qrScreens, qrShows, sections, users } from "@kg/db/schema";
+import { db, type Tx, withTransaction } from "@kg/db";
+import { type DataTables, appSettings, products, qrCategories, qrMenuItemProducts, qrMenuItems, qrMenuItemSections, qrMenuItemSizes, qrRateLimits, qrScreens, qrShows, sections, users } from "@kg/db/schema";
 import { UserError } from "@kg/core/action";
-import { auditTable } from "@kg/core/audit";
+import { type AuditAction, auditTable } from "@kg/core/audit";
 import { dataTables } from "@kg/core/test-mode";
 import { getQrSetting } from "./qr-setting";
 import { getBusinessDate } from "@kg/core/dates";
 import { notifyStaff } from "./alerts";
 import { QrInputError } from "./errors";
-import { refundExtraPayment } from "./extra-payments";
-import { isOrderStatus, OPEN_STATUSES, type OrderStatus, type PaidVia, type PaymentMethod } from "./order-status";
+import { isOrderStatus, OPEN_STATUSES, type OrderStatus, type PaidVia } from "./order-status";
 import { loadPaymentKeys } from "./payment-keys";
+import { cleanPhone } from "./phone";
 import { itemLabel, type CartLine, type MenuPrice, type PricedLine, priceLines } from "./pricing";
-import { createRazorpayOrder, refundRazorpayPayment, verifyPaymentSignature, verifyWebhookSignature } from "./razorpay";
-import { cleanRowSections, combinedStatus, isWorkflow, routeItem, type RowSection, servingSection, splitParts, type Workflow } from "./routing";
+import { alertRefundDue, refundRow } from "./refunds";
+import { cleanRowSections, combinedStatus, isWorkflow, routeItem, type RowSection, servingSection, splitParts, type Workflow, handlerOf, requestedParts, unfinishedParts } from "./routing";
 import { cleanBlockedSeats, cleanSeatRows, deliveriesNow, deliveryChoices, type Delivery, isOrderable, normalizeSeat, type QrWindows, type SeatRow } from "./seats";
 import { activeSections } from "./section-people";
-import type { QrSetting } from "./settings";
+import { QR_SETTING_KEY, type QrSetting } from "./settings";
+import { BOTH_TABLES } from "./test-pass";
 
 /*
- * QR orders: what guests see and place (/q/…), what the kitchen, the counter and the office read,
- * and online payments. Orders are day-to-day data, so they go to test mode's tables while test mode
- * is on.
+ * QR orders: what guests see and place (/q/…), what sections and the office read, and how orders
+ * change. An order is made only once its online payment is confirmed (./online-payments.ts). Orders
+ * are day-to-day data: test mode's go to its own tables (./test-pass.ts for guests).
  */
 
 const asUser = (e: unknown): never => {
@@ -78,14 +79,44 @@ export async function orderableShows(screenId: string, windows: QrWindows, enabl
 }
 
 /** Quantities of each menu item ordered by QR on a business day (cancelled orders don't count). */
-export async function soldToday(t: DataTables, businessDate: string, itemIds?: string[]): Promise<Map<string, number>> {
-  const rows = await db
+export async function soldToday(t: DataTables, businessDate: string, itemIds?: string[], runner: Pick<Tx, "select"> | typeof db = db): Promise<Map<string, number>> {
+  const rows = await (runner as typeof db)
     .select({ id: t.qrOrderItems.menuItemId, qty: sql<number>`sum(${t.qrOrderItems.quantity})::int` })
     .from(t.qrOrderItems)
     .innerJoin(t.qrOrders, eq(t.qrOrders.id, t.qrOrderItems.orderId))
     .where(and(eq(t.qrOrders.businessDate, businessDate), ne(t.qrOrders.status, "cancelled"), itemIds?.length ? inArray(t.qrOrderItems.menuItemId, itemIds) : undefined))
     .groupBy(t.qrOrderItems.menuItemId);
   return new Map(rows.map((r) => [r.id, r.qty]));
+}
+
+/** How long a checkout someone is paying for keeps its items of a daily limit. */
+export const HOLD_MINUTES = 15;
+
+/** Quantities in checkouts being paid right now, of other phones than `device`. */
+async function heldNow(t: DataTables, itemIds: string[], device: string | null, runner: Pick<Tx, "execute"> | typeof db = db): Promise<Map<string, number>> {
+  const p = t.qrOnlinePayments;
+  const { rows } = await runner.execute(sql`
+    select l->>'itemId' as id, sum((l->>'quantity')::int)::int as qty
+    from ${p}, jsonb_array_elements(${p.request}->'lines') l
+    where ${p.status} = 'created' and ${p.createdAt} > now() - make_interval(mins => ${HOLD_MINUTES})
+      and l->>'itemId' in (${sql.join(itemIds.map((id) => sql`${id}`), sql`, `)})
+      and ${p.request}->>'device' is distinct from ${device}
+    group by 1`);
+  return new Map((rows as { id: string; qty: number }[]).map((r) => [r.id, Number(r.qty)]));
+}
+
+export type DailyLimit = { itemId: string; name: string; limit: number };
+
+/** Throws when the lines want more of an item than is left of its daily limit. */
+export async function checkDailyLimits(t: DataTables, tx: Tx, limits: readonly DailyLimit[], lines: readonly { itemId: string; quantity: number }[], device: string | null): Promise<void> {
+  const ids = limits.map((l) => l.itemId);
+  const sold = await soldToday(t, getBusinessDate(), ids, tx);
+  const held = await heldNow(t, ids, device, tx);
+  for (const { itemId, name, limit } of limits) {
+    const want = lines.reduce((n, l) => (l.itemId === itemId ? n + l.quantity : n), 0);
+    const left = limit - (sold.get(itemId) ?? 0) - (held.get(itemId) ?? 0);
+    if (want > left) throw new UserError(left > 0 ? `Only ${left} ${name} left today. Change the quantity to continue.` : `${name} just sold out. Remove it to continue.`);
+  }
 }
 
 /** The sizes in use of menu items, by item, in order. */
@@ -102,7 +133,7 @@ async function sizesOf(itemIds: string[]): Promise<Map<string, GuestSize[]>> {
 }
 
 /** The guest menu: active categories with their active items (sold-out ones, and ones at their daily limit, shown greyed out). */
-export async function guestMenu(): Promise<GuestMenu> {
+export async function guestMenu(t: DataTables): Promise<GuestMenu> {
   const rows = await db
     .select({
       categoryId: qrCategories.id,
@@ -122,7 +153,7 @@ export async function guestMenu(): Promise<GuestMenu> {
     .orderBy(asc(qrCategories.displayOrder), asc(qrMenuItems.displayOrder), asc(qrMenuItems.name));
   const limited = rows.filter((r) => r.dailyLimit !== null).map((r) => r.id);
   const [sold, sizes] = await Promise.all([
-    limited.length ? dataTables().then((t) => soldToday(t, getBusinessDate(), limited)) : new Map<string, number>(),
+    limited.length ? soldToday(t, getBusinessDate(), limited) : new Map<string, number>(),
     sizesOf(rows.map((r) => r.id)),
   ]);
   const menu: GuestMenu = [];
@@ -135,10 +166,9 @@ export async function guestMenu(): Promise<GuestMenu> {
   return menu;
 }
 
-/** What guests can pay with right now. */
-export async function guestPaymentChoices(setting: QrSetting): Promise<{ counter: boolean; online: { keyId: string } | null }> {
-  const keys = setting.onlinePayments ? await loadPaymentKeys() : null;
-  return { counter: setting.counterPayments, online: keys ? { keyId: keys.keyId } : null };
+/** Guests pay online before their order is made, so they can order only with working Razorpay keys. */
+export async function canPayOnline(setting: QrSetting): Promise<boolean> {
+  return setting.onlinePayments && (await loadPaymentKeys()) !== null;
 }
 
 /* ---------------------------------------------------------------- */
@@ -156,10 +186,16 @@ export type PlaceInput = {
   notes: string;
   lines: CartLine[];
   idempotencyKey: string;
+  /** A random id kept on the guest's phone, for the limit on orders per phone. */
+  device: string | null;
 };
 
-/** Per window: orders from one phone (IP) for one screen, and orders for one screen. */
-const LIMITS = { perGuest: 6, perScreen: 150, windowMinutes: 15 };
+/**
+ * Per window. Orders: from one phone, from one network for one screen (a hall's Wi-Fi and mobile
+ * networks put many guests behind one address, so it is high), and for one screen. `tries` counts
+ * every checkout from a network, also ones that aren't right, only to stop a flood.
+ */
+const LIMITS = { perPhone: 6, perNetwork: 80, perScreen: 150, tries: 400, windowMinutes: 15 };
 
 async function clientIp(): Promise<string> {
   const h = await headers();
@@ -188,10 +224,14 @@ async function underLimit(key: string, max: number, windowMinutes: number): Prom
   return (row?.hits ?? 0) <= max;
 }
 
-const PHONE = /^[6-9]\d{9}$/;
+const DEVICE = /^[\w-]{16,64}$/;
 
-/** A checked, priced checkout: everything needed to save the order (also kept with an online payment). */
-type Checked = {
+/** Stock products one of a line uses: kept with the order, so past days don't change with the menu. */
+export type StockUse = { productId: string; name: string; unit: string; quantity: number };
+
+/** A checked, priced checkout: everything needed to save the order, kept with its payment. */
+export type Checked = {
+  device?: string | null;
   screenId: string;
   screenName: string;
   showId: string | null;
@@ -204,31 +244,26 @@ type Checked = {
   guestName: string;
   guestPhone: string | null;
   notes: string | null;
-  lines: (PricedLine & { prepSectionId: string | null })[];
+  /** `prepSectionId` makes it; `sectionId` handles it (absent in checkouts kept before there was a difference). */
+  lines: (PricedLine & { prepSectionId: string | null; sectionId?: string | null; stock?: StockUse[] })[];
   subtotalPaise: number;
 };
 
-/** Checks a guest's checkout against the screen, the show, the menu and the limits. */
-async function checkCheckout(input: PlaceInput, setting: QrSetting, t: DataTables): Promise<Checked> {
+/** Checks a guest's checkout against the screen, the show, the menu and the limits on orders. Daily limits are left to the caller (`checkDailyLimits`). */
+export async function checkCheckout(input: PlaceInput, setting: QrSetting): Promise<{ checked: Checked; limits: DailyLimit[] }> {
   if (!setting.guestsCanOrder) throw new UserError("Ordering from your seat isn't open right now. Please visit the counter.");
   if (setting.paused) throw new UserError(setting.pauseNote ?? "We've stopped taking orders for a little while. Please try again soon, or visit the counter.");
   if (!/^[\w-]{8,64}$/.test(input.idempotencyKey)) throw new UserError("Something went wrong. Refresh the page and try again.");
-  const screen = await screenByToken(input.token);
+  const ip = await clientIp();
+  tidyRateLimits();
+  const [notFlooding, screen] = await Promise.all([underLimit(`tries:${ip}`, LIMITS.tries, LIMITS.windowMinutes), screenByToken(input.token)]);
+  if (!notFlooding) throw new UserError("Too many tries just now. Please wait a few minutes, or visit the counter.");
   if (!screen) throw new UserError("This QR code isn't taking orders. Please ask the staff.");
 
   const guestName = input.guestName.trim().replace(/\s+/g, " ").slice(0, 60);
   if (!guestName) throw new UserError("Enter your name so the staff can find you.");
-  const phone = input.guestPhone.replace(/[\s-]/g, "").replace(/^\+?91/, "");
-  if (phone && !PHONE.test(phone)) throw new UserError("Enter a 10-digit mobile number, or leave it empty.");
-
-  const ip = await clientIp();
-  tidyRateLimits();
-  const [guestOk, screenOk] = await Promise.all([
-    underLimit(`guest:${screen.id}:${ip}`, LIMITS.perGuest, LIMITS.windowMinutes),
-    underLimit(`screen:${screen.id}`, LIMITS.perScreen, LIMITS.windowMinutes),
-  ]);
-  if (!guestOk) throw new UserError("You've placed several orders just now. Please wait a few minutes, or visit the counter.");
-  if (!screenOk) throw new UserError("The kitchen is very busy right now. Please order at the counter.");
+  const phone = cleanPhone(input.guestPhone);
+  if (phone === null) throw new UserError("Enter a 10-digit mobile number, or leave it empty.");
 
   let show: GuestShow | null = null;
   if (setting.useShows) {
@@ -246,7 +281,7 @@ async function checkCheckout(input: PlaceInput, setting: QrSetting, t: DataTable
   }
 
   const itemIds = input.lines.map((l) => l.itemId).filter((id) => /^[0-9a-f-]{36}$/i.test(id));
-  const [menuRows, sizes, makers, sectionsInUse] = await Promise.all([
+  const [menuRows, sizes, makers, sectionsInUse, links] = await Promise.all([
     itemIds.length === 0
       ? []
       : db
@@ -265,6 +300,7 @@ async function checkCheckout(input: PlaceInput, setting: QrSetting, t: DataTable
     sizesOf(itemIds),
     itemIds.length === 0 ? [] : db.select().from(qrMenuItemSections).where(inArray(qrMenuItemSections.menuItemId, itemIds)),
     activeSections(),
+    stockUses(itemIds),
   ]);
   const menu = new Map<string, MenuPrice>(
     menuRows.filter((m) => m.isActive && m.catActive).map((m) => [m.id, { name: m.name, pricePaise: m.pricePaise, isAvailable: m.isAvailable, sizes: sizes.get(m.id) }]),
@@ -275,21 +311,22 @@ async function checkCheckout(input: PlaceInput, setting: QrSetting, t: DataTable
   } catch (e) {
     return asUser(e);
   }
-  const limited = menuRows.filter((m) => m.dailyLimit !== null);
-  if (limited.length) {
-    const sold = await soldToday(t, getBusinessDate(), limited.map((m) => m.id));
-    for (const m of limited) {
-      const want = priced.lines.reduce((n, l) => (l.itemId === m.id ? n + l.quantity : n), 0);
-      const left = m.dailyLimit! - (sold.get(m.id) ?? 0);
-      if (want > left) throw new UserError(left > 0 ? `Only ${left} ${m.name} left today. Change the quantity to continue.` : `${m.name} just sold out. Remove it to continue.`);
-    }
-  }
   const order = sectionsInUse.map((x) => x.id);
   const active = new Set(order);
   const serving = servingSection(screen, seat, active);
   const main = servingSection(screen, null, active);
   const sectionFor = (itemId: string) => routeItem(makers.filter((m) => m.menuItemId === itemId).map((m) => m.sectionId), serving, main, order);
-  return {
+  // Counted last, so only orders that can go through use up the limit.
+  const device = input.device && DEVICE.test(input.device) ? input.device : null;
+  const [phoneOk, networkOk, screenOk] = await Promise.all([
+    device === null || underLimit(`phone:${device}`, LIMITS.perPhone, LIMITS.windowMinutes),
+    underLimit(`network:${screen.id}:${ip}`, LIMITS.perNetwork, LIMITS.windowMinutes),
+    underLimit(`screen:${screen.id}`, LIMITS.perScreen, LIMITS.windowMinutes),
+  ]);
+  if (!phoneOk) throw new UserError("You've placed several orders just now. Please wait a few minutes, or visit the counter.");
+  if (!networkOk || !screenOk) throw new UserError("We're very busy right now. Please order at the counter.");
+  const checked: Checked = {
+    device,
     screenId: screen.id,
     screenName: screen.name,
     showId: show?.id ?? null,
@@ -301,33 +338,62 @@ async function checkCheckout(input: PlaceInput, setting: QrSetting, t: DataTable
     guestName,
     guestPhone: phone || null,
     notes: input.notes.trim().slice(0, 200) || null,
-    lines: priced.lines.map((l) => ({ ...l, prepSectionId: sectionFor(l.itemId) })),
+    lines: priced.lines.map((l) => {
+      const prepSectionId = sectionFor(l.itemId);
+      return { ...l, prepSectionId, sectionId: handlerOf(prepSectionId, setting.handledBy, active), stock: links(l.itemId, l.sizeId) };
+    }),
     subtotalPaise: priced.subtotalPaise,
   };
+  return { checked, limits: menuRows.filter((m) => m.dailyLimit !== null).map((m) => ({ itemId: m.id, name: m.name, limit: m.dailyLimit! })) };
+}
+
+/** The stock products of menu items now: what one of an item uses, in a size (a large may use twice a regular). */
+async function stockUses(itemIds: string[]): Promise<(itemId: string, sizeId: string | null) => StockUse[]> {
+  if (itemIds.length === 0) return () => [];
+  const [links, factors] = await Promise.all([
+    db
+      .select({ itemId: qrMenuItemProducts.menuItemId, productId: products.id, name: products.productName, unit: products.unit, quantity: qrMenuItemProducts.quantity })
+      .from(qrMenuItemProducts)
+      .innerJoin(products, eq(products.id, qrMenuItemProducts.productId))
+      .where(inArray(qrMenuItemProducts.menuItemId, itemIds)),
+    db.select({ id: qrMenuItemSizes.id, factor: qrMenuItemSizes.stockFactor }).from(qrMenuItemSizes).where(inArray(qrMenuItemSizes.menuItemId, itemIds)),
+  ]);
+  const factorOf = new Map(factors.map((f) => [f.id, Number(f.factor)]));
+  return (itemId, sizeId) =>
+    links.filter((l) => l.itemId === itemId).map(({ productId, name, unit, quantity }) => ({ productId, name, unit, quantity: Number(quantity) * (sizeId ? (factorOf.get(sizeId) ?? 1) : 1) }));
 }
 
 export type Placed = { id: string; guestKey: string; number: number };
 
-async function byKey(t: DataTables, idempotencyKey: string): Promise<Placed | undefined> {
+export async function orderByKey(t: DataTables, idempotencyKey: string): Promise<Placed | undefined> {
   const [row] = await db.select({ id: t.qrOrders.id, guestKey: t.qrOrders.guestKey, number: t.qrOrders.number }).from(t.qrOrders).where(eq(t.qrOrders.idempotencyKey, idempotencyKey));
   return row;
 }
 
-/** Saves a checked order (numbered per business day), its lines, history and audit row, in one transaction. */
-async function insertOrder(t: DataTables, c: Checked, idempotencyKey: string, paidOnline?: { paymentRowId: string }): Promise<Placed> {
-  const existing = await byKey(t, idempotencyKey);
+/** Thrown when a payment was already put down as money to give back: it makes no order any more. */
+export class PaymentTooLate extends Error {}
+
+/**
+ * Saves a paid order (numbered per business day), its lines, history and audit row, in one
+ * transaction. The payment's row is locked, so it becomes an order or money to give back, never both.
+ */
+export async function insertOrder(t: DataTables, c: Checked, payment: { id: string; paidAt: Date | null }): Promise<Placed> {
+  const idempotencyKey = `pay-${payment.id}`;
+  const existing = await orderByKey(t, idempotencyKey);
   if (existing) return existing;
   const day = getBusinessDate();
   const guestKey = randomBytes(16).toString("base64url");
-  const split = splitParts(c.lines.map((l) => ({ ...l, sectionId: l.prepSectionId })), c.serveSectionId ?? null);
+  const split = splitParts(c.lines.map((l) => ({ ...l, sectionId: l.sectionId === undefined ? l.prepSectionId : l.sectionId })), c.serveSectionId ?? null);
   try {
     const placed = await withTransaction(async (tx) => {
+      await tx.select({ id: t.qrOnlinePayments.id }).from(t.qrOnlinePayments).where(eq(t.qrOnlinePayments.id, payment.id)).for("update");
+      const [late] = await tx.select({ id: t.qrRefunds.id }).from(t.qrRefunds).where(and(eq(t.qrRefunds.onlinePaymentId, payment.id), eq(t.qrRefunds.kind, "late")));
+      if (late) throw new PaymentTooLate();
       const [counter] = await tx
         .insert(t.qrOrderCounters)
         .values({ businessDate: day, last: 1 })
         .onConflictDoUpdate({ target: t.qrOrderCounters.businessDate, set: { last: sql`${t.qrOrderCounters.last} + 1` } })
         .returning({ last: t.qrOrderCounters.last });
-      const paid = paidOnline ? { paidAt: new Date(), paymentMethod: "online" } : {};
       const [order] = await tx
         .insert(t.qrOrders)
         .values({
@@ -345,7 +411,8 @@ async function insertOrder(t: DataTables, c: Checked, idempotencyKey: string, pa
           subtotalPaise: c.subtotalPaise,
           idempotencyKey,
           guestKey,
-          ...paid,
+          paidAt: payment.paidAt ?? new Date(),
+          paymentMethod: "online",
         })
         .returning({ id: t.qrOrders.id, number: t.qrOrders.number, guestKey: t.qrOrders.guestKey });
       await tx.insert(t.qrOrderItems).values(
@@ -358,16 +425,17 @@ async function insertOrder(t: DataTables, c: Checked, idempotencyKey: string, pa
           pricePaise: l.pricePaise,
           quantity: l.quantity,
           notes: l.notes,
-          prepSectionId: l.sectionId,
+          prepSectionId: l.prepSectionId,
           partNo: l.partNo,
+          stock: l.stock ?? null,
         })),
       );
       await tx.insert(t.qrOrderParts).values(split.parts.map((p) => ({ orderId: order!.id, ...p })));
-      await tx.insert(t.qrOrderEvents).values({ orderId: order!.id, fromStatus: null, toStatus: "placed", note: paidOnline ? "Paid online" : null });
-      if (paidOnline) await tx.update(t.qrOnlinePayments).set({ orderId: order!.id }).where(eq(t.qrOnlinePayments.id, paidOnline.paymentRowId));
+      await tx.insert(t.qrOrderEvents).values({ orderId: order!.id, fromStatus: null, toStatus: "placed", note: "Paid online" });
+      await tx.update(t.qrOnlinePayments).set({ orderId: order!.id }).where(eq(t.qrOnlinePayments.id, payment.id));
       await tx.insert(t.auditLogs).values({
         userId: null,
-        action: paidOnline ? "QR_ORDER_PAID_ONLINE" : "QR_ORDER_PLACED",
+        action: "QR_ORDER_PAID_ONLINE",
         entityType: "qr_order",
         entityId: order!.id,
         newValue: {
@@ -378,176 +446,35 @@ async function insertOrder(t: DataTables, c: Checked, idempotencyKey: string, pa
           seat: c.seat,
           subtotalPaise: c.subtotalPaise,
           items: c.lines.map((l) => `${l.quantity} x ${itemLabel(l.name, l.sizeName)}`),
-          ...(paidOnline && { paid: "online" }),
+          paid: "online",
         },
       });
       return order!;
     });
     const where = c.seat ? `${c.screenName} · Seat ${c.seat}` : c.screenName;
-    after(() =>
-      Promise.all(
+    after(async () => {
+      const [{ hideGuest }, names] = await Promise.all([getQrSetting(), sectionNames()]);
+      const requested = requestedParts({ workflow: c.workflow, serveSectionId: c.serveSectionId ?? null, parts: split.parts.map((p) => ({ ...p, status: "placed" as const })) }).map((p) => p.partNo);
+      const from = hideGuest && c.serveSectionId ? names[c.serveSectionId] : undefined;
+      await Promise.all(
         split.parts.map((p) =>
           notifyStaff("new", {
             number: placed.number,
-            where,
+            where: from && requested.includes(p.partNo) ? `From ${from}` : where,
             sectionId: p.sectionId,
             items: split.lines.filter((l) => l.partNo === p.partNo).map((l) => `${l.quantity}× ${itemLabel(l.name, l.sizeName)}`).join(", "),
           }),
         ),
-      ),
-    );
+      );
+    });
     return placed;
   } catch (error) {
+    if (error instanceof PaymentTooLate) throw error;
     // Two taps raced: the second returns the first one's order.
-    const winner = await byKey(t, idempotencyKey);
+    const winner = await orderByKey(t, idempotencyKey);
     if (winner) return winner;
     throw error;
   }
-}
-
-/** A guest's order paid at the counter (or on delivery). A retry with the same checkout key returns the same order. */
-export async function placeOrder(input: PlaceInput): Promise<Placed> {
-  const [setting, t] = await Promise.all([getQrSetting(), dataTables()]);
-  const existing = await byKey(t, input.idempotencyKey);
-  if (existing) return existing;
-  if (!setting.counterPayments) throw new UserError("Please pay online to place your order.");
-  const checked = await checkCheckout(input, setting, t);
-  return insertOrder(t, checked, input.idempotencyKey);
-}
-
-/* ---------------------------------------------------------------- */
-/* Online payments (Razorpay)                                        */
-/* ---------------------------------------------------------------- */
-
-export type OnlineCheckout = { kind: "order"; order: Placed } | { kind: "pay"; keyId: string; razorpayOrderId: string; amountPaise: number };
-
-/**
- * Checks the checkout and opens a Razorpay payment for it. The order is created only once the
- * payment is confirmed. Idempotent per checkout key: a retry gets the same Razorpay order.
- */
-export async function startOnlineCheckout(input: PlaceInput): Promise<OnlineCheckout> {
-  const [setting, t] = await Promise.all([getQrSetting(), dataTables()]);
-  const keys = setting.onlinePayments ? await loadPaymentKeys() : null;
-  if (!keys) throw new UserError("Online payment isn't available right now. Please pay at the counter.");
-  let [payment] = await db.select().from(t.qrOnlinePayments).where(eq(t.qrOnlinePayments.idempotencyKey, input.idempotencyKey));
-  if (payment?.status === "paid" || payment?.status === "refunded") {
-    const order = payment.orderId ? await byKey(t, `pay-${payment.id}`) : undefined;
-    if (order) return { kind: "order", order };
-  }
-  if (!payment) {
-    const checked = await checkCheckout(input, setting, t);
-    const id = crypto.randomUUID();
-    try {
-      [payment] = await db.insert(t.qrOnlinePayments).values({ id, idempotencyKey: input.idempotencyKey, amountPaise: checked.subtotalPaise, request: checked }).returning();
-    } catch {
-      [payment] = await db.select().from(t.qrOnlinePayments).where(eq(t.qrOnlinePayments.idempotencyKey, input.idempotencyKey));
-    }
-  }
-  if (!payment) throw new Error("Online payment row missing.");
-  if (!payment.razorpayOrderId) {
-    let rzp: { id: string };
-    try {
-      rzp = await createRazorpayOrder(keys, payment.amountPaise, payment.id);
-    } catch (e) {
-      if (e instanceof QrInputError) throw new UserError("Online payment isn't working right now. Please pay at the counter.");
-      throw e;
-    }
-    const [updated] = await db
-      .update(t.qrOnlinePayments)
-      .set({ razorpayOrderId: rzp.id })
-      .where(and(eq(t.qrOnlinePayments.id, payment.id), isNull(t.qrOnlinePayments.razorpayOrderId)))
-      .returning();
-    // Two taps raced: keep whichever Razorpay order was saved first.
-    payment = updated ?? (await db.select().from(t.qrOnlinePayments).where(eq(t.qrOnlinePayments.id, payment.id)))[0]!;
-  }
-  return { kind: "pay", keyId: keys.keyId, razorpayOrderId: payment.razorpayOrderId!, amountPaise: payment.amountPaise };
-}
-
-/**
- * Marks the payment paid and creates its order. Safe to run twice (browser callback and webhook).
- * Money is taken, so the order goes through even if ordering closed or an item sold out since.
- * A second payment for the same checkout is refunded.
- */
-export async function fulfil(t: DataTables, paymentId: string, razorpayPaymentId: string): Promise<Placed> {
-  await db
-    .update(t.qrOnlinePayments)
-    .set({ status: "paid", razorpayPaymentId, paidAt: new Date() })
-    .where(and(eq(t.qrOnlinePayments.id, paymentId), eq(t.qrOnlinePayments.status, "created")));
-  const [payment] = await db.select().from(t.qrOnlinePayments).where(eq(t.qrOnlinePayments.id, paymentId));
-  if (!payment) throw new Error(`Online payment ${paymentId} missing.`);
-  if (payment.razorpayPaymentId && payment.razorpayPaymentId !== razorpayPaymentId) {
-    after(() => refundExtraPayment(t, payment.id, razorpayPaymentId, payment.amountPaise));
-  }
-  return insertOrder(t, payment.request as Checked, `pay-${payment.id}`, { paymentRowId: payment.id });
-}
-
-/** The browser's signed callback after Checkout succeeds. */
-export async function confirmOnlinePayment(input: { razorpayOrderId: string; razorpayPaymentId: string; signature: string }): Promise<Placed> {
-  const [t, keys] = await Promise.all([dataTables(), loadPaymentKeys()]);
-  const [payment] = keys ? await db.select().from(t.qrOnlinePayments).where(eq(t.qrOnlinePayments.razorpayOrderId, input.razorpayOrderId)) : [];
-  if (!keys || !payment || !verifyPaymentSignature(keys.keySecret, payment.razorpayOrderId!, input.razorpayPaymentId, input.signature)) {
-    throw new UserError("We couldn't confirm the payment. If money left your account, show this screen at the counter.");
-  }
-  return fulfil(t, payment.id, input.razorpayPaymentId);
-}
-
-/**
- * Razorpay's webhook (payment.captured / order.paid): creates the order if the guest's browser
- * never came back. Looks in both the real and the test tables, as test mode may have changed since.
- * Returns false for events it doesn't act on; throws on a bad signature.
- */
-export async function handleRazorpayWebhook(rawBody: string, signature: string, tables: DataTables[]): Promise<boolean> {
-  const keys = await loadPaymentKeys();
-  if (!keys || !verifyWebhookSignature(keys.webhookSecret, rawBody, signature)) throw new UserError("Bad signature.");
-  const event = JSON.parse(rawBody) as { event?: string; payload?: { payment?: { entity?: { id?: string; order_id?: string; amount?: number } } } };
-  if (event.event !== "payment.captured" && event.event !== "order.paid") return false;
-  const entity = event.payload?.payment?.entity;
-  if (!entity?.id || !entity.order_id) return false;
-  for (const t of tables) {
-    const [payment] = await db.select().from(t.qrOnlinePayments).where(eq(t.qrOnlinePayments.razorpayOrderId, entity.order_id));
-    if (!payment) continue;
-    if (entity.amount !== payment.amountPaise) throw new Error(`QR payment ${payment.id}: paid ${entity.amount}, expected ${payment.amountPaise}.`);
-    await fulfil(t, payment.id, entity.id);
-    return true;
-  }
-  return false;
-}
-
-export type OnlinePaymentView = {
-  id: string;
-  createdAt: Date;
-  amountPaise: number;
-  status: "created" | "paid" | "refunded";
-  razorpayOrderId: string | null;
-  razorpayPaymentId: string | null;
-  orderNumber: number | null;
-  businessDate: string | null;
-  refundedPaise: number | null;
-  refundId: string | null;
-};
-
-/** Online payments started on a business day (by their order's date, or when they were started). */
-export async function getOnlinePayments(businessDate: string): Promise<OnlinePaymentView[]> {
-  const t = await dataTables();
-  const rows = await db
-    .select({
-      id: t.qrOnlinePayments.id,
-      createdAt: t.qrOnlinePayments.createdAt,
-      amountPaise: t.qrOnlinePayments.amountPaise,
-      status: t.qrOnlinePayments.status,
-      razorpayOrderId: t.qrOnlinePayments.razorpayOrderId,
-      razorpayPaymentId: t.qrOnlinePayments.razorpayPaymentId,
-      orderNumber: t.qrOrders.number,
-      businessDate: t.qrOrders.businessDate,
-      refundedPaise: t.qrOnlinePayments.refundedPaise,
-      refundId: t.qrOnlinePayments.refundId,
-    })
-    .from(t.qrOnlinePayments)
-    .leftJoin(t.qrOrders, eq(t.qrOrders.id, t.qrOnlinePayments.orderId))
-    .where(sql`coalesce(${t.qrOrders.businessDate}, (${t.qrOnlinePayments.createdAt} at time zone 'Asia/Kolkata' - interval '6 hours')::date) = ${businessDate}`)
-    .orderBy(desc(t.qrOnlinePayments.createdAt))
-    .limit(500);
-  return rows.map((r) => ({ ...r, status: r.status as OnlinePaymentView["status"] }));
 }
 
 /* ---------------------------------------------------------------- */
@@ -555,7 +482,9 @@ export async function getOnlinePayments(businessDate: string): Promise<OnlinePay
 /* ---------------------------------------------------------------- */
 
 export type OrderLine = { id: string; name: string; pricePaise: number; quantity: number; notes: string | null; prepSectionId: string | null; partNo: number };
-export type OrderPart = { partNo: number; sectionId: string | null; status: OrderStatus; printedAt: Date | null };
+export type OrderPart = { partNo: number; sectionId: string | null; status: OrderStatus; printedAt: Date | null; pickedUpAt: Date | null };
+/** One step in an order's life: of the whole order (`partNo` null) or of one section's part. `by` null: the guest. */
+export type OrderEvent = { at: Date; partNo: number | null; to: OrderStatus; by: string | null; note: string | null };
 export type OrderView = {
   id: string;
   number: number;
@@ -577,25 +506,28 @@ export type OrderView = {
   paymentMethod: PaidVia | null;
   paidAt: Date | null;
   paidByName: string | null;
-  refundedPaise: number | null;
+  /** Cash the guest must get back for what was cancelled, and whether they have it. */
+  refund: { paise: number; given: boolean } | null;
+  razorpayPaymentId: string | null;
   handedOverByName: string | null;
   cancelReason: string | null;
   createdAt: Date;
   updatedAt: Date;
   items: OrderLine[];
   parts: OrderPart[];
+  /** Oldest first. */
+  events: OrderEvent[];
 };
 
-async function loadOrders(where: (t: Awaited<ReturnType<typeof dataTables>>) => ReturnType<typeof and>, order: "asc" | "desc", limit: number): Promise<OrderView[]> {
-  const t = await dataTables();
+async function loadOrders(t: DataTables, where: SQL | undefined, order: "asc" | "desc", limit: number): Promise<OrderView[]> {
   const paidBy = sql<string | null>`(select ${users.fullName} from ${users} where ${users.id} = ${t.qrOrders.paidBy})`;
   const handedBy = sql<string | null>`(select ${users.fullName} from ${users} where ${users.id} = ${t.qrOrders.handedOverBy})`;
-  // Only online orders can have a refund, so the others skip the lookup.
-  const refunded = sql<number | null>`case when ${t.qrOrders.paymentMethod} = 'online' then (select ${t.qrOnlinePayments.refundedPaise} from ${t.qrOnlinePayments} where ${t.qrOnlinePayments.orderId} = ${t.qrOrders.id} limit 1) end`.mapWith(Number);
+  const paymentId = sql<string | null>`(select ${t.qrOnlinePayments.razorpayPaymentId} from ${t.qrOnlinePayments} where ${t.qrOnlinePayments.orderId} = ${t.qrOrders.id} limit 1)`;
   const rows = await db
     .select({
       id: t.qrOrders.id,
       number: t.qrOrders.number,
+      razorpayPaymentId: paymentId,
       businessDate: t.qrOrders.businessDate,
       status: t.qrOrders.status,
       delivery: t.qrOrders.delivery,
@@ -613,7 +545,6 @@ async function loadOrders(where: (t: Awaited<ReturnType<typeof dataTables>>) => 
       paidAt: t.qrOrders.paidAt,
       paymentMethod: t.qrOrders.paymentMethod,
       paidByName: paidBy,
-      refundedPaise: refunded,
       handedOverByName: handedBy,
       cancelReason: t.qrOrders.cancelReason,
       createdAt: t.qrOrders.createdAt,
@@ -623,19 +554,31 @@ async function loadOrders(where: (t: Awaited<ReturnType<typeof dataTables>>) => 
     .innerJoin(qrScreens, eq(qrScreens.id, t.qrOrders.screenId))
     .leftJoin(qrShows, eq(qrShows.id, t.qrOrders.showId))
     .leftJoin(sections, eq(sections.id, t.qrOrders.serveSectionId))
-    .where(where(t))
+    .where(where)
     .orderBy(order === "asc" ? asc(t.qrOrders.createdAt) : desc(t.qrOrders.createdAt))
     .limit(limit);
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
-  const [items, parts] = await Promise.all([
+  const [items, parts, events, refunds] = await Promise.all([
     db.select().from(t.qrOrderItems).where(inArray(t.qrOrderItems.orderId, ids)),
     db
-      .select({ orderId: t.qrOrderParts.orderId, partNo: t.qrOrderParts.partNo, sectionId: t.qrOrderParts.sectionId, status: t.qrOrderParts.status, printedAt: t.qrOrderParts.printedAt })
+      .select({ orderId: t.qrOrderParts.orderId, partNo: t.qrOrderParts.partNo, sectionId: t.qrOrderParts.sectionId, status: t.qrOrderParts.status, printedAt: t.qrOrderParts.printedAt, pickedUpAt: t.qrOrderParts.pickedUpAt })
       .from(t.qrOrderParts)
       .where(inArray(t.qrOrderParts.orderId, ids))
       .orderBy(asc(t.qrOrderParts.partNo)),
+    db
+      .select({ orderId: t.qrOrderEvents.orderId, partNo: t.qrOrderEvents.partNo, to: t.qrOrderEvents.toStatus, note: t.qrOrderEvents.note, at: t.qrOrderEvents.createdAt, by: users.fullName })
+      .from(t.qrOrderEvents)
+      .leftJoin(users, eq(users.id, t.qrOrderEvents.userId))
+      .where(inArray(t.qrOrderEvents.orderId, ids))
+      .orderBy(asc(t.qrOrderEvents.createdAt), asc(t.qrOrderEvents.partNo)),
+    db
+      .select({ orderId: t.qrRefunds.orderId, paise: sql<number>`sum(${t.qrRefunds.amountPaise})`.mapWith(Number), given: sql<boolean>`bool_and(${t.qrRefunds.givenAt} is not null)` })
+      .from(t.qrRefunds)
+      .where(and(inArray(t.qrRefunds.orderId, ids), eq(t.qrRefunds.kind, "cancelled")))
+      .groupBy(t.qrRefunds.orderId),
   ]);
+  const refundOf = new Map(refunds.map((r) => [r.orderId, { paise: r.paise, given: r.given }]));
   const status = (v: string): OrderStatus => (isOrderStatus(v) ? v : "placed");
   return rows.map((r) => ({
     ...r,
@@ -644,59 +587,91 @@ async function loadOrders(where: (t: Awaited<ReturnType<typeof dataTables>>) => 
     delivery: r.delivery as Delivery,
     paid: r.paidAt !== null,
     paymentMethod: r.paymentMethod as PaidVia | null,
-    refundedPaise: r.refundedPaise || null,
+    refund: refundOf.get(r.id) ?? null,
     items: items
       .filter((i) => i.orderId === r.id)
       .map((i) => ({ id: i.id, name: itemLabel(i.name, i.sizeName), pricePaise: i.pricePaise, quantity: i.quantity, notes: i.notes, prepSectionId: i.prepSectionId, partNo: i.partNo })),
-    parts: parts.filter((p) => p.orderId === r.id).map((p) => ({ partNo: p.partNo, sectionId: p.sectionId, status: status(p.status), printedAt: p.printedAt })),
+    parts: parts.filter((p) => p.orderId === r.id).map((p) => ({ partNo: p.partNo, sectionId: p.sectionId, status: status(p.status), printedAt: p.printedAt, pickedUpAt: p.pickedUpAt })),
+    events: events.filter((e) => e.orderId === r.id).map((e) => ({ at: e.at, partNo: e.partNo, to: status(e.to), by: e.by, note: e.note })),
   }));
 }
 
-/** Orders still in progress, oldest first (the kitchen display and the counter list). */
-export function getOpenOrders(): Promise<OrderView[]> {
-  return loadOrders((t) => and(inArray(t.qrOrders.status, [...OPEN_STATUSES])), "asc", 200);
+/** The business day's orders still in progress, oldest first (the Orders screen). Older ones are in `getLeftOpen`. */
+export async function getOpenOrders(): Promise<OrderView[]> {
+  const t = await dataTables();
+  return loadOrders(t, and(inArray(t.qrOrders.status, [...OPEN_STATUSES]), eq(t.qrOrders.businessDate, getBusinessDate())), "asc", 2000);
+}
+
+/** Orders of earlier days nobody finished, oldest first. They are never closed by themselves: the office delivers or cancels each. */
+export async function getLeftOpen(): Promise<OrderView[]> {
+  const t = await dataTables();
+  return loadOrders(t, leftOpen(t), "asc", 200);
+}
+const leftOpen = (t: DataTables) => and(inArray(t.qrOrders.status, [...OPEN_STATUSES]), lt(t.qrOrders.businessDate, getBusinessDate()));
+
+export async function countLeftOpen(): Promise<number> {
+  const t = await dataTables();
+  return db.$count(t.qrOrders, leftOpen(t));
 }
 
 /** A business day's orders, newest first (the office's orders board). */
-export function getDayOrders(businessDate: string): Promise<OrderView[]> {
-  return loadOrders((t) => and(eq(t.qrOrders.businessDate, businessDate)), "desc", 500);
+export async function getDayOrders(businessDate: string): Promise<OrderView[]> {
+  const t = await dataTables();
+  return loadOrders(t, eq(t.qrOrders.businessDate, businessDate), "desc", 5000);
 }
 
 /**
- * A short stamp of the QR orders as the staff screens show them: it changes whenever an order is
- * placed or changed. The screens ask for it every few seconds and reload only when it changes
- * (one index read, instead of rebuilding the page).
+ * A short stamp of what the staff screens show: it changes whenever an order is placed or changed,
+ * a ticket prints, ordering is paused, an option changes, or money is given back. The screens ask
+ * for it every few seconds and reload only when it changes (one query, instead of rebuilding the page).
  */
 export async function qrBoardVersion(): Promise<string> {
   const t = await dataTables();
+  const o = t.qrOrders;
+  const setting = db.select({ at: sql`${appSettings.updatedAt}::text` }).from(appSettings).where(eq(appSettings.key, QR_SETTING_KEY));
+  const refunds = db.select({ n: sql`count(*)` }).from(t.qrRefunds).where(isNull(t.qrRefunds.givenAt));
   const [row] = await db
-    .select({ at: sql<string | null>`max(${t.qrOrders.updatedAt})::text`, open: sql<number>`count(*) filter (where ${inArray(t.qrOrders.status, [...OPEN_STATUSES])})::int` })
-    .from(t.qrOrders)
-    .where(gt(t.qrOrders.updatedAt, sql`now() - interval '2 days'`));
-  return `${row?.at ?? "-"}|${row?.open ?? 0}`;
+    .select({
+      at: sql<string | null>`max(${o.updatedAt})::text`,
+      open: sql<number>`count(*) filter (where ${inArray(o.status, [...OPEN_STATUSES])})::int`,
+      setting: sql<string | null>`(${setting})`,
+      refunds: sql<number>`(${refunds})::int`,
+    })
+    .from(o)
+    .where(gt(o.updatedAt, sql`now() - interval '2 days'`));
+  return [getBusinessDate(), row?.at ?? "-", row?.open ?? 0, row?.setting ?? "-", row?.refunds ?? 0].join("|");
 }
+
+const ORDER_ID = /^[0-9a-f-]{36}$/i;
+const GUEST_KEY = /^[\w-]{16,40}$/;
 
 /** The guest tracker's stamp: when their order last changed (null without the right secret). */
 export async function qrGuestVersion(id: string, key: string): Promise<string | null> {
-  if (!/^[0-9a-f-]{36}$/i.test(id) || !/^[\w-]{16,40}$/.test(key)) return null;
-  const t = await dataTables();
-  const [row] = await db
-    .select({ at: sql<string>`${t.qrOrders.updatedAt}::text` })
-    .from(t.qrOrders)
-    .where(and(eq(t.qrOrders.id, id), eq(t.qrOrders.guestKey, key)));
-  return row?.at ?? null;
+  if (!ORDER_ID.test(id) || !GUEST_KEY.test(key)) return null;
+  for (const t of BOTH_TABLES) {
+    const [row] = await db
+      .select({ at: sql<string>`${t.qrOrders.updatedAt}::text` })
+      .from(t.qrOrders)
+      .where(and(eq(t.qrOrders.id, id), eq(t.qrOrders.guestKey, key)));
+    if (row) return row.at;
+  }
+  return null;
 }
 
 /** One order for the guest's tracker: only with the secret from their link. */
 export async function getGuestOrder(id: string, key: string): Promise<OrderView | null> {
-  if (!/^[0-9a-f-]{36}$/i.test(id) || !/^[\w-]{16,40}$/.test(key)) return null;
-  const [order] = await loadOrders((t) => and(eq(t.qrOrders.id, id), eq(t.qrOrders.guestKey, key)), "asc", 1);
-  return order ?? null;
+  if (!ORDER_ID.test(id) || !GUEST_KEY.test(key)) return null;
+  for (const t of BOTH_TABLES) {
+    const [order] = await loadOrders(t, and(eq(t.qrOrders.id, id), eq(t.qrOrders.guestKey, key)), "asc", 1);
+    if (order) return order;
+  }
+  return null;
 }
 
 export async function getOrder(id: string): Promise<OrderView | null> {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const [order] = await loadOrders((t) => and(eq(t.qrOrders.id, id)), "asc", 1);
+  if (!ORDER_ID.test(id)) return null;
+  const t = await dataTables();
+  const [order] = await loadOrders(t, eq(t.qrOrders.id, id), "asc", 1);
   return order ?? null;
 }
 
@@ -711,22 +686,25 @@ export async function sectionNames(): Promise<Record<string, string>> {
 /* ---------------------------------------------------------------- */
 
 type Change = {
-  /** The next status of one part (`partNo`), or of the whole order. */
+  /** The next status of some sections' parts (`partNos`), or of the whole order. */
   to?: OrderStatus;
-  partNo?: number | null;
-  paid?: { method: PaymentMethod };
+  partNos?: readonly number[] | null;
+  /** Parts fetched from the sections that made them, and what the order's log says about it. */
+  pickedUp?: { partNos: readonly number[]; note: string };
   cancelReason?: string;
 };
 
 /**
  * Applies a checked change to an order that is still as the caller saw it (`from`), with its
  * event and audit rows, in one transaction. The order's row is locked, so two sections finishing
- * together both count. Fails when someone else changed the same thing first.
+ * together both count. Fails when someone else changed the same thing first. Cancelling something
+ * paid also records the cash to give back for it, and returns the amount.
  */
-export async function changeOrder(from: Pick<OrderView, "id" | "status" | "paid" | "parts">, change: Change, userId: string, action: string, note?: string) {
+export async function changeOrder(from: Pick<OrderView, "id" | "status" | "parts">, change: Change, userId: string, action: AuditAction, note?: string): Promise<{ refundPaise: number }> {
   const orderId = from.id;
   const [t, log] = await Promise.all([dataTables(), auditTable()]);
-  const partNo = change.partNo ?? null;
+  const partNos = change.partNos ?? null;
+  const { pickupStep } = await getQrSetting();
   const done = await withTransaction(async (tx) => {
     const now = new Date();
     const stale = () => new UserError("Someone else just updated this order. The page now shows it as it is.");
@@ -735,61 +713,118 @@ export async function changeOrder(from: Pick<OrderView, "id" | "status" | "paid"
       .from(t.qrOrders)
       .where(eq(t.qrOrders.id, orderId))
       .for("update");
-    if (!cur || (cur.paidAt !== null) !== from.paid || cur.status === "cancelled") throw stale();
+    if (!cur || cur.status === "cancelled") throw stale();
     const parts = await tx.select().from(t.qrOrderParts).where(eq(t.qrOrderParts.orderId, orderId));
-    const moving = parts.filter((p) => partNo === null || p.partNo === partNo);
-    if (moving.length === 0 || (change.to && moving.some((p) => p.status !== from.parts.find((x) => x.partNo === p.partNo)?.status))) throw stale();
+    const moving = parts.filter((p) => partNos === null || partNos.includes(p.partNo));
+    if ((moving.length === 0 && !change.pickedUp) || (partNos !== null && moving.length !== partNos.length) || (change.to && moving.some((p) => p.status !== from.parts.find((x) => x.partNo === p.partNo)?.status))) throw stale();
 
+    const some = moving.length < parts.length;
+    if (change.pickedUp) {
+      const fetched = await tx
+        .update(t.qrOrderParts)
+        .set({ pickedUpAt: now, pickedUpBy: userId })
+        .where(and(eq(t.qrOrderParts.orderId, orderId), inArray(t.qrOrderParts.partNo, [...change.pickedUp.partNos]), eq(t.qrOrderParts.status, "ready"), isNull(t.qrOrderParts.pickedUpAt)))
+        .returning({ partNo: t.qrOrderParts.partNo });
+      if (fetched.length !== change.pickedUp.partNos.length) throw stale();
+      await tx.insert(t.qrOrderEvents).values({ orderId, partNo: null, fromStatus: cur.status, toStatus: "ready", userId, note: change.pickedUp.note });
+    }
     let status = cur.status as OrderStatus;
-    if (change.to) {
+    if (change.to && moving.length > 0) {
       const { to } = change;
       await tx
         .update(t.qrOrderParts)
         .set({ status: to, ...(to === "ready" && { readyAt: now }), ...(to === "served" && { handedOverAt: now, handedOverBy: userId }) })
-        .where(and(eq(t.qrOrderParts.orderId, orderId), partNo === null ? undefined : eq(t.qrOrderParts.partNo, partNo)));
+        .where(and(eq(t.qrOrderParts.orderId, orderId), inArray(t.qrOrderParts.partNo, moving.map((p) => p.partNo))));
       status = combinedStatus(parts.map((p) => (moving.includes(p) ? to : (p.status as OrderStatus))));
+      // Made by another section, but not fetched yet: not ready for the guest.
+      const toFetch = requestedParts({ workflow: isWorkflow(cur.workflow) ? cur.workflow : "parts", serveSectionId: cur.serveSectionId, parts: parts.map((p) => ({ ...p, status: p.status as OrderStatus })) }).some((p) => !p.pickedUpAt);
+      if (status === "ready" && pickupStep && !change.pickedUp && toFetch) status = "preparing";
       const moved = status !== cur.status;
       const events = [
-        ...(partNo !== null && parts.length > 1 ? [{ orderId, partNo, fromStatus: moving[0]!.status, toStatus: to, userId, note: note ?? null }] : []),
+        ...(some || !moved ? moving.map((p) => ({ orderId, partNo: p.partNo, fromStatus: p.status, toStatus: to, userId, note: note ?? null })) : []),
         ...(moved ? [{ orderId, partNo: null, fromStatus: cur.status, toStatus: status, userId, note: note ?? null }] : []),
       ];
-      if (events.length) await tx.insert(t.qrOrderEvents).values(events);
+      if (events.length && !change.pickedUp) await tx.insert(t.qrOrderEvents).values(events);
     }
+    if (change.pickedUp) status = "ready";
     await tx
       .update(t.qrOrders)
       .set({
         updatedAt: now,
         status,
-        ...(change.paid && { paidAt: now, paidBy: userId, paymentMethod: change.paid.method }),
         ...(status === "served" && { handedOverAt: now, handedOverBy: userId }),
-        ...(status === "cancelled" && { cancelledAt: now, cancelledBy: userId, cancelReason: change.cancelReason ?? null }),
+        // Also when only a part was cancelled: the reason is shown with the order.
+        ...(change.to === "cancelled" && { cancelReason: change.cancelReason ?? null }),
+        ...(status === "cancelled" && { cancelledAt: now, cancelledBy: userId }),
       })
       .where(eq(t.qrOrders.id, orderId));
-    const onePart = partNo !== null && parts.length > 1;
+    let refundPaise = 0;
+    if (change.to === "cancelled" && cur.paidAt) {
+      const gone = moving.map((p) => p.partNo);
+      const items = await tx.select({ partNo: t.qrOrderItems.partNo, pricePaise: t.qrOrderItems.pricePaise, quantity: t.qrOrderItems.quantity }).from(t.qrOrderItems).where(eq(t.qrOrderItems.orderId, orderId));
+      refundPaise = items.filter((i) => gone.includes(i.partNo)).reduce((sum, i) => sum + i.pricePaise * i.quantity, 0);
+      const [payment] = await tx.select({ id: t.qrOnlinePayments.id, razorpayPaymentId: t.qrOnlinePayments.razorpayPaymentId }).from(t.qrOnlinePayments).where(eq(t.qrOnlinePayments.orderId, orderId));
+      if (refundPaise > 0) {
+        await tx.insert(t.qrRefunds).values(refundRow("cancelled", { amountPaise: refundPaise, orderId, onlinePaymentId: payment?.id ?? null, razorpayPaymentId: payment?.razorpayPaymentId ?? null, reason: change.cancelReason ?? null, createdBy: userId }));
+      }
+    }
     await tx.insert(log).values({
       userId,
       action,
       entityType: "qr_order",
       entityId: orderId,
-      oldValue: { status: cur.status, paid: from.paid, ...(onePart && { partStatus: moving[0]!.status }) },
+      oldValue: { status: cur.status, ...(some && moving[0] && { partStatus: moving[0].status }) },
       newValue: {
         number: cur.number,
         ...(change.to && { status }),
-        ...(onePart && { sectionId: moving[0]!.sectionId, partStatus: change.to }),
-        ...(change.paid && { paid: change.paid.method }),
+        ...(some && moving[0] && { sectionId: moving[0].sectionId, partStatus: change.to }),
+        ...(refundPaise > 0 && { refundDuePaise: refundPaise }),
         ...(note && { note }),
       },
     });
-    const orderReady = status === "ready" && cur.status !== "ready";
+    const shape = { workflow: isWorkflow(cur.workflow) ? cur.workflow : ("parts" as const), serveSectionId: cur.serveSectionId };
+    const as = (p: (typeof parts)[number], to?: OrderStatus) => ({ partNo: p.partNo, sectionId: p.sectionId, status: to ?? (p.status as OrderStatus) });
+    const waitedBefore = unfinishedParts({ ...shape, parts: parts.map((p) => as(p)) }).length > 0;
+    const waitsNow = unfinishedParts({ ...shape, parts: parts.map((p) => as(p, moving.includes(p) ? change.to : undefined)) }).length > 0;
     return {
+      refundPaise,
       number: cur.number,
       where: cur.seat ? `Seat ${cur.seat}` : "",
-      // Whose turn it is now: the section that hands over this part, or the whole order.
-      ready: change.to !== "ready" ? null : cur.workflow === "separate" ? { sectionId: moving[0]!.sectionId } : orderReady ? { sectionId: cur.serveSectionId } : null,
+      // The last section is done: now it is the turn of the section that delivers the order.
+      ready: change.to === "ready" && waitedBefore && !waitsNow ? { sectionId: cur.serveSectionId, from: requestedParts({ ...shape, parts: parts.map((p) => as(p)) }).map((p) => p.sectionId!) } : null,
     };
   });
-  if (done.ready) after(() => notifyStaff("ready", { number: done.number, where: done.where, items: "", sectionId: done.ready!.sectionId }));
+  const { ready, refundPaise } = done;
+  if (refundPaise > 0) after(() => alertRefundDue(refundPaise, `Order #${done.number} was cancelled`));
+  if (ready) {
+    after(async () => {
+      const names = await sectionNames();
+      const from = [...new Set(ready.from.map((id) => names[id] ?? "the other section"))].join(" and ");
+      await notifyStaff("ready", { number: done.number, where: `Pick it up from ${from}`, items: done.where, sectionId: ready.sectionId });
+    });
+  }
+  return { refundPaise };
 }
+
+/**
+ * *Confirm the pick-up* was switched off: open orders whose every part is ready, but that were still
+ * waiting for it, are ready now, so a guest who collects is told.
+ */
+export async function finishPickups(userId: string): Promise<void> {
+  const t = await dataTables();
+  const o = t.qrOrders;
+  await db.execute(sql`
+    with done as (
+      update ${o} set status = 'ready', updated_at = now()
+      where ${o.status} = 'preparing' and ${o.workflow} = 'parts'
+        and not exists (select 1 from ${t.qrOrderParts} p where p.order_id = ${o.id} and p.status <> 'ready')
+      returning ${o.id} as id
+    )
+    insert into ${t.qrOrderEvents} (order_id, from_status, to_status, user_id) select id, 'preparing', 'ready', ${userId} from done`);
+}
+
+/** A ticket printed or came back: the other open screens reload (`qrBoardVersion`). */
+const touch = (t: DataTables, orderId: string) => db.update(t.qrOrders).set({ updatedAt: new Date() }).where(eq(t.qrOrders.id, orderId));
 
 /**
  * Before a ticket prints: marks it printed. An automatic print (`once`) gets true only the first
@@ -802,47 +837,17 @@ export async function claimTicket(orderId: string, partNo: number, userId: strin
     .set({ printedAt: new Date(), printedBy: userId })
     .where(and(eq(t.qrOrderParts.orderId, orderId), eq(t.qrOrderParts.partNo, partNo), once ? isNull(t.qrOrderParts.printedAt) : undefined))
     .returning({ partNo: t.qrOrderParts.partNo });
+  if (rows.length > 0) await touch(t, orderId);
   return rows.length > 0;
 }
 
 /** The ticket didn't come out: it counts as not printed again. */
 export async function releaseTicket(orderId: string, partNo: number, userId: string): Promise<void> {
   const t = await dataTables();
-  await db
+  const rows = await db
     .update(t.qrOrderParts)
     .set({ printedAt: null, printedBy: null })
-    .where(and(eq(t.qrOrderParts.orderId, orderId), eq(t.qrOrderParts.partNo, partNo), eq(t.qrOrderParts.printedBy, userId)));
+    .where(and(eq(t.qrOrderParts.orderId, orderId), eq(t.qrOrderParts.partNo, partNo), eq(t.qrOrderParts.printedBy, userId)))
+    .returning({ partNo: t.qrOrderParts.partNo });
+  if (rows.length > 0) await touch(t, orderId);
 }
-
-/**
- * Refunds an online-paid order in full through Razorpay, before it is cancelled. Records the
- * refund on the payment, so a second cancel attempt never refunds twice.
- */
-export async function refundOnlinePayment(orderId: string, userId: string, reason: string): Promise<number | null> {
-  const t = await dataTables();
-  const [payment] = await db.select().from(t.qrOnlinePayments).where(eq(t.qrOnlinePayments.orderId, orderId));
-  if (!payment || payment.status === "refunded") return null;
-  if (payment.status !== "paid" || !payment.razorpayPaymentId) throw new UserError("This online payment isn't confirmed yet. Try again in a minute.");
-  const keys = await loadPaymentKeys();
-  if (!keys) throw new UserError("Razorpay isn't set up any more, so the refund can't be made here. A super admin can set it up again in Payments.");
-  let refund: { id: string; amount: number };
-  try {
-    refund = await refundRazorpayPayment(keys, payment.razorpayPaymentId, payment.amountPaise, reason);
-  } catch (e) {
-    if (e instanceof QrInputError) throw new UserError(`The refund didn't go through. ${e.message}`);
-    throw e;
-  }
-  await db
-    .update(t.qrOnlinePayments)
-    .set({ status: "refunded", refundId: refund.id, refundedPaise: refund.amount, refundedAt: new Date(), refundedBy: userId })
-    .where(eq(t.qrOnlinePayments.id, payment.id));
-  await db.insert(await auditTable()).values({
-    userId,
-    action: "QR_ORDER_REFUNDED",
-    entityType: "qr_order",
-    entityId: orderId,
-    newValue: { refundId: refund.id, amountPaise: refund.amount, reason },
-  });
-  return refund.amount;
-}
-

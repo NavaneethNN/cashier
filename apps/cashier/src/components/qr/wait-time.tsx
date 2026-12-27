@@ -1,30 +1,40 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Clock } from "lucide-react";
 import { cn } from "cn";
 
-const minutesSince = (at: number) => Math.max(0, Math.floor((Date.now() - at) / 60_000));
-
-/** How long an order has waited: amber from 5 minutes, red from 10. */
-export function WaitTime({ since }: { since: Date }) {
-  const at = new Date(since).getTime();
-  const [minutes, setMinutes] = useState<number | null>(null);
+/** The time, every 15 seconds; null until the page is running in the browser. */
+export function useNow(): number | null {
+  const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
-    const tick = () => setMinutes(minutesSince(at));
+    const tick = () => setNow(Date.now());
     const first = setTimeout(tick, 0);
     const timer = setInterval(tick, 15_000);
     return () => {
       clearTimeout(first);
       clearInterval(timer);
     };
-  }, [at]);
-  if (minutes === null) return null;
+  }, []);
+  return now;
+}
+
+export const minutesSince = (at: Date, now: number) => Math.max(0, Math.floor((now - new Date(at).getTime()) / 60_000));
+
+/** How long an order has waited: amber from 5 minutes, red from 10 (`calm`: never, as before an interval). */
+export function WaitTime({ since, calm = false }: { since: Date; calm?: boolean }) {
+  const now = useNow();
+  if (now === null) return null;
+  const minutes = minutesSince(since, now);
   return (
     <span
-      className={cn("rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums", minutes >= 10 ? "bg-destructive text-white" : minutes >= 5 ? "bg-warning/25 text-foreground" : "bg-muted text-muted-foreground")}
+      className={cn(
+        "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-sm font-semibold whitespace-nowrap tabular-nums",
+        calm || minutes < 5 ? "bg-muted text-muted-foreground" : minutes < 10 ? "border-amber-300 bg-amber-50 text-amber-800" : "border-red-300 bg-red-50 text-red-700",
+      )}
       data-testid="qr-wait"
     >
-      {minutes === 0 ? "just now" : `${minutes} min`}
+      <Clock className="size-4" aria-hidden /> {minutes < 1 ? "Just now" : `${minutes} min`}
     </span>
   );
 }

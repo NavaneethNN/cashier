@@ -45,11 +45,11 @@ export function useLiveVersion({
   version: string;
   hold?: boolean | (() => boolean);
   /**
-   * A screen watched without being touched (a kitchen display, a guest's order tracker): after a
+   * A screen watched without being touched (an orders screen, a guest's order tracker): after a
    * while with no change it checks every `keepAlive` ms instead of stopping.
    */
   keepAlive?: number;
-  /** Goes on checking while the tab is behind another one (a kitchen display that rings and prints). */
+  /** Goes on checking while the tab is behind another one (an orders screen that rings and prints). */
   whileHidden?: boolean;
 }): LiveVersion {
   const router = useRouter();

@@ -1,0 +1,1 @@
+ALTER TABLE "roles" ADD COLUMN "cancels_orders" boolean DEFAULT false NOT NULL;

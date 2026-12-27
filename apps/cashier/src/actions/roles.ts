@@ -20,9 +20,7 @@ const roleSchema = z.object({
   declaresCash: z.boolean(),
   teamLeader: z.boolean(),
   locksStock: z.boolean(),
-  preparesOrders: z.boolean().optional(),
-  handsOverOrders: z.boolean().optional(),
-  takesQrPayments: z.boolean().optional(),
+  cancelsOrders: z.boolean().optional(),
 });
 const saveSchema = roleSchema.extend({
   /** Absent for a new role. */
@@ -41,9 +39,7 @@ const auditValue = (name: string, a: Access) => ({
   teamLeader: a.teamLeader,
   locksStock: a.locksStock,
   // Only when on, so roles saved before QR ordering keep their audit shape.
-  ...(a.preparesOrders && { preparesOrders: true }),
-  ...(a.handsOverOrders && { handsOverOrders: true }),
-  ...(a.takesQrPayments && { takesQrPayments: true }),
+  ...(a.cancelsOrders && { cancelsOrders: true }),
 });
 
 const FIXED = "The Super admin role always has full access. It cannot be changed or deleted.";
@@ -64,9 +60,7 @@ export async function saveRole(input: z.input<typeof saveSchema>): Promise<Actio
       declaresCash: access.declaresCash,
       teamLeader: access.teamLeader,
       locksStock: access.locksStock,
-      preparesOrders: access.preparesOrders,
-      handsOverOrders: access.handsOverOrders,
-      takesQrPayments: access.takesQrPayments,
+      cancelsOrders: access.cancelsOrders,
     };
     const people = await withTransaction(async (tx) => {
       if (!id) {

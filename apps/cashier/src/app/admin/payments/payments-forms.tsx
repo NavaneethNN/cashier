@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
-import { checkSettlement, removeRazorpayKeys, saveRazorpayKeys, setOnlinePayments } from "@/actions/qr-payments";
+import { checkSettlement, removeRazorpayKeys, saveRazorpayKeys, setOnlinePayments, setRazorpayWebhook } from "@/actions/qr-payments";
 import { Field } from "@kg/ui/field";
 import { Button } from "@kg/ui/button";
 import { Input } from "@kg/ui/input";
@@ -17,7 +17,7 @@ export function RazorpayKeysForm({ hasKeys }: { hasKeys: boolean }) {
   const router = useRouter();
   const action = useAction(saveRazorpayKeys);
   const [open, setOpen] = useState(!hasKeys);
-  const [form, setForm] = useState({ keyId: "", keySecret: "", webhookSecret: "" });
+  const [form, setForm] = useState({ keyId: "", keySecret: "" });
   const e = action.fieldErrors;
   if (!open) {
     return (
@@ -33,7 +33,7 @@ export function RazorpayKeysForm({ hasKeys }: { hasKeys: boolean }) {
       onSubmit={async (ev) => {
         ev.preventDefault();
         if (await action.run(form)) {
-          setForm({ keyId: "", keySecret: "", webhookSecret: "" });
+          setForm({ keyId: "", keySecret: "" });
           setOpen(false);
           router.refresh();
         }
@@ -45,11 +45,8 @@ export function RazorpayKeysForm({ hasKeys }: { hasKeys: boolean }) {
       <Field label="Key secret" hint="Stored encrypted. It can't be shown again." error={e.keySecret}>
         <Input type="password" value={form.keySecret} onChange={(ev) => setForm({ ...form, keySecret: ev.target.value })} autoComplete="new-password" data-testid="razorpay-key-secret" />
       </Field>
-      <Field label="Webhook secret" hint="Make one up here, then enter the same one in Razorpay's webhook." error={e.webhookSecret}>
-        <Input type="password" value={form.webhookSecret} onChange={(ev) => setForm({ ...form, webhookSecret: ev.target.value })} autoComplete="new-password" data-testid="razorpay-webhook-secret" />
-      </Field>
       <div className="flex gap-2">
-        <Button type="submit" disabled={action.pending || !form.keyId || !form.keySecret || !form.webhookSecret} data-testid="razorpay-save">
+        <Button type="submit" disabled={action.pending || !form.keyId || !form.keySecret} data-testid="razorpay-save">
           {action.pending && <Loader2 className="animate-spin" />} Check and save
         </Button>
         {hasKeys && (
@@ -62,13 +59,75 @@ export function RazorpayKeysForm({ hasKeys }: { hasKeys: boolean }) {
   );
 }
 
+/** The optional webhook: its secret, or turning it off. */
+export function WebhookForm({ on }: { on: boolean }) {
+  const router = useRouter();
+  const action = useAction(setRazorpayWebhook);
+  const [open, setOpen] = useState(false);
+  const [secret, setSecret] = useState("");
+  if (!open) {
+    return (
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" size="sm" onClick={() => setOpen(true)} data-testid="razorpay-webhook-set">
+          {on ? "Change secret" : "Set up webhook"}
+        </Button>
+        {on && (
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={action.pending}
+            onClick={async () => {
+              if (await action.run({ secret: null })) router.refresh();
+            }}
+            data-testid="razorpay-webhook-off"
+          >
+            {action.pending && <Loader2 className="animate-spin" />} Turn off
+          </Button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <form
+      className="grid gap-3"
+      onSubmit={async (ev) => {
+        ev.preventDefault();
+        if (await action.run({ secret })) {
+          setSecret("");
+          setOpen(false);
+          router.refresh();
+        }
+      }}
+    >
+      <Field label="Webhook secret" hint="Make one up here, then enter the same one in Razorpay's webhook." error={action.fieldErrors.secret}>
+        <Input type="password" value={secret} onChange={(ev) => setSecret(ev.target.value)} autoComplete="new-password" data-testid="razorpay-webhook-secret" />
+      </Field>
+      <div className="flex gap-2">
+        <Button type="submit" disabled={action.pending || !secret.trim()} data-testid="razorpay-webhook-save">
+          {action.pending && <Loader2 className="animate-spin" />} Save
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => {
+            setSecret("");
+            setOpen(false);
+          }}
+        >
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 export function RemoveKeysButton() {
   const router = useRouter();
   const action = useAction(removeRazorpayKeys);
   const [sure, setSure] = useState(false);
   return sure ? (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <span>Remove the keys and turn online payment off?</span>
+      <span>Guests can&apos;t order without them, and a payment being made right now can&apos;t be confirmed. Remove the keys?</span>
       <Button
         variant="destructive"
         size="sm"
@@ -91,7 +150,7 @@ export function RemoveKeysButton() {
   );
 }
 
-export function OnlinePaymentsSwitch({ on, canTurnOn, counterPayments }: { on: boolean; canTurnOn: boolean; counterPayments: boolean }) {
+export function OnlinePaymentsSwitch({ on, canTurnOn }: { on: boolean; canTurnOn: boolean }) {
   const router = useRouter();
   const action = useAction(setOnlinePayments);
   return (
@@ -110,11 +169,9 @@ export function OnlinePaymentsSwitch({ on, canTurnOn, counterPayments }: { on: b
         <span className="block font-medium">Online payment</span>
         <span className="block text-muted-foreground">
           {on
-            ? counterPayments
-              ? "On: guests can pay now with UPI or card, or pay at the counter."
-              : "On: guests pay with UPI or card before the order is placed."
+            ? "On: guests pay with UPI or card, and the order is placed once it is paid. Turning it off stops guests ordering."
             : canTurnOn
-              ? "Off: guests pay at the counter."
+              ? "Off: guests can't order, as this is the only way to pay."
               : "Save the Razorpay keys above to turn this on."}
         </span>
       </span>
@@ -155,7 +212,7 @@ export function SettlementCheck({ today }: { today: string }) {
         <div className="space-y-2 rounded-xl border p-3 text-sm" data-testid="settlement-result">
           <p>
             <span className="font-medium">{result.matched} payments match</span> · {formatRupees(result.matchedPaise)} · Razorpay fees {formatRupees(result.feesPaise + result.taxPaise)}
-            {result.refundsMatched > 0 && ` · ${result.refundsMatched} refunds (${formatRupees(result.refundsPaise)})`}
+            {result.refunds > 0 && ` · ${result.refunds} refunds made in Razorpay (${formatRupees(result.refundsPaise)})`}
           </p>
           {result.amountMismatch.length > 0 && (
             <ul className="text-destructive">

@@ -57,10 +57,10 @@ export function OwnPasswordForm() {
   );
 }
 
-type SwitchProps = { enabled: boolean; changed?: ReactNode };
+type SwitchProps = { enabled: boolean; changed?: ReactNode; /** Shown, but this person may not change it. */ locked?: boolean };
 
 /** A row with a switch that is saved as soon as it is pressed. */
-function SwitchRow({ save, enabled, title, label = title, description, changed, testId }: SwitchProps & { save: (input: { enabled: boolean }) => Promise<ActionResult>; title: string; label?: string; description: string; testId: string }) {
+function SwitchRow({ save, enabled, title, label = title, description, changed, locked, testId }: SwitchProps & { save: (input: { enabled: boolean }) => Promise<ActionResult>; title: string; label?: string; description: string; testId: string }) {
   const router = useRouter();
   const action = useAction(save);
   const { canEdit } = usePermit();
@@ -78,7 +78,7 @@ function SwitchRow({ save, enabled, title, label = title, description, changed, 
       control={
         <Switch
           checked={enabled}
-          disabled={!canEdit || action.pending}
+          disabled={locked || !canEdit || action.pending}
           aria-label={label}
           data-testid={testId}
           onCheckedChange={async (on) => {
@@ -139,7 +139,7 @@ export function QrOrderingSwitch(props: SwitchProps) {
       title="QR ordering"
       description={
         props.enabled
-          ? "The QR pages, Kitchen display and QR orders are open to the roles that have them"
+          ? "The QR pages are open to the roles that have them (Admin → Roles)"
           : "The QR pages are hidden and screen QR codes take no orders"
       }
       testId="qr-ordering-setting"

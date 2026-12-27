@@ -1,40 +1,30 @@
 import Link from "next/link";
-import { ChefHat, ChevronRight, HandPlatter } from "lucide-react";
+import { ChevronRight, ReceiptText } from "lucide-react";
 import { getQrSetting } from "@kg/qr/qr-setting";
-import type { Access } from "@/lib/permissions";
 import { getOpenOrders } from "@kg/qr/orders";
+import { orderCards } from "@kg/qr/routing";
+import type { Session } from "@/lib/auth/dal";
+import { NO_SECTION_TODAY, sectionChoice } from "@/lib/qr/section-choice";
 
-/** On the staff home: links to the Kitchen display and the counter's order list, with what is waiting. */
-export async function QrStaffCard({ access }: { access: Access }) {
+/** On the staff home: the link to the QR orders, with what is waiting in the person's section. For roles that may view orders. */
+export async function QrStaffCard({ session }: { session: Session }) {
   const setting = await getQrSetting();
   if (!setting.enabled) return null;
-  const open = await getOpenOrders();
-  const toPrepare = open.filter((o) => o.status !== "ready").length;
-  const ready = open.filter((o) => o.status === "ready").length;
-  const kitchen = access.isSuper || access.preparesOrders;
-  const counter = access.isSuper || access.handsOverOrders || access.takesQrPayments;
+  const [open, { sections, section, all }] = await Promise.all([getOpenOrders(), sectionChoice(session)]);
+  const none = !all && section === null;
+  const cards = none ? [] : orderCards(open, section, setting.pickupStep);
+  const fresh = cards.filter((c) => c.stage === "new").length;
+  const making = cards.filter((c) => c.stage === "making").length;
+  const name = sections.find((s) => s.id === section)?.name;
+  const text = none ? NO_SECTION_TODAY : `${name ? `${name}: ` : ""}${fresh + making === 0 ? "no open QR orders" : `${fresh} new, ${making} preparing`}`;
   return (
-    <div className="grid gap-2 sm:grid-cols-2" data-testid="qr-staff-links">
-      {kitchen && (
-        <Link href="/staff/kitchen" className="flex items-center gap-3 rounded-2xl border bg-card p-4 transition-colors hover:bg-muted/50" data-testid="qr-kitchen-link">
-          <ChefHat className="size-5 text-primary" aria-hidden />
-          <span className="min-w-0 flex-1">
-            <span className="block font-medium">Kitchen display</span>
-            <span className="block text-sm text-muted-foreground">{toPrepare ? `${toPrepare} QR ${toPrepare === 1 ? "order" : "orders"} to prepare` : "No QR orders to prepare"}</span>
-          </span>
-          <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
-        </Link>
-      )}
-      {counter && (
-        <Link href="/staff/orders" className="flex items-center gap-3 rounded-2xl border bg-card p-4 transition-colors hover:bg-muted/50" data-testid="qr-orders-link">
-          <HandPlatter className="size-5 text-primary" aria-hidden />
-          <span className="min-w-0 flex-1">
-            <span className="block font-medium">QR orders</span>
-            <span className="block text-sm text-muted-foreground">{ready ? `${ready} ready to hand over` : `${open.length} open`}</span>
-          </span>
-          <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
-        </Link>
-      )}
-    </div>
+    <Link href="/staff/orders" className="flex items-center gap-3 rounded-2xl border bg-card p-4 transition-colors hover:bg-muted/50" data-testid="qr-orders-link">
+      <ReceiptText className="size-5 text-primary" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium">Orders</span>
+        <span className="block text-sm text-muted-foreground">{text.charAt(0).toUpperCase() + text.slice(1)}</span>
+      </span>
+      <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
+    </Link>
   );
 }

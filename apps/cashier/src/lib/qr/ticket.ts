@@ -7,7 +7,8 @@
 import { formatTime } from "@kg/core/dates";
 import { orderPlace } from "@kg/qr/order-place";
 import type { OrderView } from "@kg/qr/orders";
-import { mine } from "@kg/qr/routing";
+import { mine, requestedParts } from "@kg/qr/routing";
+import { noteFor } from "./order-view";
 
 const ESC = 0x1b;
 const GS = 0x1d;
@@ -30,6 +31,8 @@ export type Ticket = {
   guestName: string;
   paid: boolean;
   section: string | null;
+  /** Set when it is made for another section, which delivers it: printed instead of the guest and seat. */
+  forSection: string | null;
   /** The order's other sections, so whoever brings it knows more is coming. */
   alsoFrom: string[];
   items: { quantity: number; name: string; notes: string | null }[];
@@ -51,13 +54,16 @@ export type TicketJob = {
 export const NO_SECTION = "none";
 
 /** The tickets of open orders that a section's screen prints (null: every section), oldest order first. */
-export function ticketJobs(orders: readonly OrderView[], section: string | null, names: Record<string, string>): TicketJob[] {
+export function ticketJobs(orders: readonly OrderView[], section: string | null, names: Record<string, string>, hideGuest = false): TicketJob[] {
   const nameOf = (id: string | null) => (id ? (names[id] ?? null) : null);
   return orders.flatMap((o) => {
     const place = orderPlace(o);
+    const requested = hideGuest ? requestedParts(o) : [];
+    const forSection = nameOf(o.serveSectionId) ?? "another section";
     return o.parts
       .filter((p) => mine(p.sectionId, section))
-      .map((p) => ({
+      .map((p) => ({ p, hidden: requested.includes(p) }))
+      .map(({ p, hidden }) => ({
         orderId: o.id,
         partNo: p.partNo,
         sectionKey: p.sectionId ?? NO_SECTION,
@@ -66,16 +72,17 @@ export function ticketJobs(orders: readonly OrderView[], section: string | null,
         printed: p.printedAt !== null,
         ticket: {
           number: o.number,
-          target: o.delivery === "collect" ? "COLLECT" : `SEAT ${o.seat ?? "-"}`,
-          screen: o.delivery === "collect" ? place.where : o.screenName,
+          target: hidden ? `FOR ${forSection.toUpperCase()}` : o.delivery === "collect" ? "COLLECT" : `SEAT ${o.seat ?? "-"}`,
+          screen: hidden ? "" : o.delivery === "collect" ? place.where : o.screenName,
           when: o.delivery === "interval" ? place.when : null,
           time: formatTime(o.createdAt),
-          guestName: o.guestName,
-          paid: o.paid,
+          guestName: hidden ? "" : o.guestName,
+          paid: !hidden && o.paid,
           section: nameOf(p.sectionId),
+          forSection: hidden ? forSection : null,
           alsoFrom: o.parts.filter((x) => x !== p).map((x) => nameOf(x.sectionId) ?? "Other items"),
           items: o.items.filter((i) => i.partNo === p.partNo).map((i) => ({ quantity: i.quantity, name: i.name, notes: i.notes })),
-          notes: o.notes,
+          notes: hidden ? noteFor(o) : o.notes,
         },
       }));
   });
@@ -139,13 +146,14 @@ export function ticketLines(t: Ticket, paper: PaperWidth, { ascii = true } = {})
   const section = t.section ? clean(t.section).toUpperCase() : "";
   if (readable(section)) lines.push(...wrapText(`** ${section} **`, width).map((text): TicketLine => ({ text, center: true, bold: true })));
   lines.push(...big(`#${t.number}`), ...big(clean(t.target).toUpperCase()));
-  lines.push(...wrapText(clean(t.screen), width).map((text): TicketLine => ({ text, center: true, bold: true })));
+  if (!t.forSection) lines.push(...wrapText(clean(t.screen), width).map((text): TicketLine => ({ text, center: true, bold: true })));
   if (t.when) lines.push(...wrapText(clean(t.when), width).map((text): TicketLine => ({ text, center: true, bold: true })));
   lines.push(rule);
   const guest = clean(t.guestName);
-  lines.push(...plain(`${clean(t.time)}${readable(guest) ? ` - ${guest}` : ""} - ${t.paid ? "PAID" : "NOT PAID"}`));
+  if (t.forSection) lines.push(...plain(clean(t.time)));
+  else lines.push(...plain(`${clean(t.time)}${readable(guest) ? ` - ${guest}` : ""} - ${t.paid ? "PAID" : "NOT PAID"}`));
   const others = t.alsoFrom.map(clean).filter(readable);
-  if (others.length) lines.push(...plain(`Also from: ${others.join(", ")}`, 2, true));
+  if (others.length && !t.forSection) lines.push(...plain(`Also from: ${others.join(", ")}`, 2, true));
   lines.push(rule);
   for (const i of t.items) {
     const quantity = `${i.quantity} x `.padStart(6);

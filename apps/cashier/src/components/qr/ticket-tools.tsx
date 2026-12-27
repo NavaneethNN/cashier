@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { Printer } from "lucide-react";
 import { toast } from "sonner";
 import { claimQrTicket, releaseQrTicket } from "@/actions/qr-orders";
@@ -18,36 +18,58 @@ import { type TicketPrinter, useTicketPrinter } from "./use-ticket-printer";
 const AUTO_PRINT_MINUTES = 15;
 const MAX_TRIES = 3;
 
-const Tickets = createContext<((orderId: string, partNo: number | null) => void) | null>(null);
+type TicketActions = {
+  /** Opens an order's tickets (these parts of it) to print them. */
+  open: (orderId: string, partNos: readonly number[]) => void;
+  /** Tickets not printed yet that a receipt printer connected here prints. */
+  toPrint: (orderId: string, partNos: readonly number[]) => TicketJob[];
+  /** Prints them, each on one screen only. */
+  printNew: (jobs: readonly TicketJob[]) => Promise<void>;
+  setup: () => void;
+  offline: string[];
+  autoPrint: boolean;
+};
+const Tickets = createContext<TicketActions | null>(null);
 
-/** Opens an order's tickets to print them; null where tickets aren't printed. */
-export const useOpenTickets = () => useContext(Tickets);
+/** Printing tickets on this screen; null for people who only view orders. */
+export const useTickets = () => useContext(Tickets);
 
 /**
- * The kitchen display's printing: the Printers button, the ticket window order cards open, and
+ * Printing on an Orders screen: the ticket window, printing when an order is accepted, and
  * printing new orders by themselves. `jobs` are the tickets of the orders on this screen.
  */
-export function KitchenTools({ jobs, sections, tools, children }: { jobs: TicketJob[]; sections: SectionOption[]; tools?: ReactNode; children: ReactNode }) {
+export function TicketTools({ jobs, sections, children }: { jobs: TicketJob[]; sections: SectionOption[]; children: ReactNode }) {
   const printer = useTicketPrinter();
   const [setup, setSetup] = useState(false);
-  const [shown, setShown] = useState<{ orderId: string; partNo: number | null } | null>(null);
-  const open = useMemo(() => (orderId: string, partNo: number | null) => setShown({ orderId, partNo }), []);
-  const picked = shown ? jobs.filter((j) => j.orderId === shown.orderId && (shown.partNo === null || j.partNo === shown.partNo)) : [];
+  const [shown, setShown] = useState<{ orderId: string; partNos: readonly number[] } | null>(null);
+  const pick = (orderId: string, partNos: readonly number[]) => jobs.filter((j) => j.orderId === orderId && partNos.includes(j.partNo));
+  const picked = shown ? pick(shown.orderId, shown.partNos) : [];
   useAutoPrint(jobs, printer);
+  const actions: TicketActions = {
+    open: (orderId, partNos) => setShown({ orderId, partNos }),
+    toPrint: (orderId, partNos) =>
+      pick(orderId, partNos).filter((j) => {
+        const route = printerFor(printer.settings, j.sectionKey);
+        return !j.printed && printer.printers.some((p) => p.id === route && p.kind === "usb" && p.state === "ready");
+      }),
+    printNew: async (list) => {
+      for (const j of list) {
+        try {
+          const claim = await claimQrTicket({ id: j.orderId, partNo: j.partNo, once: true });
+          if (!claim.ok) throw new Error(claim.error);
+          if (claim.data?.print) await printOrRelease(j, () => printer.print(j.ticket, printerFor(printer.settings, j.sectionKey)!));
+        } catch (e) {
+          toast.error(`Ticket #${j.ticket.number} didn't print. ${e instanceof Error ? e.message : ""}`);
+        }
+      }
+    },
+    setup: () => setSetup(true),
+    offline: printer.offline.map((p) => p.name),
+    autoPrint: printer.settings.autoPrint,
+  };
 
   return (
-    <Tickets.Provider value={open}>
-      <div className="flex flex-wrap items-center gap-2">
-        {tools}
-        <Button variant="outline" onClick={() => setSetup(true)} data-testid="qr-printers">
-          <Printer /> Printers{printer.settings.autoPrint ? " · printing by itself" : ""}
-        </Button>
-      </div>
-      {printer.offline.length > 0 && (
-        <p role="alert" className="rounded-xl border border-warning/60 bg-warning/10 p-3 text-sm">
-          {printer.offline.map((p) => p.name).join(", ")} {printer.offline.length === 1 ? "isn't" : "aren't"} connected. Tickets won&apos;t print until it is.
-        </p>
-      )}
+    <Tickets.Provider value={actions}>
       {children}
       <Dialog open={setup} onOpenChange={setSetup}>
         <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">{setup && <PrinterSetup printer={printer} sections={sections} />}</DialogContent>
@@ -57,6 +79,26 @@ export function KitchenTools({ jobs, sections, tools, children }: { jobs: Ticket
       </Dialog>
       <TicketPrintArea job={printer.job} />
     </Tickets.Provider>
+  );
+}
+
+/** Opens the printer settings; amber while a printer this screen uses isn't connected. */
+export function PrintersButton() {
+  const tickets = useTickets();
+  if (!tickets) return null;
+  const off = tickets.offline.length > 0;
+  const text = off ? "Printer offline" : tickets.autoPrint ? "Auto-print on" : "Printer";
+  return (
+    <Button
+      size="lg"
+      variant="outline"
+      className={off ? "border-amber-400 bg-amber-50 text-amber-900" : undefined}
+      onClick={tickets.setup}
+      aria-label={off ? `Printer settings. Not connected: ${tickets.offline.join(", ")}` : `Printer settings. ${text}`}
+      data-testid="qr-printers"
+    >
+      <Printer /> <span className="hidden sm:inline">{text}</span>
+    </Button>
   );
 }
 

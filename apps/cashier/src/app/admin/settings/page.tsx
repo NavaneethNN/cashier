@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/page-header";
 import { FormSkeleton } from "@/components/skeletons";
 import { AreaLink, PermitProvider } from "@/components/permit";
 import { requirePermission } from "@/lib/auth/dal";
+import { canSetCashRules } from "@/lib/permissions";
 import { getAdminPasswordChangedAt } from "@/lib/data/accounts";
 import { getCashLockApproval, getVoucherPhotoSetting } from "@/lib/data/cash";
 import { getChangeCashSetting } from "@/lib/data/change-cash";
@@ -17,6 +18,7 @@ import { one } from "@/lib/search-params";
 import { QrOptionsForm } from "./qr-options";
 import { SettingGroup, SettingNote, SettingRow } from "./setting-layout";
 import { CashLockApprovalSwitch, ChangeCashSwitch, OperationModePicker, OwnPasswordForm, QrOrderingSwitch, VoucherPhotoSwitch } from "./settings-forms";
+import { activeSections } from "@kg/qr/section-people";
 import { SettingsTabs } from "./settings-tabs";
 import { settingsTab } from "./tab-names";
 
@@ -48,7 +50,7 @@ function Changed({ at, by, more, testId }: { at: string | null | undefined; by: 
 async function Settings({ searchParams }: Pick<PageProps<"/admin/settings">, "searchParams">) {
   const session = await requirePermission("settings");
   const today = getBusinessDate();
-  const [changedAt, approval, operation, gate, changeCash, voucherPhoto, qr, sp] = await Promise.all([
+  const [changedAt, approval, operation, gate, changeCash, voucherPhoto, qr, qrSectionList, sp] = await Promise.all([
     getAdminPasswordChangedAt(session.userId),
     getCashLockApproval(),
     getOperationMode(),
@@ -56,6 +58,7 @@ async function Settings({ searchParams }: Pick<PageProps<"/admin/settings">, "se
     getChangeCashSetting(),
     getVoucherPhotoSetting(),
     getQrSetting(),
+    activeSections(),
     searchParams,
   ]);
 
@@ -81,11 +84,13 @@ async function Settings({ searchParams }: Pick<PageProps<"/admin/settings">, "se
     </>
   );
 
+  const cashRules = canSetCashRules(session.access);
   const cash = (
     <SettingGroup title="Cash & card" description="How staff declare their cash and how records are locked." testId="cash-lock-setting">
-      <CashLockApprovalSwitch enabled={approval.enabled} changed={<Changed at={approval.since} by={approval.byName} />} />
-      <ChangeCashSwitch enabled={changeCash.enabled} changed={<Changed at={changeCash.since} by={changeCash.byName} testId="change-cash-changed" />} />
-      <VoucherPhotoSwitch enabled={voucherPhoto.enabled} changed={<Changed at={voucherPhoto.since} by={voucherPhoto.byName} testId="voucher-photo-changed" />} />
+      <CashLockApprovalSwitch locked={!cashRules} enabled={approval.enabled} changed={<Changed at={approval.since} by={approval.byName} />} />
+      <ChangeCashSwitch locked={!cashRules} enabled={changeCash.enabled} changed={<Changed at={changeCash.since} by={changeCash.byName} testId="change-cash-changed" />} />
+      <VoucherPhotoSwitch locked={!cashRules} enabled={voucherPhoto.enabled} changed={<Changed at={voucherPhoto.since} by={voucherPhoto.byName} testId="voucher-photo-changed" />} />
+      {!cashRules && <SettingNote>Changing these needs Edit on both Settings and Cash &amp; Card.</SettingNote>}
     </SettingGroup>
   );
 
@@ -94,7 +99,7 @@ async function Settings({ searchParams }: Pick<PageProps<"/admin/settings">, "se
       <SettingGroup title="QR ordering" description="Guests scan their screen's QR code and order from their seat.">
         <QrOrderingSwitch enabled={qr.enabled} changed={<Changed at={qr.since} by={qr.byName} testId="qr-setting-changed" />} />
       </SettingGroup>
-      {qr.enabled && <QrOptionsForm setting={qr} />}
+      {qr.enabled && <QrOptionsForm setting={qr} sections={qrSectionList} />}
     </div>
   );
 

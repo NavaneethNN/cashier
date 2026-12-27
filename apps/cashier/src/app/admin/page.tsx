@@ -11,6 +11,7 @@ import { buttonVariants } from "@kg/ui/button";
 import { Skeleton } from "@kg/ui/skeleton";
 import { CardGridSkeleton } from "@/components/skeletons";
 import { MyCashBanner } from "@/components/my-cash-banner";
+import { QrOfficeNotice } from "@/components/qr/office-notice";
 import { requireOffice } from "@/lib/auth/dal";
 import { can, canLockStock, menuAreas } from "@/lib/permissions";
 import { getQrSetting } from "@kg/qr/qr-setting";
@@ -39,7 +40,13 @@ export default function AdminDashboardPage({ searchParams }: PageProps<"/admin">
 }
 
 async function OwnCash() {
-  return <MyCashBanner session={await requireOffice()} />;
+  const session = await requireOffice();
+  return (
+    <>
+      <MyCashBanner session={session} />
+      <QrOfficeNotice session={session} />
+    </>
+  );
 }
 
 /** What the person's role opens: the day's stock counts (with Stock Closing), and a link to each area. */

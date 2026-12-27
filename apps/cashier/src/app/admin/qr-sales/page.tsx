@@ -33,7 +33,7 @@ export default function QrSalesPage({ searchParams }: PageProps<"/admin/qr-sales
 const mins = (m: number | null) => (m === null ? "—" : `${m} min`);
 
 async function Sales({ searchParams }: Pick<PageProps<"/admin/qr-sales">, "searchParams">) {
-  const session = await requirePermission("qr_orders");
+  const session = await requirePermission("qr_sales");
   const setting = await getQrSetting();
   if (!setting.enabled) return <QrOffNote canOpenSettings={can(session.access, "settings", "EDIT")} />;
   const today = getBusinessDate();
@@ -51,10 +51,18 @@ async function Sales({ searchParams }: Pick<PageProps<"/admin/qr-sales">, "searc
       </div>
       <dl className="grid gap-2 sm:grid-cols-4" data-testid="qr-sales-totals">
         <Stat label="Sales" value={formatRupees(r.salesPaise)} note={`${r.orders} orders${r.cancelled ? `, ${r.cancelled} cancelled` : ""}`} />
-        <Stat label="Paid" value={formatRupees(r.paidPaise)} note={r.unpaidPaise ? `${formatRupees(r.unpaidPaise)} not paid yet` : "All paid"} />
-        <Stat label="Still open" value={String(r.open)} note="Being made, ready or on the way" />
-        <Stat label="Ready in" value={mins(r.prep.readyMedian)} note={r.prep.count ? `Usually; slowest ${mins(r.prep.readyMax)}. Served ${mins(r.prep.serveMedian)} after.` : "No finished orders yet"} />
+        <Stat
+          label="Cash given back"
+          value={formatRupees(r.refunds.givenPaise)}
+          note={r.refunds.paise > r.refunds.givenPaise ? `${formatRupees(r.refunds.paise - r.refunds.givenPaise)} still to give` : r.refunds.count ? `${r.refunds.count} ${r.refunds.count === 1 ? "guest" : "guests"}` : "Nothing cancelled after paying"}
+        />
+        <Stat label="Still open" value={String(r.open)} note="New or being prepared" />
+        <Stat label="Delivered in" value={mins(r.prep.deliverMedian)} note={r.prep.count ? `Usually; slowest ${mins(r.prep.deliverMax)}. Accepted in ${mins(r.prep.acceptMedian)}.` : "No delivered orders yet"} />
       </dl>
+      <p className="text-sm text-muted-foreground">
+        Staff bill these sales in Vista too, so they don&apos;t change Stock Closing or Cash &amp; Card. Cancelled items are left out.
+        {r.unpaidPaise > 0 && ` ${formatRupees(r.unpaidPaise)} was never paid.`}
+      </p>
       {r.orders === 0 ? (
         <p className="rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">No QR sales on this day.</p>
       ) : (
@@ -80,11 +88,6 @@ async function Sales({ searchParams }: Pick<PageProps<"/admin/qr-sales">, "searc
           <Panel title="Made in">
             <Rows rows={r.sections.map((s) => [s.label, `${s.quantity} items`])} head={["Section", "Items"]} />
           </Panel>
-          {r.takenBy.length > 0 && (
-            <Panel title="Taken at the counter">
-              <Rows rows={r.takenBy.map((p) => [p.name, p.method.toUpperCase(), `${p.orders}`, formatRupees(p.paise)])} head={["Person", "How", "Orders", "Amount"]} testid="qr-sales-taken" />
-            </Panel>
-          )}
         </div>
       )}
     </div>

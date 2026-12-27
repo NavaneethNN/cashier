@@ -29,7 +29,7 @@ export type StaffRow = {
   isActive: boolean;
   /** False: new or reset; they choose a PIN at their next sign-in, or an admin sets it. */
   hasPin: boolean;
-  /** Their role opens office areas: an admin sets their PIN, they never choose the first one. */
+  /** Their role opens office areas, declares cash or changes QR orders: an admin sets their PIN, they never choose the first one. */
   adminSetsPin: boolean;
   /** This is the viewer's own account. */
   self: boolean;
@@ -63,7 +63,7 @@ const addColumns = (rows: number) => (rows > 1 ? "sm:grid-cols-[1fr_7rem_10rem_2
 /** Who sets the first PIN, for the roles in a list of new people. */
 const firstPinNote = (own: boolean, admin: boolean) =>
   own && admin
-    ? "Counting and cash staff choose their own PIN at first sign-in. For roles with office access, an admin sets it with Set PIN."
+    ? "People who only count stock choose their own PIN at first sign-in. For the others, set it with Set PIN."
     : admin
       ? "Give them a PIN with Set PIN before they sign in."
       : "They choose their own PIN at first sign-in.";
@@ -89,7 +89,7 @@ export function StaffManager({ staff, takenIds, roles, defaultRoleId }: {
   const perRole = new Map<string, number>();
   for (const s of staff) if (s.isActive) perRole.set(s.roleName, (perRole.get(s.roleName) ?? 0) + 1);
   const noPin = staff.filter((s) => s.isActive && !s.hasPin).length;
-  // Reset all PINs is for people who choose their own; those with office access keep theirs.
+  // Reset all PINs is for people who choose their own; the others keep the one an admin set.
   const withPin = staff.filter((s) => s.hasPin && !s.adminSetsPin && s.manageable).length;
 
   return (
@@ -157,7 +157,7 @@ export function StaffManager({ staff, takenIds, roles, defaultRoleId }: {
         open={resettingAll}
         onOpenChange={setResettingAll}
         title={`Reset all ${withPin} PIN${withPin === 1 ? "" : "s"}?`}
-        description="Everyone who chooses their own PIN is signed out and sets a new one at next sign-in. People with office access keep theirs."
+        description="Everyone who chooses their own PIN is signed out and sets a new one at next sign-in. PINs set by an admin stay."
         confirmLabel="Reset all PINs"
         destructive
         pending={resetAll.pending}
@@ -653,7 +653,7 @@ function AddedList({ added, onDone }: { added: AddedStaff[]; onDone: () => void 
   );
 }
 
-/** An admin sets the PIN of someone whose role opens office areas; they never choose their first PIN at sign-in. */
+/** An admin sets the PIN of someone whose role needs it (pinSetByAdmin); they never choose their first PIN at sign-in. */
 function SetPin({ staff, onClose }: { staff: StaffRow; onClose: () => void }) {
   const [pin, setPin] = useState("");
   const action = useAction(setStaffPin);

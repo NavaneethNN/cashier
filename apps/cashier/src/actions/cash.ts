@@ -9,7 +9,7 @@ import { dataTables, isTestMode } from "@kg/core/test-mode";
 import { appSettings, roles, users } from "@kg/db/schema";
 import { type ActionResult, runAction, UserError } from "@kg/core/action";
 import { auditInto, auditStatement, auditTable, dataAudit } from "@kg/core/audit";
-import { assertCashDeclarer, assertPermission, assertSession } from "@/lib/auth/dal";
+import { assertCashRules, assertPermission, assertSession } from "@/lib/auth/dal";
 import {
   cashTotal,
   DENOMINATIONS,
@@ -20,7 +20,7 @@ import {
   reconcile,
 } from "@kg/core/cash";
 import { getRoster } from "@/lib/data/allocation";
-import { CASH_LOCK_APPROVAL_KEY, getCashDay, getCashLockApproval, getVoucherPhotoSetting } from "@/lib/data/cash";
+import { billedInVista, CASH_LOCK_APPROVAL_KEY, getCashDay, getCashLockApproval, getVoucherPhotoSetting } from "@/lib/data/cash";
 import { getMyShift } from "@/lib/data/shifts";
 import { addDays, formatDate, formatTime, getBusinessDate, isIsoDate } from "@kg/core/dates";
 import { canGiveChange } from "@/lib/change-cash";
@@ -188,15 +188,15 @@ async function assertVoucherPhotos(userId: string, vouchers: { photoId: string |
 export async function submitCash(input: { businessDate: string; figures: unknown }): Promise<ActionResult> {
   return runAction(async () => {
     const { cashDeclarations, cashDeclarationDenominations, cashHandovers, cashVouchers } = await dataTables();
-    const session = await assertCashDeclarer();
+    const session = await assertSession();
     const f = figuresFrom(input?.figures, { voucherPhoto: (await getVoucherPhotoSetting()).enabled });
     // Change cash goes from a Morning / Mid person to an Evening person on the roster, so only by people on the roster.
-    if (f.change > 0 && !session.access.onRoster)
+    if (f.change > 0 && !(session.access.onRoster && session.access.declaresCash))
       throw new UserError("Only people on the Duty Roster hand over change cash. Leave Change cash empty.", { change: "Not for your role" });
     if (f.change > 0 && !(await getChangeCashSetting()).enabled)
       throw new UserError("Change cash is turned off. Leave Change cash empty and count it with your cash.", { change: "Change cash is off" });
     const changeTo = f.change > 0 ? parsed(declarationSchema, input?.figures).changeTo : undefined;
-    const day = await getCashDay(session.userId);
+    const day = await getCashDay(session);
     if (input?.businessDate !== day.businessDate)
       throw new UserError("The business date has changed since this page was opened. Please reload the page.");
     const shift = day.shift?.name ?? "";
@@ -204,6 +204,7 @@ export async function submitCash(input: { businessDate: string; figures: unknown
       throw new UserError("You are on week off today, so you cannot declare cash and card. Ask the admin to change your shift if you worked.");
     if (day.state === "NOT_IN_VISTA")
       throw new UserError("You are not in Vista's shift summary for this day, so there is no cash and card to declare. If you did bill, tell the admin.");
+    if (day.state === "NOT_IN_ROLE") throw new UserError("Your role does not declare cash and card. If you did bill, tell the admin.");
     if (day.state === "NO_CASH_SECTION")
       throw new UserError("Your section today does not declare cash and card. If you did bill, tell the admin.");
     if (day.state === "NOT_YET")
@@ -438,8 +439,8 @@ export async function saveVistaFigures(input: unknown): Promise<ActionResult<{ c
         .from(cashDeclarations)
         .where(and(eq(cashDeclarations.userId, v.userId), eq(cashDeclarations.businessDate, v.businessDate)))
         .for("update");
-      // Someone whose role no longer declares cash: only a record they already made can be finished.
-      if (!person || (!person.declaresCash && !d)) throw new UserError("This person does not declare cash and card.");
+      // Someone whose role doesn't declare cash: only a day they billed in Vista, or a record they already made.
+      if (!person || (!person.declaresCash && !d && !(await billedInVista(v.userId, v.businessDate)))) throw new UserError("This person does not declare cash and card.");
       // Week off: no declaration is possible, so no Vista figures either (a record made before the roster changed can still be finished).
       if (!d && weekOff) throw new UserError("This person is on week off that day and does not declare cash and card.");
       if (d && d.status !== "SUBMITTED")
@@ -750,7 +751,7 @@ export async function requestCashLockAll(input: unknown): Promise<ActionResult> 
 /** Admin → Settings: must the staff member OK the lock? Logged in the real audit log (it is not test data). */
 export async function setCashLockApproval(input: { enabled: boolean }): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertPermission("settings");
+    const session = await assertCashRules();
     const enabled = parsed(z.object({ enabled: z.boolean() }), input).enabled;
     if ((await getCashLockApproval()).enabled === enabled) return { ok: true };
     const value = { enabled, since: new Date().toISOString(), byName: session.fullName };
@@ -846,7 +847,7 @@ export async function reopenCash(input: unknown): Promise<ActionResult> {
         .where(and(eq(cashDeclarations.userId, v.userId), eq(cashDeclarations.businessDate, v.businessDate))),
       getMyShift(v.userId, v.businessDate),
     ]);
-    if (!person || !person.declaresCash) throw new UserError("This person does not declare cash and card.");
+    if (!person || (!person.declaresCash && !(await billedInVista(v.userId, v.businessDate)))) throw new UserError("This person does not declare cash and card.");
     if (declared) throw new UserError(`${person.fullName} has already declared for this day.`);
     if (entry === WEEK_OFF) throw new UserError(`${person.fullName} is on week off that day. Change the roster first.`);
     const until = new Date(Date.now() + v.minutes * 60_000);

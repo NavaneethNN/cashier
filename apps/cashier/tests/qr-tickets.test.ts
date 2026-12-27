@@ -65,3 +65,11 @@ test("printer settings: malformed ones fall back, sections find their printer, a
   assert.equal(without.main, BROWSER_PRINTER);
   assert.equal(without.autoPrint, false, "print windows don't start popping up");
 });
+
+test("a ticket for another section names that section, not the guest", () => {
+  const ticket = ticketJobs([order], "kitchen", names, true)[0]!.ticket;
+  const text = ticketLines(ticket, "58mm", { ascii: false }).map((l) => l.text).join("\n");
+  for (const part of ["FOR LOBBY", "#12", "1 x Veg puff"]) assert.ok(text.includes(part), part);
+  for (const part of ["F12", "முருகன்", "PAID", "Screen 3"]) assert.ok(!text.includes(part), part);
+  assert.equal(ticketJobs([order], "lobby", names, true)[0]!.ticket.forSection, null, "its own part keeps the seat");
+});

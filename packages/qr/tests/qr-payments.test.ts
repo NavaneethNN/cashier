@@ -29,6 +29,8 @@ test("Razorpay signatures: checkout callback and webhook", () => {
   const wsig = createHmac("sha256", "hook").update(body).digest("hex");
   assert.equal(verifyWebhookSignature("hook", body, wsig), true);
   assert.equal(verifyWebhookSignature("hook", body + " ", wsig), false);
+  // No secret: a call signed with an empty one is refused.
+  assert.equal(verifyWebhookSignature("", body, createHmac("sha256", "").update(body).digest("hex")), false);
   assert.ok(KEY_ID.test("rzp_test_AbCdEf123456"));
   assert.ok(!KEY_ID.test("rzp_prod_AbCdEf123456"));
   assert.equal(keyMode("rzp_live_AbCdEf123456"), "live");
@@ -67,17 +69,34 @@ test("Razorpay settlement report is matched with the day's online payments", () 
   assert.equal(rows.length, 4);
   assert.equal(rows[0]!.amountPaise, 25000);
   const r = compareSettlement(rows, [
-    { razorpayPaymentId: "pay_A", amountPaise: 25000, status: "paid", orderNumber: 1, refundId: null, refundedPaise: null },
-    { razorpayPaymentId: "pay_B", amountPaise: 12050, status: "refunded", orderNumber: 2, refundId: "rfnd_1", refundedPaise: 12050 },
-    { razorpayPaymentId: "pay_C", amountPaise: 5000, status: "paid", orderNumber: 3, refundId: null, refundedPaise: null },
-    { razorpayPaymentId: null, amountPaise: 7000, status: "created", orderNumber: null, refundId: null, refundedPaise: null },
+    { razorpayPaymentId: "pay_A", amountPaise: 25000, status: "paid", orderNumber: 1 },
+    { razorpayPaymentId: "pay_B", amountPaise: 12050, status: "refunded", orderNumber: 2 },
+    { razorpayPaymentId: "pay_C", amountPaise: 5000, status: "paid", orderNumber: 3 },
+    { razorpayPaymentId: null, amountPaise: 7000, status: "created", orderNumber: null },
   ]);
   assert.equal(r.matched, 2);
   assert.equal(r.matchedPaise, 37050);
   assert.equal(r.feesPaise, 741);
-  assert.equal(r.refundsMatched, 1);
+  assert.deepEqual([r.refunds, r.refundsPaise], [1, 12050], "refunds made in Razorpay itself are counted");
   assert.deepEqual(r.notSettled, [{ orderNumber: 3, paymentId: "pay_C", amountPaise: 5000 }]);
   assert.deepEqual(r.notInApp, [{ paymentId: "pay_X", amountPaise: 9900 }]);
   assert.equal(parseSettlementCsv("name,amount\nfoo,1"), null);
 });
 
+
+import { createRazorpayOrder, paidAt } from "../src/razorpay";
+import * as razorpay from "../src/razorpay";
+
+test("each Razorpay order asks for automatic capture, and nothing here can refund", async (t) => {
+  const calls: { url: string; body: unknown }[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    calls.push({ url, body: JSON.parse(String(init.body)) });
+    return Response.json({ id: "order_1" });
+  });
+  await createRazorpayOrder({ keyId: "rzp_test_abcdef", keySecret: "secret" }, 25000, "row-1");
+  assert.match(calls[0]!.url, /\/v1\/orders$/);
+  assert.deepEqual(calls[0]!.body, { amount: 25000, currency: "INR", receipt: "row-1", payment: { capture: "automatic", capture_options: { automatic_expiry_period: 15, refund_speed: "normal" } } });
+  assert.deepEqual(Object.keys(razorpay).filter((name) => /refund/i.test(name)), []);
+  assert.equal(paidAt({ created_at: 1_766_000_000 })!.toISOString(), new Date(1_766_000_000_000).toISOString());
+  assert.equal(paidAt({}), null);
+});

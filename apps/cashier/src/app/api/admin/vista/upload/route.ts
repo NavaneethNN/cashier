@@ -1,7 +1,6 @@
 import type { NextRequest } from "next/server";
 import { getCatalog } from "@/lib/data/catalog";
 import { getSession } from "@/lib/auth/dal";
-import { dataAudit } from "@kg/core/audit";
 import { isClosingLocked, kitchenHoldsLobbyReport, saveVistaUploadUnlessLocked } from "@/lib/data/closing";
 import { isIsoDate } from "@kg/core/dates";
 import { getVistaUploads } from "@/lib/data/vista";
@@ -100,30 +99,25 @@ export async function POST(request: NextRequest) {
     const prev = previousShift(date, period);
     const prevRows = (await getVistaUploads(prev.date)).get(`${prev.period}:${key}`)?.rows ?? null;
     const continuity = continuityOf(match.rows, prevRows);
-    const refused = await saveVistaUploadUnlessLocked({
-      date,
-      sheet: key,
-      period,
-      fileName: file.name,
-      rows: match.rows,
-      userId: session.userId,
-    });
+    const refused = await saveVistaUploadUnlessLocked(
+      { date, sheet: key, period, fileName: file.name, rows: match.rows, userId: session.userId },
+      {
+        userId: session.userId,
+        action: "VISTA_UPLOADED",
+        entityType: "closing_sheet",
+        newValue: {
+          businessDate: date,
+          period: periodInfo(period).title,
+          sheet: location,
+          fileName: file.name.slice(0, 255),
+          reportPeriod: report.reportPeriod,
+          ...(continuity.noSales ? { noSales: true } : {}),
+          ...(continuity.openingDiffers.length ? { openingDiffers: continuity.openingDiffers.length } : {}),
+        },
+      },
+    );
     if (refused === "locked") return error(lockedMessage, 409);
     if (refused === "kitchen-holds-lobby") return error(kitchenMessage, 409);
-    await dataAudit({
-      userId: session.userId,
-      action: "VISTA_UPLOADED",
-      entityType: "closing_sheet",
-      newValue: {
-        businessDate: date,
-        period: periodInfo(period).title,
-        sheet: location,
-        fileName: file.name.slice(0, 255),
-        reportPeriod: report.reportPeriod,
-        ...(continuity.noSales ? { noSales: true } : {}),
-        ...(continuity.openingDiffers.length ? { openingDiffers: continuity.openingDiffers.length } : {}),
-      },
-    }).catch((e) => console.error("[vista upload] audit failed", e));
     const result: VistaUploadResult = {
       title,
       date,

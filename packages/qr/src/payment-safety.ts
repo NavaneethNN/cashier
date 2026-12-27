@@ -1,31 +1,41 @@
 import "server-only";
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, notExists, or, sql } from "drizzle-orm";
 import { db } from "@kg/db";
-import { type DataTables, REAL_TABLES, TEST_TABLES } from "@kg/db/schema";
+import type { DataTables } from "@kg/db/schema";
 import { dataTables } from "@kg/core/test-mode";
-import { retryExtraRefunds } from "./extra-payments";
-import { fulfil, type Placed } from "./orders";
+import { collected, fulfil, ORDER_WITHIN_MINUTES, type Settled, settledAs } from "./online-payments";
 import { loadPaymentKeys } from "./payment-keys";
-import { orderPayments, type RazorpayKeys } from "./razorpay";
+import { orderPayments, paidAt, type RazorpayKeys } from "./razorpay";
+import { BOTH_TABLES } from "./test-pass";
 
 /*
- * Online payments whose order never arrived: the guest's browser closed and the webhook didn't
- * come (or isn't set up). Razorpay is asked about each unconfirmed checkout, and a paid one gets its
- * order. Runs behind the staff screens' own checks (/api/qr/live), so it needs no scheduler.
+ * Payments whose order never arrived: the guest's browser closed and the webhook didn't come (or
+ * isn't set up). Razorpay is asked about each unfinished checkout. One paid in the last 15 minutes
+ * gets its order; one found later becomes cash to give back (./refunds.ts). Runs behind the staff
+ * screens and guests' checkouts, and on a schedule (apps/cashier, /api/cron/qr-payments).
  */
 
-type Row = { id: string; razorpayOrderId: string | null; razorpayPaymentId: string | null; amountPaise: number; status: string };
+type Row = { id: string; razorpayOrderId: string | null; razorpayPaymentId: string | null; amountPaise: number; status: string; paidAt: Date | null };
 
-/** Creates the order if the payment went through. */
-async function settle(t: DataTables, keys: RazorpayKeys, row: Row): Promise<Placed | null> {
-  // Paid, but saving the order failed at the time.
-  if (row.status === "paid" && row.razorpayPaymentId) return fulfil(t, row.id, row.razorpayPaymentId);
+/** Makes the order, or puts the money down to give back, if the payment went through. */
+async function settle(t: DataTables, keys: RazorpayKeys, row: Row, guestIsHere = false): Promise<Settled | null> {
+  if (row.status === "paid" && row.razorpayPaymentId) {
+    // Without an order: saving it failed at the time.
+    const settled = (await settledAs(t, row)) ?? (await fulfil(t, row.id, { id: row.razorpayPaymentId, at: row.paidAt }, guestIsHere));
+    const others = row.razorpayOrderId ? (await orderPayments(keys, row.razorpayOrderId)).filter((p) => p.status === "captured" && p.id !== row.razorpayPaymentId) : [];
+    for (const p of others) await fulfil(t, row.id, { id: p.id, at: paidAt(p) }, false);
+    return settled;
+  }
   if (row.status !== "created" || !row.razorpayOrderId) return null;
-  const captured = (await orderPayments(keys, row.razorpayOrderId)).filter((p) => p.status === "captured" && p.amount === row.amountPaise);
-  let placed: Placed | null = null;
-  // Any second one is refunded by fulfil.
-  for (const p of captured) placed = await fulfil(t, row.id, p.id);
-  return placed;
+  let settled: Settled | null = null;
+  for (const p of await orderPayments(keys, row.razorpayOrderId)) {
+    // Money only set aside is collected while it can still make an order. Later it is left: it goes back to the guest by itself.
+    const recent = Date.now() - (paidAt(p) ?? new Date()).getTime() < ORDER_WITHIN_MINUTES * 60_000;
+    const payment = p.status === "captured" || recent || guestIsHere ? await collected(keys, p, row.amountPaise) : null;
+    // A second one for the same checkout is put down to give back by fulfil.
+    if (payment) settled = await fulfil(t, row.id, { id: payment.id, at: paidAt(payment) }, guestIsHere);
+  }
+  return settled;
 }
 
 const columns = (t: DataTables) => ({
@@ -34,15 +44,51 @@ const columns = (t: DataTables) => ({
   razorpayPaymentId: t.qrOnlinePayments.razorpayPaymentId,
   amountPaise: t.qrOnlinePayments.amountPaise,
   status: t.qrOnlinePayments.status,
+  paidAt: t.qrOnlinePayments.paidAt,
 });
 
-/** Checks up to 5 checkouts from the last 2 hours, each at most every 5 minutes. Returns how many orders it made. */
-export async function findLostPayments(t: DataTables): Promise<number> {
+/** Started, not known to be paid. Looked for during 3 days: a bank can take that long to report. */
+const unconfirmed = (t: DataTables) =>
+  and(
+    eq(t.qrOnlinePayments.status, "created"),
+    isNotNull(t.qrOnlinePayments.razorpayOrderId),
+    lt(t.qrOnlinePayments.createdAt, sql`now() - interval '2 minutes'`),
+    gt(t.qrOnlinePayments.createdAt, sql`now() - interval '3 days'`),
+  );
+/** Paid, with neither an order nor money put down to give back. */
+const unsettled = (t: DataTables) =>
+  and(
+    eq(t.qrOnlinePayments.status, "paid"),
+    isNull(t.qrOnlinePayments.orderId),
+    lt(t.qrOnlinePayments.paidAt, sql`now() - interval '1 minute'`),
+    notExists(
+      db
+        .select({ id: t.qrRefunds.id })
+        .from(t.qrRefunds)
+        .where(and(eq(t.qrRefunds.onlinePaymentId, t.qrOnlinePayments.id), eq(t.qrRefunds.kind, "late"))),
+    ),
+  );
+
+/** Paid half an hour ago or more: asked about once more, in case a slow first try was charged as well. */
+const maybeTwice = (t: DataTables) =>
+  and(
+    eq(t.qrOnlinePayments.status, "paid"),
+    isNotNull(t.qrOnlinePayments.razorpayOrderId),
+    lt(t.qrOnlinePayments.paidAt, sql`now() - interval '30 minutes'`),
+    gt(t.qrOnlinePayments.paidAt, sql`now() - interval '3 days'`),
+    or(isNull(t.qrOnlinePayments.checkedAt), lt(t.qrOnlinePayments.checkedAt, sql`${t.qrOnlinePayments.paidAt} + interval '30 minutes'`)),
+  );
+
+/**
+ * Checks up to `limit` checkouts, the ones never asked about first. Each is asked about again after
+ * a quarter of its age (3 minutes at least), so new ones come first and abandoned ones cost little.
+ * Returns how many were checked.
+ */
+export async function findLostPayments(t: DataTables, limit = 10): Promise<number> {
   const keys = await loadPaymentKeys();
   if (!keys) return 0;
   const p = t.qrOnlinePayments;
-  const unconfirmed = and(eq(p.status, "created"), isNotNull(p.razorpayOrderId), lt(p.createdAt, sql`now() - interval '2 minutes'`), gt(p.createdAt, sql`now() - interval '2 hours'`));
-  const orderMissing = and(eq(p.status, "paid"), isNull(p.orderId), lt(p.paidAt, sql`now() - interval '1 minute'`), gt(p.paidAt, sql`now() - interval '1 day'`));
+  const due = or(isNull(p.checkedAt), lt(p.checkedAt, sql`now() - greatest(interval '3 minutes', (now() - ${p.createdAt}) / 4)`));
   const claimed = await db
     .update(p)
     .set({ checkedAt: new Date() })
@@ -52,75 +98,91 @@ export async function findLostPayments(t: DataTables): Promise<number> {
         db
           .select({ id: p.id })
           .from(p)
-          .where(and(or(unconfirmed, orderMissing), or(isNull(p.checkedAt), lt(p.checkedAt, sql`now() - interval '5 minutes'`))))
-          .orderBy(p.createdAt)
-          .limit(5)
+          .where(or(and(or(unconfirmed(t), unsettled(t)), due), maybeTwice(t)))
+          .orderBy(sql`${p.checkedAt} asc nulls first`, desc(p.createdAt))
+          .limit(limit)
           .for("update", { skipLocked: true }),
       ),
     )
     .returning(columns(t));
-  let found = 0;
-  for (const row of claimed) {
-    try {
-      if (await settle(t, keys, row)) found++;
-    } catch (error) {
-      console.error("[qr] payment check failed", row.id, error instanceof Error ? error.name : "");
-    }
-  }
-  return found;
+  await Promise.all(
+    claimed.map((row) =>
+      settle(t, keys, row).catch((error) => {
+        console.error("[qr] payment check failed", row.id, error instanceof Error ? error.name : "");
+      }),
+    ),
+  );
+  return claimed.length;
 }
 
 let lastRun = 0;
 
-/** Both checks, on the real and the test orders, at most once a minute on each server. Never throws. */
+/** The check on the real and the test orders, at most once a minute on each server. Never throws. */
 export async function paymentUpkeep(): Promise<void> {
   if (Date.now() - lastRun < 60_000) return;
   lastRun = Date.now();
-  for (const t of [REAL_TABLES, TEST_TABLES]) {
+  for (const t of BOTH_TABLES) {
     try {
       await findLostPayments(t);
-      await retryExtraRefunds(t);
     } catch (error) {
-      console.error("[qr] payment upkeep failed", error);
+      console.error("[qr] payment upkeep failed", error instanceof Error ? error.name : "");
     }
   }
 }
 
-/**
- * The guest's own check, with the key of the checkout on their phone: whether it was paid after
- * all. Asks Razorpay at most every 10 seconds.
- */
-export async function findGuestPayment(idempotencyKey: string): Promise<Placed | null> {
-  if (!/^[\w-]{8,64}$/.test(idempotencyKey)) return null;
-  const [t, keys] = await Promise.all([dataTables(), loadPaymentKeys()]);
-  const p = t.qrOnlinePayments;
-  if (!keys) return null;
-  const [row] = await db
-    .update(p)
-    .set({ checkedAt: new Date() })
-    .where(and(eq(p.idempotencyKey, idempotencyKey), gt(p.createdAt, sql`now() - interval '1 day'`), or(isNull(p.checkedAt), lt(p.checkedAt, sql`now() - interval '10 seconds'`))))
-    .returning(columns(t));
-  return row ? settle(t, keys, row) : null;
+/** The scheduled check: every checkout that is due, for up to `budgetMs`. Throws when it can't run, so the schedule shows it as failed. */
+export async function checkAllPayments(budgetMs = 45_000): Promise<number> {
+  const until = Date.now() + budgetMs;
+  let checked = 0;
+  for (const t of BOTH_TABLES) {
+    for (let n = 1; n > 0 && Date.now() < until; ) checked += n = await findLostPayments(t, 25);
+  }
+  return checked;
 }
 
-export type ExtraPaymentView = { razorpayPaymentId: string; amountPaise: number; status: "refunding" | "refunded" | "failed"; error: string | null; createdAt: Date; orderNumber: number | null };
+/**
+ * The guest's own check, with the key of the checkout on their phone: what became of it. Asks
+ * Razorpay at most every 10 seconds.
+ */
+export async function findGuestPayment(idempotencyKey: string): Promise<Settled | null> {
+  if (!/^[\w-]{8,64}$/.test(idempotencyKey)) return null;
+  const keys = await loadPaymentKeys();
+  for (const t of BOTH_TABLES) {
+    const p = t.qrOnlinePayments;
+    const [row] = await db.select({ ...columns(t), checkedAt: p.checkedAt }).from(p).where(and(eq(p.idempotencyKey, idempotencyKey), gt(p.createdAt, sql`now() - interval '3 days'`)));
+    if (!row) continue;
+    if (row.status !== "created") {
+      const known = await settledAs(t, row);
+      if (known) return known;
+    }
+    if (!keys) return null;
+    const [claimed] = await db
+      .update(p)
+      .set({ checkedAt: new Date() })
+      .where(and(eq(p.id, row.id), or(isNull(p.checkedAt), lt(p.checkedAt, sql`now() - interval '10 seconds'`))))
+      .returning(columns(t));
+    // Coming back to the page isn't the same as waiting for the order: a payment of long ago is given back.
+    return claimed ? settle(t, keys, claimed) : null;
+  }
+  return null;
+}
 
-/** Admin → Payments: guests charged twice lately, and where the refund stands. */
-export async function getExtraPayments(): Promise<ExtraPaymentView[]> {
+export type UnsettledPayment = { id: string; razorpayPaymentId: string | null; amountPaise: number; paidAt: Date | null; guestName: string | null; where: string };
+
+/** Admin → Payments: money taken with neither an order nor cash put down to give back. Normally none; checked again by themselves. */
+export async function getUnsettledPayments(): Promise<UnsettledPayment[]> {
   const t = await dataTables();
-  const rows = await db
-    .select({
-      razorpayPaymentId: t.qrExtraPayments.razorpayPaymentId,
-      amountPaise: t.qrExtraPayments.amountPaise,
-      status: t.qrExtraPayments.status,
-      error: t.qrExtraPayments.error,
-      createdAt: t.qrExtraPayments.createdAt,
-      orderNumber: t.qrOrders.number,
-    })
-    .from(t.qrExtraPayments)
-    .innerJoin(t.qrOnlinePayments, eq(t.qrOnlinePayments.id, t.qrExtraPayments.onlinePaymentId))
-    .leftJoin(t.qrOrders, eq(t.qrOrders.id, t.qrOnlinePayments.orderId))
-    .orderBy(desc(t.qrExtraPayments.createdAt))
-    .limit(20);
-  return rows.map((r) => ({ ...r, status: r.status as ExtraPaymentView["status"] }));
+  const p = t.qrOnlinePayments;
+  const rows = await db.select({ id: p.id, razorpayPaymentId: p.razorpayPaymentId, amountPaise: p.amountPaise, paidAt: p.paidAt, request: p.request }).from(p).where(unsettled(t)).orderBy(asc(p.paidAt)).limit(100);
+  return rows.map(({ request, ...r }) => {
+    const c = request as { screenName?: string; seat?: string | null; guestName?: string };
+    return { ...r, guestName: c.guestName ?? null, where: [c.screenName, c.seat && `Seat ${c.seat}`].filter(Boolean).join(" · ") };
+  });
+}
+
+/** Checkouts started in the last 3 days that aren't known to be paid, and when Razorpay was last asked about one. */
+export async function getOpenCheckouts(): Promise<{ count: number; checkedAt: Date | null }> {
+  const t = await dataTables();
+  const [row] = await db.select({ count: sql<number>`count(*)::int`, checkedAt: sql<string | null>`max(${t.qrOnlinePayments.checkedAt})` }).from(t.qrOnlinePayments).where(unconfirmed(t));
+  return { count: row?.count ?? 0, checkedAt: row?.checkedAt ? new Date(row.checkedAt) : null };
 }

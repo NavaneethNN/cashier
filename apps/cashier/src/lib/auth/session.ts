@@ -43,8 +43,5 @@ export async function endSession(): Promise<void> {
 }
 
 /** Revokes every session of an account (password change, deactivation). */
-export async function revokeUserSessions(userId: string, exceptSessionId?: string): Promise<void> {
-  await db
-    .delete(sessions)
-    .where(and(eq(sessions.userId, userId), exceptSessionId ? ne(sessions.id, exceptSessionId) : undefined));
-}
+export const revokeSessionsStatement = (userId: string, exceptSessionId?: string) =>
+  db.delete(sessions).where(and(eq(sessions.userId, userId), exceptSessionId ? ne(sessions.id, exceptSessionId) : undefined));

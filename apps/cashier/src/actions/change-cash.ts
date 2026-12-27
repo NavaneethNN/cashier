@@ -7,7 +7,7 @@ import { atomic, db, type Tx, withTransaction } from "@kg/db";
 import { appSettings, users } from "@kg/db/schema";
 import { type ActionResult, runAction, UserError } from "@kg/core/action";
 import { auditStatement, dataAudit } from "@kg/core/audit";
-import { assertPermission, assertSession } from "@/lib/auth/dal";
+import { assertCashRules, assertPermission, assertSession } from "@/lib/auth/dal";
 import { COINS, DENOMINATIONS, formatRupees, NOTES, parseAmount, parseCount } from "@kg/core/cash";
 import { HANDOVER_NOTE_MAX } from "@/lib/change-cash";
 import { CHANGE_CASH_KEY, getChangeCashSetting, getChangeReceivers } from "@/lib/data/change-cash";
@@ -347,7 +347,7 @@ export async function reviewChangeCash(input: unknown): Promise<ActionResult> {
 /** Turns change cash on or off for everyone. Logged in the real audit log (it is not test data). */
 export async function setChangeCash(input: { enabled: boolean }): Promise<ActionResult> {
   return runAction(async () => {
-    const session = await assertPermission("settings");
+    const session = await assertCashRules();
     const enabled = parsed(z.object({ enabled: z.boolean() }), input).enabled;
     if ((await getChangeCashSetting()).enabled === enabled) return { ok: true };
     const value = { enabled, since: new Date().toISOString(), byName: session.fullName };

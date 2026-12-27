@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cashWindow, noCashSectionWindow, nothingToDeclare } from "../src/lib/cash-window";
+import { cashWindow, noCashSectionWindow, nothingToDeclare, notInRoleWindow } from "../src/lib/cash-window";
 import {
   businessDayEnd,
   closeRule,
@@ -146,4 +146,15 @@ test("cash window: a section with no cash asks only those Vista shows billing, u
   // Reopened by the admin, or on week off: as for anyone else.
   assert.equal(noCashSectionWindow(cashWindow(d, morning, ist("2026-12-11T22:00:00"), ist("2026-12-11T21:00:00")), false).state, "OPEN");
   assert.equal(noCashSectionWindow(cashWindow(d, WEEK_OFF, null, at), true, at).state, "WEEK_OFF");
+});
+
+test("a role that doesn't declare cash is asked only for a day Vista shows them billing", () => {
+  const d = "2026-12-11";
+  const at = new Date("2026-12-11T12:00:00+05:30");
+  const open = cashWindow(d, null, null, at);
+  assert.equal(notInRoleWindow(open, false, at).state, "NOT_IN_ROLE");
+  assert.equal(nothingToDeclare("NOT_IN_ROLE"), true);
+  assert.equal(notInRoleWindow(open, true, at).state, "OPEN");
+  const reopened = cashWindow(d, null, new Date("2026-12-11T14:00:00+05:30"), at);
+  assert.equal(notInRoleWindow(reopened, false, at).state, "OPEN", "the admin reopened it for them");
 });

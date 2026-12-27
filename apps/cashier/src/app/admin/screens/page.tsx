@@ -13,6 +13,10 @@ import { addDays, getBusinessDate } from "@kg/core/dates";
 import { can } from "@/lib/permissions";
 import { guestOrigin, guestPath, qrSvg } from "@/lib/qr/guest-url";
 import { parseDate } from "@/lib/search-params";
+import { isTestMode } from "@kg/core/test-mode";
+import { makeTestPass } from "@kg/qr/test-pass";
+import { buttonVariants } from "@kg/ui/button";
+import { ExternalLink } from "lucide-react";
 import { ScreensManager } from "./screens-manager";
 
 export const metadata: Metadata = { title: "Screens" };
@@ -34,17 +38,36 @@ async function Screens({ searchParams }: Pick<PageProps<"/admin/screens">, "sear
   if (!setting.enabled) return <QrOffNote canOpenSettings={can(session.access, "settings", "EDIT")} />;
   const today = getBusinessDate();
   const date = parseDate((await searchParams).date, today);
-  const [screens, shows, previous, sections, origin] = await Promise.all([
+  const [screens, shows, previous, sections, origin, mode] = await Promise.all([
     getQrScreens(),
     setting.useShows ? getQrShows([date]) : [],
     setting.useShows ? getQrShows([addDays(date, -1)]) : [],
     getSections(),
     guestOrigin(),
+    isTestMode(),
   ]);
   const codes: Record<string, string> = origin === null ? {} : Object.fromEntries(await Promise.all(screens.map(async (s) => [s.id, await qrSvg(origin + guestPath(s.token))] as const)));
+  // Guests can't order while test mode is on; staff who test open the page with a pass instead.
+  const pass = origin !== null && mode && can(session.access, "test_mode") ? makeTestPass() : null;
   return (
     <PermitProvider access={session.access} area="qr_screens">
       {origin === null && <GuestUrlNote />}
+      {pass && (
+        <section className="rounded-2xl border border-warning/50 bg-warning/10 p-4 text-sm" data-testid="qr-test-links">
+          <p className="font-medium">Test mode is on: guests can&apos;t order, and these links place test orders. They work for 12 hours.</p>
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {screens
+              .filter((s) => s.isActive)
+              .map((s) => (
+                <li key={s.id}>
+                  <a href={`${origin}${guestPath(s.token)}?test=${pass}`} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", size: "lg" })}>
+                    <ExternalLink /> Order in {s.name}
+                  </a>
+                </li>
+              ))}
+          </ul>
+        </section>
+      )}
       <ScreensManager
         screens={screens}
         codes={codes}

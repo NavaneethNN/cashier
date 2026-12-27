@@ -9,6 +9,7 @@ import { type DataTables, sections } from "@kg/db/schema";
 import { type ActionResult, runAction, UserError, type FieldErrors } from "@kg/core/action";
 import { dataAudit } from "@kg/core/audit";
 import { assertPermission, assertStockLocker } from "@/lib/auth/dal";
+import { lockedSheetsWith } from "@/lib/data/closing";
 import { available, parseAdjustment, parseQuantity, sameQuantity, toDbQuantity, toNumber } from "@kg/core/quantity";
 import { fieldErrorsOf, isoDateSchema, reasonSchema, staffNameSchema, uuidSchema } from "@/lib/validation";
 
@@ -27,7 +28,8 @@ type Snapshot = { product: string; opening: number | null; adjustment: number; c
 /**
  * Admin correction of a submitted count. Can fix quantities and names, record
  * an authorised adjustment (stock received / wastage), and complete a missing
- * closing count. Every change is audited with before/after values and a reason.
+ * closing count. Allowed at any time, also once the count is closed or its sheet is
+ * locked: those stop the counting staff, not the office. Every change is audited with before/after values and a reason.
  */
 export async function correctStockEntry(input: CorrectionInput): Promise<ActionResult> {
   return runAction(async () => {
@@ -39,7 +41,7 @@ export async function correctStockEntry(input: CorrectionInput): Promise<ActionR
     const reason = reasonSchema.safeParse(input.reason ?? "");
     if (!reason.success) throw new UserError("Please give a reason for this correction.", { reason: fieldErrorsOf(reason.error).form });
 
-    await withTransaction(async (tx) => {
+    const corrected = await withTransaction(async (tx) => {
       // Lock the entry alone: FOR UPDATE OF cannot name a schema-qualified table (test mode).
       const [entry] = await tx
         .select({
@@ -47,6 +49,7 @@ export async function correctStockEntry(input: CorrectionInput): Promise<ActionR
           status: stockEntries.status,
           updatedAt: stockEntries.updatedAt,
           businessDate: stockEntries.businessDate,
+          shift: stockEntries.shift,
           openingStaffName: stockEntries.openingStaffName,
           closingStaffName: stockEntries.closingStaffName,
           openingSubmittedAt: stockEntries.openingSubmittedAt,
@@ -56,7 +59,7 @@ export async function correctStockEntry(input: CorrectionInput): Promise<ActionR
         .where(eq(stockEntries.id, input.entryId))
         .for("update");
       if (!entry) throw new UserError("This stock record no longer exists.");
-      const [section] = await tx.select({ name: sections.name }).from(sections).where(eq(sections.id, entry.sectionId));
+      const [section] = await tx.select({ name: sections.name, slug: sections.slug }).from(sections).where(eq(sections.id, entry.sectionId));
       if (entry.updatedAt.toISOString() !== input.version) {
         throw new UserError("This record was changed by someone else since you opened it. Reload and try again.");
       }
@@ -184,10 +187,16 @@ export async function correctStockEntry(input: CorrectionInput): Promise<ActionR
         },
         tx,
       );
+      return { date: entry.businessDate, slug: section?.slug ?? "", shift: entry.shift };
     });
 
+    // A locked sheet keeps the figures it was locked with, whatever is corrected afterwards.
+    const locked = await lockedSheetsWith(corrected.date, corrected.slug, corrected.shift);
     refresh();
-    return { ok: true, message: "Correction saved and logged." };
+    return {
+      ok: true,
+      message: locked.length ? `Correction saved and logged. The locked ${locked.join(" and ")} closing keeps its figures: unlock it and lock it again to take this in.` : "Correction saved and logged.",
+    };
   });
 }
 
@@ -245,6 +254,15 @@ export async function reopenStockEntry(entryId: string): Promise<ActionResult> {
     const { stockEntries, auditLogs } = await dataTables();
     const session = await assertStockLocker();
     if (!uuidSchema.safeParse(entryId).success) throw new UserError("Invalid request.");
+    const [entry] = await db
+      .select({ date: stockEntries.businessDate, shift: stockEntries.shift, slug: sections.slug })
+      .from(stockEntries)
+      .innerJoin(sections, eq(sections.id, stockEntries.sectionId))
+      .where(eq(stockEntries.id, entryId));
+    if (!entry) throw new UserError("This stock record no longer exists.");
+    // Staff never change a count whose sheet is locked; the office can still correct it.
+    const locked = await lockedSheetsWith(entry.date, entry.slug, entry.shift);
+    if (locked.length > 0) throw new UserError(`The ${locked.join(" and ")} closing is locked. Unlock it to let staff edit this count, or correct the count yourself.`);
     const { rows } = await db.execute<Changed>(sql`
       WITH changed AS (
         UPDATE ${stockEntries} SET closed_at = NULL, closed_by = NULL, updated_at = now()

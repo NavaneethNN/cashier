@@ -246,6 +246,34 @@
       "when": 1798342460516,
       "tag": "0034_qr_routing",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798345516403,
+      "tag": "0035_qr_webhook_optional",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798345963270,
+      "tag": "0036_qr_cancel_orders",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798347851908,
+      "tag": "0037_qr_part_pickup",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798351286066,
+      "tag": "0038_qr_cash_refunds",
+      "breakpoints": true
     }
   ]
 }

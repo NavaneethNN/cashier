@@ -99,12 +99,12 @@ export const roles = pgTable(
     declaresCash: boolean("declares_cash").notNull().default(false),
     teamLeader: boolean("team_leader").notNull().default(false),
     locksStock: boolean("locks_stock").notNull().default(false),
-    /** QR ordering: kitchen work (accept, prepare, mark ready). */
+    /** Not used any more (these three): Edit on Orders (`permissions.qr_orders`) covers all QR order work. */
     preparesOrders: boolean("prepares_orders").notNull().default(false),
-    /** QR ordering: hands ready orders to guests (runner or counter). */
     handsOverOrders: boolean("hands_over_orders").notNull().default(false),
-    /** QR ordering: takes the guest's payment at the counter. */
     takesQrPayments: boolean("takes_qr_payments").notNull().default(false),
+    /** QR ordering: may cancel orders, which refunds online payments (needs Edit on Orders). */
+    cancelsOrders: boolean("cancels_orders").notNull().default(false),
     ...timestamps,
   },
   (t) => [
@@ -123,7 +123,7 @@ export const users = pgTable(
     /**
      * bcrypt hash of the admin password or the staff member's 4-digit PIN. Null until a PIN
      * is set (just added, or reset): someone with only staff work chooses it at their next
-     * sign-in; for a role with office areas an admin sets it.
+     * sign-in; for a role with office areas, cash or QR orders an admin sets it.
      */
     passwordHash: text("password_hash"),
     role: userRole("role").notNull().default("ASSOCIATE"),
@@ -583,7 +583,8 @@ export const qrPaymentSettings = pgTable(
     id: integer("id").primaryKey().default(1),
     keyId: varchar("key_id", { length: 60 }).notNull(),
     keySecretEnc: text("key_secret_enc").notNull(),
-    webhookSecretEnc: text("webhook_secret_enc").notNull(),
+    /** Optional: null while no webhook is set up (then the app only asks Razorpay itself, see payment-safety.ts). */
+    webhookSecretEnc: text("webhook_secret_enc"),
     updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1242,6 +1243,11 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
       prepSectionId: uuid("prep_section_id").references(() => sections.id, { onDelete: "set null" }),
       /** Its part of the order (qr_order_parts). */
       partNo: integer("part_no").notNull().default(1),
+      /**
+       * The stock products one of these used when it was ordered: [{ productId, name, unit, quantity }].
+       * Kept so past days don't change with the menu's links. Null on orders from before it was kept.
+       */
+      stock: jsonb("stock"),
     },
     (t) => [index("qr_order_items_order_idx").on(t.orderId), check("qr_order_items_quantity_range", sql`${t.quantity} >= 1 AND ${t.quantity} <= 50`)],
   );
@@ -1265,6 +1271,9 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
       handedOverBy: uuid("handed_over_by").references(() => users.id, { onDelete: "set null" }),
       printedAt: timestamp("printed_at", { withTimezone: true }),
       printedBy: uuid("printed_by").references(() => users.id, { onDelete: "set null" }),
+      /** The section delivering the order fetched this part from the section that made it. */
+      pickedUpAt: timestamp("picked_up_at", { withTimezone: true }),
+      pickedUpBy: uuid("picked_up_by").references(() => users.id, { onDelete: "set null" }),
     },
     (t) => [
       primaryKey({ columns: [t.orderId, t.partNo] }),
@@ -1300,7 +1309,8 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
   /**
    * A guest's online checkout (Razorpay). The order is created only once the payment is confirmed,
    * by the browser's signed callback or Razorpay's webhook, whichever comes first. `request` is the
-   * checked, priced checkout. A refund (when the order is cancelled) is recorded here.
+   * checked, priced checkout. Money to give back is in qr_refunds; the refund columns and the
+   * 'refunded' status here are from before refunds were given in cash, and aren't written any more.
    */
   const qrOnlinePayments = pgTable(
     "qr_online_payments",
@@ -1311,6 +1321,8 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
       status: varchar("status", { length: 10 }).notNull().default("created"),
       razorpayOrderId: varchar("razorpay_order_id", { length: 40 }),
       razorpayPaymentId: varchar("razorpay_payment_id", { length: 40 }),
+      /** The Razorpay key it was started with (rzp_live_… or rzp_test_…): whether real money was taken. */
+      keyId: varchar("key_id", { length: 60 }),
       request: jsonb("request").notNull(),
       orderId: uuid("order_id").references(() => qrOrders.id, { onDelete: "set null" }),
       paidAt: timestamp("paid_at", { withTimezone: true }),
@@ -1333,9 +1345,42 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
   );
 
   /**
-   * A second payment for a checkout that was already paid (a slow UPI app finishing twice),
-   * refunded by itself. 'failed' is tried again (packages/qr/src/payment-safety.ts).
+   * Money a guest must get back in cash (the app never refunds through Razorpay). `kind`:
+   * - 'cancelled': an order, or parts of it, cancelled after it was paid.
+   * - 'late': a payment found too late to make its order.
+   * - 'double': a second payment for one checkout.
+   * Open until someone in the office records that the cash was given (`given_at`).
    */
+  const qrRefunds = pgTable(
+    "qr_refunds",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      kind: varchar("kind", { length: 10 }).notNull(),
+      amountPaise: paise("amount_paise").notNull(),
+      orderId: uuid("order_id").references(() => qrOrders.id, { onDelete: "set null" }),
+      onlinePaymentId: uuid("online_payment_id").references(() => qrOnlinePayments.id, { onDelete: "set null" }),
+      razorpayPaymentId: varchar("razorpay_payment_id", { length: 40 }),
+      reason: varchar("reason", { length: 200 }),
+      /** Who cancelled the order; null when the app found the payment itself. */
+      createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+      createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+      givenAt: timestamp("given_at", { withTimezone: true }),
+      givenBy: uuid("given_by").references(() => users.id, { onDelete: "set null" }),
+      givenNote: varchar("given_note", { length: 200 }),
+    },
+    (t) => [
+      // A late or second payment is recorded once, however often Razorpay reports it.
+      uniqueIndex("qr_refunds_payment_unique").on(t.razorpayPaymentId).where(sql`${t.kind} <> 'cancelled'`),
+      index("qr_refunds_open_idx").on(t.createdAt).where(sql`${t.givenAt} IS NULL`),
+      index("qr_refunds_order_idx").on(t.orderId),
+      index("qr_refunds_online_payment_idx").on(t.onlinePaymentId),
+      check("qr_refunds_kind_valid", sql`${t.kind} IN ('cancelled', 'late', 'double')`),
+      check("qr_refunds_amount_positive", sql`${t.amountPaise} > 0`),
+      check("qr_refunds_given_complete", sql`${t.givenAt} IS NOT NULL OR (${t.givenBy} IS NULL AND ${t.givenNote} IS NULL)`),
+    ],
+  );
+
+  /** Not used any more: second payments are in qr_refunds. Kept until the owner agrees to drop it. */
   const qrExtraPayments = pgTable(
     "qr_extra_payments",
     {
@@ -1381,6 +1426,7 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     qrOrderCounters,
     qrOrderEvents,
     qrOnlinePayments,
+    qrRefunds,
     qrExtraPayments,
   };
 }
@@ -1411,6 +1457,7 @@ export const {
   qrOrderCounters,
   qrOrderEvents,
   qrOnlinePayments,
+  qrRefunds,
   qrExtraPayments,
 } = realTables;
 
@@ -1442,6 +1489,7 @@ export const {
   qrOrderCounters: testQrOrderCounters,
   qrOrderEvents: testQrOrderEvents,
   qrOnlinePayments: testQrOnlinePayments,
+  qrRefunds: testQrRefunds,
   qrExtraPayments: testQrExtraPayments,
 } = testTables;
 

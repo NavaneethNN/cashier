@@ -40,13 +40,11 @@ const EMPTY: Form = {
   declaresCash: false,
   teamLeader: false,
   locksStock: false,
-  preparesOrders: false,
-  handsOverOrders: false,
-  takesQrPayments: false,
+  cancelsOrders: false,
 };
 const formOf = (role: RoleView): Form => {
-  const { permissions, onRoster, countsStock, declaresCash, teamLeader, locksStock, preparesOrders, handsOverOrders, takesQrPayments } = role.access;
-  return { name: role.name, permissions, onRoster, countsStock, declaresCash, teamLeader, locksStock, preparesOrders, handsOverOrders, takesQrPayments };
+  const { permissions, onRoster, countsStock, declaresCash, teamLeader, locksStock, cancelsOrders } = role.access;
+  return { name: role.name, permissions, onRoster, countsStock, declaresCash, teamLeader, locksStock, cancelsOrders };
 };
 
 const NEW_DRAFT = "role-new";
@@ -110,9 +108,7 @@ function RoleCard({ role, onEdit, onCopy }: { role: RoleView; onEdit: () => void
     a.countsStock && "Counts stock",
     a.declaresCash && "Declares own cash",
     !a.isSuper && a.locksStock && "Locks stock closing",
-    a.preparesOrders && "Prepares QR orders",
-    a.handsOverOrders && "Hands over QR orders",
-    a.takesQrPayments && "Takes QR payments",
+    !a.isSuper && a.cancelsOrders && "Cancels QR orders",
   ].filter((x) => x !== false);
   return (
     <li className="flex flex-col rounded-2xl border bg-card p-4" data-testid={`role-${role.name}`}>
@@ -208,9 +204,7 @@ const WORK = {
   teamLeader: "They are shown as TL on the roster and the duty sheets.",
   declaresCash: "They declare their own cash and card at the end of their duty. Someone else with Edit on Cash & Card checks and locks it.",
   locksStock: "They lock and unlock closing sheets, and close and reopen staff counts. Locked figures can no longer be changed.",
-  preparesOrders: "They see new QR orders on the Kitchen display and accept, prepare and mark them ready.",
-  handsOverOrders: "They see ready QR orders and hand them to guests at the seat or the counter.",
-  takesQrPayments: "They take a guest's payment for a QR order at the counter.",
+  cancelsOrders: "They cancel open orders with a reason. The app never sends money back: the guest gets cash, and the office is told.",
 } as const;
 
 /** A new role or an edit. What is typed stays on this device until it is saved or cancelled. */
@@ -233,7 +227,7 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
       const permissions = { ...f.permissions };
       if (level) permissions[area] = level;
       else delete permissions[area];
-      return { ...f, permissions, locksStock: permissions.closing === "EDIT" && f.locksStock };
+      return { ...f, permissions, locksStock: permissions.closing === "EDIT" && f.locksStock, cancelsOrders: permissions.qr_orders === "EDIT" && f.cancelsOrders };
     });
 
   // What will be stored: switches that need another one are off without it.
@@ -245,7 +239,7 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
       className="grid gap-6"
       onSubmit={async (e) => {
         e.preventDefault();
-        const { permissions, onRoster, countsStock, declaresCash, teamLeader, locksStock, preparesOrders, handsOverOrders, takesQrPayments } = access;
+        const { permissions, onRoster, countsStock, declaresCash, teamLeader, locksStock, cancelsOrders } = access;
         const input = {
           name: form.name,
           permissions: permissions as Record<string, Level>,
@@ -254,9 +248,7 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
           declaresCash,
           teamLeader,
           locksStock,
-          preparesOrders,
-          handsOverOrders,
-          takesQrPayments,
+          cancelsOrders,
         };
         if (await action.run(role ? { ...input, id: role.id, base: role.version } : input)) {
           clearDraft(draftKey);
@@ -292,9 +284,6 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
                 onRoster,
                 countsStock: onRoster && form.countsStock,
                 teamLeader: onRoster && form.teamLeader,
-                preparesOrders: onRoster && form.preparesOrders,
-                handsOverOrders: onRoster && form.handsOverOrders,
-                takesQrPayments: onRoster && form.takesQrPayments,
               })
             }
             testId="role-on-roster"
@@ -337,7 +326,7 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
                 area={a}
                 level={form.permissions[a.key] ?? null}
                 onLevel={(level) => setLevel(a.key, level)}
-                lock={
+                extra={
                   a.key === "closing" && form.permissions.closing === "EDIT" ? (
                     <Toggle
                       label="Can lock and unlock"
@@ -347,31 +336,12 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
                       testId="role-locks-stock"
                       icon={<Lock className="size-3.5" />}
                     />
+                  ) : a.key === "qr_orders" && form.permissions.qr_orders === "EDIT" ? (
+                    <Toggle label="Can cancel orders" hint={WORK.cancelsOrders} checked={form.cancelsOrders} onChange={(cancelsOrders) => setForm({ ...form, cancelsOrders })} testId="role-cancels-orders" />
                   ) : null
                 }
               />
             ))}
-            {g.key === "qr" && (
-              <div className="grid gap-4 p-3" data-testid="role-qr-work">
-                {(
-                  [
-                    ["preparesOrders", "Prepares orders", "role-prepares-orders"],
-                    ["handsOverOrders", "Hands over orders", "role-hands-over-orders"],
-                    ["takesQrPayments", "Takes QR payments", "role-takes-qr-payments"],
-                  ] as const
-                ).map(([key, label, testId]) => (
-                  <Toggle
-                    key={key}
-                    label={label}
-                    hint={form.onRoster ? WORK[key] : "Turn on On the Duty Roster first."}
-                    checked={access[key]}
-                    disabled={!form.onRoster}
-                    onChange={(on) => setForm({ ...form, [key]: on })}
-                    testId={testId}
-                  />
-                ))}
-              </div>
-            )}
           </div>
         </section>
       ))}
@@ -404,12 +374,12 @@ function AreaRow({
   area: a,
   level,
   onLevel,
-  lock,
+  extra,
 }: {
   area: (typeof AREAS)[number];
   level: Level | null;
   onLevel: (level: Level | null) => void;
-  lock: React.ReactNode;
+  extra: React.ReactNode;
 }) {
   const levels = LEVELS.filter((l) => l.value !== "EDIT" || a.edit);
   const change = "change" in a ? a.change : null;
@@ -448,7 +418,7 @@ function AreaRow({
         {change && <LevelLine term="Edit" on={level === "EDIT"} text={`Also: ${change}`} />}
       </dl>
       {!change && <p className="text-xs text-muted-foreground">This page is only looked at: there is nothing to change on it.</p>}
-      {lock}
+      {extra}
     </div>
   );
 }
@@ -479,9 +449,7 @@ function Summary({ access }: { access: Access }) {
     access.teamLeader && "team leader",
     access.declaresCash && "declares own cash",
     access.locksStock && "locks and unlocks the stock closing",
-    access.preparesOrders && "prepares QR orders",
-    access.handsOverOrders && "hands over QR orders",
-    access.takesQrPayments && "takes QR payments",
+    access.cancelsOrders && "cancels QR orders",
   ].filter((x): x is string => typeof x === "string");
   const home = homePath(access);
   return (
@@ -496,7 +464,7 @@ function Summary({ access }: { access: Access }) {
         {work.length > 0 && <SummaryLine icon={<ShieldCheck className="size-3.5" />}>Floor work: {work.join(", ")}.</SummaryLine>}
         <SummaryLine icon={<KeyRound className="size-3.5" />}>
           {pinSetByAdmin(access)
-            ? "An admin sets their PIN in Staff, because they can open office pages."
+            ? "An admin sets their PIN in Staff, because they open office pages, declare cash or change QR orders."
             : "They choose their own PIN the first time they sign in."}
         </SummaryLine>
       </ul>

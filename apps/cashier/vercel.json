@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "qr-payments": {
+      "schedule": "*/15 * * * *",
+      "path": "/api/cron/qr-payments",
+      "requestMethod": "GET"
+    }
+  }
+}

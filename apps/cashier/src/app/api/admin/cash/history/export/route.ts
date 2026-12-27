@@ -17,6 +17,7 @@ export async function GET(request: NextRequest) {
   const params = Object.fromEntries(request.nextUrl.searchParams);
   const range = historyRange(params, getBusinessDate());
   const person = params.person ? (await getCashPeople()).find((p) => p.username === params.person) : undefined;
+  if (params.person && !person) return Response.json({ error: "Nobody with this Staff ID has cash records" }, { status: 404 });
   const { days, people } = await getCashHistory({ from: range.from, to: range.to, userId: person?.userId, withUndeclared: true });
   const buffer = await buildCashHistoryWorkbook({ label: person ? `${person.fullName} · ${range.label}` : range.label, from: range.from, to: range.to, days, people });
   return new Response(new Uint8Array(buffer), {

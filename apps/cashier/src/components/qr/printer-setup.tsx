@@ -28,6 +28,7 @@ const testTicket = (name: string): Ticket => ({
   guestName: "",
   paid: true,
   section: null,
+  forSection: null,
   alsoFrom: [],
   items: [{ quantity: 1, name: "If you can read this, the printer works", notes: null }],
   notes: null,

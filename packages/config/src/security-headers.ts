@@ -10,7 +10,7 @@
  *
  * The customer ordering app passes `razorpay`: it alone may load Razorpay Checkout, which runs from
  * Razorpay's own domains in a frame and opens bank pages in a pop-up. The cashier app passes `usb`:
- * the kitchen display prints tickets on USB receipt printers.
+ * the Orders screen prints tickets on USB receipt printers.
  */
 const RAZORPAY = "https://*.razorpay.com";
 

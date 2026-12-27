@@ -9,10 +9,14 @@
  *   scans can order at any time and no shows are kept.
  * - `deliveries`: which delivery choices guests get (at the interval only with `useShows`).
  * - `workflow`: how several sections handle one order (./routing.ts).
- * - `counterPayments`: guests may pay at the counter or on delivery. On by default.
- * - `onlinePayments`: guests may pay online with Razorpay (super admins, Admin → Payments; needs keys).
+ * - `handledBy`: a section whose items another section takes orders for (the Kitchen's by the Lobby,
+ *   where it stands), section id → section id.
+ * - `pickupStep`: the delivering section confirms it fetched the other sections' items (`parts`).
+ * - `hideGuest`: a section making items for another one sees "From Ground Floor", not the guest and seat.
+ * - `onlinePayments`: guests pay with Razorpay (super admins, Admin → Payments; needs keys). It is the
+ *   only way to pay, so nobody can order while it is off.
  */
-import { isWorkflow, type Workflow } from "./routing";
+import { cleanHandledBy, type HandledBy, isWorkflow, type Workflow } from "./routing";
 import { cleanDeliveries, cleanWindows, deliveriesNow, type Delivery, type QrWindows } from "./seats";
 
 export const QR_SETTING_KEY = "qr_ordering";
@@ -24,9 +28,11 @@ export type QrSetting = {
   pauseNote: string | null;
   useShows: boolean;
   workflow: Workflow;
+  handledBy: HandledBy;
+  pickupStep: boolean;
+  hideGuest: boolean;
   deliveries: Delivery[];
   windows: QrWindows;
-  counterPayments: boolean;
   onlinePayments: boolean;
   since: string | null;
   byName: string | null;
@@ -41,18 +47,19 @@ export function cleanQrSetting(raw: unknown): QrSetting {
   const deliveries = Array.isArray(v.deliveries) ? cleanDeliveries(v.deliveries) : DEFAULT_DELIVERIES;
   const useShows = v.useShows === true;
   const paused = v.paused === true;
-  const counterPayments = v.counterPayments !== false;
   const onlinePayments = v.onlinePayments === true;
   return {
     enabled,
-    guestsCanOrder: enabled && v.guestsCanOrder === true && deliveriesNow(deliveries, useShows).length > 0 && (counterPayments || onlinePayments),
+    guestsCanOrder: enabled && v.guestsCanOrder === true && deliveriesNow(deliveries, useShows).length > 0 && onlinePayments,
     paused,
     pauseNote: paused && typeof v.pauseNote === "string" ? v.pauseNote.trim().slice(0, MAX_PAUSE_NOTE) || null : null,
     useShows,
     workflow: isWorkflow(v.workflow) ? v.workflow : "parts",
+    handledBy: cleanHandledBy(v.handledBy),
+    pickupStep: v.pickupStep !== false,
+    hideGuest: v.hideGuest !== false,
     deliveries,
     windows: cleanWindows(v.windows),
-    counterPayments,
     onlinePayments,
     since: typeof v.since === "string" && !Number.isNaN(Date.parse(v.since)) ? v.since : null,
     byName: typeof v.byName === "string" ? v.byName : null,

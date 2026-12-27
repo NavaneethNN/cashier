@@ -113,7 +113,7 @@ export const AREAS = [
     href: "/admin/audit",
     hint: "Every change, who made it and when",
     edit: false,
-    read: "See every change made in the app, who made it and when.",
+    read: "See the changes made in the areas this role can open, who made them and when.",
   },
   {
     key: "test_mode",
@@ -130,10 +130,19 @@ export const AREAS = [
     group: "qr",
     label: "Orders",
     href: "/admin/orders",
-    hint: "Every QR order of the day and where it stands",
+    hint: "QR orders and where each one stands",
     edit: true,
-    read: "See each day's QR orders, where each one stands, who handled it and the day's totals.",
-    change: "Move any order on, take payments, hand orders over and cancel orders with a reason.",
+    read: "View orders: what guests ordered, where each order goes and where it stands. Roles on the Duty Roster see only the section they are in that day; office roles see every section, past days and cash to give back.",
+    change: "Change order status: accept, make ready and deliver. Also print tickets and pause ordering. Office roles record cash given back to guests.",
+  },
+  {
+    key: "qr_sales",
+    group: "qr",
+    label: "QR sales",
+    href: "/admin/qr-sales",
+    hint: "What QR orders sold each day",
+    edit: false,
+    read: "See each day's QR sales by item, screen and hour, and download them as Excel.",
   },
   {
     key: "qr_menu",
@@ -163,7 +172,7 @@ export const AREAS = [
     hint: "How the app works for everyone",
     edit: true,
     read: "See how the app is set up.",
-    change: "Change the stock operation, open the evening closing early, and turn staff confirmation before locking, change cash, voucher photos and QR ordering on or off. Affects everyone.",
+    change: "Change the stock operation, open the evening closing early, and set up QR ordering. The cash settings also need Edit on Cash & Card. Affects everyone.",
   },
 ] as const;
 
@@ -196,16 +205,12 @@ export type Access = {
   teamLeader: boolean;
   /** May lock, unlock, close and reopen stock counts and sheets (needs Edit on Stock Closing). */
   locksStock: boolean;
-  /** QR ordering: kitchen work on the Kitchen display (needs On the Duty Roster). */
-  preparesOrders: boolean;
-  /** QR ordering: hands ready orders to guests (needs On the Duty Roster). */
-  handsOverOrders: boolean;
-  /** QR ordering: takes guests' payments at the counter (needs On the Duty Roster). */
-  takesQrPayments: boolean;
+  /** May cancel QR orders; the guest then gets cash back (needs Edit on Orders). */
+  cancelsOrders: boolean;
 };
 
-/** The QR switches, optional where a role is read or built (roles saved before QR ordering have none). */
-type QrSwitches = Partial<Pick<Access, "preparesOrders" | "handsOverOrders" | "takesQrPayments">>;
+/** Optional where a role is read or built (roles saved before QR ordering have none). */
+type QrSwitches = Partial<Pick<Access, "cancelsOrders">>;
 
 const AREA_KEYS = new Set<string>(AREAS.map((a) => a.key));
 const canEditArea = (key: string) => AREAS.some((a) => a.key === key && a.edit);
@@ -232,9 +237,7 @@ export function cleanAccess(a: Omit<Access, "permissions" | keyof QrSwitches> & 
       declaresCash: false,
       teamLeader: false,
       locksStock: true,
-      preparesOrders: false,
-      handsOverOrders: false,
-      takesQrPayments: false,
+      cancelsOrders: true,
     };
   }
   const permissions = cleanPermissions(a.permissions);
@@ -246,9 +249,7 @@ export function cleanAccess(a: Omit<Access, "permissions" | keyof QrSwitches> & 
     declaresCash: a.declaresCash,
     teamLeader: a.onRoster && a.teamLeader,
     locksStock: permissions.closing === "EDIT" && a.locksStock,
-    preparesOrders: a.onRoster && a.preparesOrders === true,
-    handsOverOrders: a.onRoster && a.handsOverOrders === true,
-    takesQrPayments: a.onRoster && a.takesQrPayments === true,
+    cancelsOrders: permissions.qr_orders === "EDIT" && a.cancelsOrders === true,
   };
 }
 
@@ -261,33 +262,43 @@ export function can(access: Access, area: Area, level: Level = "READ"): boolean 
 
 /** The areas this role can open, in menu order. */
 export const openAreas = (access: Access) => AREAS.filter((a) => can(access, a.key));
-/** The areas this role sees in the menu and on the dashboard: the QR pages only while QR ordering is on. */
-export const menuAreas = (access: Access, qrOn: boolean) => openAreas(access).filter((a) => qrOn || !QR_AREAS.has(a.key));
+/** For someone on the Duty Roster, QR orders are floor work under My duties, not an office page. */
+const isFloorWork = (access: Access, area: Area) => area === "qr_orders" && access.onRoster;
+/** The areas this role sees in the office menu and on the dashboard: the QR pages only while QR ordering is on. */
+export const menuAreas = (access: Access, qrOn: boolean) => openAreas(access).filter((a) => (qrOn || !QR_AREAS.has(a.key)) && !isFloorWork(access, a.key));
 /** Uses the office pages (/admin). */
-export const hasOffice = (access: Access) => access.isSuper || openAreas(access).length > 0;
+export const hasOffice = (access: Access) => access.isSuper || openAreas(access).some((a) => !isFloorWork(access, a.key));
 /** Locks and unlocks the stock closing. */
 export const canLockStock = (access: Access) => access.isSuper || (can(access, "closing", "EDIT") && access.locksStock);
-/** The QR order screens on the staff pages (Kitchen, Orders): anyone with a QR switch, or a super admin. */
-export const usesQrStaffPages = (access: Access) => access.isSuper || access.preparesOrders || access.handsOverOrders || access.takesQrPayments;
+/** Cancels QR orders. */
+export const canCancelOrders = (access: Access) => access.isSuper || (can(access, "qr_orders", "EDIT") && access.cancelsOrders);
+/**
+ * Sees the QR orders of every section, and the office's order page (past days, guests' numbers,
+ * cash to give back): Orders, for a role that isn't on the Duty Roster. Floor staff see only the
+ * section they are in that day.
+ */
+export const seesAllOrders = (access: Access) => access.isSuper || (can(access, "qr_orders") && !access.onRoster);
+/** Changes the cash settings in Settings: they decide how Cash & Card works, so both are needed. */
+export const canSetCashRules = (access: Access) => can(access, "settings", "EDIT") && can(access, "cash", "EDIT");
 /** Changes some team's duty sheet: with Edit on the Duty Roster every team's, a team leader their own. */
 export const canAllocate = (access: Access) => can(access, "roster", "EDIT") || (access.onRoster && access.teamLeader);
 
 /**
- * Their PIN is set by an admin, never claimed by whoever types the Staff ID first: anyone
- * whose role opens an office area. Roles with only counting and own cash choose their own.
+ * Their PIN is set by an admin, never claimed by whoever types the Staff ID first: anyone whose
+ * role opens an office area, declares cash or changes QR orders. The others choose their own.
  */
-export const pinSetByAdmin = hasOffice;
+export const pinSetByAdmin = (access: Access) => hasOffice(access) || access.declaresCash || can(access, "qr_orders", "EDIT");
 
 const LEVEL_RANK = { READ: 1, EDIT: 2 } as const;
 const rank = (access: Access, area: Area) => (access.isSuper ? 2 : access.permissions[area] ? LEVEL_RANK[access.permissions[area]] : 0);
 
 /**
  * Does `manager` have at least everything `target` opens: every office area at the same level or
- * higher, and locking the stock closing if `target` locks it? (The floor switches, such as being on
- * the roster or declaring cash, give no office access and are not compared.)
+ * higher, and locking the stock closing or cancelling QR orders if `target` does? (Being on the
+ * roster, counting and declaring one's own cash open nothing of others and are not compared.)
  */
 export const coversAccess = (manager: Access, target: Access) =>
-  manager.isSuper || (!target.isSuper && AREAS.every((a) => rank(target, a.key) <= rank(manager, a.key)) && (!target.locksStock || canLockStock(manager)));
+  manager.isSuper || (!target.isSuper && AREAS.every((a) => rank(target, a.key) <= rank(manager, a.key)) && (!target.locksStock || canLockStock(manager)) && (!target.cancelsOrders || canCancelOrders(manager)));
 
 /**
  * May someone with `manager` add, change, disable or reset the PIN of an account whose role
@@ -321,9 +332,7 @@ export function describeAccess(a: Access): string {
     a.teamLeader && "Team leader",
     (edit > 0 || read > 0) && [edit > 0 && `${edit} ${edit === 1 ? "area" : "areas"} to edit`, read > 0 && `${read} read only`].filter(Boolean).join(", "),
     a.locksStock && "Locks stock closing",
-    a.preparesOrders && "Prepares QR orders",
-    a.handsOverOrders && "Hands over QR orders",
-    a.takesQrPayments && "Takes QR payments",
+    a.cancelsOrders && "Cancels QR orders",
   ].filter(Boolean);
   return parts.length ? parts.join(" · ") : "No access to anything yet";
 }

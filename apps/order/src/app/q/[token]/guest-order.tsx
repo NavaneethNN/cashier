@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Minus, Plus, ShoppingBag } from "lucide-react";
 import { cn } from "cn";
-import { confirmQrOnlinePayment, findQrPayment, placeQrOrder, startQrOnlineCheckout } from "@/actions/order";
+import { confirmQrOnlinePayment, findQrPayment, type Paid, startQrOnlineCheckout } from "@/actions/order";
 import { payWithRazorpay } from "@/lib/razorpay-checkout";
 import { Field } from "@kg/ui/field";
 import { Button } from "@kg/ui/button";
@@ -25,15 +25,39 @@ type Show = { id: string; title: string; startsAt: string; intervalAt: string | 
 
 const cartKey = (token: string) => `qr-cart:${token}`;
 const guestKey = "qr-guest";
+/** A random UUID. crypto.randomUUID is missing on plain http (testing on a phone over Wi-Fi). */
+function newKey(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6]! & 0x0f) | 0x40;
+  b[8] = (b[8]! & 0x3f) | 0x80;
+  const hex = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
 /** The online checkout that was open last, to find its order if the page closed while paying. */
 const payingKey = (token: string) => `qr-paying:${token}`;
 
-/** The guest's menu, cart and checkout. The cart and their name stay on the phone. */
-export type GuestPay = { counter: boolean; online: boolean };
+/** A random id of this phone, for the limit on orders per phone. Null when the browser keeps nothing. */
+function deviceId(): string | null {
+  try {
+    const saved = localStorage.getItem("qr-device");
+    if (saved) return saved;
+    const id = newKey();
+    localStorage.setItem("qr-device", id);
+    return id;
+  } catch {
+    return null;
+  }
+}
+const refundText = (paise: number) => `Your payment of ${formatRupees(paise)} reached us too late to make the order. Please collect it back in cash at the counter and show this message.`;
 
-export function GuestOrder({ token, screen, shows, deliveries, menu, pay }: { token: string; screen: { name: string; rows: SeatRow[]; blocked: string[] }; shows: Show[] | null; deliveries: Delivery[]; menu: GuestMenu; pay: GuestPay }) {
+const scrollHere = (el: HTMLElement | null) => el?.scrollIntoView({ block: "center" });
+
+/** The guest's menu, cart and checkout. The cart and their name stay on the phone. `test`: the staff's pass for a test order. */
+export function GuestOrder({ token, screen, shows, deliveries, menu, test }: { token: string; screen: { name: string; rows: SeatRow[]; blocked: string[] }; shows: Show[] | null; deliveries: Delivery[]; menu: GuestMenu; test: string | null }) {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [checkout, setCheckout] = useState(false);
+  const [refund, setRefund] = useState<number | null>(null);
   const items = useMemo(() => menu.flatMap((c) => c.items), [menu]);
   // Each thing that can be in the cart: an item, or an item in a size.
   const lines = useMemo(
@@ -65,12 +89,13 @@ export function GuestOrder({ token, screen, shows, deliveries, menu, pay }: { to
     const saved = localStorage.getItem(payingKey(token));
     const [idempotencyKey, at] = (saved ?? "").split("|");
     if (!idempotencyKey) return;
-    if (!(Date.now() - Number(at) < 2 * 3600_000)) return localStorage.removeItem(payingKey(token));
+    if (!(Date.now() - Number(at) < 3 * 24 * 3600_000)) return localStorage.removeItem(payingKey(token));
     void findQrPayment({ idempotencyKey })
       .then((r) => {
         // Not paid (yet): asked again the next time the page opens.
         if (!r.ok || !r.data || localStorage.getItem(payingKey(token)) !== saved) return;
         localStorage.removeItem(payingKey(token));
+        if (r.data.kind === "refund") return setRefund(r.data.amountPaise);
         localStorage.removeItem(cartKey(token));
         router.push(r.data.path);
       })
@@ -84,8 +109,15 @@ export function GuestOrder({ token, screen, shows, deliveries, menu, pay }: { to
       <header>
         <p className="text-xs tracking-widest text-muted-foreground uppercase">KG Cinemas</p>
         <h1 className="text-2xl font-bold">{screen.name}</h1>
-        <p className="text-sm text-muted-foreground">{deliveries.every((d) => d === "collect") ? "Order here and collect at the counter." : "Order snacks and we'll bring them to you."}{pay.counter && !pay.online ? " Pay at the counter or when it reaches you." : ""}</p>
+        <p className="text-sm text-muted-foreground">{deliveries.every((d) => d === "collect") ? "Order here and collect at the counter." : "Order snacks and we'll bring them to you."}</p>
       </header>
+      {test && <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-900">Test mode: this is a test order.</p>}
+      {refund !== null && (
+        // The page may reopen scrolled down the menu, where the guest was.
+        <p ref={scrollHere} role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-900" data-testid="guest-late-refund">
+          {refundText(refund)}
+        </p>
+      )}
 
       <MenuList menu={menu} cart={cart} onChange={update} />
 
@@ -112,7 +144,7 @@ export function GuestOrder({ token, screen, shows, deliveries, menu, pay }: { to
               onCart={update}
               total={subtotalPaise}
               soldOut={soldOut.length > 0}
-              pay={pay}
+              test={test}
               onPlaced={() => localStorage.removeItem(cartKey(token))}
               onClose={() => setCheckout(false)}
             />
@@ -133,7 +165,7 @@ function Checkout({
   onCart,
   total,
   soldOut,
-  pay,
+  test,
   onPlaced,
   onClose,
 }: {
@@ -147,7 +179,7 @@ function Checkout({
   onCart: (cart: CartLine[]) => void;
   total: number;
   soldOut: boolean;
-  pay: GuestPay;
+  test: string | null;
   onPlaced: () => void;
   onClose: () => void;
 }) {
@@ -184,45 +216,38 @@ function Checkout({
       className="grid gap-4"
       onSubmit={async (e) => {
         e.preventDefault();
-        const online = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("data-pay") === "online";
         setError(null);
         setPending(true);
         localStorage.setItem(guestKey, JSON.stringify({ name: name.trim(), phone: phone.trim() }));
         const order = { token, showId: show?.id ?? null, delivery: chosen, seat, guestName: name, guestPhone: phone, notes, lines: cart };
         const of = JSON.stringify(order);
-        if (checkout.current.of !== of) checkout.current = { of, key: crypto.randomUUID() };
+        if (checkout.current.of !== of) checkout.current = { of, key: newKey() };
         const idempotencyKey = checkout.current.key;
-        const input = { ...order, idempotencyKey };
+        const input = { ...order, idempotencyKey, device: deviceId(), test };
         const fail = (message: string) => {
           setPending(false);
           setError(message);
         };
         const offline = "Couldn't reach us. Check your connection and try again.";
-        if (!online) {
-          const result = await placeQrOrder(input).catch(() => null);
-          if (result?.ok && result.data) {
-            onPlaced();
-            router.push(result.data.path);
-            return;
+        /** The payment went through: to the order, or how to get the money back. */
+        const settled = (done: Paid) => {
+          localStorage.removeItem(payingKey(token));
+          if (done.kind === "refund") {
+            checkout.current = { of: "", key: "" };
+            return fail(refundText(done.amountPaise));
           }
-          return fail(result && !result.ok ? result.error : offline);
-        }
+          onPlaced();
+          router.push(done.path);
+        };
         const start = await startQrOnlineCheckout(input).catch(() => null);
         if (!start?.ok || !start.data) return fail(start && !start.ok ? start.error : offline);
-        if (start.data.kind === "order") {
-          onPlaced();
-          router.push(start.data.path);
-          return;
-        }
+        if (start.data.kind !== "pay") return settled(start.data);
         // Kept until the order is there, so it is found even if this page closes while paying.
         localStorage.setItem(payingKey(token), `${idempotencyKey}|${Date.now()}`);
         /** Money may have left the guest's account without this page hearing of it. */
         const late = async (message: string) => {
           const found = await findQrPayment({ idempotencyKey }).catch(() => null);
-          if (!found?.ok || !found.data) return fail(message);
-          localStorage.removeItem(payingKey(token));
-          onPlaced();
-          router.push(found.data.path);
+          return found?.ok && found.data ? settled(found.data) : fail(message);
         };
         let paid: Awaited<ReturnType<typeof payWithRazorpay>>;
         try {
@@ -232,23 +257,14 @@ function Checkout({
         }
         if (!paid) return late("Payment cancelled. Your order isn't placed yet.");
         const done = await confirmQrOnlinePayment(paid).catch(() => null);
-        if (done?.ok && done.data) {
-          localStorage.removeItem(payingKey(token));
-          onPlaced();
-          router.push(done.data.path);
-          return;
-        }
+        if (done?.ok && done.data) return settled(done.data);
         await late(done && !done.ok ? done.error : "We couldn't confirm the payment yet. If money left your account, show this screen at the counter.");
       }}
     >
       <DialogHeader>
         <DialogTitle>Your order · {formatRupees(total)}</DialogTitle>
         <DialogDescription>
-          {pay.online && pay.counter
-            ? "Pay now with UPI or card, or pay at the counter or to the staff member who brings it."
-            : pay.online
-              ? "Pay now with UPI or card."
-              : "Pay at the counter, or to the staff member who brings it."}
+          Pay now with UPI or card. Your order is placed once it is paid.
         </DialogDescription>
       </DialogHeader>
       {soldOut && <p className="rounded-lg bg-destructive/10 p-2 text-sm text-destructive">Something in your order just sold out. Remove it to continue.</p>}
@@ -313,7 +329,7 @@ function Checkout({
         <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoComplete="given-name" className="h-11 text-base" data-testid="guest-name" />
       </Field>
       <Field label="Mobile (optional)" hint="Only if we need to reach you about this order">
-        <Input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={14} inputMode="tel" autoComplete="tel" className="h-11 text-base" data-testid="guest-phone" />
+        <Input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} inputMode="tel" autoComplete="tel" className="h-11 text-base" data-testid="guest-phone" />
       </Field>
       <Field label="Anything we should know? (optional)">
         <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} rows={2} />
@@ -327,16 +343,9 @@ function Checkout({
         <Button type="button" variant="outline" size="lg" onClick={onClose}>
           Back
         </Button>
-        {pay.counter && (
-          <Button type="submit" size="lg" variant={pay.online ? "outline" : "default"} data-pay="counter" disabled={!ready} data-testid="guest-place">
-            {pending && !pay.online && <Loader2 className="animate-spin" />} {pay.online ? "Pay later" : "Place order"}
-          </Button>
-        )}
-        {pay.online && (
-          <Button type="submit" size="lg" data-pay="online" disabled={!ready} data-testid="guest-pay-online">
-            {pending && <Loader2 className="animate-spin" />} Pay {formatRupees(total)}
-          </Button>
-        )}
+        <Button type="submit" size="lg" disabled={!ready} data-testid="guest-pay-online">
+          {pending && <Loader2 className="animate-spin" />} Pay {formatRupees(total)}
+        </Button>
       </DialogFooter>
     </form>
   );

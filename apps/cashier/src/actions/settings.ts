@@ -3,14 +3,14 @@
 import { eq } from "drizzle-orm";
 import { refresh, updateTag } from "next/cache";
 import { z } from "zod";
-import { db } from "@kg/db";
+import { atomic, db } from "@kg/db";
 import { sections, users } from "@kg/db/schema";
 import { type ActionResult, runAction, UserError } from "@kg/core/action";
-import { audit } from "@kg/core/audit";
+import { auditStatement } from "@kg/core/audit";
 import { assertPermission, assertSession } from "@/lib/auth/dal";
 import { checkCurrentSecret } from "@/lib/auth/current-secret";
 import { hashPassword } from "@/lib/auth/password";
-import { revokeUserSessions } from "@/lib/auth/session";
+import { revokeSessionsStatement } from "@/lib/auth/session";
 import { SECTIONS_TAG } from "@/lib/data/sections";
 import { fieldErrorsOf, passwordSchema, sectionNameSchema, uuidSchema } from "@/lib/validation";
 
@@ -36,15 +36,10 @@ export async function updateSection(input: z.input<typeof sectionSchema>): Promi
     const after = { name: data.name, isActive: data.isActive, countsStock: data.countsStock, declaresCash: data.declaresCash };
     if (JSON.stringify(before) === JSON.stringify(after)) throw new UserError("Nothing changed.");
 
-    await db.update(sections).set(after).where(eq(sections.id, data.id));
-    await audit({
-      userId: session.userId,
-      action: "SECTION_UPDATED",
-      entityType: "section",
-      entityId: data.id,
-      oldValue: before,
-      newValue: after,
-    });
+    await atomic([
+      db.update(sections).set(after).where(eq(sections.id, data.id)),
+      auditStatement({ userId: session.userId, action: "SECTION_UPDATED", entityType: "section", entityId: data.id, oldValue: before, newValue: after }),
+    ]);
     updateTag(SECTIONS_TAG);
     refresh();
     return { ok: true, message: "Section updated." };
@@ -69,12 +64,14 @@ export async function changeOwnPassword(input: z.input<typeof ownPasswordSchema>
     await checkCurrentSecret(session.userId, data.current, me?.hash, "password");
     if (data.current === data.password) throw new UserError("Choose a new password.", { password: "Same as current" });
 
-    await db
-      .update(users)
-      .set({ passwordHash: await hashPassword(data.password), passwordChangedAt: new Date() })
-      .where(eq(users.id, session.userId));
-    await revokeUserSessions(session.userId, session.sessionId);
-    await audit({ userId: session.userId, action: "PASSWORD_CHANGED", entityType: "user", entityId: session.userId });
+    await atomic([
+      db
+        .update(users)
+        .set({ passwordHash: await hashPassword(data.password), passwordChangedAt: new Date() })
+        .where(eq(users.id, session.userId)),
+      revokeSessionsStatement(session.userId, session.sessionId),
+      auditStatement({ userId: session.userId, action: "PASSWORD_CHANGED", entityType: "user", entityId: session.userId }),
+    ]);
     return { ok: true, message: "Password changed. Other sessions were signed out." };
   });
 }

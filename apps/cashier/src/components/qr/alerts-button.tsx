@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bell, BellOff, Loader2 } from "lucide-react";
+import { Loader2, Smartphone } from "lucide-react";
 import { toast } from "sonner";
 import { qrAlertKey, subscribeQrAlerts, unsubscribeQrAlerts } from "@/actions/qr-alerts";
 import { Button } from "@kg/ui/button";
@@ -20,7 +20,7 @@ async function registration() {
   return navigator.serviceWorker.register("/qr-sw.js", { scope: "/" });
 }
 
-/** Turns QR order alerts on or off on this phone (new orders for the kitchen, ready ones for the counter). */
+/** Turns QR order alerts on or off on this phone (new orders to make, ones to deliver). */
 export function QrAlertsButton() {
   const [state, setState] = useState<State>("checking");
 
@@ -40,13 +40,14 @@ export function QrAlertsButton() {
   }, []);
 
   if (state === "checking" || state === "unsupported") return null;
-  if (state === "blocked") return <p className="text-xs text-muted-foreground">Alerts are blocked in this browser&apos;s settings.</p>;
+  if (state === "blocked") return <p className="hidden shrink-0 text-xs sm:block text-muted-foreground" title="Allow notifications for this site in the browser's settings to get alerts.">Alerts blocked</p>;
 
   return (
     <Button
       variant="outline"
-      size="sm"
+      size="lg"
       disabled={state === "busy"}
+      aria-label={state === "on" ? "Turn phone alerts off" : "Turn phone alerts on"}
       data-testid="qr-alerts"
       onClick={async () => {
         const was = state;
@@ -78,8 +79,8 @@ export function QrAlertsButton() {
         }
       }}
     >
-      {state === "busy" ? <Loader2 className="animate-spin" /> : state === "on" ? <BellOff /> : <Bell />}
-      {state === "on" ? "Alerts off" : "Alerts on"}
+      {state === "busy" ? <Loader2 className="animate-spin" /> : state === "on" ? <Smartphone className="text-emerald-700" /> : <Smartphone />}
+      <span className="hidden sm:inline">{state === "on" ? "Turn alerts off" : "Turn alerts on"}</span>
     </Button>
   );
 }

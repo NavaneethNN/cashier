@@ -3,8 +3,8 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { db } from "@kg/db";
-import { roles, users } from "@kg/db/schema";
+import { db, withTransaction } from "@kg/db";
+import { qrPushSubscriptions, roles, users } from "@kg/db/schema";
 import { audit } from "@kg/core/audit";
 import { getSession, roleAccessColumns } from "@/lib/auth/dal";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
@@ -67,7 +67,7 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
   if (wait > 0) return tooMany(wait, username);
 
   const access = account ? cleanAccess(account.access) : null;
-  // A role with office areas can change records: its first PIN comes from an admin, never from whoever types the ID first.
+  // Office areas, cash and QR orders: the first PIN comes from an admin, never from whoever types the ID first.
   if (isStaffId && account && access && account.isActive && pinSetByAdmin(access) && account.passwordHash === null) {
     return { error: PIN_NOT_SET, username };
   }
@@ -156,29 +156,33 @@ async function choosePin(
     return again("The two PINs were different. Choose your PIN again.");
   }
 
-  const [saved] = await db
-    .update(users)
-    .set({ passwordHash: await hashPassword(pin), passwordChangedAt: new Date() })
-    .where(and(eq(users.id, userId), isNull(users.passwordHash), eq(users.isActive, true)))
-    .returning({ id: users.id });
+  const passwordHash = await hashPassword(pin);
+  const saved = await withTransaction(async (tx) => {
+    const [saved] = await tx
+      .update(users)
+      .set({ passwordHash, passwordChangedAt: new Date() })
+      .where(and(eq(users.id, userId), isNull(users.passwordHash), eq(users.isActive, true)))
+      .returning({ id: users.id });
+    if (saved) await audit({ userId: saved.id, action: "PIN_SET", entityType: "user", entityId: saved.id }, tx);
+    return saved;
+  });
   if (!saved) return { username, error: "This Staff ID already has a PIN. Sign in with it, or ask the admin to reset it." };
 
   await Promise.all([
     clearFailures(buckets),
     startSession(saved.id),
-    audit([
-      { userId: saved.id, action: "PIN_SET", entityType: "user", entityId: saved.id },
-      { userId: saved.id, action: "LOGIN", entityType: "user", entityId: saved.id },
-    ]),
+    audit({ userId: saved.id, action: "LOGIN", entityType: "user", entityId: saved.id }),
   ]);
   redirect(homePath(access));
 }
 
-export async function logout(): Promise<void> {
+/** Signs out. `alertsEndpoint`: this phone's QR order alerts, which stop with it. */
+export async function logout(alertsEndpoint?: string): Promise<void> {
   const session = await getSession();
   await Promise.all([
     endSession(),
     session ? audit({ userId: session.userId, action: "LOGOUT", entityType: "user", entityId: session.userId }) : null,
+    session && typeof alertsEndpoint === "string" ? db.delete(qrPushSubscriptions).where(and(eq(qrPushSubscriptions.endpoint, alertsEndpoint.slice(0, 1000)), eq(qrPushSubscriptions.userId, session.userId))) : null,
   ]);
   redirect("/login");
 }

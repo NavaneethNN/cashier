@@ -52,6 +52,7 @@ export const AREA_ICON: Record<Area, LucideIcon> = {
   audit: ScrollText,
   test_mode: FlaskConical,
   qr_orders: ReceiptText,
+  qr_sales: ChartColumn,
   qr_menu: QrCode,
   qr_screens: Clapperboard,
   settings: Settings,
@@ -64,7 +65,6 @@ const MENU_ICON: Record<MenuIcon, LucideIcon> = {
   my_cash: Banknote,
   categories: Tags,
   roles: ShieldCheck,
-  qr_sales: ChartColumn,
   payments: CreditCard,
 };
 

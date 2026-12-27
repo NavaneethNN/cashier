@@ -16,7 +16,7 @@ import {
   isAdjustField,
   readFigure,
 } from "@/lib/closing-sheet";
-import { closingStamp, getClosingPeriod, LOCATION_SLUGS, serializeClosingPeriod } from "@/lib/data/closing";
+import { closingStamp, getClosingPeriod, LOCATION_SLUGS, serializeClosingPeriod, SHEET_TITLE } from "@/lib/data/closing";
 import { dataTables } from "@kg/core/test-mode";
 import type { UploadSheet } from "@/lib/data/vista";
 import { isUploadSheet } from "@/lib/vista-sheet";
@@ -25,8 +25,6 @@ import { isVistaPeriod, periodInfo, type VistaPeriod } from "@/lib/vista-period"
 import { getCatalog } from "@/lib/data/catalog";
 
 export type ClosingTarget = { date: string; period: VistaPeriod; sheet: UploadSheet };
-
-const SHEET_TITLE: Record<UploadSheet, string> = { gold: "Gold", "lobby-lounge": "Lobby + Lounge", kitchen: "Kitchen" };
 
 function target(input: unknown): ClosingTarget {
   const t = (input ?? {}) as Partial<ClosingTarget>;
@@ -92,33 +90,38 @@ export async function adjustClosing(
     if (!reset && hadAdjustment && old[key] === value) return { ok: true };
 
     const patch = JSON.stringify(reset ? {} : { [key]: value });
-    const rows = await db
-      .insert(closingSheets)
-      .values({ businessDate: t.date, period: t.period, sheet: t.sheet, adjustments: reset ? {} : { [key]: value } })
-      .onConflictDoUpdate({
-        target: [closingSheets.businessDate, closingSheets.period, closingSheets.sheet],
-        set: {
-          adjustments: reset ? sql`${closingSheets.adjustments} - ${key}::text` : sql`${closingSheets.adjustments} || ${patch}::jsonb`,
-          updatedAt: new Date(),
-        },
-        setWhere: isNull(closingSheets.lockedAt),
-      })
-      .returning({ id: closingSheets.id });
-    if (rows.length === 0) throw lockedError(t);
+    await withTransaction(async (tx) => {
+      const rows = await tx
+        .insert(closingSheets)
+        .values({ businessDate: t.date, period: t.period, sheet: t.sheet, adjustments: reset ? {} : { [key]: value } })
+        .onConflictDoUpdate({
+          target: [closingSheets.businessDate, closingSheets.period, closingSheets.sheet],
+          set: {
+            adjustments: reset ? sql`${closingSheets.adjustments} - ${key}::text` : sql`${closingSheets.adjustments} || ${patch}::jsonb`,
+            updatedAt: new Date(),
+          },
+          setWhere: isNull(closingSheets.lockedAt),
+        })
+        .returning({ id: closingSheets.id });
+      if (rows.length === 0) throw lockedError(t);
 
-    await dataAudit({
-      userId: session.userId,
-      action: "CLOSING_ADJUSTED",
-      entityType: "closing_sheet",
-      entityId: rows[0].id,
-      oldValue: { [field]: hadAdjustment ? old[key] : ORIGINAL_FIGURE[field] },
-      newValue: {
-        businessDate: t.date,
-        period: periodInfo(t.period).title,
-        sheet: SHEET_TITLE[t.sheet],
-        product,
-        [field]: reset ? ORIGINAL_FIGURE[field] : value,
-      },
+      await dataAudit(
+        {
+        userId: session.userId,
+        action: "CLOSING_ADJUSTED",
+        entityType: "closing_sheet",
+        entityId: rows[0].id,
+        oldValue: { [field]: hadAdjustment ? old[key] : ORIGINAL_FIGURE[field] },
+        newValue: {
+          businessDate: t.date,
+          period: periodInfo(t.period).title,
+          sheet: SHEET_TITLE[t.sheet],
+          product,
+          [field]: reset ? ORIGINAL_FIGURE[field] : value,
+        },
+        },
+        tx,
+      );
     });
     refresh();
     return { ok: true };
@@ -135,22 +138,27 @@ export async function setClosingCarry(input: ClosingTarget & { carry: boolean })
     const t = target(input);
     if (typeof input?.carry !== "boolean") throw new UserError("Invalid request. Reload the page and try again.");
     const { closingSheets } = await dataTables();
-    const rows = await db
-      .insert(closingSheets)
-      .values({ businessDate: t.date, period: t.period, sheet: t.sheet, carryShortage: input.carry })
-      .onConflictDoUpdate({
-        target: [closingSheets.businessDate, closingSheets.period, closingSheets.sheet],
-        set: { carryShortage: input.carry, updatedAt: new Date() },
-        setWhere: isNull(closingSheets.lockedAt),
-      })
-      .returning({ id: closingSheets.id });
-    if (rows.length === 0) throw lockedError(t);
-    await dataAudit({
-      userId: session.userId,
-      action: "CLOSING_CARRY",
-      entityType: "closing_sheet",
-      entityId: rows[0].id,
-      newValue: { businessDate: t.date, period: periodInfo(t.period).title, sheet: SHEET_TITLE[t.sheet], carry: input.carry },
+    await withTransaction(async (tx) => {
+      const rows = await tx
+        .insert(closingSheets)
+        .values({ businessDate: t.date, period: t.period, sheet: t.sheet, carryShortage: input.carry })
+        .onConflictDoUpdate({
+          target: [closingSheets.businessDate, closingSheets.period, closingSheets.sheet],
+          set: { carryShortage: input.carry, updatedAt: new Date() },
+          setWhere: isNull(closingSheets.lockedAt),
+        })
+        .returning({ id: closingSheets.id });
+      if (rows.length === 0) throw lockedError(t);
+      await dataAudit(
+        {
+        userId: session.userId,
+        action: "CLOSING_CARRY",
+        entityType: "closing_sheet",
+        entityId: rows[0].id,
+        newValue: { businessDate: t.date, period: periodInfo(t.period).title, sheet: SHEET_TITLE[t.sheet], carry: input.carry },
+        },
+        tx,
+      );
     });
     refresh();
     return {
@@ -177,7 +185,7 @@ export async function setOverallCarry(input: { date: string; period: VistaPeriod
     const { closingSheets } = await dataTables();
     const sheets = Object.keys(SHEET_TITLE) as UploadSheet[];
     const changed = await withTransaction(async (tx) => {
-      const done: { sheet: UploadSheet; id: string }[] = [];
+      const done: UploadSheet[] = [];
       for (const sheet of sheets) {
         const rows = await tx
           .insert(closingSheets)
@@ -188,22 +196,25 @@ export async function setOverallCarry(input: { date: string; period: VistaPeriod
             setWhere: isNull(closingSheets.lockedAt),
           })
           .returning({ id: closingSheets.id });
-        if (rows[0]) done.push({ sheet, id: rows[0].id });
+        if (!rows[0]) continue;
+        done.push(sheet);
+        await dataAudit(
+          {
+            userId: session.userId,
+            action: "CLOSING_CARRY",
+            entityType: "closing_sheet",
+            entityId: rows[0].id,
+            newValue: { businessDate: date, period: periodInfo(period).title, sheet: SHEET_TITLE[sheet], carry, from: "Overall" },
+          },
+          tx,
+        );
       }
       return done;
     });
     if (changed.length === 0)
       throw new UserError(`Every ${periodInfo(period).title.toLowerCase()} sheet is locked. Unlock a sheet to change it.`);
-    for (const c of changed)
-      await dataAudit({
-        userId: session.userId,
-        action: "CLOSING_CARRY",
-        entityType: "closing_sheet",
-        entityId: c.id,
-        newValue: { businessDate: date, period: periodInfo(period).title, sheet: SHEET_TITLE[c.sheet], carry, from: "Overall" },
-      });
     refresh();
-    const skipped = sheets.filter((s) => !changed.some((c) => c.sheet === s)).map((s) => SHEET_TITLE[s]);
+    const skipped = sheets.filter((s) => !changed.includes(s)).map((s) => SHEET_TITLE[s]);
     const base = carry ? "Previous shift difference applied" : "Previous shift difference removed";
     return {
       ok: true,
@@ -344,25 +355,30 @@ export async function unlockClosingSheet(input: ClosingTarget): Promise<ActionRe
     const session = await assertStockLocker();
     const t = target(input);
     const { closingSheets } = await dataTables();
-    const rows = await db
-      .update(closingSheets)
-      .set({ lockedAt: null, lockedBy: null, snapshot: null, updatedAt: new Date() })
-      .where(
-        and(
-          eq(closingSheets.businessDate, t.date),
-          eq(closingSheets.period, t.period),
-          eq(closingSheets.sheet, t.sheet),
-          isNotNull(closingSheets.lockedAt),
-        ),
-      )
-      .returning({ id: closingSheets.id });
-    if (rows.length === 0) throw new UserError("This closing is not locked.");
-    await dataAudit({
-      userId: session.userId,
-      action: "CLOSING_UNLOCKED",
-      entityType: "closing_sheet",
-      entityId: rows[0].id,
-      newValue: { businessDate: t.date, period: periodInfo(t.period).title, sheet: SHEET_TITLE[t.sheet] },
+    await withTransaction(async (tx) => {
+      const rows = await tx
+        .update(closingSheets)
+        .set({ lockedAt: null, lockedBy: null, snapshot: null, updatedAt: new Date() })
+        .where(
+          and(
+            eq(closingSheets.businessDate, t.date),
+            eq(closingSheets.period, t.period),
+            eq(closingSheets.sheet, t.sheet),
+            isNotNull(closingSheets.lockedAt),
+          ),
+        )
+        .returning({ id: closingSheets.id });
+      if (rows.length === 0) throw new UserError("This closing is not locked.");
+      await dataAudit(
+        {
+        userId: session.userId,
+        action: "CLOSING_UNLOCKED",
+        entityType: "closing_sheet",
+        entityId: rows[0].id,
+        newValue: { businessDate: t.date, period: periodInfo(t.period).title, sheet: SHEET_TITLE[t.sheet] },
+        },
+        tx,
+      );
     });
     refresh();
     return { ok: true, message: "Closing unlocked" };

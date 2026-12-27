@@ -1,12 +1,12 @@
 import "server-only";
 import { cache } from "react";
-import { and, asc, desc, eq, exists, gte, inArray, isNull, lte, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { db } from "@kg/db";
 import { dataTables, isTestMode } from "@kg/core/test-mode";
 import { appSettings, cashReconciliations, roles, users } from "@kg/db/schema";
 import { type CashStatus, fullCounts, STAFF_CASH_HISTORY_DAYS } from "@kg/core/cash";
 import { addDays, getBusinessDate } from "@kg/core/dates";
-import { type CashWindow, cashWindow, noCashSectionWindow } from "@/lib/cash-window";
+import { type CashWindow, cashWindow, noCashSectionWindow, notInRoleWindow } from "@/lib/cash-window";
 import { businessDayEnd, WEEK_OFF, type WorkShift } from "@/lib/shifts";
 import { getRoster } from "./allocation";
 import { getSectionPeople } from "./roster";
@@ -16,6 +16,7 @@ import type { VoucherStatus } from "@kg/core/vouchers";
 import { linesOf, mustDeclare, type VistaReportLine, type VistaReportView } from "@/lib/vista-cash";
 import type { HistoryDay } from "@/lib/cash-history";
 import { isCashAccount } from "./staff-filter";
+import type { Session } from "@/lib/auth/dal";
 
 /* ------------------------------------------------------------------ */
 /* Admin → Settings: staff OK before locking                           */
@@ -320,8 +321,8 @@ export async function getDayCash(businessDate: string, alsoIds: string[] = []): 
     .where(inArray(users.id, ids));
   const declarationOf = new Map(declarations.map((d) => [d.userId, d]));
   return people
-    // Someone whose role stopped declaring cash keeps their existing records in the list.
-    .filter((p) => p.declaresCash || declarationOf.has(p.id) || recons.some((r) => r.userId === p.id))
+    // Someone whose role doesn't declare cash is listed for the days they billed in Vista, and with records they already have.
+    .filter((p) => p.declaresCash || alsoIds.includes(p.id) || declarationOf.has(p.id) || recons.some((r) => r.userId === p.id))
     .map((p) => {
       const r = recons.find((x) => x.userId === p.id);
       return {
@@ -403,6 +404,8 @@ export async function getCashBoard(businessDate: string, { everyone = false } = 
 
 export type { CashWindow };
 
+type Person = Pick<Session, "userId" | "access">;
+
 async function windowOf(userId: string, businessDate: string, now: Date): Promise<CashWindow> {
   const { cashReopenings } = await dataTables();
   const [entry, [reopening]] = await Promise.all([
@@ -418,15 +421,16 @@ async function windowOf(userId: string, businessDate: string, now: Date): Promis
 /**
  * The day someone declares for now: today; or yesterday while yesterday's
  * window is still open past the day's cut-over (a late shift) and they have
- * not declared it yet.
+ * not declared it yet. For a role that doesn't declare cash, only a day Vista shows them billing.
  */
-export async function getCashDay(userId: string, now: Date = new Date()): Promise<CashWindow> {
+export async function getCashDay({ userId, access }: Person, now: Date = new Date()): Promise<CashWindow> {
   const { cashDeclarations } = await dataTables();
   const today = getBusinessDate(now);
   // Test mode: anyone can declare today, whatever their shift or roster says.
   if (await isTestMode()) {
     const [entry, skip] = await Promise.all([getMyShift(userId, today), notInVista(userId, today)]);
     const open = cashWindow(today, entry === WEEK_OFF ? null : entry, null, now);
+    if (!access.declaresCash && !(await billedInVista(userId, today)) && !(await hasDeclared(userId, today))) return { ...open, state: "NOT_IN_ROLE" };
     return { ...open, state: skip ? "NOT_IN_VISTA" : "OPEN", opensAt: null, closesAt: businessDayEnd(today) };
   }
   const yesterday = addDays(today, -1);
@@ -439,6 +443,10 @@ export async function getCashDay(userId: string, now: Date = new Date()): Promis
       .where(and(eq(cashDeclarations.userId, userId), eq(cashDeclarations.businessDate, yesterday))),
   ]);
   const settled = async (w: CashWindow): Promise<CashWindow> => {
+    if (!access.declaresCash) {
+      const [declared, billed] = await Promise.all([hasDeclared(userId, w.businessDate), billedInVista(userId, w.businessDate)]);
+      return declared ? w : notInRoleWindow(w, billed, now);
+    }
     if (await notInVista(userId, w.businessDate)) return { ...w, state: "NOT_IN_VISTA" };
     if (!(await getNoCashPeople(w.businessDate)).has(userId)) return w;
     const [declared, billed] = await Promise.all([hasDeclared(userId, w.businessDate), billedInVista(userId, w.businessDate)]);
@@ -474,7 +482,7 @@ async function hasDeclared(userId: string, businessDate: string): Promise<boolea
 }
 
 /** Vista says this person took cash or card that day: they are in the day's report, or their figures were typed in. */
-async function billedInVista(userId: string, businessDate: string): Promise<boolean> {
+export async function billedInVista(userId: string, businessDate: string): Promise<boolean> {
   const { cashReconciliations, cashVistaReports } = await dataTables();
   const [[report], [recon]] = await Promise.all([
     db.select({ lines: cashVistaReports.lines }).from(cashVistaReports).where(eq(cashVistaReports.businessDate, businessDate)),
@@ -503,16 +511,31 @@ async function notInVista(userId: string, businessDate: string): Promise<boolean
 }
 
 /**
+ * Whether someone has a reason to open their own cash page: their role declares cash, Vista shows
+ * them billing, or something about an earlier declaration still waits for them.
+ */
+export const hasOwnCash = (person: Person, home: CashHome) =>
+  person.access.declaresCash || home.day.state !== "NOT_IN_ROLE" || home.status !== null || home.waiting !== null || home.lockedNotice !== null || home.rejectedVoucher;
+
+export type CashHome = {
+  day: CashWindow;
+  status: CashStatus | null;
+  waiting: CashStatus | null;
+  lockedNotice: string | null;
+  /** A voucher of theirs was rejected and can still be corrected and sent again. */
+  rejectedVoucher: boolean;
+};
+
+/**
  * For the staff home card: the day they declare for now and its status, any
  * request from the admin waiting for them (on any day), and the latest day the
  * admin locked without their OK that they have not seen yet.
  */
-export async function getCashHome(
-  userId: string,
-): Promise<{ day: CashWindow; status: CashStatus | null; waiting: CashStatus | null; lockedNotice: string | null }> {
-  const { cashDeclarations, cashLockNotices } = await dataTables();
-  const day = await getCashDay(userId);
-  const [rows, [notice]] = await Promise.all([
+export async function getCashHome(person: Person): Promise<CashHome> {
+  const { userId } = person;
+  const { cashDeclarations, cashLockNotices, cashVouchers } = await dataTables();
+  const day = await getCashDay(person);
+  const [rows, [notice], [rejected]] = await Promise.all([
     db
       .select({ businessDate: cashDeclarations.businessDate, status: cashDeclarations.status })
       .from(cashDeclarations)
@@ -532,8 +555,15 @@ export async function getCashHome(
       .where(and(eq(cashLockNotices.userId, userId), isNull(cashLockNotices.seenAt)))
       .orderBy(desc(cashDeclarations.businessDate))
       .limit(1),
+    db
+      .select({ id: cashVouchers.id })
+      .from(cashVouchers)
+      .innerJoin(cashDeclarations, eq(cashDeclarations.id, cashVouchers.declarationId))
+      .where(and(eq(cashVouchers.userId, userId), eq(cashVouchers.status, "REJECTED"), eq(cashDeclarations.status, "SUBMITTED")))
+      .limit(1),
   ]);
   return {
+    rejectedVoucher: rejected !== undefined,
     day,
     status: rows.find((r) => r.businessDate === day.businessDate)?.status ?? null,
     waiting: rows.find((r) => r.status === "EDIT_PENDING" || r.status === "LOCK_PENDING")?.status ?? null,
@@ -621,12 +651,13 @@ export async function getCashHistory({
   };
 }
 
-/** Everyone who declares cash (for the admin's person filter): active first, by name. */
+/** Everyone who declares cash or has declared it before (for the admin's person filter): active first, by name. */
 export async function getCashPeople(): Promise<HistoryPerson[]> {
+  const { cashDeclarations } = await dataTables();
   const rows = await db
     .select({ userId: users.id, fullName: users.fullName, username: users.username, isActive: users.isActive, roleName: roles.name })
     .from(users)
     .innerJoin(roles, eq(roles.id, users.roleId))
-    .where(isCashAccount());
+    .where(or(isCashAccount(), exists(db.select({ one: sql`1` }).from(cashDeclarations).where(eq(cashDeclarations.userId, users.id)))));
   return rows.sort((a, b) => Number(b.isActive) - Number(a.isActive) || a.fullName.localeCompare(b.fullName));
 }

@@ -41,19 +41,18 @@ export async function buildQrSalesWorkbook(r: QrDayReport): Promise<Buffer> {
     [
       ["Orders", r.orders],
       ["Sales", rupees(r.salesPaise)],
-      ["Paid", rupees(r.paidPaise)],
-      ["Not paid", rupees(r.unpaidPaise)],
+      ...(r.unpaidPaise ? [["Never paid", rupees(r.unpaidPaise)]] : []),
       ["Cancelled orders", r.cancelled],
-      ["Refunded online", rupees(r.refundedPaise)],
+      ["Cash given back", rupees(r.refunds.givenPaise)],
+      ["Cash still to give back", rupees(r.refunds.paise - r.refunds.givenPaise)],
     ],
   );
   summary.eachRow((row) => {
-    if (["Sales", "Paid", "Not paid", "Refunded online"].includes(String(row.getCell(1).value))) row.getCell(2).numFmt = money;
+    if (["Sales", "Never paid", "Cash given back", "Cash still to give back"].includes(String(row.getCell(1).value))) row.getCell(2).numFmt = money;
   });
   table(summary, "Payment", ["How", "Orders", "Amount"], r.payments.map((c) => [c.label, c.orders, rupees(c.paise)]), [3]);
   table(summary, "Screens", ["Screen", "Orders", "Amount"], r.screens.map((c) => [c.label, c.orders, rupees(c.paise)]), [3]);
   table(summary, "Delivery", ["How guests got it", "Orders", "Amount"], r.deliveries.map((c) => [c.label, c.orders, rupees(c.paise)]), [3]);
-  table(summary, "Taken at the counter", ["Person", "How", "Orders", "Amount"], r.takenBy.map((p) => [p.name, p.method.toUpperCase(), p.orders, rupees(p.paise)]), [4]);
 
   const items = wb.addWorksheet("Items");
   items.columns = [{ width: 32 }, { width: 10 }, { width: 14 }];

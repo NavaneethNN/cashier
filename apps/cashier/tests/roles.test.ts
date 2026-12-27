@@ -6,8 +6,10 @@ import {
   AREAS,
   can,
   canAllocate,
+  canCancelOrders,
   canLockStock,
   canManageRole,
+  canSetCashRules,
   cleanAccess,
   cleanPermissions,
   hasOffice,
@@ -15,6 +17,7 @@ import {
   openAreas,
   type Permissions,
   pinSetByAdmin,
+  seesAllOrders,
 } from "../src/lib/permissions";
 
 const role = (a: Partial<Access> & { permissions?: Permissions } = {}): Access =>
@@ -74,9 +77,10 @@ test("the starting roles keep what they had", () => {
   assert.equal(rowScopeFor(officer, undefined), "ALL");
 });
 
-test("PINs: set by an admin for roles that open an office area, chosen by the person otherwise", () => {
+test("PINs: set by an admin for roles that open an office area, declare cash or change QR orders", () => {
   assert.deepEqual([officer, store, superAdmin, role({ onRoster: true, permissions: { products: "READ" } })].map(pinSetByAdmin), [true, true, true, true]);
-  assert.deepEqual([tl, cre, role({ declaresCash: true })].map(pinSetByAdmin), [false, false, false]);
+  assert.deepEqual([tl, cre, role({ declaresCash: true }), role({ onRoster: true, permissions: { qr_orders: "EDIT" } })].map(pinSetByAdmin), [true, true, true, true]);
+  assert.deepEqual([role({ onRoster: true, countsStock: true }), role({ onRoster: true, permissions: { qr_orders: "READ" } })].map(pinSetByAdmin), [false, false], "only counting, or only looking at orders");
 });
 
 test("who manages whom: Staff edit never reaches roles that edit staff; a super admin manages anyone", () => {
@@ -101,4 +105,35 @@ test("Staff edit gives only roles that open nothing more than the manager's own"
   assert.equal(canManageRole(closer, role({ permissions: { closing: "EDIT" } })), true);
   assert.equal(canManageRole(closer, role({ permissions: { closing: "EDIT" }, locksStock: true })), false, "locking needs a manager who locks");
   assert.equal(canManageRole(officer, role({ permissions: { closing: "EDIT" }, locksStock: true })), true);
+});
+
+test("QR orders: any role can view or change them, and floor roles stay floor roles", () => {
+  const viewer = role({ ...cre, permissions: { qr_orders: "READ" } });
+  const worker = role({ ...cre, permissions: { qr_orders: "EDIT" } });
+  assert.deepEqual([can(cre, "qr_orders"), can(viewer, "qr_orders"), can(viewer, "qr_orders", "EDIT"), can(worker, "qr_orders", "EDIT")], [false, true, false, true]);
+  for (const r of [viewer, worker]) {
+    assert.deepEqual([hasOffice(r), homePath(r), seesAllOrders(r)], [false, "/staff", false]);
+    assert.equal(canManageRole(role({ permissions: { staff: "EDIT" } }), r), false, "a manager without Orders can't hand them out");
+    assert.equal(canManageRole(role({ permissions: { staff: "EDIT", qr_orders: "EDIT" } }), r), true);
+  }
+  const office = role({ permissions: { qr_orders: "READ" } });
+  assert.deepEqual([hasOffice(office), homePath(office), seesAllOrders(office)], [true, "/admin", true]);
+  assert.equal(canManageRole(role({ permissions: { staff: "EDIT" } }), office), false);
+  assert.equal(seesAllOrders(role({ onRoster: true, permissions: { qr_orders: "EDIT", products: "READ" } })), false, "on the roster: only the section they are in");
+  assert.deepEqual([seesAllOrders(superAdmin), seesAllOrders(store)], [true, false]);
+});
+
+test("cash settings need Edit on both Settings and Cash & Card", () => {
+  assert.deepEqual([superAdmin, officer].map(canSetCashRules), [true, true]);
+  assert.equal(canSetCashRules(role({ permissions: { settings: "EDIT", cash: "READ" } })), false);
+  assert.equal(canSetCashRules(role({ permissions: { settings: "READ", cash: "EDIT" } })), false);
+});
+
+test("cancelling QR orders is its own switch and needs Edit on Orders", () => {
+  assert.equal(canCancelOrders(superAdmin), true);
+  assert.equal(canCancelOrders(role({ permissions: { qr_orders: "EDIT" } })), false);
+  assert.equal(canCancelOrders(role({ permissions: { qr_orders: "READ" }, cancelsOrders: true })), false);
+  const canceller = role({ ...cre, permissions: { qr_orders: "EDIT" }, cancelsOrders: true });
+  assert.equal(canCancelOrders(canceller), true);
+  assert.equal(canManageRole(role({ permissions: { staff: "EDIT", qr_orders: "EDIT" } }), canceller), false, "needs a manager who cancels");
 });

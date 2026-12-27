@@ -33,6 +33,7 @@ export const AREA_SECTION: Record<Area, MenuSectionKey> = {
   sections: "stock",
   qr_orders: "qr",
   qr_menu: "qr",
+  qr_sales: "qr",
   qr_screens: "qr",
   activity: "records",
   audit: "records",
@@ -50,7 +51,7 @@ const SECTION_ORDER: Partial<Record<MenuSectionKey, readonly string[]>> = {
 };
 
 /** An icon name the menu component turns into an icon: an area key or one of the extra pages. */
-export type MenuIcon = Area | "my_shift" | "dashboard" | "my_cash" | "categories" | "roles" | "qr_sales" | "payments";
+export type MenuIcon = Area | "my_shift" | "dashboard" | "my_cash" | "categories" | "roles" | "payments";
 
 export type MenuItem = { href: string; label: string; icon: MenuIcon };
 export type MenuSection = { key: MenuSectionKey; label: string; items: MenuItem[] };
@@ -71,9 +72,8 @@ export function adminMenu(access: Access, qrOn = false): MenuSection[] {
     // Categories are a tab under Products; without Products they get their own page.
     if (a.key === "closing" && !can(access, "products")) add("stock", { href: "/admin/categories", label: "Categories", icon: "categories" });
     if (a.key === "staff" && access.isSuper) add("team", { href: "/admin/roles", label: "Roles", icon: "roles" });
-    if (a.key === "qr_orders") add("qr", { href: "/admin/qr-sales", label: "QR sales", icon: "qr_sales" });
   }
-  // The Razorpay account and QR billing are for super admins only.
+  // The Razorpay account is for super admins only.
   if (qrOn && access.isSuper) add("qr", { href: "/admin/payments", label: "Payments", icon: "payments" });
 
   return MENU_SECTIONS.flatMap(({ key, label }) => {

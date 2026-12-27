@@ -5,10 +5,10 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { BatchItem } from "drizzle-orm/batch";
-import { atomic, db } from "@kg/db";
+import { atomic, db, withTransaction } from "@kg/db";
 import { productCategories, products, sectionProducts } from "@kg/db/schema";
 import { type ActionResult, runAction, UserError } from "@kg/core/action";
-import { auditStatement, type AuditEvent } from "@kg/core/audit";
+import { audit, auditStatement, type AuditEvent } from "@kg/core/audit";
 import { assertPermission } from "@/lib/auth/dal";
 import { getStockSections } from "@/lib/data/sections";
 import { pairKey, planAssignments } from "@/lib/section-assignments";
@@ -18,8 +18,8 @@ import { can } from "@/lib/permissions";
 import { fieldErrorsOf, productNameSchema, unitSchema, uuidSchema } from "@/lib/validation";
 
 /*
- * Every write here is a single atomic batch (one HTTP round trip, one
- * transaction). Uniqueness and foreign keys are enforced by the database and
+ * Every write here is one transaction with its audit entry, an atomic batch (one HTTP round
+ * trip) wherever nothing has to be read in between. Uniqueness and foreign keys are enforced by the database and
  * translated to friendly messages by runAction.
  */
 
@@ -162,19 +162,21 @@ export async function setProductActive(input: z.input<typeof activeSchema>): Pro
   return runAction(async () => {
     const session = await assertPermission("products");
     const data = parse(activeSchema, input);
-    const [row] = await db
-      .update(products)
-      .set({ isActive: data.isActive })
-      .where(eq(products.id, data.id))
-      .returning({ productName: products.productName });
-    if (!row) throw new UserError("Product not found.");
-    await auditStatement({
-      userId: session.userId,
-      action: data.isActive ? "PRODUCT_ACTIVATED" : "PRODUCT_DEACTIVATED",
-      entityType: "product",
-      entityId: data.id,
-      oldValue: { isActive: !data.isActive },
-      newValue: { product: row.productName, isActive: data.isActive },
+    const row = await withTransaction(async (tx) => {
+      const [row] = await tx.update(products).set({ isActive: data.isActive }).where(eq(products.id, data.id)).returning({ productName: products.productName });
+      if (!row) throw new UserError("Product not found.");
+      await audit(
+        {
+          userId: session.userId,
+          action: data.isActive ? "PRODUCT_ACTIVATED" : "PRODUCT_DEACTIVATED",
+          entityType: "product",
+          entityId: data.id,
+          oldValue: { isActive: !data.isActive },
+          newValue: { product: row.productName, isActive: data.isActive },
+        },
+        tx,
+      );
+      return row;
     });
     refresh();
     return { ok: true, message: `“${row.productName}” ${data.isActive ? "activated" : "deactivated"}.` };
@@ -299,16 +301,12 @@ export async function unassignProduct(input: z.input<typeof unassignSchema>): Pr
   return runAction(async () => {
     const session = await assertPermission("products");
     const data = parse(unassignSchema, input);
-    const [row] = await unassignStatement(db, data.sectionId, data.productId);
-    if (!row) throw new UserError("This product is not assigned to the section.");
-
-    await auditStatement({
-      userId: session.userId,
-      action: "PRODUCT_UNASSIGNED",
-      entityType: "section_products",
-      entityId: data.productId,
-      oldValue: row,
+    const row = await withTransaction(async (tx) => {
+      const [row] = await unassignStatement(tx, data.sectionId, data.productId);
+      if (row) await audit({ userId: session.userId, action: "PRODUCT_UNASSIGNED", entityType: "section_products", entityId: data.productId, oldValue: row }, tx);
+      return row;
     });
+    if (!row) throw new UserError("This product is not assigned to the section.");
     refresh();
     return { ok: true, message: `Removed from ${row.section}. Past counts are kept.` };
   });

@@ -286,7 +286,10 @@ stock: its staff only declare cash & card.
   audited and can be reset to the original figure. Then
   **Download sheet** and **Lock closing**. Locking keeps the sheet exactly as shown,
   stops further changes and Vista re-uploads, and closes the sections' staff
-  counts. It can be unlocked. The Overall tab adds every location (all the Vista
+  counts. It can be unlocked. The lock is for the staff who count: people with Edit on Stock
+  Closing can still correct a count at any time, and are told that the locked sheet keeps its
+  figures until it is unlocked and locked again. Reopening a count for staff needs the sheet
+  unlocked first. The Overall tab adds every location (all the Vista
   reports and the Gold, Lobby, Lounge and Kitchen counts) and is read-only; its
   Vista columns fill in once the Gold and Lobby reports are in.
   **Kitchen:** its own Vista report is optional. The Kitchen's products (ticked for
@@ -526,18 +529,46 @@ Guests scan the QR code of their screen and order from their phone, without sign
 - **Which section makes an item** (Admin → QR menu, *Made in*): none ticked means every section makes it. An item
   goes to the serving section if that makes it, else to the screen's main section, else to the first section that
   does (`packages/qr/src/routing.ts`). The routing is fixed when the order is placed.
-- **An order with items from several sections** follows the workflow picked in Settings: *each section marks its part
-  ready* (the serving section hands it all over), *one status for the whole order*, or *each section delivers its
+- **An order with items from several sections** follows the workflow picked in Settings: *one delivery, once
+  every section is done* (the serving section brings it all; see *Items made elsewhere*), *one status for the whole order*, or *each section delivers its
   own part*. Orders already placed keep theirs.
-- **Kitchen display and QR orders** open on the person's section today (Duty Roster); the tabs pick another, and
-  the device remembers it for 14 hours. New orders ring until accepted, the page title flashes, and the waiting time changes colour.
+- **Order status** is *New → Preparing → Delivered* (or *Cancelled*), as in the Srimurugan app: **Accept**, then **Delivered**.
+  Only two cases have a step between: items made elsewhere (below), and an order the guest
+  collects, which is called with **Ready to collect**.
+- **Payment** is online only, through Razorpay (UPI or card), before the order is placed. There is no cash payment: turning
+  online payment off, or removing the Razorpay keys, stops guests ordering. Staff bill QR orders in Vista by hand; QR sales
+  don't change stock or anyone's cash declaration.
+- **Money back** is always cash, given by the staff. The app never sends a refund to Razorpay. Cancelling a paid order (or only
+  one section's part, when each delivers its own) warns how much to give back and tells the guest to collect it. The amount
+  stays under *Cash to give back* in Admin → Orders, Admin → Payments and on the dashboard until the office records it as given.
+- **Items made elsewhere** (*one delivery*). A Ground Floor guest orders popcorn and pizza: the Ground Floor has the whole order,
+  with *Sent to Lobby* on the pizza, then *Lobby is preparing*, then *Ready: pick up at Lobby*. The Lobby gets a card
+  *From Ground Floor* with only the pizza, and taps **Ready**. The Ground Floor is alerted, fetches it, taps **Order ready**, then
+  **Delivered**. Three options in Settings: *Who takes each section's orders* (Kitchen through Lobby: kitchen items go to
+  the Lobby's screen, and people rostered in the Kitchen work from it), *Confirm the pick-up* (off: **Delivered** straight away)
+  and *Hide the guest from the other section* (its card, ticket and alert leave out the guest, seat and payment). The first applies
+  to new orders.
+- **Orders** (`/staff/orders`) shows open orders in two columns, *New orders* and *Preparing* (tabs on a phone), with one big
+  button per card. Floor staff see and change only the orders of the section they are rostered in today, and none when they
+  aren't rostered; office roles pick a section or *All sections*, and the device remembers it for 14 hours.
+  New orders ring until accepted, the page title flashes, and the waiting time turns amber after 5 minutes and red after 10. With a USB printer connected, accepting also prints the ticket.
+- **Admin → Orders** lists a day's orders with status filters, search and each order's log (who did what, when).
+  Orders left open from an earlier day are flagged there with their date; nothing is cancelled by itself.
+- **Who does what** follows the role's *Orders* permission (Admin → Roles), for any role: *Read only* views orders, *Edit*
+  also accepts, delivers, prints tickets and pauses ordering. *Can cancel orders*
+  is a separate switch. Roles on the Duty Roster find Orders under My duties and stay floor roles;
+  office roles have Admin → Orders, with past days. The money totals need the separate *QR sales* permission.
 - **Tickets**, one per section, print in the browser's print window or straight to a USB thermal printer (58 or 80 mm,
   ESC/POS over WebUSB: Chrome or Edge). Printers, and *print by itself*, are set per device under *Printers*;
   an order prints by itself on one device only.
 - **Menu:** photos (made smaller on the device, kept in the database), sizes with their own price and stock use, search, veg /
   non-veg filter, category buttons, daily limits. Guests pick their row and seat; seats not in use can't be picked.
-- **Payment checks:** while a staff screen is open, online payments whose page closed before the order was made are looked
-  up at Razorpay and their orders placed. A second payment for the same order is refunded. Admin → Payments lists both.
+- **Payment checks:** payments whose page closed before the order was made are looked up at Razorpay for 3 days, while a staff
+  screen is open and every 15 minutes on a schedule (`/api/cron/qr-payments`). One found within 15 minutes of paying gets its
+  order; one found later, or a second payment for the same order, becomes cash to give back. Razorpay's webhook is optional:
+  with its secret saved in Admin → Payments, such orders arrive within seconds. Admin → Payments lists what is unfinished.
+- **Test orders:** while test mode is on, guests see that ordering is closed. Admin → Screens gives signed-in staff a link to
+  place test orders, kept with the test data. Test data can't be deleted while a real (live key) payment in it is still owed.
 
 ## Tech stack
 
@@ -560,13 +591,15 @@ Roles are rows in the `roles` table, managed in **Admin → Roles** by super adm
 Each person has one role. A role holds:
 
 - **Pages**, each *No access*, *Read only* or *Edit*: Duty Roster, Shifts, Staff, Products,
-  Sections, Stock Closing, Physical Opening, Cash & Card, Test Mode, Settings; Staff
-  Activity and Audit Logs have only *No access* and *Read only*. Read only shows the page
+  Sections, Stock Closing, Physical Opening, Cash & Card, Orders, QR menu, Screens, Test Mode, Settings; Staff
+  Activity, QR sales and Audit Logs have only *No access* and *Read only*. Audit Logs shows only entries of pages the person
+  can open; role changes and Razorpay settings only to super admins. The cash switches in Settings also need Edit on Cash & Card. Read only shows the page
   and its Excel / PDF downloads; it never uploads or changes anything.
 - **Can lock and unlock** (Stock Closing, needs Edit): locking sheets, closing and
   reopening staff counts. Edit on Cash & Card includes locking cash.
+- **Can cancel orders** (Orders, needs Edit): cancels QR orders. The guest gets cash back.
 - **Work**: *On the Duty Roster*, *Counts stock* and *Team leader* (both need the roster),
-  *Declares own cash*.
+  *Declares own cash*. Someone whose role doesn't declare still does for a day on which Vista shows them billing.
 
 | Starting role | Can | Lands on |
 | ------------- | --- | -------- |
@@ -586,10 +619,11 @@ there is always one; a super admin can give the role to other people too (they s
 with Staff ID + PIN).
 
 **Who manages whom.** With Edit on Staff, a person adds and changes staff, except their own
-account and anyone whose role can itself edit staff, and cannot give such a role. A super
+account and anyone whose role can itself edit staff or open more than they can themselves (QR orders included),
+and cannot give such a role. A super
 admin manages everyone but themselves.
 
-**PINs.** People whose role opens any office page get their PIN from an admin (**Set PIN**);
+**PINs.** People whose role opens an office page, declares cash or has Edit on Orders get their first PIN from an admin (**Set PIN**);
 others choose their own at first sign-in, and **Reset all PINs** covers only these.
 
 In code: `apps/cashier/src/lib/permissions.ts` (pure rules: `can(access, area, level)`, `canLockStock`,
@@ -610,7 +644,7 @@ row, unsaved rows stay on the device). The **Vista ID** is the person's Vista us
 they sign in to both apps with the same number (the cash Vista upload matches people by it too). Left blank, the
 person gets an automatic Staff ID: the lowest free one from 8001 to 8999, a block Vista doesn't give out, so it
 never takes a future Vista user ID. **Edit** can change a Staff ID later (for example once someone gets a Vista
-ID); they keep their PIN and sign in with the new number. No PIN is made. People with no office page choose
+ID); they keep their PIN and sign in with the new number. No PIN is made. People whose PIN is not set by an admin (see *PINs* above) choose
 their own PIN the first time they sign in, in three steps: Staff ID, the PIN they want
 (any 4 digits; the Staff ID is shown so they can check it), then the same PIN again.
 Until then the Staff page shows *PIN not set*, so ask new staff
@@ -649,6 +683,8 @@ repository root and serve both apps.
 | `BUSINESS_DAY_START_HOUR` | no | Business day cut-over hour in IST (default `6`, matching Vista's 6 AM – 6 AM reports) |
 | `GUEST_APP_URL` | cashier app, in production | The customer ordering site's address, e.g. `https://order.example.com`. Screen QR codes and the Razorpay webhook address are made from it; in development it defaults to port 3001 |
 | `QR_SECRET_KEY` | recommended | 32 random bytes, base64 (`openssl rand -base64 32`), the same in both apps. Encrypts the Razorpay keys. Without it they are encrypted with `AUTH_SECRET`, which the ordering app then needs too |
+| `CRON_SECRET` | cashier app, in production | At least 16 random characters (`openssl rand -hex 32`). Vercel sends it with the scheduled payment check, which refuses to run without it |
+| `PUSH_CONTACT` | no | An email address or `https://` address the phone companies can reach about order alerts (by default the app's own address) |
 | `SEED_ADMIN_PASSWORD` | seed only | Initial admin password (min 8 chars) |
 
 ### Scripts
@@ -669,7 +705,8 @@ repository root and serve both apps.
 1. Push this repository to GitHub and import it in Vercel **twice**, one project per app (framework:
    Next.js). Set each project's *Root Directory*: `apps/cashier` for staff and office, `apps/order`
    for customers. Give each its own domain.
-   - Cashier project: also set `GUEST_APP_URL` to the ordering project's address.
+   - Cashier project: also set `GUEST_APP_URL` to the ordering project's address, `QR_SECRET_KEY`, and `CRON_SECRET`
+     for the payment check in `apps/cashier/vercel.json` (every 15 minutes, in production).
    - Ordering project: only `DATABASE_URL` and `QR_SECRET_KEY` (and `BUSINESS_DAY_START_HOUR` if the
      cashier app sets it). It is public, so leave `AUTH_SECRET` out.
 2. In the cashier project → Settings → Environment Variables, set `DATABASE_URL`,
@@ -728,7 +765,7 @@ apps/order/src/             customer ordering app (public, no sign-in)
   app/q/[token]             a screen's menu, cart and checkout
   app/q/order/[id]          the guest's order tracker (needs the key in its link)
   app/api/live              has this guest's order changed?
-  app/api/razorpay          Razorpay webhook (signed)
+  app/api/razorpay          Razorpay webhook (signed; optional)
   app/api/photo/[id]        a menu item's photo
   actions/order.ts          place an order, start and confirm an online payment, find a paid one again
 packages/db/                Drizzle schema (single source of truth), Neon client, SQL migrations
@@ -789,7 +826,8 @@ QR ordering: `qr_screens` (seat rows, `blocked_seats`, `serve_section_id`, `row_
 `qr_menu_items` with `qr_menu_item_sizes`, `qr_menu_item_sections` (where it is made) and `qr_menu_photos`;
 `qr_orders` (`show_id` only with show times; `workflow` and `serve_section_id` as they were at checkout),
 `qr_order_items` (`part_no`), `qr_order_parts` (one per section making part of the order, with its own status and
-ticket print), `qr_order_events`, `qr_online_payments` and `qr_extra_payments` (second payments and their refunds).
+ticket print), `qr_order_events`, `qr_online_payments` and `qr_refunds`
+(cash to give back, and who gave it). `qr_extra_payments` is no longer used.
 
 Test mode: the `test` schema holds a copy of every data table (stock entries
 and items, drafts, movements, Vista uploads, closing sheets, cash tables and `audit_logs`)

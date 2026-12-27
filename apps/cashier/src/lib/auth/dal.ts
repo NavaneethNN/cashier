@@ -11,7 +11,7 @@ import { canCountOnRoster, isPermanentSection, rosterOnly } from "@/lib/roster";
 import { isTestMode } from "@kg/core/test-mode";
 import { getBusinessDate } from "@kg/core/dates";
 import { WEEK_OFF } from "@/lib/shifts";
-import { type Access, type Area, can, canAllocate, canLockStock, cleanAccess, hasOffice, homePath, type Level } from "@/lib/permissions";
+import { type Access, type Area, can, canAllocate, canLockStock, canSetCashRules, cleanAccess, hasOffice, homePath, type Level } from "@/lib/permissions";
 import { SESSION_COOKIE, verifyToken } from "./token";
 
 /** The signed-in person, with what their role lets them do (read fresh on every request). */
@@ -36,9 +36,7 @@ export const roleAccessColumns = {
   declaresCash: roles.declaresCash,
   teamLeader: roles.teamLeader,
   locksStock: roles.locksStock,
-  preparesOrders: roles.preparesOrders,
-  handsOverOrders: roles.handsOverOrders,
-  takesQrPayments: roles.takesQrPayments,
+  cancelsOrders: roles.cancelsOrders,
 };
 
 /** A section a staff member is allocated to count today. */
@@ -156,8 +154,6 @@ export const requireSuper = () => requireThat((s) => s.access.isSuper);
 export const requireStaff = () => requireThat((s) => s.access.onRoster);
 /** For pages: someone whose role counts stock (practice counting). */
 export const requireStockCounter = () => requireThat((s) => s.access.countsStock);
-/** For pages: someone who declares their own cash. */
-export const requireCashDeclarer = () => requireThat((s) => s.access.declaresCash);
 /** For pages: anyone signed in. */
 export const requireSession = () => requireThat(() => true);
 
@@ -190,8 +186,8 @@ export const assertSuper = () => assertThat((s) => s.access.isSuper, "Only a sup
 export const assertStockLocker = () => assertThat((s) => canLockStock(s.access), "Your role cannot lock or unlock the stock closing.");
 /** For actions of someone on the Duty Roster. */
 export const assertStaff = () => assertThat((s) => s.access.onRoster);
-/** For declaring one's own cash. */
-export const assertCashDeclarer = () => assertThat((s) => s.access.declaresCash);
+/** For the cash settings: how declaring and locking work. */
+export const assertCashRules = () => assertThat((s) => canSetCashRules(s.access), "Changing cash settings needs Edit on Cash & Card too.");
 /** For answering something that is one's own (the caller checks whose it is): anyone signed in. */
 export const assertSession = () => assertThat(() => true);
 /** For actions on one's own PIN: everyone but the username-and-password account. */

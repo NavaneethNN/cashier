@@ -1,10 +1,13 @@
 /**
- * The QR order lifecycle, copied from Qros (packages/core/order-status.ts):
- * placed -> accepted -> preparing -> ready -> served, or cancelled from any open state.
+ * The QR order lifecycle, as in the Srimurugan app (src/lib/orderStatusUpdate.ts):
+ * New (placed) -> Preparing -> Delivered (served), or Cancelled while it is open.
  *
- * Qros checks a venue role (kitchen, runner, cashier, manager). Here the same rules are written
- * against what the person's role allows: the Prepares orders and Hands over orders switches, and
- * Edit on the Orders office page for the manager steps (cancel, and every step in a pinch).
+ * `ready` is a stop on the way only where the next step is someone else's: a section that finished
+ * its part for the section that delivers the order, or an order the guest collects at the counter.
+ * `accepted` is no longer set; older orders in it count as Preparing.
+ *
+ * Who may do it is the Orders permission of the person's role: Edit takes an order through every
+ * step, and cancelling needs its own switch.
  */
 export const ORDER_STATUSES = ["placed", "accepted", "preparing", "ready", "served", "cancelled"] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
@@ -13,46 +16,29 @@ export const OPEN_STATUSES: readonly OrderStatus[] = ["placed", "accepted", "pre
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
   placed: "New",
-  accepted: "Accepted",
+  accepted: "Preparing",
   preparing: "Preparing",
   ready: "Ready",
-  served: "Handed over",
+  served: "Delivered",
   cancelled: "Cancelled",
 };
 
-/** What someone may do with QR orders, from their role (see `qrCapabilities` in permissions). */
+/** What someone may do with QR orders, from their role (apps/cashier/src/lib/auth/qr.ts). */
 export type QrCapabilities = {
-  /** Kitchen work: accept, start preparing, mark ready. */
-  prepares: boolean;
-  /** Runner or counter: hand a ready order to the guest. */
-  handsOver: boolean;
-  /** Edit on Orders: every step, and cancelling. */
-  manages: boolean;
+  /** Every step from accepting to delivering. */
+  changes: boolean;
+  /** Cancelling an open order. */
+  cancels: boolean;
 };
 
 const NEXT: Record<OrderStatus, readonly OrderStatus[]> = {
-  placed: ["accepted", "preparing"],
-  accepted: ["preparing", "ready"],
-  preparing: ["ready"],
+  placed: ["preparing"],
+  accepted: ["ready", "served"],
+  preparing: ["ready", "served"],
   ready: ["served"],
   served: [],
   cancelled: [],
 };
-
-function allowed(to: OrderStatus, c: QrCapabilities): boolean {
-  if (c.manages) return to !== "placed";
-  switch (to) {
-    case "accepted":
-      return c.prepares || c.handsOver;
-    case "preparing":
-    case "ready":
-      return c.prepares;
-    case "served":
-      return c.handsOver;
-    default:
-      return false;
-  }
-}
 
 /** Null when allowed, otherwise the reason it isn't. */
 export function checkTransition(from: OrderStatus, to: OrderStatus, c: QrCapabilities): string | null {
@@ -60,57 +46,18 @@ export function checkTransition(from: OrderStatus, to: OrderStatus, c: QrCapabil
   if (to !== "cancelled" && !NEXT[from].includes(to)) {
     return `An order can't go from ${STATUS_LABEL[from].toLowerCase()} to ${STATUS_LABEL[to].toLowerCase()}.`;
   }
-  if (!allowed(to, c)) {
-    return to === "cancelled" ? "Only someone with Edit on Orders can cancel an order." : `Your role can't mark orders ${STATUS_LABEL[to].toLowerCase()}.`;
-  }
+  if (to === "cancelled") return c.cancels ? null : "Your role can't cancel orders.";
+  if (!c.changes) return "Your role can only view orders.";
   return null;
-}
-
-/** The usual next step, for one-tap buttons on the kitchen display and the orders board. */
-export function nextStatus(from: OrderStatus): OrderStatus | null {
-  return NEXT[from][0] ?? null;
 }
 
 export function isOrderStatus(value: unknown): value is OrderStatus {
   return typeof value === "string" && (ORDER_STATUSES as readonly string[]).includes(value);
 }
 
-export const PAYMENT_METHODS = ["cash", "card", "upi"] as const;
-export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
-export const PAYMENT_LABEL: Record<PaymentMethod, string> = { cash: "Cash", card: "Card", upi: "UPI" };
-/** How an order was paid: at the counter (cash, card, UPI) or online before it was placed (Razorpay). */
-export type PaidVia = PaymentMethod | "online";
-export const PAID_VIA_LABEL: Record<PaidVia, string> = { ...PAYMENT_LABEL, online: "Online" };
-
-export function isPaymentMethod(value: unknown): value is PaymentMethod {
-  return typeof value === "string" && (PAYMENT_METHODS as readonly string[]).includes(value);
-}
-
 /**
- * Pay at the counter (the pilot): the guest pays at the counter.
- * Null when `takesPayments` may record a payment now, otherwise why not.
+ * How an order was paid. Always online (Razorpay): an order is made only once it is paid. The
+ * others are on orders from when guests could also pay at the counter.
  */
-export function checkPayment(o: { status: OrderStatus; paid: boolean }, takesPayments: boolean): string | null {
-  if (!takesPayments) return "Your role doesn't take QR payments.";
-  if (o.paid) return "This order is already paid.";
-  if (o.status === "cancelled") return "This order is cancelled.";
-  return null;
-}
-
-/**
- * Handing a ready order to the guest. An unpaid order is handed over only by someone who takes
- * payments, with the method the guest paid by, so no order leaves the counter unpaid.
- */
-export function checkHandOver(
-  o: { status: OrderStatus; paid: boolean },
-  c: QrCapabilities & { takesPayments: boolean },
-  method: PaymentMethod | null,
-): string | null {
-  const move = checkTransition(o.status, "served", c);
-  if (move) return move;
-  if (!o.paid) {
-    if (!c.takesPayments && !c.manages) return "This order isn't paid yet. Ask someone who takes QR payments to hand it over.";
-    if (!method) return "Pick how the guest paid.";
-  }
-  return null;
-}
+export type PaidVia = "online" | "cash" | "card" | "upi";
+export const PAID_VIA_LABEL: Record<PaidVia, string> = { online: "Online", cash: "Cash", card: "Card", upi: "UPI" };

@@ -18,14 +18,17 @@ export default function TrackerPage({ params, searchParams }: PageProps<"/q/orde
   );
 }
 
-const STEPS = [
+/** Received → being prepared → delivered; an order to collect is also called when it is ready. */
+const stepsFor = (collect: boolean) => [
   { key: "placed", label: "Order received", icon: Clock },
   { key: "preparing", label: "Being prepared", icon: ChefHat },
-  { key: "ready", label: "Ready", icon: CheckCircle2 },
-  { key: "served", label: "With you", icon: HandPlatter },
-] as const;
-const PART_LABEL: Record<string, string> = { placed: "Received", accepted: "Received", preparing: "Being prepared", ready: "Ready", served: "With you", cancelled: "Cancelled" };
-const RANK: Record<string, number> = { placed: 0, accepted: 0, preparing: 1, ready: 2, served: 3 };
+  ...(collect ? [{ key: "ready", label: "Ready: please collect it", icon: CheckCircle2 }] : []),
+  { key: "served", label: collect ? "Collected" : "Delivered to your seat", icon: HandPlatter },
+];
+/** For a seat, a finished part waiting to be brought is still "being prepared". */
+const stepKey = (status: string, collect: boolean) => (status === "accepted" || (status === "ready" && !collect) ? "preparing" : status);
+const partLabel = (status: string, collect: boolean) =>
+  ({ placed: "Received", preparing: "Being prepared", ready: "Ready to collect", served: collect ? "Collected" : "Delivered", cancelled: "Cancelled" })[stepKey(status, collect)];
 
 async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">, "params" | "searchParams">) {
   const { id } = await params;
@@ -39,11 +42,15 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
   const place = orderPlace(order);
   // Several deliveries (or counters to collect from): show where each part stands.
   const names = order.workflow === "separate" && order.parts.length > 1 ? await sectionNames() : null;
-  const rank = RANK[order.status] ?? 0;
+  const collect = order.delivery === "collect";
+  const steps = stepsFor(collect);
+  const rank = steps.findIndex((s) => s.key === stepKey(order.status, collect));
   const finished = order.status === "served" || order.status === "cancelled";
+  // Also kept up to date until the guest has their money back.
+  const waiting = !finished || order.refund?.given === false;
   return (
     <div className="space-y-5" data-testid="guest-tracker">
-      {!finished && version && <OrderLive id={id} orderKey={key} version={version} />}
+      {waiting && version && <OrderLive id={id} orderKey={key} version={version} />}
       <header className="text-center">
         <p className="text-xs tracking-widest text-muted-foreground uppercase">KG Cinemas · {order.screenName}</p>
         <p className="mt-2 text-sm text-muted-foreground">Order number</p>
@@ -59,11 +66,11 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
       {order.status === "cancelled" ? (
         <div className="flex items-start gap-3 rounded-2xl border border-destructive/40 bg-destructive/10 p-4">
           <XCircle className="size-5 shrink-0 text-destructive" />
-          <p className="text-sm">This order was cancelled. Please ask at the counter.</p>
+          <p className="text-sm">This order was cancelled. If you have a question, please ask at the counter.</p>
         </div>
       ) : (
         <ol className="grid gap-2" data-testid="guest-status">
-          {STEPS.map((s, i) => (
+          {steps.map((s, i) => (
             <li key={s.key} className={cn("flex items-center gap-3 rounded-xl border p-3", i <= rank ? "border-primary/50 bg-primary/5" : "text-muted-foreground")}>
               <s.icon className={cn("size-5", i <= rank && "text-primary")} />
               <span className={cn(i === rank && "font-semibold")}>{s.label}</span>
@@ -72,16 +79,24 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
         </ol>
       )}
 
+      {order.refund && (
+        <p className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm font-medium text-amber-900" data-testid="guest-refund">
+          {order.refund.given
+            ? `${formatRupees(order.refund.paise)} was given back to you in cash.`
+            : `Please collect ${formatRupees(order.refund.paise)} back in cash at the counter${order.status === "cancelled" ? "" : " for the items that were cancelled"}. Show this page.`}
+        </p>
+      )}
+
       <section className="rounded-2xl border bg-card p-4">
         {names && order.status !== "cancelled" && (
-          <p className="mb-2 text-sm text-muted-foreground">{order.delivery === "collect" ? "Collect each part at its own counter." : "Your order comes in separate deliveries."}</p>
+          <p className="mb-2 text-sm text-muted-foreground">{collect ? "Collect each part at its own counter." : "Your order comes in separate deliveries."}</p>
         )}
         {(names ? order.parts : [null]).map((p) => (
           <div key={p?.partNo ?? 0} className="mb-2" data-testid={p ? `guest-part-${p.partNo}` : undefined}>
             {p && (
               <p className="flex justify-between gap-2 text-sm font-medium">
                 <span>{(p.sectionId && names?.[p.sectionId]) || "Counter"}</span>
-                <span className="text-primary">{PART_LABEL[p.status]}</span>
+                <span className="text-primary">{partLabel(p.status, collect)}</span>
               </p>
             )}
             <ul className="space-y-1 text-sm">
@@ -98,7 +113,7 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
           </div>
         ))}
         <p className="mt-2 flex justify-between border-t pt-2 font-semibold">
-          <span>{order.paid ? "Paid" : "To pay at the counter or on delivery"}</span>
+          <span>{order.paid ? "Paid" : "Total"}</span>
           <span className="tabular-nums">{formatRupees(order.subtotalPaise)}</span>
         </p>
       </section>

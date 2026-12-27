@@ -1,18 +1,18 @@
 import type { NextRequest } from "next/server";
 import { getSession } from "@/lib/auth/dal";
-import { getBusinessDate } from "@kg/core/dates";
+import { getBusinessDate, isIsoDate } from "@kg/core/dates";
 import { can } from "@/lib/permissions";
 import { getQrDayReport } from "@kg/qr/report";
 import { buildQrSalesWorkbook } from "@/lib/qr/report-excel";
 
-/** GET /api/admin/qr-sales?date=YYYY-MM-DD — read access to QR orders: the day's QR sales as Excel. */
+/** GET /api/admin/qr-sales?date=YYYY-MM-DD — read access to QR sales: the day's QR sales as Excel. */
 export async function GET(request: NextRequest) {
   const session = await getSession();
   if (!session) return Response.json({ error: "Not signed in" }, { status: 401 });
-  if (!can(session.access, "qr_orders")) return Response.json({ error: "Forbidden" }, { status: 403 });
+  if (!can(session.access, "qr_sales")) return Response.json({ error: "Forbidden" }, { status: 403 });
   const today = getBusinessDate();
   const asked = request.nextUrl.searchParams.get("date") ?? "";
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked <= today ? asked : today;
+  const date = isIsoDate(asked) && asked <= today ? asked : today;
   const buffer = await buildQrSalesWorkbook(await getQrDayReport(date));
   return new Response(new Uint8Array(buffer), {
     headers: {

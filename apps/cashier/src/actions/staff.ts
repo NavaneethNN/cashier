@@ -4,15 +4,15 @@ import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
-import { atomic, db, withTransaction } from "@kg/db";
-import { roles, sessions, users } from "@kg/db/schema";
+import { atomic, db, type Tx, withTransaction } from "@kg/db";
+import { qrPushSubscriptions, roles, sessions, users } from "@kg/db/schema";
 import { type ActionResult, runAction, UserError } from "@kg/core/action";
 import { audit, auditStatement } from "@kg/core/audit";
 import { assertPermission, assertPinAccount, roleAccessColumns, type Session } from "@/lib/auth/dal";
 import { checkCurrentSecret } from "@/lib/auth/current-secret";
 import { hashPassword } from "@/lib/auth/password";
 import { clearAccountLocks } from "@/lib/auth/rate-limit";
-import { revokeUserSessions } from "@/lib/auth/session";
+import { revokeSessionsStatement } from "@/lib/auth/session";
 import { getRoles, type RoleView } from "@/lib/data/roles";
 import { type Access, canManageRole, cleanAccess, pinSetByAdmin } from "@/lib/permissions";
 import { autoStaffIds, staffIdClashes } from "@/lib/staff-ids";
@@ -83,7 +83,7 @@ export type AddedStaff = { fullName: string; username: string; roleName: string;
  * Adds people, any number at once (all or none), each with a role this session may give. Each person's Staff ID
  * is their Vista user ID, so they sign in to both with the same number; a blank one gets an automatic ID
  * (autoStaffIds: 8001 upwards, numbers Vista doesn't give). No PIN is made: people with only
- * staff work choose their own the first time they sign in; for a role with office areas an admin sets it. Field errors are keyed `people.<row>.<field>`.
+ * counting work choose their own the first time they sign in; for the others an admin sets it (`pinSetByAdmin`). Field errors are keyed `people.<row>.<field>`.
  */
 export async function addStaff(input: z.input<typeof addSchema>): Promise<ActionResult<{ added: AddedStaff[] }>> {
   return runAction(async () => {
@@ -147,26 +147,39 @@ export async function updateStaff(input: z.input<typeof updateSchema>): Promise<
       if (clash) throw new UserError("That Staff ID is already in use.", { username: `Already used by ${clash.fullName}` });
     }
 
-    const [saved] = await db
-      .update(users)
-      // `role` is the old column, kept safe for the previous version; access comes from `roleId`, read on every request.
-      .set({ fullName: data.fullName, username, ...(current.roleId === role.id ? {} : { roleId: role.id, role: "ASSOCIATE" as const }) })
-      .where(and(eq(users.id, data.userId), notLoginAccount, eq(users.roleId, current.roleId)))
-      .returning({ id: users.id });
+    const saved = await withTransaction(async (tx) => {
+      const [saved] = await tx
+        .update(users)
+        // `role` is the old column, kept safe for the previous version; access comes from `roleId`, read on every request.
+        .set({ fullName: data.fullName, username, ...(current.roleId === role.id ? {} : { roleId: role.id, role: "ASSOCIATE" as const }) })
+        .where(and(eq(users.id, data.userId), notLoginAccount, eq(users.roleId, current.roleId)))
+        .returning({ id: users.id });
+      if (!saved) return false;
+      await audit(
+        {
+          userId: session.userId,
+          action: "STAFF_UPDATED",
+          entityType: "user",
+          entityId: data.userId,
+          oldValue: { fullName: current.fullName, role: current.roleName, username: current.username },
+          newValue: { fullName: data.fullName, role: role.name, username },
+        },
+        tx,
+      );
+      return true;
+    });
     // Someone changed their role a moment ago (the check above was made on the old one): nothing was saved.
     if (!saved) throw new UserError("This person was just changed by someone else. Reload the page and try again.");
-    await audit({
-      userId: session.userId,
-      action: "STAFF_UPDATED",
-      entityType: "user",
-      entityId: data.userId,
-      oldValue: { fullName: current.fullName, role: current.roleName, username: current.username },
-      newValue: { fullName: data.fullName, role: role.name, username },
-    });
     refresh();
     const idNote = username !== current.username ? ` Their Staff ID is now ${username}; they sign in with it and their same PIN.` : "";
     return { ok: true, message: `${data.fullName} saved (${role.name}).${idNote}` };
   });
+}
+
+/** Signs people out on every device, and stops QR order alerts to phones they turned them on for. */
+async function signOutEverywhere(tx: Tx, userIds: string[]) {
+  await tx.delete(sessions).where(inArray(sessions.userId, userIds));
+  await tx.delete(qrPushSubscriptions).where(inArray(qrPushSubscriptions.userId, userIds));
 }
 
 const idSchema = z.object({ userId: uuidSchema });
@@ -183,7 +196,7 @@ async function clearPins(adminId: string, where: ReturnType<typeof and>) {
       .where(where)
       .returning({ id: users.id, username: users.username, fullName: users.fullName });
     if (reset.length > 0) {
-      await tx.delete(sessions).where(inArray(sessions.userId, reset.map((r) => r.id)));
+      await signOutEverywhere(tx, reset.map((r) => r.id));
       await audit(
         reset.map((r) => ({
           userId: adminId,
@@ -209,7 +222,7 @@ export async function resetStaffPin(input: z.input<typeof idSchema>): Promise<Ac
     const { userId } = parse(idSchema, input);
     const account = await accountOf(userId);
     checkManage(session, account);
-    if (pinSetByAdmin(account.access)) throw new UserError("Set a PIN for this person instead: their role opens office areas.");
+    if (pinSetByAdmin(account.access)) throw new UserError("Set a PIN for this person instead: their role needs a PIN set by an admin.");
     await clearPins(session.userId, and(eq(users.id, userId), notLoginAccount));
     refresh();
     return { ok: true, message: `${account.fullName}'s PIN reset` };
@@ -219,9 +232,9 @@ export async function resetStaffPin(input: z.input<typeof idSchema>): Promise<Ac
 const staffPinSchema = z.object({ userId: uuidSchema, pin: pinSchema });
 
 /**
- * An admin sets the PIN of someone whose role opens office areas (first PIN, or a replacement).
- * They can change records, so unlike other staff they never claim a PIN themselves at sign-in;
- * they can change it afterwards. Their other devices are signed out.
+ * An admin sets the PIN of someone whose role opens office areas, declares cash or changes QR
+ * orders (first PIN, or a replacement). They never claim a PIN themselves at sign-in, where
+ * anyone who knows their Staff ID could; they can change it afterwards. Their other devices are signed out.
  */
 export async function setStaffPin(input: z.input<typeof staffPinSchema>): Promise<ActionResult> {
   return runAction(async () => {
@@ -238,7 +251,7 @@ export async function setStaffPin(input: z.input<typeof staffPinSchema>): Promis
         .where(and(eq(users.id, userId), eq(users.roleId, target.roleId)))
         .returning({ id: users.id, username: users.username, fullName: users.fullName });
       if (!account) return null;
-      await tx.delete(sessions).where(eq(sessions.userId, account.id));
+      await signOutEverywhere(tx, [account.id]);
       await audit(
         { userId: session.userId, action: "PIN_RESET", entityType: "user", entityId: account.id, newValue: { fullName: account.fullName, username: account.username, setByAdmin: true } },
         tx,
@@ -252,7 +265,7 @@ export async function setStaffPin(input: z.input<typeof staffPinSchema>): Promis
   });
 }
 
-/** Resets the PIN of everyone who chooses their own (roles with no office area; the others keep theirs). */
+/** Resets the PIN of everyone who chooses their own (see `pinSetByAdmin`; the others keep theirs). */
 export async function resetAllStaffPins(): Promise<ActionResult> {
   return runAction(async () => {
     const session = await assertPermission("staff");
@@ -274,21 +287,28 @@ export async function setStaffActive(input: z.input<typeof activeSchema>): Promi
     const session = await assertPermission("staff");
     const data = parse(activeSchema, input);
     checkManage(session, await accountOf(data.userId));
-    const [account] = await db
-      .update(users)
-      .set({ isActive: data.isActive })
-      .where(and(eq(users.id, data.userId), notLoginAccount))
-      .returning({ username: users.username, fullName: users.fullName });
-    if (!account) throw new UserError("Staff member not found.");
-    if (!data.isActive) await revokeUserSessions(data.userId);
-    await audit({
-      userId: session.userId,
-      action: data.isActive ? "ACCOUNT_ACTIVATED" : "ACCOUNT_DEACTIVATED",
-      entityType: "user",
-      entityId: data.userId,
-      oldValue: { isActive: !data.isActive },
-      newValue: { ...account, isActive: data.isActive },
+    const account = await withTransaction(async (tx) => {
+      const [account] = await tx
+        .update(users)
+        .set({ isActive: data.isActive })
+        .where(and(eq(users.id, data.userId), notLoginAccount))
+        .returning({ username: users.username, fullName: users.fullName });
+      if (!account) return null;
+      if (!data.isActive) await signOutEverywhere(tx, [data.userId]);
+      await audit(
+        {
+          userId: session.userId,
+          action: data.isActive ? "ACCOUNT_ACTIVATED" : "ACCOUNT_DEACTIVATED",
+          entityType: "user",
+          entityId: data.userId,
+          oldValue: { isActive: !data.isActive },
+          newValue: { ...account, isActive: data.isActive },
+        },
+        tx,
+      );
+      return account;
     });
+    if (!account) throw new UserError("Staff member not found.");
     refresh();
     return { ok: true, message: `${account.fullName} ${data.isActive ? "enabled" : "disabled"}.` };
   });
@@ -309,12 +329,14 @@ export async function changeOwnPin(input: z.input<typeof ownPinSchema>): Promise
     const data = parse(ownPinSchema, input);
     const [me] = await db.select({ hash: users.passwordHash }).from(users).where(eq(users.id, session.userId));
     await checkCurrentSecret(session.userId, data.current, me?.hash, "PIN");
-    await db
-      .update(users)
-      .set({ passwordHash: await hashPassword(data.pin), passwordChangedAt: new Date() })
-      .where(eq(users.id, session.userId));
-    await revokeUserSessions(session.userId, session.sessionId);
-    await audit({ userId: session.userId, action: "PIN_CHANGED", entityType: "user", entityId: session.userId });
+    await atomic([
+      db
+        .update(users)
+        .set({ passwordHash: await hashPassword(data.pin), passwordChangedAt: new Date() })
+        .where(eq(users.id, session.userId)),
+      revokeSessionsStatement(session.userId, session.sessionId),
+      auditStatement({ userId: session.userId, action: "PIN_CHANGED", entityType: "user", entityId: session.userId }),
+    ]);
     return { ok: true, message: "PIN changed. Your other devices were signed out." };
   });
 }

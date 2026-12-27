@@ -10,6 +10,7 @@ import { Label } from "@kg/ui/label";
 import { NativeSelect } from "@kg/ui/native-select";
 import { TableSkeleton } from "@/components/skeletons";
 import { AUDIT_ACTIONS, AUDIT_ENTITIES } from "@kg/core/audit";
+import { AUDIT_ENTITY_LABEL, auditRules } from "@/lib/audit-areas";
 import { requirePermission } from "@/lib/auth/dal";
 import { AUDIT_PAGE_SIZE, getAuditLogs } from "@/lib/data/audit";
 import { getTestMode } from "@kg/core/test-mode";
@@ -17,22 +18,6 @@ import { addDays } from "@kg/core/dates";
 import { one, parseRange, toQuery } from "@/lib/search-params";
 
 export const metadata: Metadata = { title: "Audit logs" };
-
-const ENTITY_LABEL: Record<string, string> = {
-  user: "Accounts",
-  product: "Products",
-  section: "Sections",
-  product_category: "Product categories",
-  section_products: "Section assignments",
-  stock_entry: "Stock counts",
-  stock_movement: "Receipt & Rejection",
-  allocation: "Duty allocation",
-  shift: "Duty roster",
-  work_shift: "Shifts",
-  settings: "Test mode",
-  cash_declaration: "Cash & card",
-  closing_sheet: "Stock closing",
-};
 
 export default function AuditPage({ searchParams }: PageProps<"/admin/audit">) {
   return (
@@ -46,15 +31,17 @@ export default function AuditPage({ searchParams }: PageProps<"/admin/audit">) {
 }
 
 async function Audit({ searchParams }: Pick<PageProps<"/admin/audit">, "searchParams">) {
-  await requirePermission("audit");
+  const session = await requirePermission("audit");
+  const rules = auditRules(session.access);
+  const entities = AUDIT_ENTITIES.filter((e) => rules.some((r) => r.entity === e));
   const sp = await searchParams;
   const today = parseRange({}).to;
   const range = parseRange(sp.from || sp.to ? sp : { from: addDays(today, -29), to: today });
   const action = (AUDIT_ACTIONS as readonly string[]).includes(one(sp.action) ?? "") ? one(sp.action) : undefined;
-  const entityType = (AUDIT_ENTITIES as readonly string[]).includes(one(sp.entity) ?? "") ? one(sp.entity) : undefined;
+  const entityType = (entities as readonly string[]).includes(one(sp.entity) ?? "") ? one(sp.entity) : undefined;
   const page = Math.max(1, Math.min(10_000, Number.parseInt(one(sp.page) ?? "1", 10) || 1));
   const log = one(sp.log) === "test" ? "test" : "real";
-  const [{ rows, total }, mode] = await Promise.all([getAuditLogs({ ...range, action, entityType, page, log }), getTestMode()]);
+  const [{ rows, total, actions }, mode] = await Promise.all([getAuditLogs({ ...range, rules, action, entityType, page, log }), getTestMode()]);
   const pages = Math.max(1, Math.ceil(total / AUDIT_PAGE_SIZE));
   const link = (p: number) => `/admin/audit${toQuery({ from: range.from, to: range.to, action, entity: entityType, page: p, log: log === "test" ? "test" : undefined })}`;
   const logLink = (l: "real" | "test") => `/admin/audit${toQuery({ from: range.from, to: range.to, log: l === "test" ? "test" : undefined })}`;
@@ -86,9 +73,9 @@ async function Audit({ searchParams }: Pick<PageProps<"/admin/audit">, "searchPa
           </Label>
           <NativeSelect id="f-entity" name="entity" defaultValue={entityType ?? ""} className="w-44">
             <option value="">All areas</option>
-            {AUDIT_ENTITIES.map((e) => (
+            {entities.map((e) => (
               <option key={e} value={e}>
-                {ENTITY_LABEL[e]}
+                {AUDIT_ENTITY_LABEL[e]}
               </option>
             ))}
           </NativeSelect>
@@ -99,17 +86,20 @@ async function Audit({ searchParams }: Pick<PageProps<"/admin/audit">, "searchPa
           </Label>
           <NativeSelect id="f-action" name="action" defaultValue={action ?? ""} className="w-52">
             <option value="">All actions</option>
-            {AUDIT_ACTIONS.map((a) => (
-              <option key={a} value={a}>
-                {auditLabel(a)}
-              </option>
-            ))}
+            {[...new Set([...actions, ...(action ? [action] : [])])]
+              .sort((a, b) => auditLabel(a).localeCompare(auditLabel(b)))
+              .map((a) => (
+                <option key={a} value={a}>
+                  {auditLabel(a)}
+                </option>
+              ))}
           </NativeSelect>
         </div>
       </FilterForm>
 
       <p className="text-sm text-muted-foreground">
         {total} entr{total === 1 ? "y" : "ies"}
+        {!session.access.isSuper && ". Only the areas your role can open are listed."}
       </p>
       <AuditList rows={rows} empty="No audit entries for these filters." />
 

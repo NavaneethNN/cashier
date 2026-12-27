@@ -7,7 +7,8 @@
  */
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 
-function key(): Buffer {
+/** 32 bytes only this installation knows. */
+export function secretKey(): Buffer {
   const own = process.env.QR_SECRET_KEY;
   if (own) {
     const k = Buffer.from(own, "base64");
@@ -21,7 +22,7 @@ function key(): Buffer {
 
 export function seal(plain: string): string {
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key(), iv);
+  const cipher = createCipheriv("aes-256-gcm", secretKey(), iv);
   const body = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
   return ["v1", iv.toString("base64"), cipher.getAuthTag().toString("base64"), body.toString("base64")].join(":");
 }
@@ -29,7 +30,7 @@ export function seal(plain: string): string {
 export function open(sealed: string): string {
   const [version, iv, tag, body] = sealed.split(":");
   if (version !== "v1" || !iv || !tag || !body) throw new Error("Not a sealed secret.");
-  const decipher = createDecipheriv("aes-256-gcm", key(), Buffer.from(iv, "base64"));
+  const decipher = createDecipheriv("aes-256-gcm", secretKey(), Buffer.from(iv, "base64"));
   decipher.setAuthTag(Buffer.from(tag, "base64"));
   return Buffer.concat([decipher.update(Buffer.from(body, "base64")), decipher.final()]).toString("utf8");
 }

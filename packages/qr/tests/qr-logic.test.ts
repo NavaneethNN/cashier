@@ -1,34 +1,32 @@
 // Pure QR ordering logic copied from Qros, with Qros's tests ported to node:test and KG additions.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkTransition, nextStatus, type QrCapabilities } from "../src/order-status";
+import { checkTransition, type QrCapabilities } from "../src/order-status";
 import { priceLines } from "../src/pricing";
 import { cleanDeliveries, cleanWindows, deliveryChoices, formatSeatLayout, isOrderable, normalizeSeat, parseSeatLayout } from "../src/seats";
 import { parseCart, reconcile, setNotes, setQuantity, totals } from "../src/cart";
 import { orderPlace } from "../src/order-place";
 import { normalizeClock, parseShowTimes } from "../src/show-times";
 
-const none: QrCapabilities = { prepares: false, handsOver: false, manages: false };
+const none: QrCapabilities = { changes: false, cancels: false };
 
 test("order transitions follow the lifecycle and what the role allows", () => {
-  const kitchen = { ...none, prepares: true };
-  const runner = { ...none, handsOver: true };
-  const manager = { ...none, manages: true };
-  assert.equal(checkTransition("placed", "accepted", kitchen), null);
-  assert.equal(checkTransition("placed", "preparing", kitchen), null);
-  assert.equal(checkTransition("preparing", "ready", kitchen), null);
-  assert.match(checkTransition("ready", "served", kitchen)!, /can't mark/);
-  assert.equal(checkTransition("ready", "served", runner), null);
-  assert.match(checkTransition("placed", "preparing", runner)!, /can't mark/);
-  assert.match(checkTransition("placed", "ready", manager)!, /can't go from/);
-  assert.match(checkTransition("preparing", "cancelled", kitchen)!, /Edit on Orders/);
-  assert.equal(checkTransition("preparing", "cancelled", manager), null);
-  assert.match(checkTransition("served", "cancelled", manager)!, /already/);
-  assert.match(checkTransition("cancelled", "accepted", manager)!, /already/);
-  assert.match(checkTransition("placed", "accepted", none)!, /can't mark/);
-  assert.equal(nextStatus("placed"), "accepted");
-  assert.equal(nextStatus("ready"), "served");
-  assert.equal(nextStatus("served"), null);
+  const staff = { ...none, changes: true };
+  const lead = { changes: true, cancels: true };
+  assert.equal(checkTransition("placed", "preparing", staff), null);
+  assert.equal(checkTransition("preparing", "served", staff), null, "New, Preparing, Delivered");
+  assert.equal(checkTransition("preparing", "ready", staff), null);
+  assert.equal(checkTransition("ready", "served", staff), null);
+  assert.equal(checkTransition("accepted", "served", staff), null, "older orders count as Preparing");
+  assert.match(checkTransition("placed", "served", staff)!, /can't go from/);
+  assert.match(checkTransition("placed", "ready", staff)!, /can't go from/);
+  assert.match(checkTransition("preparing", "cancelled", staff)!, /can't cancel/);
+  assert.equal(checkTransition("preparing", "cancelled", lead), null);
+  assert.match(checkTransition("served", "cancelled", lead)!, /already/);
+  assert.match(checkTransition("cancelled", "preparing", lead)!, /already/);
+  assert.match(checkTransition("placed", "preparing", none)!, /only view/);
+  assert.match(checkTransition("preparing", "served", none)!, /only view/);
+  assert.match(checkTransition("placed", "cancelled", none)!, /can't cancel/);
 });
 
 test("lines are priced from the menu, not the guest", () => {
@@ -142,20 +140,13 @@ test("show times are typed on a business date, late shows roll past midnight", (
   assert.equal(normalizeClock("24:00"), null);
 });
 
-import { checkHandOver, checkPayment } from "../src/order-status";
+import { cleanPhone } from "../src/phone";
 
-test("payment at the counter and hand over rules", () => {
-  const counter = { prepares: false, handsOver: true, manages: false, takesPayments: true };
-  const runner = { prepares: false, handsOver: true, manages: false, takesPayments: false };
-  assert.equal(checkPayment({ status: "placed", paid: false }, true), null);
-  assert.match(checkPayment({ status: "placed", paid: false }, false)!, /doesn't take/);
-  assert.match(checkPayment({ status: "ready", paid: true }, true)!, /already paid/);
-  assert.match(checkPayment({ status: "cancelled", paid: false }, true)!, /cancelled/);
-  assert.equal(checkHandOver({ status: "ready", paid: true }, runner, null), null);
-  assert.match(checkHandOver({ status: "ready", paid: false }, runner, "cash")!, /isn't paid/);
-  assert.match(checkHandOver({ status: "ready", paid: false }, counter, null)!, /how the guest paid/);
-  assert.equal(checkHandOver({ status: "ready", paid: false }, counter, "upi"), null);
-  assert.match(checkHandOver({ status: "preparing", paid: true }, counter, null)!, /can't go from/);
+test("mobile numbers: 91 is the country code only in front of 10 more digits", () => {
+  for (const typed of ["9123456789", "+91 91234 56789", "919123456789", "09123456789", "91234-56789", " 9123456789 "]) assert.equal(cleanPhone(typed), "9123456789", typed);
+  assert.equal(cleanPhone("98765 43210"), "9876543210");
+  assert.equal(cleanPhone("  "), "");
+  for (const bad of ["12345", "5123456789", "91234567890", "+1 9123456789", "abc", "0091234"]) assert.equal(cleanPhone(bad), null, bad);
 });
 
 import { cleanBlockedSeats, deliveriesNow, formatBlockedSeats, parseBlockedSeats } from "../src/seats";

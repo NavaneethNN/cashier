@@ -4,11 +4,15 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { atomic } from "@kg/db";
 import { type ActionResult, runAction, UserError } from "@kg/core/action";
-import { assertPermission, assertThatQr } from "@/lib/auth/qr";
+import { formatRupees } from "@kg/core/cash";
+import { assertChangesOrders, assertOrderOffice, assertPermission } from "@/lib/auth/qr";
+import { NO_SECTION_TODAY } from "@/lib/qr/section-choice";
 import { getQrSetting, qrSettingWrite } from "@kg/qr/qr-setting";
-import { checkHandOver, checkPayment, checkTransition, isOrderStatus, PAYMENT_LABEL, PAYMENT_METHODS, STATUS_LABEL } from "@kg/qr/order-status";
-import { changeOrder, claimTicket, getOrder, type OrderView, refundOnlinePayment, releaseTicket } from "@kg/qr/orders";
-import { WORKFLOWS } from "@kg/qr/routing";
+import { checkTransition, OPEN_STATUSES } from "@kg/qr/order-status";
+import { changeOrder, claimTicket, finishPickups, getOrder, type OrderView, releaseTicket, sectionNames } from "@kg/qr/orders";
+import { giveRefund } from "@kg/qr/refunds";
+import { cleanHandledBy, type OrderCard, orderCards, requestedParts, unfinishedParts, WORKFLOWS } from "@kg/qr/routing";
+import { activeSections } from "@kg/qr/section-people";
 import { DELIVERIES, deliveriesNow } from "@kg/qr/seats";
 import { MAX_PAUSE_NOTE } from "@kg/qr/settings";
 import { fieldErrorsOf, uuidSchema } from "@/lib/validation";
@@ -23,99 +27,146 @@ function parsed<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
 /* Staff                                                             */
 /* ---------------------------------------------------------------- */
 
-async function orderFor(id: string) {
-  const order = await getOrder(id);
+type Card = OrderCard<OrderView>;
+
+/**
+ * The order, with its cards on this person's Orders screen: only what their section today has to do
+ * with it. Refuses an order of other sections; the office (`sections` null) has every one.
+ */
+async function orderFor(id: string, sections: string[] | null): Promise<{ order: OrderView; cards: Card[] }> {
+  const [order, { pickupStep }] = await Promise.all([getOrder(id), getQrSetting()]);
   if (!order) throw new UserError("This order no longer exists. Reload the page.");
-  return order;
+  const cards = sections === null ? orderCards([order], null, pickupStep) : sections.flatMap((s) => orderCards([order], s, pickupStep));
+  if (sections !== null && cards.length === 0) throw new UserError(sections.length ? "This order is for another section." : NO_SECTION_TODAY);
+  return { order, cards };
 }
+
+/** Delivering, fetching and cancelling are for the section that has the guest. */
+const hasGuest = (cards: readonly Card[], partNo?: number | null) => cards.some((c) => c.hands && (partNo == null || c.partNo === null || c.partNo === partNo));
+const OTHER_SECTION = "Another section delivers this order.";
 
 const done = (message: string): ActionResult => {
   refresh();
   return { ok: true, message };
 };
 
-const partSchema = z.number().int().min(1).max(50).nullable().optional();
+const partSchema = z.number().int().min(1).max(50);
+const stepSchema = z.object({ id: uuidSchema, partNos: z.array(partSchema).min(1).max(50) });
+
+/** Moves the parts a card's button stands for. With one status for the whole order, always all of them. */
+async function step(input: z.input<typeof stepSchema>, to: "preparing" | "ready", message: (order: OrderView) => string): Promise<ActionResult> {
+  return runAction(async () => {
+    const { session, caps, sections } = await assertChangesOrders();
+    const v = parsed(stepSchema, input);
+    const { order, cards } = await orderFor(v.id, sections);
+    const partNos = order.workflow === "single" ? order.parts.map((p) => p.partNo) : [...new Set(v.partNos)];
+    const parts = order.parts.filter((p) => partNos.includes(p.partNo));
+    if (parts.length !== partNos.length) throw new UserError("This order changed. Reload the page.");
+    const problem = parts.map((p) => checkTransition(p.status, to, caps)).find((x) => x !== null);
+    if (problem) throw new UserError(problem);
+    const own = (c: Card) => (to === "preparing" ? c.step === "accept" : c.step === "done" || c.step === "call") && v.partNos.every((n) => c.stepParts.includes(n));
+    if (sections !== null && !cards.some(own)) throw new UserError("That is another section's part of the order.");
+    await changeOrder(order, { to, partNos }, session.userId, "QR_ORDER_STATUS");
+    return done(message(order));
+  });
+}
+
+/** New → Preparing. */
+export async function acceptQrOrder(input: { id: string; partNos: number[] }): Promise<ActionResult> {
+  return step(input, "preparing", (o) => `Order ${o.number} accepted.`);
+}
+
+/** The delivering section fetched what other sections made: with its own items, the whole order is ready. */
+export async function pickUpQrOrder(input: { id: string }): Promise<ActionResult> {
+  return runAction(async () => {
+    const { session, sections } = await assertChangesOrders();
+    const v = parsed(z.object({ id: uuidSchema }), input);
+    const { order, cards } = await orderFor(v.id, sections);
+    if (!hasGuest(cards)) throw new UserError(OTHER_SECTION);
+    const names = await sectionNames();
+    const nameOf = (id: string | null) => (id && names[id]) || "Another section";
+    const [waiting] = unfinishedParts(order);
+    if (waiting) throw new UserError(`${nameOf(waiting.sectionId)} isn't done with its part of this order yet.`);
+    const toFetch = requestedParts(order).filter((p) => !p.pickedUpAt && p.status === "ready");
+    if (toFetch.length === 0) throw new UserError("There is nothing to pick up for this order. The page now shows it as it is.");
+    const own = order.parts.filter((p) => p.status === "preparing" || p.status === "accepted").map((p) => p.partNo);
+    const note = `Picked up from ${[...new Set(toFetch.map((p) => nameOf(p.sectionId)))].join(" and ")}`;
+    await changeOrder(order, { to: "ready", partNos: own, pickedUp: { partNos: toFetch.map((p) => p.partNo), note } }, session.userId, "QR_ORDER_PICKED_UP");
+    return done(`Order ${order.number} is ready.`);
+  });
+}
+
+/** A section's part is made, or an order to collect is ready at the counter. */
+export async function finishQrOrder(input: { id: string; partNos: number[] }): Promise<ActionResult> {
+  return step(input, "ready", (o) => (o.delivery === "collect" && unfinishedParts(o).length === 0 ? `Order ${o.number}: the guest is told to collect it.` : `Order ${o.number}: ready to pick up.`));
+}
+
+const isSplit = (o: OrderView) => o.workflow === "separate" && o.parts.length > 1;
+
+/** Preparing → Delivered: the guest has the order, or the part a section delivers itself. */
+export async function deliverQrOrder(input: { id: string; partNo?: number | null }): Promise<ActionResult> {
+  return runAction(async () => {
+    const { session, caps, sections } = await assertChangesOrders();
+    const v = parsed(z.object({ id: uuidSchema, partNo: partSchema.nullable().optional() }), input);
+    const { order, cards } = await orderFor(v.id, sections);
+    const part = isSplit(order) ? order.parts.find((p) => p.partNo === v.partNo) : null;
+    if (part === undefined) throw new UserError("Each section delivers its own part of this order. Pick a section's part.");
+    const problem = checkTransition(part?.status ?? order.status, "served", caps);
+    if (problem) throw new UserError(problem);
+    if (!hasGuest(cards, part?.partNo)) throw new UserError(OTHER_SECTION);
+    const [waiting] = unfinishedParts(order);
+    if (waiting) {
+      const name = waiting.sectionId ? (await sectionNames())[waiting.sectionId] : null;
+      throw new UserError(`${name ?? "Another section"} isn't done with its part of this order yet.`);
+    }
+    const [toFetch] = (await getQrSetting()).pickupStep ? requestedParts(order).filter((p) => !p.pickedUpAt) : [];
+    if (toFetch) throw new UserError(`Pick up the items from ${(await sectionNames())[toFetch.sectionId!] ?? "the other section"} first, then tap Order ready.`);
+    await changeOrder(order, { to: "served", partNos: part ? [part.partNo] : null }, session.userId, "QR_ORDER_HANDED_OVER");
+    const more = part && order.parts.some((p) => p !== part && OPEN_STATUSES.includes(p.status));
+    return done(more ? `Your part of order ${order.number} is delivered.` : `Order ${order.number} delivered.`);
+  });
+}
 
 /**
- * The part of an order a step is for, or null for the whole order: always whole with one status
- * for the order, always a part when several sections each handle their own.
+ * Cancels an open order, or one section's part of it (`partNo`), with the reason (roles that can
+ * cancel orders). What was delivered stays delivered. The app gives no money back: it puts down the
+ * cash the guest must get for what was cancelled, and tells the office.
  */
-function partFor(order: OrderView, partNo: number | null | undefined, wholeOk: boolean) {
-  if (order.workflow === "single" || order.parts.length < 2) return null;
-  if (partNo === null || partNo === undefined) {
-    if (wholeOk) return null;
-    throw new UserError("This order is made by several sections. Pick a section's part.");
-  }
-  const part = order.parts.find((p) => p.partNo === partNo);
-  if (!part) throw new UserError("This order changed. Reload the page.");
-  return part;
-}
-
-/** Kitchen and counter: moves an order, or one section's part of it, to its next status (accepted, preparing, ready). */
-export async function moveQrOrder(input: { id: string; to: string; partNo?: number | null }): Promise<ActionResult> {
+export async function cancelQrOrder(input: { id: string; partNo?: number | null; reason: string }): Promise<ActionResult> {
   return runAction(async () => {
-    const { session, caps } = await assertThatQr();
-    const v = parsed(z.object({ id: uuidSchema, to: z.string(), partNo: partSchema }), input);
-    if (!isOrderStatus(v.to) || v.to === "served" || v.to === "cancelled" || v.to === "placed") throw new UserError("Invalid step.");
-    const order = await orderFor(v.id);
-    const part = partFor(order, v.partNo, false);
-    const problem = checkTransition(part?.status ?? order.status, v.to, caps);
-    if (problem) throw new UserError(problem);
-    await changeOrder(order, { to: v.to, partNo: part?.partNo }, session.userId, "QR_ORDER_STATUS");
-    return done(`Order ${order.number}: ${STATUS_LABEL[v.to]}.`);
-  });
-}
-
-/** Counter: the guest paid. */
-export async function payQrOrder(input: { id: string; method: string }): Promise<ActionResult> {
-  return runAction(async () => {
-    const { session, caps } = await assertThatQr();
-    const v = parsed(z.object({ id: uuidSchema, method: z.enum(PAYMENT_METHODS) }), input);
-    const order = await orderFor(v.id);
-    const problem = checkPayment(order, caps.takesPayments);
-    if (problem) throw new UserError(problem);
-    await changeOrder(order, { paid: { method: v.method } }, session.userId, "QR_ORDER_PAID");
-    return done(`Order ${order.number} paid by ${PAYMENT_LABEL[v.method]}.`);
-  });
-}
-
-/**
- * Runner or counter: the guest has the order, or the part of it a section delivers itself. An
- * unpaid order needs how they paid (for the whole order, with the first part).
- */
-export async function handOverQrOrder(input: { id: string; partNo?: number | null; method?: string | null }): Promise<ActionResult> {
-  return runAction(async () => {
-    const { session, caps } = await assertThatQr();
-    const v = parsed(z.object({ id: uuidSchema, partNo: partSchema, method: z.enum(PAYMENT_METHODS).nullable().optional() }), input);
-    const order = await orderFor(v.id);
-    const method = v.method ?? null;
-    const part = order.workflow === "separate" ? partFor(order, v.partNo, false) : null;
-    const problem = checkHandOver({ status: part?.status ?? order.status, paid: order.paid }, caps, method);
-    if (problem) throw new UserError(problem);
-    await changeOrder(order, { to: "served", partNo: part?.partNo, ...(!order.paid && method && { paid: { method } }) }, session.userId, "QR_ORDER_HANDED_OVER");
-    return done(part && order.parts.some((p) => p !== part && p.status !== "served") ? `Your part of order ${order.number} handed over.` : `Order ${order.number} handed over.`);
-  });
-}
-
-/** Office (Edit on Orders): cancels an open order, with the reason. */
-export async function cancelQrOrder(input: { id: string; reason: string }): Promise<ActionResult> {
-  return runAction(async () => {
-    const { session, caps } = await assertThatQr();
-    const v = parsed(z.object({ id: uuidSchema, reason: z.string().trim().min(3, "Say why").max(200, "At most 200 characters") }), input);
-    const order = await orderFor(v.id);
+    const { session, caps, sections } = await assertChangesOrders();
+    const v = parsed(z.object({ id: uuidSchema, partNo: partSchema.nullable().optional(), reason: z.string().trim().min(3, "Say why").max(200, "At most 200 characters") }), input);
+    const { order, cards } = await orderFor(v.id, sections);
     const problem = checkTransition(order.status, "cancelled", caps);
     if (problem) throw new UserError(problem);
-    // Online payments are refunded through Razorpay first, so a failed refund leaves the order as it was.
-    const refunded = order.paymentMethod === "online" ? await refundOnlinePayment(order.id, session.userId, v.reason) : null;
-    await changeOrder(order, { to: "cancelled", cancelReason: v.reason }, session.userId, "QR_ORDER_CANCELLED", v.reason);
-    const money =
-      order.paymentMethod === "online"
-        ? ` ${refunded ? "The online payment was refunded in full" : "The online payment was already refunded"}; it reaches the guest in a few days.`
-        : order.paid
-          ? " It was paid: give the guest their money back."
-          : "";
-    return done(`Order ${order.number} cancelled.${money}`);
+    const partNo = isSplit(order) ? (v.partNo ?? null) : null;
+    if (sections !== null && isSplit(order) && partNo === null) throw new UserError("Cancel your own section's part. The office can cancel the whole order.");
+    if (!hasGuest(cards, partNo)) throw new UserError(OTHER_SECTION);
+    const parts = order.parts.filter((p) => OPEN_STATUSES.includes(p.status) && (partNo === null || p.partNo === partNo));
+    if (parts.length === 0) throw new UserError("This part is already delivered or cancelled. Reload the page.");
+    const { refundPaise } = await changeOrder(order, { to: "cancelled", partNos: parts.map((p) => p.partNo), cancelReason: v.reason }, session.userId, "QR_ORDER_CANCELLED", v.reason);
+    const what = parts.length < order.parts.length ? `Part of order ${order.number}` : `Order ${order.number}`;
+    return done(`${what} cancelled.${refundPaise ? ` The guest must get ${formatRupees(refundPaise)} back in cash. The office is told.` : ""}`);
   });
+}
+
+/** The office gave a guest their cash back. */
+export async function giveQrRefund(input: { id: string; note?: string }): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertOrderOffice();
+    const v = parsed(z.object({ id: uuidSchema, note: z.string().trim().max(200, "At most 200 characters").optional() }), input);
+    const paise = await giveRefund(v.id, session.userId, v.note || null);
+    return done(`${formatRupees(paise)} recorded as given back in cash.`);
+  });
+}
+
+const ticketSchema = z.object({ id: uuidSchema, partNo: partSchema });
+
+/** Tickets are printed where the part is made. */
+async function assertOwnTicket(v: { id: string; partNo: number }, sections: string[] | null) {
+  if (sections === null) return;
+  const { cards } = await orderFor(v.id, sections);
+  if (!cards.some((c) => c.makes.includes(v.partNo))) throw new UserError("That ticket is another section's.");
 }
 
 /**
@@ -124,8 +175,9 @@ export async function cancelQrOrder(input: { id: string; reason: string }): Prom
  */
 export async function claimQrTicket(input: { id: string; partNo: number; once: boolean }): Promise<ActionResult<{ print: boolean }>> {
   return runAction(async () => {
-    const { session } = await assertThatQr();
-    const v = parsed(z.object({ id: uuidSchema, partNo: z.number().int().min(1).max(50), once: z.boolean() }), input);
+    const { session, sections } = await assertChangesOrders();
+    const v = parsed(ticketSchema.extend({ once: z.boolean() }), input);
+    await assertOwnTicket(v, sections);
     return { ok: true, data: { print: await claimTicket(v.id, v.partNo, session.userId, v.once) } };
   });
 }
@@ -133,18 +185,18 @@ export async function claimQrTicket(input: { id: string; partNo: number; once: b
 /** The printer failed: the ticket counts as not printed, so it can be tried again. */
 export async function releaseQrTicket(input: { id: string; partNo: number }): Promise<ActionResult> {
   return runAction(async () => {
-    const { session } = await assertThatQr();
-    const v = parsed(z.object({ id: uuidSchema, partNo: z.number().int().min(1).max(50) }), input);
+    const { session } = await assertChangesOrders();
+    const v = parsed(ticketSchema, input);
+    // Only the person who claimed it can (releaseTicket).
     await releaseTicket(v.id, v.partNo, session.userId);
     return { ok: true };
   });
 }
 
-/** Kitchen, counter or office: stops new orders for now, with what guests should read, or takes them again. */
+/** Stops new orders for now, with what guests should read, or takes them again. */
 export async function setQrPaused(input: { paused: boolean; note?: string }): Promise<ActionResult> {
   return runAction(async () => {
-    const { session, caps } = await assertThatQr();
-    if (!caps.prepares && !caps.handsOver && !caps.manages) throw new UserError("Your role can't pause ordering.");
+    const { session } = await assertChangesOrders();
     const v = parsed(z.object({ paused: z.boolean(), note: z.string().trim().max(MAX_PAUSE_NOTE, `At most ${MAX_PAUSE_NOTE} characters`).optional() }), input);
     const current = await getQrSetting();
     const pauseNote = v.paused ? v.note || null : null;
@@ -167,8 +219,10 @@ const optionsSchema = z.object({
   guestsCanOrder: z.boolean(),
   useShows: z.boolean(),
   workflow: z.enum(WORKFLOWS),
+  handledBy: z.record(uuidSchema, uuidSchema),
+  pickupStep: z.boolean(),
+  hideGuest: z.boolean(),
   deliveries: z.array(z.enum(DELIVERIES)).max(3),
-  counterPayments: z.boolean(),
   windows: z.object({
     opensMin: z.number().int().min(0, "0 or more").max(180, "At most 180"),
     closesMin: z.number().int().min(0, "0 or more").max(120, "At most 120"),
@@ -177,7 +231,7 @@ const optionsSchema = z.object({
 });
 export type QrOptionsInput = z.input<typeof optionsSchema>;
 
-/** Admin → Settings → QR ordering: whether guests can order, how they get it and pay, and when shows take orders. */
+/** Admin → Settings → QR ordering: whether guests can order, how they get it, and when shows take orders. */
 export async function saveQrOptions(input: QrOptionsInput): Promise<ActionResult> {
   return runAction(async () => {
     const session = await assertPermission("settings");
@@ -186,12 +240,18 @@ export async function saveQrOptions(input: QrOptionsInput): Promise<ActionResult
     if (!current.enabled) throw new UserError("Turn QR ordering on first.");
     const deliveries = DELIVERIES.filter((d) => v.deliveries.includes(d));
     if (v.guestsCanOrder && deliveriesNow(deliveries, v.useShows).length === 0) throw new UserError("Pick at least one way guests get their order.", { deliveries: "Pick at least one" });
-    if (v.guestsCanOrder && !v.counterPayments && !current.onlinePayments) {
-      throw new UserError("Guests need a way to pay: keep paying at the counter on, or ask a super admin to set up online payments.", { counterPayments: "Needed" });
+    if (v.guestsCanOrder && !current.onlinePayments) {
+      throw new UserError("Guests pay online when they order. Ask a super admin to turn on online payment in Payments first.", { guestsCanOrder: "Online payment is off" });
     }
-    const before = { guestsCanOrder: current.guestsCanOrder, useShows: current.useShows, workflow: current.workflow, deliveries: current.deliveries, counterPayments: current.counterPayments, windows: current.windows };
-    const after = { guestsCanOrder: v.guestsCanOrder, useShows: v.useShows, workflow: v.workflow, deliveries, counterPayments: v.counterPayments, windows: v.windows };
+    const handledBy = cleanHandledBy(v.handledBy);
+    if (Object.keys(handledBy).length !== Object.keys(v.handledBy).length) throw new UserError("A section that takes orders for another one must have its own orders.");
+    const active = new Set((await activeSections()).map((s) => s.id));
+    if (Object.entries(handledBy).flat().some((id) => !active.has(id))) throw new UserError("One of those sections isn't in use any more. Reload the page.");
+    const before = { guestsCanOrder: current.guestsCanOrder, useShows: current.useShows, workflow: current.workflow, handledBy: current.handledBy, pickupStep: current.pickupStep, hideGuest: current.hideGuest, deliveries: current.deliveries, windows: current.windows };
+    const after = { guestsCanOrder: v.guestsCanOrder, useShows: v.useShows, workflow: v.workflow, handledBy, pickupStep: v.pickupStep, hideGuest: v.hideGuest, deliveries, windows: v.windows };
     await atomic([...qrSettingWrite(current, after, session, "QR_OPTIONS_SET", { oldValue: before, newValue: after })]);
+    // Orders that were only waiting for the pick-up to be confirmed are ready now.
+    if (current.pickupStep && !v.pickupStep) await finishPickups(session.userId);
     return done(v.guestsCanOrder ? "Saved. Guests can order from their screen's QR code." : "Saved. Guests can't order yet.");
   });
 }

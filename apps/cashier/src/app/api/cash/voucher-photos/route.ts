@@ -2,6 +2,7 @@ import { and, count, eq, gte, lt, sql } from "drizzle-orm";
 import type { NextRequest } from "next/server";
 import { db } from "@kg/db";
 import { getSession } from "@/lib/auth/dal";
+import { getCashHome, hasOwnCash } from "@/lib/data/cash";
 import { dataTables } from "@kg/core/test-mode";
 import { isSameOrigin } from "@/lib/same-origin";
 import { PHOTO_MAX_BYTES, PHOTO_MAX_SIDE, photoRefusal } from "@kg/core/vouchers";
@@ -23,7 +24,7 @@ const LOOSE_DAYS = 3;
 export async function POST(request: NextRequest) {
   const session = await getSession();
   if (!session) return error("Not signed in", 401);
-  if (!session.access.declaresCash) return error("Forbidden", 403);
+  if (!hasOwnCash(session, await getCashHome(session))) return error("Forbidden", 403);
   // Same-site only: the camera screen posts from this app.
   if (!isSameOrigin(request.headers)) return error("Forbidden", 403);
   if (request.headers.get("content-type") !== "image/jpeg") return error("Only photos taken with the camera here are accepted.", 415);

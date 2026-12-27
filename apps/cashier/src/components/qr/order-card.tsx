@@ -1,311 +1,221 @@
 "use client";
 
-import { useState } from "react";
-import { Ban, Check, ChefHat, HandPlatter, Printer, Wallet } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Ban, Check, CircleCheckBig, Hourglass, PackageCheck, Printer } from "lucide-react";
 import { cn } from "cn";
-import { cancelQrOrder, handOverQrOrder, moveQrOrder, payQrOrder } from "@/actions/qr-orders";
-import { Field } from "@kg/ui/field";
-import { Badge } from "@kg/ui/badge";
-import { Button } from "@kg/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@kg/ui/dialog";
-import { Textarea } from "@kg/ui/textarea";
+import { acceptQrOrder, deliverQrOrder, finishQrOrder, pickUpQrOrder } from "@/actions/qr-orders";
 import { useAction } from "@/hooks/use-action";
+import { acceptedOf, destination } from "@/lib/qr/order-view";
 import { formatRupees } from "@kg/core/cash";
 import { formatTime } from "@kg/core/dates";
 import { orderPlace } from "@kg/qr/order-place";
-import { nextStatus, PAID_VIA_LABEL, PAYMENT_LABEL, PAYMENT_METHODS, type PaymentMethod, STATUS_LABEL } from "@kg/qr/order-status";
-import type { OrderPart, OrderView } from "@kg/qr/orders";
-import { useOpenTickets } from "./kitchen-tools";
+import type { QrCapabilities } from "@kg/qr/order-status";
+import type { OrderView } from "@kg/qr/orders";
+import { type OrderCard, requestedParts } from "@kg/qr/routing";
+import { CancelDialog } from "./order-dialogs";
+import { RequestChip } from "./request-chip";
+import { useTickets } from "./ticket-tools";
 import { WaitTime } from "./wait-time";
 
-export type CardCaps = { prepares: boolean; handsOver: boolean; takesPayments: boolean; manages: boolean };
+const BIG = "flex min-h-16 flex-1 items-center justify-center gap-3 rounded-lg px-4 text-xl font-bold text-white shadow-sm transition active:scale-[0.99] disabled:opacity-60 [&_svg]:size-7 [&_svg]:shrink-0";
+const BLUE = "bg-primary hover:bg-primary/90";
+const GREEN = "bg-emerald-600 hover:bg-emerald-700";
+const SIDE = "flex min-h-16 w-20 flex-col items-center justify-center rounded-lg border-2 bg-card text-sm font-semibold text-muted-foreground hover:bg-muted [&_svg]:size-6";
 
-const STATUS_TONE: Record<OrderView["status"], string> = {
-  placed: "border-primary/50",
-  accepted: "border-primary/30",
-  preparing: "border-warning/60",
-  ready: "border-green-600/60",
-  served: "",
-  cancelled: "opacity-70",
-};
-
-const KITCHEN_LABEL: Record<string, string> = { accepted: "Accept", preparing: "Start preparing", ready: "Ready" };
+const sectionOf = (id: string | null, sections: Record<string, string>) => (id && sections[id]) || "another section";
 
 /**
- * One QR order with the buttons the person's role allows here, or one section's part of it
- * (`partNo`). A whole order made by several sections shows each part, with its own buttons when
- * the sections work separately.
+ * An order on the staff Orders screen, laid out as Srimurugan's cafe terminal: the seat, the
+ * items, and one big button for the next step.
  */
-export function QrOrderCard({
-  order: o,
-  partNo = null,
-  caps,
-  sections,
-  kitchen = false,
-}: {
-  order: OrderView;
-  partNo?: number | null;
-  caps: CardCaps;
-  sections: Record<string, string>;
-  kitchen?: boolean;
-}) {
-  const [dialog, setDialog] = useState<"pay" | "handover" | "cancel" | null>(null);
-  const openTickets = useOpenTickets();
-  const place = orderPlace(o);
+export function QrOrderCard({ card, caps, sections }: { card: OrderCard<OrderView>; caps: QrCapabilities; sections: Record<string, string> }) {
+  const { order: o, partNo, makes, hands, stage } = card;
+  const [cancelling, setCancelling] = useState(false);
+  const to = destination(o);
+  const when = o.delivery === "interval" ? orderPlace(o).when : null;
+  const isNew = stage === "new";
   const several = o.parts.length > 1;
-  const byPart = several && o.workflow !== "single";
   const shown = partNo === null ? o.parts : o.parts.filter((p) => p.partNo === partNo);
   const others = o.parts.filter((p) => !shown.includes(p));
-  const status = byPart && partNo !== null ? (shown[0]?.status ?? o.status) : o.status;
-  const sectionName = (p: OrderPart) => (p.sectionId ? (sections[p.sectionId] ?? "Another section") : "No section");
-  // A part on its own card is handed over only when sections deliver separately.
-  const handsPart = byPart && o.workflow === "separate";
-  const canHandOver = !kitchen && handsPart === (partNo !== null) && status === "ready" && (caps.handsOver || caps.manages) && (o.paid || caps.takesPayments || caps.manages);
-  const canPay = !o.paid && o.status !== "cancelled" && o.status !== "served" && caps.takesPayments;
-  const canCancel = caps.manages && partNo === null && o.status !== "served" && o.status !== "cancelled";
-  const waiting = kitchen && (status === "placed" || status === "accepted" || status === "preparing");
+  const items = o.items.filter((i) => shown.some((p) => p.partNo === i.partNo));
+  const count = items.reduce((n, i) => n + i.quantity, 0);
+  // On the delivering section's card: items another section makes, with where they stand.
+  const requested = hands ? requestedParts(o) : [];
+  const isRequest = o.guestName === "";
+  const accepted = isNew ? null : acceptedOf(o, makes);
+  const printed = shown.filter((p) => makes.includes(p.partNo) && p.printedAt);
   return (
-    <li className={cn("rounded-2xl border-2 bg-card p-3", STATUS_TONE[status])} data-testid={`qr-order-${o.number}${partNo === null ? "" : `-part-${partNo}`}`}>
-      <div className="flex flex-wrap items-start gap-2">
-        <p className="text-2xl font-bold tabular-nums">#{o.number}</p>
-        <div className="min-w-0 flex-1">
-          <p className={cn("font-medium", kitchen && "text-lg leading-tight")}>{place.where}</p>
-          <p className="text-xs text-muted-foreground">
-            {[place.when, o.showTitle, o.guestName, o.guestPhone, `ordered ${formatTime(o.createdAt)}`].filter(Boolean).join(" · ")}
+    <li className={cn("overflow-hidden rounded-lg border-2 bg-card shadow-sm", isNew ? "border-amber-400" : card.step === "pickup" ? "border-emerald-500 ring-2 ring-emerald-500/30" : "border-primary/40")} data-testid={`qr-order-${o.number}${partNo === null ? "" : `-part-${partNo}`}`}>
+      <div className="flex items-start justify-between gap-3 px-4 pt-4">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-muted-foreground">{to.label}</p>
+          <p className={cn("leading-none font-bold break-words", o.delivery === "collect" || isRequest ? "text-2xl" : "text-3xl sm:text-4xl")}>{to.big}</p>
+          {when && <p className="mt-1.5 text-sm font-semibold text-amber-800">{when}</p>}
+        </div>
+        <div className="shrink-0 text-right">
+          <p className="mb-1 text-lg font-bold tabular-nums">#{o.number}</p>
+          <WaitTime since={accepted?.at ?? o.createdAt} calm={o.delivery === "interval"} />
+        </div>
+      </div>
+
+      <ul className="mx-4 mt-4 divide-y rounded-md border">
+        {items.map((i) => (
+          <li key={i.id} className="flex items-center gap-3 px-3 py-2.5">
+            <span className="flex h-9 min-w-9 items-center justify-center rounded-md bg-foreground px-2 text-lg font-bold text-background tabular-nums">{i.quantity}</span>
+            <span className="min-w-0 text-lg leading-tight font-semibold">
+              {i.name}
+              {requested
+                .filter((p) => p.partNo === i.partNo)
+                .map((p) => (
+                  <RequestChip key={p.partNo} part={p} section={sectionOf(p.sectionId, sections)} className="mt-1" />
+                ))}
+              {several && partNo === null && requested.length === 0 && i.prepSectionId && (
+                <span className="ml-2 rounded bg-muted px-1.5 py-0.5 align-middle text-xs font-semibold whitespace-nowrap text-muted-foreground">{sectionOf(i.prepSectionId, sections)}</span>
+              )}
+              {i.notes && <span className="block text-sm font-medium text-amber-800">“{i.notes}”</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      <div className="mx-4 mt-2 space-y-1 text-sm text-muted-foreground">
+        <p>
+          {count} {count === 1 ? "item" : "items"}
+          {!isRequest && ` · ${o.guestName}`}
+          {hands && o.paid && ` · Paid ${formatRupees(o.subtotalPaise)}`}
+          {accepted?.by && ` · Accepted by ${accepted.by} at ${formatTime(accepted.at)}`}
+        </p>
+        {others.length > 0 && <p>Also from {others.map((p) => sectionOf(p.sectionId, sections)).join(", ")}</p>}
+        {o.notes && <p className="rounded-md bg-amber-50 px-2 py-1 font-medium text-amber-900">Note: {o.notes}</p>}
+        {printed.map((p) => (
+          <p key={p.partNo} className="flex items-center gap-1.5 font-semibold text-emerald-700">
+            <Check className="size-4 shrink-0" aria-hidden /> {several ? `${sectionOf(p.sectionId, sections)} ticket` : "Ticket"} printed {formatTime(p.printedAt!)}
           </p>
-        </div>
-        <div className="flex flex-col items-end gap-1">
-          <Badge variant={status === "cancelled" ? "destructive" : status === "ready" ? "default" : "secondary"}>{STATUS_LABEL[status]}</Badge>
-          <Badge variant={o.paid ? "outline" : "destructive"}>{o.paid ? `Paid · ${PAID_VIA_LABEL[o.paymentMethod ?? "cash"]}` : "Not paid"}</Badge>
-          {/* An interval order isn't late while the film runs. */}
-          {waiting && o.delivery !== "interval" && <WaitTime since={o.createdAt} />}
-        </div>
+        ))}
       </div>
-      {shown.map((p) => (
-        <div key={p.partNo} className={cn("mt-2", several && partNo === null && "rounded-xl border p-2")}>
-          {(several || (kitchen && p.sectionId !== null)) && (
-            <p className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
-              <span>{sectionName(p)}</span>
-              {byPart && partNo === null && <span>{STATUS_LABEL[p.status]}</span>}
-            </p>
+
+      {(caps.changes || card.step === "wait") && (
+        <div className="mt-4 border-t bg-muted/40 p-3">
+          <StepButton card={card} caps={caps} sections={sections} />
+          {hands && caps.cancels && (
+            <div className="mt-2 flex justify-end">
+              <button type="button" onClick={() => setCancelling(true)} className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm font-semibold text-red-700 hover:bg-red-50" data-testid={`qr-order-${o.number}${partNo === null ? "" : `-part-${partNo}`}-cancel`}>
+                <Ban className="size-4" /> {partNo === null ? "Cancel order" : "Cancel these items"}
+              </button>
+            </div>
           )}
-          <Lines order={o} partNo={p.partNo} prices={!kitchen} />
-          {byPart && partNo === null && !kitchen && <PartSteps order={o} part={p} caps={caps} />}
         </div>
-      ))}
-      {others.length > 0 && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          Also from {others.map((p) => `${sectionName(p)}${byPart ? ` (${STATUS_LABEL[p.status].toLowerCase()})` : ""}`).join(", ")}
-        </p>
       )}
-      {o.notes && <p className="mt-1 rounded-lg bg-warning/10 px-2 py-1 text-xs">Note: {o.notes}</p>}
-      {!kitchen && <p className="mt-1 text-right text-sm font-semibold tabular-nums">Total {formatRupees(o.subtotalPaise)}</p>}
-      {o.cancelReason && <p className="mt-1 text-xs text-destructive">Cancelled: {o.cancelReason}</p>}
-      {(o.paidByName || o.handedOverByName) && (
-        <p className="mt-1 text-xs text-muted-foreground">
-          {[o.paidByName && `Payment taken by ${o.paidByName}`, o.handedOverByName && `Handed over by ${o.handedOverByName}`].filter(Boolean).join(" · ")}
-        </p>
-      )}
-      <div className="mt-3 flex flex-wrap gap-2 border-t pt-3 empty:hidden">
-        {(!byPart || partNo !== null) && <Steps order={o} partNo={byPart ? partNo : null} status={status} caps={caps} />}
-        {openTickets && (
-          <Button size="lg" variant="outline" onClick={() => openTickets(o.id, partNo)} data-testid={`qr-order-${o.number}-ticket`}>
-            <Printer /> Ticket
-          </Button>
-        )}
-        {canPay && !kitchen && (
-          <Button size="lg" variant="outline" onClick={() => setDialog("pay")} data-testid={`qr-order-${o.number}-pay`}>
-            <Wallet /> Take payment
-          </Button>
-        )}
-        {canHandOver && (
-          <Button size="lg" onClick={() => setDialog("handover")} data-testid={`qr-order-${o.number}-handover`}>
-            <HandPlatter /> Hand over
-          </Button>
-        )}
-        {canCancel && !kitchen && (
-          <Button size="lg" variant="ghost" className="ml-auto text-destructive" onClick={() => setDialog("cancel")} data-testid={`qr-order-${o.number}-cancel`}>
-            <Ban /> Cancel
-          </Button>
-        )}
-      </div>
-      <Dialog open={dialog !== null} onOpenChange={(open) => !open && setDialog(null)}>
-        <DialogContent className="sm:max-w-sm">
-          {dialog === "pay" && <PayForm order={o} onClose={() => setDialog(null)} />}
-          {dialog === "handover" && <HandOverForm order={o} partNo={handsPart ? partNo : null} onClose={() => setDialog(null)} />}
-          {dialog === "cancel" && <CancelForm order={o} onClose={() => setDialog(null)} />}
-        </DialogContent>
-      </Dialog>
+      {!caps.changes && card.step !== "wait" && <div className="h-4" />}
+      <CancelDialog order={o} partNo={partNo} open={cancelling} onClose={() => setCancelling(false)} />
     </li>
   );
 }
 
-/** The items of one part. */
-function Lines({ order: o, partNo, prices }: { order: OrderView; partNo: number; prices: boolean }) {
-  return (
-    <ul className="space-y-0.5 text-sm">
-      {o.items
-        .filter((i) => i.partNo === partNo)
-        .map((i) => (
-          <li key={i.id} className={cn("flex gap-2", !prices && "text-base")}>
-            <span className="w-8 shrink-0 text-right font-semibold tabular-nums">{i.quantity}×</span>
-            <span className="min-w-0 flex-1">
-              {i.name}
-              {i.notes && <span className="block text-xs text-warning">“{i.notes}”</span>}
-            </span>
-            {prices && <span className="tabular-nums text-muted-foreground">{formatRupees(i.pricePaise * i.quantity)}</span>}
-          </li>
-        ))}
-    </ul>
-  );
-}
+/** The card's one big button. Delivering asks once more. */
+function StepButton({ card, caps, sections }: { card: OrderCard<OrderView>; caps: QrCapabilities; sections: Record<string, string> }) {
+  const { order: o, partNo, makes, step, stepParts } = card;
+  const tickets = useTickets();
+  const accept = useAction(acceptQrOrder);
+  const finish = useAction(finishQrOrder);
+  const deliver = useAction(deliverQrOrder);
+  const pickUp = useAction(pickUpQrOrder);
+  const [confirming, setConfirming] = useState(false);
+  const asking = confirming && step === "deliver";
+  // An unanswered question goes back to the button after a few seconds.
+  useEffect(() => {
+    if (!asking || deliver.pending) return;
+    const timer = setTimeout(() => setConfirming(false), 6000);
+    return () => clearTimeout(timer);
+  }, [asking, deliver.pending]);
 
-/** The kitchen steps of an order (`partNo` null) or of one part: accept, start, ready. */
-function Steps({ order: o, partNo, status, caps, small = false }: { order: OrderView; partNo: number | null; status: OrderView["status"]; caps: CardCaps; small?: boolean }) {
-  const move = useAction(moveQrOrder);
-  const next = nextStatus(status);
-  if ((!caps.prepares && !caps.manages) || next === null || next === "served") return null;
-  const id = `qr-order-${o.number}-${partNo === null ? "" : `part-${partNo}-`}${next}`;
-  return (
-    <>
-      <Button size={small ? "sm" : "lg"} disabled={move.pending} onClick={() => move.run({ id: o.id, to: next, partNo })} data-testid={id}>
-        {next === "ready" ? <Check /> : <ChefHat />} {KITCHEN_LABEL[next]}
-      </Button>
-      {status === "placed" && (
-        <Button size={small ? "sm" : "lg"} variant="outline" disabled={move.pending} onClick={() => move.run({ id: o.id, to: "preparing", partNo })}>
-          Start preparing
-        </Button>
-      )}
-    </>
+  const id = `qr-order-${o.number}${partNo === null ? "" : `-part-${partNo}`}`;
+  if (step === "wait") {
+    const names = card.waitingOn.map((s) => sectionOf(s, sections)).join(", ");
+    return (
+      <p className="flex min-h-16 items-center justify-center gap-2 rounded-lg border-2 border-dashed bg-card px-3 text-center text-base font-semibold text-muted-foreground" data-testid={`${id}-wait`}>
+        <Hourglass className="size-5 shrink-0" aria-hidden /> {card.hands ? `Waiting for ${names}` : `Delivered by ${names}`}
+      </p>
+    );
+  }
+  if (!caps.changes || step === null) return null;
+  const print = tickets && makes.length > 0 && (
+    <button type="button" className={SIDE} onClick={() => tickets.open(o.id, makes)} aria-label={`Print the ticket of order ${o.number}`} data-testid={`${id}-ticket`}>
+      <Printer aria-hidden /> Print
+    </button>
   );
-}
-
-/** On a whole order: the buttons of one section's part. */
-function PartSteps({ order: o, part, caps }: { order: OrderView; part: OrderPart; caps: CardCaps }) {
-  const [handing, setHanding] = useState(false);
-  const canHand = o.workflow === "separate" && part.status === "ready" && (caps.handsOver || caps.manages) && (o.paid || caps.takesPayments || caps.manages);
-  return (
-    <div className="mt-2 flex flex-wrap gap-2 empty:hidden">
-      <Steps order={o} partNo={part.partNo} status={part.status} caps={caps} small />
-      {canHand && (
-        <Button size="sm" onClick={() => setHanding(true)} data-testid={`qr-order-${o.number}-part-${part.partNo}-handover`}>
-          <HandPlatter /> Hand over
-        </Button>
-      )}
-      <Dialog open={handing} onOpenChange={setHanding}>
-        <DialogContent className="sm:max-w-sm">{handing && <HandOverForm order={o} partNo={part.partNo} onClose={() => setHanding(false)} />}</DialogContent>
-      </Dialog>
-    </div>
-  );
-}
-
-function MethodPicker({ value, onChange }: { value: PaymentMethod | null; onChange: (m: PaymentMethod) => void }) {
-  return (
-    <div role="radiogroup" aria-label="How the guest paid" className="grid grid-cols-3 gap-2">
-      {PAYMENT_METHODS.map((m) => (
+  if (step === "accept") {
+    const toPrint = tickets?.toPrint(o.id, makes) ?? [];
+    return (
+      <div className="flex gap-2">
         <button
-          key={m}
           type="button"
-          role="radio"
-          aria-checked={value === m}
-          onClick={() => onChange(m)}
-          className={cn("h-12 rounded-xl border text-sm font-medium", value === m ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted")}
-          data-testid={`qr-pay-${m}`}
+          disabled={accept.pending}
+          onClick={async () => {
+            if (await accept.run({ id: o.id, partNos: stepParts })) await tickets?.printNew(toPrint);
+          }}
+          className={cn(BIG, BLUE)}
+          data-testid={`${id}-accept`}
         >
-          {PAYMENT_LABEL[m]}
+          <Check aria-hidden /> {accept.pending ? "Accepting…" : toPrint.length > 0 ? "Accept & Print" : "Accept"}
         </button>
-      ))}
+        {print}
+      </div>
+    );
+  }
+  if (step === "pickup") {
+    return (
+      <button type="button" disabled={pickUp.pending} onClick={() => pickUp.run({ id: o.id })} className={cn(BIG, GREEN, "w-full")} data-testid={`${id}-pickup`}>
+        <PackageCheck aria-hidden />
+        <span className="text-left leading-tight">
+          {pickUp.pending ? "Saving…" : "Order ready"}
+          <span className="block text-sm font-semibold">Tap after picking up from {card.waitingOn.map((s) => sectionOf(s, sections)).join(" and ")}</span>
+        </span>
+      </button>
+    );
+  }
+  if (step === "done" || step === "call") {
+    // With every section on screen, say whose part is finished.
+    const whose = card.hands && step === "done" ? `${[...new Set(o.parts.filter((p) => stepParts.includes(p.partNo)).map((p) => sectionOf(p.sectionId, sections)))].join(", ")} ready` : null;
+    return (
+      <div className="flex gap-2">
+        <button type="button" disabled={finish.pending} onClick={() => finish.run({ id: o.id, partNos: stepParts })} className={cn(BIG, step === "call" ? GREEN : BLUE)} data-testid={`${id}-${step}`}>
+          <Check aria-hidden /> {finish.pending ? "Saving…" : (whose ?? (step === "call" ? "Ready to collect" : "Ready"))}
+        </button>
+        {print}
+      </div>
+    );
+  }
+  const collect = o.delivery === "collect";
+  if (!asking) {
+    return (
+      <div className="flex gap-2">
+        <button type="button" onClick={() => setConfirming(true)} className={cn(BIG, GREEN)} data-testid={`${id}-deliver`}>
+          <CircleCheckBig aria-hidden /> {collect ? "Collected" : "Delivered"}
+        </button>
+        {print}
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-2" role="group" aria-label={`Confirm order ${o.number}`}>
+      <p className="text-center text-base font-semibold">{collect ? `Food given to ${o.guestName}?` : `Food given to seat ${o.seat}?`}</p>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          disabled={deliver.pending}
+          onClick={async () => {
+            if (!(await deliver.run({ id: o.id, partNo }))) setConfirming(false);
+          }}
+          className={cn(BIG, GREEN, "flex-[2]")}
+          data-testid="qr-deliver-yes"
+        >
+          {deliver.pending ? "Saving…" : collect ? "Yes, collected" : "Yes, delivered"}
+        </button>
+        <button type="button" disabled={deliver.pending} onClick={() => setConfirming(false)} className="min-h-16 flex-1 rounded-lg border-2 bg-card px-4 text-xl font-bold text-muted-foreground hover:bg-muted">
+          No
+        </button>
+      </div>
     </div>
-  );
-}
-
-function PayForm({ order: o, onClose }: { order: OrderView; onClose: () => void }) {
-  const [method, setMethod] = useState<PaymentMethod | null>(null);
-  const pay = useAction(payQrOrder);
-  return (
-    <form
-      className="grid gap-4"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (method && (await pay.run({ id: o.id, method }))) onClose();
-      }}
-    >
-      <DialogHeader>
-        <DialogTitle>Take payment for #{o.number}</DialogTitle>
-        <DialogDescription>
-          {formatRupees(o.subtotalPaise)} from {o.guestName}.
-        </DialogDescription>
-      </DialogHeader>
-      <MethodPicker value={method} onChange={setMethod} />
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose}>
-          Back
-        </Button>
-        <Button type="submit" disabled={!method || pay.pending} data-testid="qr-pay-save">
-          Mark paid
-        </Button>
-      </DialogFooter>
-    </form>
-  );
-}
-
-function HandOverForm({ order: o, partNo, onClose }: { order: OrderView; partNo: number | null; onClose: () => void }) {
-  const [method, setMethod] = useState<PaymentMethod | null>(null);
-  const hand = useAction(handOverQrOrder);
-  return (
-    <form
-      className="grid gap-4"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (await hand.run({ id: o.id, partNo, method: o.paid ? null : method })) onClose();
-      }}
-    >
-      <DialogHeader>
-        <DialogTitle>Hand over #{o.number}</DialogTitle>
-        <DialogDescription>
-          {orderPlace(o).where} · {o.guestName}. {partNo !== null && "Your section's part of the order. "}
-          {o.paid ? "Already paid." : `Not paid yet: take ${formatRupees(o.subtotalPaise)}${partNo === null ? "" : " for the whole order"} and pick how they paid.`}
-        </DialogDescription>
-      </DialogHeader>
-      {!o.paid && <MethodPicker value={method} onChange={setMethod} />}
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose}>
-          Back
-        </Button>
-        <Button type="submit" disabled={(!o.paid && !method) || hand.pending} data-testid="qr-handover-save">
-          Handed over
-        </Button>
-      </DialogFooter>
-    </form>
-  );
-}
-
-function CancelForm({ order: o, onClose }: { order: OrderView; onClose: () => void }) {
-  const [reason, setReason] = useState("");
-  const cancel = useAction(cancelQrOrder);
-  return (
-    <form
-      className="grid gap-4"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (await cancel.run({ id: o.id, reason })) onClose();
-      }}
-    >
-      <DialogHeader>
-        <DialogTitle>Cancel #{o.number}?</DialogTitle>
-        <DialogDescription>{o.paid ? "It is paid: give the guest their money back." : "The guest's tracker will show it as cancelled."}</DialogDescription>
-      </DialogHeader>
-      <Field label="Reason" error={cancel.fieldErrors.reason}>
-        <Textarea value={reason} maxLength={200} rows={2} onChange={(e) => setReason(e.target.value)} placeholder="Guest left before the interval" data-testid="qr-cancel-reason" />
-      </Field>
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose}>
-          Back
-        </Button>
-        <Button type="submit" variant="destructive" disabled={cancel.pending} data-testid="qr-cancel-save">
-          Cancel order
-        </Button>
-      </DialogFooter>
-    </form>
   );
 }

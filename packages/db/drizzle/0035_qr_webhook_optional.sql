@@ -1,0 +1,1 @@
+ALTER TABLE "qr_payment_settings" ALTER COLUMN "webhook_secret_enc" DROP NOT NULL;

@@ -35,8 +35,8 @@ export function PauseOrdering({ paused, note, canPause }: { paused: boolean; not
   if (!canPause) return null;
   return (
     <>
-      <Button variant="outline" onClick={() => setOpen(true)} data-testid="qr-pause">
-        <PauseCircle /> Pause ordering
+      <Button size="lg" variant="outline" onClick={() => setOpen(true)} aria-label="Pause ordering" data-testid="qr-pause">
+        <PauseCircle /> <span className="hidden sm:inline">Pause ordering</span>
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-md">

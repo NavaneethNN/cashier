@@ -18,6 +18,9 @@
         "BUSINESS_DAY_START_HOUR",
         "GUEST_APP_URL",
         "RAZORPAY_API_URL",
+        "CRON_SECRET",
+        "PUSH_CONTACT",
+        "VERCEL_PROJECT_PRODUCTION_URL",
         "VERCEL_ENV"
       ],
       "outputs": [
@@ -36,6 +39,9 @@
         "BUSINESS_DAY_START_HOUR",
         "GUEST_APP_URL",
         "RAZORPAY_API_URL",
+        "CRON_SECRET",
+        "PUSH_CONTACT",
+        "VERCEL_PROJECT_PRODUCTION_URL",
         "VERCEL_ENV"
       ]
     },

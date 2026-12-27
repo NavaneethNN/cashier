@@ -29,7 +29,7 @@ export async function CashScreen({ session, historyHref }: { session: Session; h
   const today = getBusinessDate();
   const [days, window, handovers, test, month, changeCash, voucherPhoto] = await Promise.all([
     getMyCash(session.userId),
-    getCashDay(session.userId),
+    getCashDay(session),
     getMyHandovers(session.userId),
     isTestMode(),
     getCashHistory({ from: monthStart(today), to: today, userId: session.userId }),
@@ -67,7 +67,7 @@ export async function CashScreen({ session, historyHref }: { session: Session; h
         {shift && (
           <p className="text-sm text-muted-foreground" data-testid="cash-shift">
             {shift.name} shift · {shiftHours(shift)}
-            {!current && session.access.declaresCash && window.state === "OPEN" && (
+            {!current && window.state === "OPEN" && (
               <>
                 {" "}
                 · declare by <span className="font-medium text-foreground">{formatTime(window.closesAt)}</span>
@@ -75,7 +75,7 @@ export async function CashScreen({ session, historyHref }: { session: Session; h
             )}
           </p>
         )}
-        {!current && session.access.declaresCash && window.state === "OPEN" && (
+        {!current && window.state === "OPEN" && (
           <p className="text-sm text-muted-foreground">At the end of your {shift ? "shift" : "duty"}, count your notes and coins and enter your card total.</p>
         )}
       </section>
@@ -103,9 +103,9 @@ export async function CashScreen({ session, historyHref }: { session: Session; h
         ) : (
           <DayCard day={current} today={isToday} handovers={handovers} />
         )
-      ) : !session.access.declaresCash ? (
+      ) : window.state === "NOT_IN_ROLE" ? (
         <Notice icon={CheckCircle2} testId="cash-not-in-role" title="No declaration needed">
-          Your role does not declare cash.
+          Your role does not declare cash. If you did bill, tell the admin: once Vista shows it, you can declare here.
         </Notice>
       ) : window.state === "NOT_IN_VISTA" ? (
         <Notice icon={CheckCircle2} testId="cash-not-in-vista" title="No declaration needed">

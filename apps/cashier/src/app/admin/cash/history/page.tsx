@@ -52,6 +52,16 @@ async function History({ searchParams }: Pick<PageProps<"/admin/cash/history">, 
   const people = await getCashPeople();
   const wanted = typeof params.person === "string" ? params.person : undefined;
   const person = people.find((p) => p.username === wanted) ?? null;
+  // A link to someone who isn't (or is no longer) in the list says so, instead of showing everyone as if it were them.
+  if (wanted && !person)
+    return (
+      <p className="rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground" data-testid="history-no-person">
+        Nobody with Staff ID {wanted.slice(0, 20)} has cash records.{" "}
+        <Link href={`${PATH}${toQuery(rangeQuery(range))}`} className="font-medium text-primary hover:underline">
+          Show everyone
+        </Link>
+      </p>
+    );
   const { days, people: inRange } = await getCashHistory({ from: range.from, to: range.to, userId: person?.userId, withUndeclared: true });
   const keep = { person: person?.username };
   return (

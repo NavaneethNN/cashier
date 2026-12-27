@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { requireStaff } from "@/lib/auth/dal";
+import { getCashHome, hasOwnCash } from "@/lib/data/cash";
 import { StaffCashShell } from "../staff-cash-shell";
 import { OwnHistory, OwnHistorySkeleton } from "../own-history";
 
@@ -22,5 +24,6 @@ export default function StaffCashHistoryPage({ searchParams }: PageProps<"/staff
 
 async function History({ searchParams }: Pick<PageProps<"/staff/cash/history">, "searchParams">) {
   const session = await requireStaff();
+  if (!hasOwnCash(session, await getCashHome(session))) redirect("/staff");
   return <OwnHistory session={session} path="/staff/cash/history" params={await searchParams} />;
 }

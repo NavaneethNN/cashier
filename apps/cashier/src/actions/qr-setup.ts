@@ -5,7 +5,7 @@ import { and, eq, inArray, max, ne, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { atomic, db } from "@kg/db";
-import { qrCategories, qrMenuItemProducts, qrMenuItems, qrMenuItemSections, qrMenuItemSizes, qrMenuPhotos, qrScreens, qrShows, sections } from "@kg/db/schema";
+import { qrCategories, qrMenuItemProducts, qrMenuItems, qrMenuItemSections, qrMenuItemSizes, qrMenuPhotos, qrScreens, qrShows, REAL_TABLES, sections, TEST_TABLES } from "@kg/db/schema";
 import { type ActionResult, runAction, UserError } from "@kg/core/action";
 import { auditStatement } from "@kg/core/audit";
 import { assertPermission } from "@/lib/auth/dal";
@@ -106,11 +106,11 @@ export async function saveQrCategory(input: z.input<typeof categorySchema>): Pro
       return done("Category renamed.");
     }
     const [{ top }] = await db.select({ top: max(qrCategories.displayOrder) }).from(qrCategories);
-    const [row] = await db
-      .insert(qrCategories)
-      .values({ name: v.name, displayOrder: (top ?? 0) + 1 })
-      .returning({ id: qrCategories.id });
-    await atomic([auditStatement({ userId: session.userId, action: "QR_CATEGORY_CREATED", entityType: "qr_category", entityId: row!.id, newValue: { name: v.name } })]);
+    const id = crypto.randomUUID();
+    await atomic([
+      db.insert(qrCategories).values({ id, name: v.name, displayOrder: (top ?? 0) + 1 }),
+      auditStatement({ userId: session.userId, action: "QR_CATEGORY_CREATED", entityType: "qr_category", entityId: id, newValue: { name: v.name } }),
+    ]);
     return done("Category added.");
   });
 }
@@ -460,6 +460,9 @@ export async function saveQrShow(input: QrShowInput): Promise<ActionResult> {
     const times = rule(() => parseShowTimes(v.businessDate, { start: v.start, interval: v.interval, end: v.end }), "start");
     const [screen] = await db.select({ id: qrScreens.id, isActive: qrScreens.isActive }).from(qrScreens).where(eq(qrScreens.id, v.screenId));
     if (!screen) throw new UserError("That screen no longer exists. Reload the page.");
+    // A show already on a screen that was archived later can still be corrected.
+    const [onScreen] = screen.isActive || !v.id ? [] : await db.select({ screenId: qrShows.screenId }).from(qrShows).where(eq(qrShows.id, v.id));
+    if (!screen.isActive && onScreen?.screenId !== v.screenId) throw new UserError("That screen is archived. Restore it to add shows.", { screenId: "Archived" });
     await assertNoOverlap(v.screenId, times.startsAt, times.endsAt, v.id);
     const values = { screenId: v.screenId, businessDate: v.businessDate, title: v.title, ...times };
     if (v.id) {
@@ -508,6 +511,8 @@ export async function deleteQrShow(input: { id: string }): Promise<ActionResult>
     const v = parsed(z.object({ id: uuidSchema }), input);
     const [cur] = await db.select().from(qrShows).where(eq(qrShows.id, v.id));
     if (!cur) throw new UserError("This show no longer exists. Reload the page.");
+    const used = await Promise.all([REAL_TABLES, TEST_TABLES].map((t) => db.select({ id: t.qrOrders.id }).from(t.qrOrders).where(eq(t.qrOrders.showId, v.id)).limit(1)));
+    if (used.some((r) => r.length > 0)) throw new UserError("Guests already ordered for this show, so it stays on record. Cancel it instead: it then takes no more orders.");
     await atomic([
       db.delete(qrShows).where(eq(qrShows.id, v.id)),
       auditStatement({ userId: session.userId, action: "QR_SHOW_DELETED", entityType: "qr_show", entityId: v.id, oldValue: { screenId: cur.screenId, businessDate: cur.businessDate, ...describeShow(cur) } }),

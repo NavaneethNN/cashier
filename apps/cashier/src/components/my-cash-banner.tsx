@@ -2,26 +2,29 @@ import Link from "next/link";
 import { ArrowRight, Banknote } from "lucide-react";
 import { CashStatusBadge } from "@/components/cash";
 import type { Session } from "@/lib/auth/dal";
-import { getCashHome } from "@/lib/data/cash";
+import { getCashHome, hasOwnCash } from "@/lib/data/cash";
 import { formatDate } from "@kg/core/dates";
 import { nothingToDeclare } from "@/lib/cash-window";
 import { MY_CASH_PATH } from "@/lib/permissions";
 
 /**
  * Someone's own cash for the day: one tap to declare it (My Cash). Nothing for people on the roster
- * (their staff page has it), nor for a role that declares no cash unless a request is still waiting for them.
+ * (their staff page has it), nor for a role that declares no cash unless Vista shows them billing or something waits for them.
  */
 export async function MyCashBanner({ session }: { session: Session }) {
   if (session.access.onRoster || session.passwordLogin) return null;
-  const { day, status, waiting, lockedNotice } = await getCashHome(session.userId);
-  const action = waiting !== null || lockedNotice !== null;
-  if (!action && !session.access.declaresCash) return null;
+  const home = await getCashHome(session);
+  if (!hasOwnCash(session, home)) return null;
+  const { day, status, waiting, lockedNotice, rejectedVoucher } = home;
+  const action = waiting !== null || lockedNotice !== null || rejectedVoucher;
   const text = action
     ? waiting === "EDIT_PENDING"
       ? "A correction to your cash needs your OK"
       : waiting === "LOCK_PENDING"
         ? "Your final cash figures need your OK"
-        : "Your cash was locked: see the result"
+        : lockedNotice !== null
+          ? "Your cash was locked: see the result"
+          : "A voucher was rejected: correct it and send it again"
     : status
       ? `Declared for ${formatDate(day.businessDate)}`
       : day.state === "OPEN"

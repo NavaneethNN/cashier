@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { OrderStatus } from "../src/order-status";
-import { checkRowSections, cleanRowSections, combinedStatus, counterCards, kitchenCards, routeItem, servingSection, splitParts, type Workflow } from "../src/routing";
+import { checkRowSections, cleanHandledBy, cleanRowSections, combinedStatus, type OrderCard, orderCards, routeItem, servingSection, splitParts, handlerOf, requestState, unfinishedParts, type Workflow } from "../src/routing";
 import { parseSeatLayout } from "../src/seats";
 
 const [GROUND, LOBBY, LOUNGE, KITCHEN] = ["ground", "lobby", "lounge", "kitchen"];
@@ -66,33 +66,93 @@ test("the order's status follows its parts", () => {
   for (const [parts, want] of cases) assert.equal(combinedStatus(parts), want, parts.join("+"));
 });
 
-const made = (workflow: Workflow, statuses: OrderStatus[], sections = [LOBBY, KITCHEN]) => ({
+const made = (workflow: Workflow, statuses: OrderStatus[], sections = [LOBBY, KITCHEN], delivery: "seat" | "collect" = "seat") => ({
   workflow,
-  serveSectionId: LOBBY,
+  delivery,
+  serveSectionId: LOBBY as string | null,
   status: combinedStatus(statuses),
   parts: statuses.map((status, i) => ({ partNo: i + 1, sectionId: sections[i] ?? null, status })),
 });
-const cards = (list: { partNo: number | null; status: OrderStatus }[]) => list.map((c) => `${c.partNo ?? "whole"}:${c.status}`);
+/** "whole|part : column : button : parts it moves". */
+const cards = (o: ReturnType<typeof made>, section: string | null) => orderCards([o], section).map((c: OrderCard<unknown>) => `${c.partNo ?? "whole"}:${c.stage}:${c.step}:${c.stepParts.join("+")}`);
 
-test("each section's kitchen display shows only its part", () => {
-  const o = made("parts", ["ready", "placed"]);
-  assert.deepEqual(cards(kitchenCards([o], KITCHEN)), ["2:placed"]);
-  assert.deepEqual(cards(kitchenCards([o], LOBBY)), ["1:ready"]);
-  assert.deepEqual(cards(kitchenCards([o], LOUNGE)), []);
-  assert.deepEqual(cards(kitchenCards([o], null)), ["1:ready", "2:placed"]);
-  // One status for the whole order: each section still sees only its own items.
-  const single = made("single", ["placed", "placed"]);
-  assert.deepEqual(cards(kitchenCards([single], KITCHEN)), ["2:placed"]);
-  assert.deepEqual(cards(kitchenCards([single], null)), ["whole:placed"]);
-  // Items with no section are on every display, so they are never lost.
-  assert.deepEqual(cards(kitchenCards([made("parts", ["placed"], [])], LOUNGE)), ["whole:placed"]);
+test("one section: New, Preparing, Delivered", () => {
+  const at = (s: OrderStatus) => cards(made("parts", [s]), LOBBY);
+  assert.deepEqual(at("placed"), ["whole:new:accept:1"]);
+  assert.deepEqual(at("preparing"), ["whole:making:deliver:1"]);
+  assert.deepEqual(at("accepted"), ["whole:making:deliver:1"], "an older order");
+  assert.deepEqual(at("served"), ["whole:done:null:"]);
+  assert.deepEqual(at("cancelled"), ["whole:done:null:"]);
 });
 
-test("the serving section hands over the whole order, unless sections deliver separately", () => {
-  assert.deepEqual(cards(counterCards([made("parts", ["ready", "ready"])], LOBBY)), ["whole:ready"]);
-  assert.deepEqual(cards(counterCards([made("parts", ["ready", "ready"])], KITCHEN)), []);
-  const separate = made("separate", ["served", "ready"]);
-  assert.deepEqual(cards(counterCards([separate], KITCHEN)), ["2:ready"]);
-  assert.deepEqual(cards(counterCards([separate], LOBBY)), [], "its part is already with the guest");
-  assert.deepEqual(cards(counterCards([made("separate", ["ready"], [KITCHEN])], KITCHEN)), ["whole:ready"]);
+test("an order to collect is called before it is collected", () => {
+  assert.deepEqual(cards(made("parts", ["preparing"], [LOBBY], "collect"), LOBBY), ["whole:making:call:1"]);
+  assert.deepEqual(cards(made("parts", ["ready"], [LOBBY], "collect"), LOBBY), ["whole:making:deliver:1"]);
+  assert.deepEqual(cards(made("parts", ["preparing", "preparing"], undefined, "collect"), LOBBY), ["whole:making:wait:"]);
+  assert.deepEqual(cards(made("parts", ["preparing", "ready"], undefined, "collect"), LOBBY), ["whole:making:pickup:2"]);
+});
+
+test("parts: another section marks its part done, then the serving section delivers everything", () => {
+  assert.deepEqual(cards(made("parts", ["placed", "placed"]), LOBBY), ["whole:new:accept:1"]);
+  assert.deepEqual(cards(made("parts", ["placed", "placed"]), KITCHEN), ["2:new:accept:2"]);
+  assert.deepEqual(cards(made("parts", ["placed", "placed"]), LOUNGE), []);
+  assert.deepEqual(cards(made("parts", ["placed", "placed"]), null), ["whole:new:accept:1+2"], "each order once");
+  const both = made("parts", ["preparing", "preparing"]);
+  assert.deepEqual(cards(both, LOBBY), ["whole:making:wait:"]);
+  assert.deepEqual(orderCards([both], LOBBY)[0]!.waitingOn, [KITCHEN]);
+  assert.deepEqual(cards(both, KITCHEN), ["2:making:done:2"]);
+  assert.deepEqual(cards(both, null), ["whole:making:done:2"], "from the office");
+  const kitchenDone = made("parts", ["preparing", "ready"]);
+  assert.deepEqual(cards(kitchenDone, LOBBY), ["whole:making:pickup:2"], "the Lobby fetches it");
+  assert.deepEqual(orderCards([kitchenDone], LOBBY, false).map((c) => c.step), ["deliver"], "without the pick-up step");
+  const fetched = made("parts", ["ready", "ready"]);
+  const o = { ...fetched, parts: fetched.parts.map((p) => ({ ...p, pickedUpAt: p.partNo === 2 ? new Date() : null })) };
+  assert.deepEqual(cards(o, LOBBY), ["whole:making:deliver:1+2"]);
+  assert.deepEqual(cards(o, KITCHEN), ["2:done:null:"], "gone from the Kitchen's screen");
+  assert.deepEqual(cards(kitchenDone, KITCHEN), ["2:elsewhere:null:"]);
+  assert.deepEqual(cards(made("parts", ["placed", "ready"]), LOBBY), ["whole:new:accept:1"]);
+});
+
+test("an order made entirely elsewhere is still delivered by the serving section", () => {
+  assert.deepEqual(cards(made("parts", ["placed"], [KITCHEN]), LOBBY), ["whole:making:wait:"]);
+  assert.deepEqual(cards(made("parts", ["preparing"], [KITCHEN]), KITCHEN), ["whole:making:done:1"]);
+  assert.deepEqual(cards(made("parts", ["ready"], [KITCHEN]), LOBBY), ["whole:making:pickup:1"]);
+});
+
+test("with no serving section nobody waits for a section that can't be told", () => {
+  const o = { ...made("parts", ["preparing", "preparing"]), serveSectionId: null };
+  assert.deepEqual(cards(o, KITCHEN), ["whole:making:deliver:1+2"]);
+  assert.deepEqual(unfinishedParts(o), []);
+});
+
+test("single: any section accepts the whole order, the serving section delivers it", () => {
+  assert.deepEqual(cards(made("single", ["placed", "placed"]), KITCHEN), ["2:new:accept:1+2"]);
+  assert.deepEqual(cards(made("single", ["placed"], [KITCHEN]), LOBBY), ["whole:new:accept:1"]);
+  assert.deepEqual(cards(made("single", ["preparing", "preparing"]), KITCHEN), ["2:making:wait:"]);
+  assert.deepEqual(cards(made("single", ["preparing", "preparing"]), LOBBY), ["whole:making:deliver:1+2"]);
+});
+
+test("separate: each section delivers its own part", () => {
+  const o = made("separate", ["served", "preparing"]);
+  assert.deepEqual(cards(o, KITCHEN), ["2:making:deliver:2"]);
+  assert.deepEqual(cards(o, LOBBY), [], "its part is already with the guest");
+  assert.deepEqual(cards(made("separate", ["placed", "preparing"]), null), ["1:new:accept:1", "2:making:deliver:2"]);
+  assert.deepEqual(cards(made("separate", ["preparing"], [KITCHEN]), KITCHEN), ["whole:making:deliver:1"]);
+});
+
+test("items with no section are on every screen", () => {
+  assert.deepEqual(cards(made("parts", ["placed"], []), LOUNGE), ["whole:new:accept:1"]);
+});
+
+test("a section can take orders for another one", () => {
+  const via = cleanHandledBy({ [KITCHEN]: LOBBY, [LOUNGE]: "", bad: 3 });
+  assert.deepEqual(via, { [KITCHEN]: LOBBY });
+  assert.deepEqual(cleanHandledBy({ [KITCHEN]: LOBBY, [LOBBY]: LOUNGE }), { [LOBBY]: LOUNGE }, "no chains");
+  assert.deepEqual([handlerOf(KITCHEN, via), handlerOf(LOUNGE, via), handlerOf(null, via)], [LOBBY, LOUNGE, null]);
+  assert.equal(handlerOf(KITCHEN, via, new Set([KITCHEN])), KITCHEN, "a section no longer in use takes none");
+});
+
+test("requested items: sent, being made, ready, fetched", () => {
+  const at = (status: OrderStatus, pickedUpAt: Date | null = null) => requestState({ partNo: 2, sectionId: KITCHEN, status, pickedUpAt });
+  assert.deepEqual([at("placed"), at("preparing"), at("ready"), at("ready", new Date())], ["sent", "making", "ready", "fetched"]);
 });

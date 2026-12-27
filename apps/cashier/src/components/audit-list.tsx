@@ -13,11 +13,12 @@ const SWITCHES = {
   declaresCash: "declares cash",
   teamLeader: "team leader",
   locksStock: "locks stock closing",
-  preparesOrders: "prepares QR orders",
-  handsOverOrders: "hands over QR orders",
-  takesQrPayments: "takes QR payments",
+  cancelsOrders: "cancels QR orders",
 }
 const levelName = (level: string | undefined) => (level === "EDIT" ? "Edit" : level === "READ" ? "Read only" : "No access")
+
+/** One product, or the list of a change made to several at once. */
+const productNames = (v: { product?: string; products?: string[] }) => v.product ?? (v.products ?? []).join(", ");
 
 /** What changed in a role: "Staff: Read only → Edit · counts stock on". */
 function roleChanges(o: RoleValue, n: RoleValue): string {
@@ -56,7 +57,8 @@ const LABELS: Record<string, string> = {
   QR_ORDER_PLACED: "QR order placed by a guest",
   QR_ORDER_STATUS: "QR order moved on",
   QR_ORDER_PAID: "QR order paid at the counter",
-  QR_ORDER_HANDED_OVER: "QR order handed over",
+  QR_ORDER_PICKED_UP: "QR order picked up from another section",
+  QR_ORDER_HANDED_OVER: "QR order delivered",
   QR_ORDER_CANCELLED: "QR order cancelled",
   QR_ORDER_REFUNDED: "QR online payment refunded",
   QR_PAYMENTS_SET: "QR payment settings changed",
@@ -67,6 +69,8 @@ const LABELS: Record<string, string> = {
   QR_PAUSED: "QR ordering paused",
   QR_RESUMED: "QR ordering resumed",
   QR_EXTRA_PAYMENT_REFUNDED: "Second QR payment refunded",
+  QR_REFUND_DUE: "Cash to give back to a guest",
+  QR_REFUND_GIVEN: "Cash given back to a guest",
   LOGIN: "Signed in",
   LOGOUT: "Signed out",
   PRODUCT_CREATED: "Product created",
@@ -99,7 +103,7 @@ const LABELS: Record<string, string> = {
   STAFF_UPDATED: "Staff edited",
   PIN_RESET: "PIN reset",
   PIN_CHANGED: "PIN changed",
-  PIN_SET: "PIN chosen by staff",
+  PIN_SET: "PIN chosen by the person",
   ALLOCATION_UPDATED: "Duty allocation",
   SHIFTS_UPDATED: "Duty roster",
   RECEIPTS_SAVED: "Receipt & Rejection",
@@ -178,9 +182,9 @@ function summarize(row: AuditRow): string {
     case "PRODUCT_DEACTIVATED":
       return String(n.product ?? "")
     case "PRODUCT_ASSIGNED":
-      return `${n.product} → ${n.section}${n.position && n.position !== "end" ? ` (position ${n.position})` : ""}`
+      return `${productNames(n)} → ${n.section}${n.position && n.position !== "end" ? ` (position ${n.position})` : ""}`
     case "PRODUCT_UNASSIGNED":
-      return `${o.product} removed from ${o.section}`
+      return `${productNames(o)} removed from ${o.section}`
     case "CATEGORY_CREATED":
     case "CATEGORY_DELETED":
       return String(n.name ?? o.name ?? "")
@@ -280,6 +284,10 @@ function summarize(row: AuditRow): string {
     }
     case "CLOSING_CARRY":
       return `${n.sheet} · ${n.period} · ${day(n.businessDate)} · ${n.carry ? "taken off the variance" : "not taken off"}`
+    case "QR_REFUND_DUE":
+      return `${rupees(n.amountPaise)} · ${n.why ?? ""}`
+    case "QR_REFUND_GIVEN":
+      return `${rupees(n.amountPaise)}${n.note ? ` · “${n.note}”` : ""}`
     case "TEST_DATA_CLEARED":
       return `${o.rows ?? 0} test record(s) deleted`
     case "CLOSING_ADJUSTED": {

@@ -49,7 +49,7 @@ npm run build
 ## Conventions
 
 - Money is integer paise (`packages/core/src/cash.ts`), quantities have 3 decimals (`packages/core/src/quantity.ts`).
-- Business dates are IST with a 4 AM cut-over (`packages/core/src/dates.ts`).
+- Business dates are IST with a 6 AM cut-over (`packages/core/src/dates.ts`).
 - Shifts are configured in Admin → Shifts (`work_shifts`); code that needs Morning/Mid/Evening uses
   the shift's `worksAs` (`apps/cashier/src/lib/shifts.ts`), never the shift id.
 - Server actions go through `runAction` (`packages/core/src/action.ts`) and throw `UserError` for messages

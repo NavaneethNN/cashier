@@ -10,9 +10,12 @@ import { getQrSetting } from "@kg/qr/qr-setting";
 import { formatDateTime, getBusinessDate } from "@kg/core/dates";
 import { formatRupees } from "@kg/core/cash";
 import { getPaymentSetup } from "@kg/qr/payment-keys";
-import { type ExtraPaymentView, getExtraPayments, paymentUpkeep } from "@kg/qr/payment-safety";
+import { getOpenCheckouts, getUnsettledPayments, paymentUpkeep } from "@kg/qr/payment-safety";
 import { guestOrigin, WEBHOOK_PATH } from "@/lib/qr/guest-url";
-import { OnlinePaymentsSwitch, RazorpayKeysForm, RemoveKeysButton, SettlementCheck } from "./payments-forms";
+import { OnlinePaymentsSwitch, RazorpayKeysForm, RemoveKeysButton, SettlementCheck, WebhookForm } from "./payments-forms";
+import { Badge } from "@kg/ui/badge";
+import { RefundsDue } from "@/components/qr/refunds-due";
+import { getRefundsDue, getRefundsGiven } from "@kg/qr/refunds";
 
 export const metadata: Metadata = { title: "Payments" };
 
@@ -29,16 +32,17 @@ export default function PaymentsPage() {
 
 async function Payments() {
   await requireSuper();
-  const [setting, setup, origin, extra] = await Promise.all([getQrSetting(), getPaymentSetup(), guestOrigin(), getExtraPayments()]);
+  const [setting, setup, origin, unsettled, checkouts, due, given] = await Promise.all([getQrSetting(), getPaymentSetup(), guestOrigin(), getUnsettledPayments(), getOpenCheckouts(), getRefundsDue(), getRefundsGiven()]);
   if (!setting.enabled) return <QrOffNote canOpenSettings />;
   after(paymentUpkeep);
   return (
     <div className="max-w-xl space-y-4">
+      <RefundsDue due={due} given={given} canGive />
       <section className="space-y-3 rounded-2xl border bg-card p-4 sm:p-5" data-testid="razorpay-setup">
         <div>
           <h2 className="font-semibold">Razorpay account</h2>
           <p className="text-sm text-muted-foreground">
-            Guests pay with UPI or card through Razorpay Checkout. The money goes to this Razorpay account; the app never sees card details.
+            Guests pay with UPI or card through Razorpay Checkout, before the order is placed. The money goes to this Razorpay account; the app never sees card details and never sends money back.
           </p>
         </div>
         {setup ? (
@@ -56,50 +60,68 @@ async function Payments() {
           <p className="text-sm text-muted-foreground">No Razorpay account yet.</p>
         )}
         <RazorpayKeysForm hasKeys={setup !== null} />
-        <div className="space-y-1 rounded-xl bg-muted/50 p-3 text-sm">
-          <p className="font-medium">Webhook</p>
-          <p className="text-muted-foreground">
-            In Razorpay → Settings → Webhooks, add this address with the same webhook secret, and tick payment.captured and order.paid. It makes the order even if the guest closes the page right after paying.
-          </p>
-          {origin === null ? (
-            <GuestUrlNote />
-          ) : (
-            <code className="block break-all rounded bg-background px-2 py-1 text-xs" data-testid="razorpay-webhook-url">
-              {origin + WEBHOOK_PATH}
-            </code>
-          )}
-        </div>
         {setup && <RemoveKeysButton />}
       </section>
 
       <section className="space-y-3 rounded-2xl border bg-card p-4 sm:p-5">
-        <OnlinePaymentsSwitch on={setting.onlinePayments} canTurnOn={setup?.readable ?? false} counterPayments={setting.counterPayments} />
+        <OnlinePaymentsSwitch on={setting.onlinePayments} canTurnOn={setup?.readable ?? false} />
       </section>
+
+      {setup && (
+        <section className="space-y-3 rounded-2xl border bg-card p-4 sm:p-5" data-testid="razorpay-webhook">
+          <div>
+            <h2 className="flex items-center gap-2 font-semibold">
+              Webhook <Badge variant={setup.webhook ? "default" : "secondary"}>{setup.webhook ? "On" : "Optional"}</Badge>
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              With it, Razorpay tells the app about a payment within seconds, even if the guest closes the page right after paying.
+            </p>
+          </div>
+          {!setup.webhook && (
+            <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-900" data-testid="razorpay-webhook-warning">
+              Not set up. If a guest&apos;s phone loses its connection right after paying, the app may find the payment too late to make the order, and the guest must get cash back.
+            </p>
+          )}
+          <WebhookForm on={setup.webhook} />
+          <div className="space-y-1 rounded-xl bg-muted/50 p-3 text-sm">
+            <p className="text-muted-foreground">In Razorpay → Settings → Webhooks, add this address with the same secret, and tick payment.captured and order.paid.</p>
+            {origin === null ? (
+              <GuestUrlNote />
+            ) : (
+              <code className="block break-all rounded bg-background px-2 py-1 text-xs" data-testid="razorpay-webhook-url">
+                {origin + WEBHOOK_PATH}
+              </code>
+            )}
+          </div>
+        </section>
+      )}
 
       {setup && (
         <section className="space-y-3 rounded-2xl border bg-card p-4 sm:p-5" data-testid="payment-safety">
           <div>
             <h2 className="font-semibold">Payment checks</h2>
             <p className="text-sm text-muted-foreground">
-              While a QR order screen is open, the app asks Razorpay about unfinished payments from the last 2 hours and makes the order of any that went through. A guest charged twice for one order gets the second payment back by itself.
+              The app asks Razorpay about unfinished payments of the last 3 days: while people use it, and on a schedule. One paid in the last 15 minutes gets its order. One found later, or a second payment for the same order, is listed above as cash to give back.
             </p>
           </div>
-          {extra.length === 0 ? (
-            <p className="text-sm">No guest has been charged twice.</p>
-          ) : (
-            <ul className="divide-y text-sm">
-              {extra.map((x) => (
-                <li key={x.razorpayPaymentId} className="py-2">
-                  <p className="flex justify-between gap-2">
-                    <span>
-                      {x.orderNumber === null ? "Second payment" : `Second payment for #${x.orderNumber}`} · {formatDateTime(x.createdAt)}
+          <p className="text-sm" data-testid="payment-checks-state">
+            {checkouts.count === 0 ? "No unfinished payments." : `${checkouts.count} started but not paid, as far as Razorpay says.`}
+            {checkouts.checkedAt && ` Last asked ${formatDateTime(checkouts.checkedAt)}.`}
+          </p>
+          {unsettled.length > 0 && (
+            <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm" data-testid="payments-unsettled">
+              <p className="font-medium text-destructive">Paid, but without an order yet. The app keeps trying; if one stays here, look it up in Razorpay.</p>
+              <ul className="mt-1 divide-y divide-destructive/20">
+                {unsettled.map((x) => (
+                  <li key={x.id} className="flex flex-wrap justify-between gap-x-3 py-1.5">
+                    <span className="min-w-0 break-all">
+                      {[x.guestName, x.where, x.razorpayPaymentId].filter(Boolean).join(" · ")} · {formatDateTime(x.paidAt)}
                     </span>
                     <span className="tabular-nums">{formatRupees(x.amountPaise)}</span>
-                  </p>
-                  <p className={x.status === "failed" ? "text-destructive" : "text-muted-foreground"}>{extraText(x)}</p>
-                </li>
-              ))}
-            </ul>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </section>
       )}
@@ -117,10 +139,4 @@ async function Payments() {
       )}
     </div>
   );
-}
-
-function extraText(x: ExtraPaymentView): string {
-  if (x.status === "refunded") return `Refunded. ${x.razorpayPaymentId}`;
-  if (x.status === "refunding") return `Being refunded. ${x.razorpayPaymentId}`;
-  return `The refund didn't go through: ${x.error ?? "unknown reason"} It is tried again every 10 minutes, or refund ${x.razorpayPaymentId} in Razorpay.`;
 }

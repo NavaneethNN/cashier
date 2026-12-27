@@ -1,5 +1,5 @@
 /**
- * Where an order goes, for tickets, the kitchen display and the guest tracker:
+ * Where an order goes, for tickets, the Orders screen and the guest tracker:
  * "Screen 2 · Seat F12" plus when, or "Screen 2 · Collect at counter".
  * Copied from Qros (packages/venue/lib/order-place.ts), without tables.
  */

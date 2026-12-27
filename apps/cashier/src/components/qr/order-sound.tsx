@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Volume2, VolumeX } from "lucide-react";
+import { Bell, BellOff } from "lucide-react";
 import { Button } from "@kg/ui/button";
 
 const PREF = "kgc:qr-sound";
@@ -41,16 +41,21 @@ function chime(ctx: AudioContext) {
 }
 
 /**
- * Rings when something new is waiting (`keys`) and, with `repeat`, every few seconds until nothing
- * is; the tab's title flashes meanwhile. Browsers play sound only after a tap on the page, so
- * until then the button says so.
+ * Rings every few seconds while orders wait to be accepted (`waiting`), with the tab's title
+ * flashing, and once when one can be delivered because the other sections are done (`ready`). Browsers play sound only after a tap on the page, so
+ * until then a bar over the page asks for one.
  */
-export function OrderSound({ keys, what, repeat = false }: { keys: string[]; what: string; repeat?: boolean }) {
+export function OrderSound({ waiting, ready }: { waiting: string[]; ready: string[] }) {
   const on = useSyncExternalStore(subscribe, soundOn, () => true);
   const audio = useRef<AudioContext | null>(null);
   const known = useRef<Set<string> | null>(null);
   const [unlocked, setUnlocked] = useState(false);
-  const joined = keys.join(" ");
+  // Give a browser that already allows sound the time to say so.
+  const [asked, setAsked] = useState(false);
+  // Prefixed, so an order that was new here and is now ready rings again.
+  const joined = [...waiting.map((k) => `n:${k}`), ...ready.map((k) => `r:${k}`)].join(" ");
+  const count = waiting.length;
+  const repeat = count > 0;
 
   useEffect(() => {
     const unlock = () => {
@@ -61,9 +66,11 @@ export function OrderSound({ keys, what, repeat = false }: { keys: string[]; wha
     };
     // Allowed at once when the browser already trusts this site with sound.
     unlock();
+    const ask = setTimeout(() => setAsked(true), 800);
     window.addEventListener("pointerdown", unlock);
     window.addEventListener("keydown", unlock);
     return () => {
+      clearTimeout(ask);
       window.removeEventListener("pointerdown", unlock);
       window.removeEventListener("keydown", unlock);
       void audio.current?.close();
@@ -83,32 +90,46 @@ export function OrderSound({ keys, what, repeat = false }: { keys: string[]; wha
     return () => clearInterval(timer);
   }, [joined, on, unlocked, repeat]);
 
-  const count = keys.length;
   useEffect(() => {
-    if (!repeat || count === 0) return;
+    if (count === 0) return;
     const title = document.title;
     let flip = false;
     const timer = setInterval(() => {
       flip = !flip;
-      document.title = flip ? `(${count}) ${what}` : title;
+      document.title = flip ? `(${count}) NEW ORDER` : title;
     }, 1000);
     return () => {
       clearInterval(timer);
       document.title = title;
     };
-  }, [count, what, repeat]);
+  }, [count]);
 
   return (
-    <Button
-      variant="outline"
-      aria-pressed={on}
-      onClick={() => {
-        localStorage.setItem(PREF, on ? "off" : "on");
-        window.dispatchEvent(new Event(PREF_EVENT));
-      }}
-      data-testid="qr-sound"
-    >
-      {on ? <Volume2 /> : <VolumeX />} {!on ? "Sound off" : unlocked ? "Sound on" : "Tap for sound"}
-    </Button>
+    <>
+      <Button
+        size="lg"
+        variant="outline"
+        className={on ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-red-300 bg-red-50 text-red-700"}
+        aria-pressed={on}
+        aria-label={on ? "Sound on" : "Sound off"}
+        onClick={() => {
+          localStorage.setItem(PREF, on ? "off" : "on");
+          window.dispatchEvent(new Event(PREF_EVENT));
+        }}
+        data-testid="qr-sound"
+      >
+        {on ? <Bell /> : <BellOff />} <span className="hidden sm:inline">{on ? "Sound on" : "Sound off"}</span>
+      </Button>
+      {/* Floats, so it goes with the first tap without moving the buttons under the finger. */}
+      {on && asked && !unlocked && (
+        <button
+          type="button"
+          className="fixed inset-x-3 bottom-3 z-40 mx-auto flex max-w-xl items-center justify-center gap-2 rounded-lg border-2 border-amber-400 bg-amber-100 px-4 py-4 text-lg font-bold text-amber-900 shadow-xl"
+          data-testid="qr-sound-ask"
+        >
+          <Bell className="size-6" /> Tap here to turn on the new-order sound
+        </button>
+      )}
+    </>
   );
 }

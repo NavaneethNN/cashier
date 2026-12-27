@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { devOrigins } from "@kg/config/dev-origins";
 import "@kg/config/env";
 import { securityHeaders } from "@kg/config/security-headers";
 
@@ -13,6 +14,8 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
+  // Testing on a phone over Wi-Fi.
+  allowedDevOrigins: process.env.NODE_ENV === "production" ? undefined : devOrigins(),
   // Loaded by Node at run time, not bundled: exceljs's file reader (unused here; the app only writes
   // workbooks) pulls in unzipper, whose optional S3 support would otherwise break the bundle.
   serverExternalPackages: ["exceljs"],
