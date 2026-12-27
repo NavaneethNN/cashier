@@ -157,3 +157,44 @@ test("payment at the counter and hand over rules", () => {
   assert.equal(checkHandOver({ status: "ready", paid: false }, counter, "upi"), null);
   assert.match(checkHandOver({ status: "preparing", paid: true }, counter, null)!, /can't go from/);
 });
+
+import { cleanBlockedSeats, deliveriesNow, formatBlockedSeats, parseBlockedSeats } from "../src/seats";
+import { itemLabel, lineKey } from "../src/pricing";
+import { quantityOf } from "../src/cart";
+
+test("seats not in use parse, round-trip, and must be in the layout", () => {
+  const rows = parseSeatLayout("A-G:12");
+  assert.deepEqual(parseBlockedSeats("g3-g5, F12, F12", rows), ["F12", "G3", "G4", "G5"]);
+  assert.equal(formatBlockedSeats(["F12", "G3", "G4", "G5"]), "F12, G3-G5");
+  assert.deepEqual(parseBlockedSeats("G3-5", rows), ["G3", "G4", "G5"]);
+  assert.deepEqual(parseBlockedSeats("", rows), []);
+  for (const bad of ["H1", "A13", "F", "G5-G3", "F1-G2"]) assert.throws(() => parseBlockedSeats(bad, rows), bad);
+  // A row taken out of the layout takes its blocked seats along.
+  assert.deepEqual(cleanBlockedSeats(["F12", "Z1", 4, "f1"], rows), ["F12"]);
+});
+
+test("interval delivery needs show times", () => {
+  assert.deepEqual(deliveriesNow(["seat", "interval", "collect"], false), ["seat", "collect"]);
+  assert.deepEqual(deliveriesNow(["interval"], true), ["interval"]);
+});
+
+test("sizes have their own price and cart line, and one must be picked", () => {
+  const sizes = [{ id: "r", name: "Regular", pricePaise: 15000 }, { id: "l", name: "Large", pricePaise: 25000 }];
+  const menu = new Map([["p", { name: "Popcorn", pricePaise: 15000, isAvailable: true, sizes }], ["c", { name: "Coke", pricePaise: 9000, isAvailable: true }]]);
+  const r = priceLines([{ itemId: "p", sizeId: "l", quantity: 2 }, { itemId: "p", sizeId: "r", quantity: 1 }, { itemId: "c", quantity: 1 }], menu);
+  assert.equal(r.subtotalPaise, 74000);
+  assert.deepEqual(r.lines.map((l) => itemLabel(l.name, l.sizeName)), ["Popcorn (Large)", "Popcorn (Regular)", "Coke"]);
+  assert.throws(() => priceLines([{ itemId: "p", quantity: 1 }], menu), /sizes/);
+  assert.throws(() => priceLines([{ itemId: "p", sizeId: "gone", quantity: 1 }], menu), /sizes/);
+  assert.throws(() => priceLines([{ itemId: "c", sizeId: "l", quantity: 1 }], menu), /sizes/);
+  assert.throws(() => priceLines([{ itemId: "p", sizeId: "l", quantity: 1 }, { itemId: "p", sizeId: "l", quantity: 1 }], menu), /twice/);
+  const large = lineKey({ itemId: "p", sizeId: "l" });
+  let cart = setQuantity([], large, 2);
+  cart = setQuantity(cart, "c", 1);
+  assert.deepEqual(cart, [{ itemId: "p", sizeId: "l", quantity: 2 }, { itemId: "c", quantity: 1 }]);
+  assert.equal(quantityOf(cart, large), 2);
+  assert.equal(totals(cart, new Map([[large, 25000], ["c", 9000]])).subtotalPaise, 59000);
+  // The size was taken off the menu.
+  assert.deepEqual(reconcile(cart, new Set(["c"])), [{ itemId: "c", quantity: 1 }]);
+  assert.equal(parseCart(JSON.stringify(cart))[0]!.sizeId, "l");
+});

@@ -11,7 +11,7 @@ export function QrOffNote({ canOpenSettings }: { canOpenSettings: boolean }) {
         {canOpenSettings ? (
           <>
             Turn it on in{" "}
-            <Link href="/admin/settings" className="font-medium text-foreground underline underline-offset-2">
+            <Link href="/admin/settings?tab=qr" className="font-medium text-foreground underline underline-offset-2">
               Settings
             </Link>{" "}
             to set up the menu, screens and shows.

@@ -1,4 +1,4 @@
-# KG Cinemas — Stock Management System
+# KG Cinemas Operations Management
 
 Daily opening and closing stock counts for the four KG Cinemas sections
 (**Gold, Lobby, Kitchen, Lounge**), with an admin area for products, reports,
@@ -117,7 +117,7 @@ stock: its staff only declare cash & card.
   for anyone who counts it (an Evening shift may fill a missing one), and open on their own
   within seconds of the last one. Receipt & Rejection, the Morning closing and cash stay
   open. The server refuses every Evening save meanwhile (`apps/cashier/src/lib/evening-gate.ts`,
-  `apps/cashier/src/lib/data/evening-gate.ts`). In **Admin → Settings → Evening closing** (only
+  `apps/cashier/src/lib/data/evening-gate.ts`). In **Admin → Settings → Stock → Evening closing** (only
   there) the admin or a duty officer sees what it waits for and can **Open evening closing now** for today (for a day a
   section is not counted); **Undo** locks it again until an Evening count is started. Both
   are audited. Same rule in Operation 1 and 2; in test mode it uses the test counts and its
@@ -505,10 +505,39 @@ stock: its staff only declare cash & card.
   keeps the opening's products; a count not yet submitted asks staff to reload.
   A section's tab sets its display order and can still add or
   remove products one at a time.
+- **Settings** has a tab per subject (*Stock*, *Cash & card*, *QR ordering*, *Your account*; `?tab=` opens one).
+  Switches save at once; the QR ordering options save together, and unsaved ones stay on the device.
 - **Admin** manages staff (add many at once, edit, reset PINs, disable), products and their per-section display order, reviews
   each day's staff counts in Stock Closing, closes each day's stock (locking it for staff), corrects
   counts (fully audited) and downloads Excel reports. There is exactly one
   admin account; the admin does not count stock.
+
+### QR ordering
+
+Guests scan the QR code of their screen and order from their phone, without signing in. It is off until
+**Admin → Settings → QR ordering** turns it on.
+
+- **When guests can order:** at any time, by default. No shows are listed or typed in. *Use show times*
+  brings back the show list in Admin → Screens, the ordering windows around each show and *At the interval*
+  delivery. Staff can **Pause ordering** on every screen, with a message guests read; orders already placed stay.
+- **Which section gets an order** (Admin → Screens): each screen has a main section, and row ranges can go to
+  another one (Screen 3: rows D to P to the Lobby). That is the *serving section*. An order collected at the
+  counter goes to the main section.
+- **Which section makes an item** (Admin → QR menu, *Made in*): none ticked means every section makes it. An item
+  goes to the serving section if that makes it, else to the screen's main section, else to the first section that
+  does (`packages/qr/src/routing.ts`). The routing is fixed when the order is placed.
+- **An order with items from several sections** follows the workflow picked in Settings: *each section marks its part
+  ready* (the serving section hands it all over), *one status for the whole order*, or *each section delivers its
+  own part*. Orders already placed keep theirs.
+- **Kitchen display and QR orders** open on the person's section today (Duty Roster); the tabs pick another, and
+  the device remembers it for 14 hours. New orders ring until accepted, the page title flashes, and the waiting time changes colour.
+- **Tickets**, one per section, print in the browser's print window or straight to a USB thermal printer (58 or 80 mm,
+  ESC/POS over WebUSB: Chrome or Edge). Printers, and *print by itself*, are set per device under *Printers*;
+  an order prints by itself on one device only.
+- **Menu:** photos (made smaller on the device, kept in the database), sizes with their own price and stock use, search, veg /
+  non-veg filter, category buttons, daily limits. Guests pick their row and seat; seats not in use can't be picked.
+- **Payment checks:** while a staff screen is open, online payments whose page closed before the order was made are looked
+  up at Razorpay and their orders placed. A second payment for the same order is refunded. Admin → Payments lists both.
 
 ## Tech stack
 
@@ -681,6 +710,7 @@ apps/cashier/src/           staff and office app (sign-in)
   lib/shifts.ts            shift types (Morning / Mid / Evening), shift hours and close times (pure)
   lib/cash-window.ts       when someone can declare cash (pure)
   lib/allocation-pdf.ts    pdf-lib duty sheet
+  lib/qr/                  kitchen tickets, USB printer, this device's printers and section
   actions/                 server actions (auth, stock, admin-stock, products, settings,
                            staff, roster, allocation)
   app/login                Staff ID + PIN keypad, admin sign-in
@@ -699,11 +729,13 @@ apps/order/src/             customer ordering app (public, no sign-in)
   app/q/order/[id]          the guest's order tracker (needs the key in its link)
   app/api/live              has this guest's order changed?
   app/api/razorpay          Razorpay webhook (signed)
-  actions/order.ts          place an order, start and confirm an online payment
+  app/api/photo/[id]        a menu item's photo
+  actions/order.ts          place an order, start and confirm an online payment, find a paid one again
 packages/db/                Drizzle schema (single source of truth), Neon client, SQL migrations
 packages/core/              money (integer paise), quantities (thousandths), IST business dates,
                             server action wrapper, audit log, test mode
-packages/qr/                QR ordering: cart, prices, seats, show windows, orders, Razorpay, reports, alerts
+packages/qr/                QR ordering: cart, prices, seats, section routing, show windows, orders, Razorpay and
+                            payment checks, photos, reports, alerts
 packages/ui/                shared components, theme (globals.css), live-update hooks
 packages/config/            env loading, security headers, base tsconfig
 */tests/                    unit tests, next to the code they test
@@ -752,6 +784,12 @@ Rejection), whether the previous shift's difference is taken off (`carry_shortag
 and,
 once locked, who locked it and a snapshot of the rows as they were shown (the
 Kitchen's also lists the products it took from the Lobby report).
+
+QR ordering: `qr_screens` (seat rows, `blocked_seats`, `serve_section_id`, `row_sections`), `qr_categories`,
+`qr_menu_items` with `qr_menu_item_sizes`, `qr_menu_item_sections` (where it is made) and `qr_menu_photos`;
+`qr_orders` (`show_id` only with show times; `workflow` and `serve_section_id` as they were at checkout),
+`qr_order_items` (`part_no`), `qr_order_parts` (one per section making part of the order, with its own status and
+ticket print), `qr_order_events`, `qr_online_payments` and `qr_extra_payments` (second payments and their refunds).
 
 Test mode: the `test` schema holds a copy of every data table (stock entries
 and items, drafts, movements, Vista uploads, closing sheets, cash tables and `audit_logs`)

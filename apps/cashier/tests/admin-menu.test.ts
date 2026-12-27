@@ -56,8 +56,8 @@ test("every area has a section that exists", () => {
 });
 
 test("QR ordering on: its own section, with sales for Orders readers and Payments for super admins only", () => {
-  assert.match(show(superAdmin, true), /\| QR ordering: Orders, QR menu, Screens and shows, QR sales, Payments \|/);
-  assert.match(show(officer, true), /\| QR ordering: Orders, QR menu, Screens and shows, QR sales \|/);
+  assert.match(show(superAdmin, true), /\| QR ordering: Orders, QR menu, Screens, QR sales, Payments \|/);
+  assert.match(show(officer, true), /\| QR ordering: Orders, QR menu, Screens, QR sales \|/);
   assert.equal(show(role({ permissions: { qr_menu: "READ" } }), true), "-: Dashboard | QR ordering: QR menu");
   assert.equal(show(store, true), show(store), "a role without QR pages sees no QR section");
   const hrefs = adminMenu(superAdmin, true).flatMap((s) => s.items.map((i) => i.href));

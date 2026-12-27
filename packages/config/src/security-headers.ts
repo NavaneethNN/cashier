@@ -9,11 +9,12 @@
  * this policy is a second line of defence rather than the first.
  *
  * The customer ordering app passes `razorpay`: it alone may load Razorpay Checkout, which runs from
- * Razorpay's own domains in a frame and opens bank pages in a pop-up.
+ * Razorpay's own domains in a frame and opens bank pages in a pop-up. The cashier app passes `usb`:
+ * the kitchen display prints tickets on USB receipt printers.
  */
 const RAZORPAY = "https://*.razorpay.com";
 
-type HeaderOptions = { dev?: boolean; preview?: boolean; razorpay?: boolean };
+type HeaderOptions = { dev?: boolean; preview?: boolean; razorpay?: boolean; usb?: boolean };
 
 export function contentSecurityPolicy({ dev = false, preview = false, razorpay = false }: HeaderOptions = {}): string {
   // Vercel's preview toolbar (comments on preview deployments only).
@@ -47,7 +48,7 @@ export function securityHeaders(options: HeaderOptions = {}): { key: string; val
     { key: "X-Content-Type-Options", value: "nosniff" },
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
     // The camera is used only by the voucher photo screen on this site.
-    { key: "Permissions-Policy", value: `camera=(self), microphone=(), geolocation=(), payment=${options.razorpay ? `(self "${RAZORPAY}")` : "()"}, usb=()` },
+    { key: "Permissions-Policy", value: `camera=(self), microphone=(), geolocation=(), payment=${options.razorpay ? `(self "${RAZORPAY}")` : "()"}, usb=${options.usb ? "(self)" : "()"}` },
     { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
     { key: "Cross-Origin-Opener-Policy", value: options.razorpay ? "same-origin-allow-popups" : "same-origin" },
     { key: "Cross-Origin-Resource-Policy", value: "same-origin" },

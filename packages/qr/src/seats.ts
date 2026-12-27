@@ -10,7 +10,7 @@ export const DELIVERIES = ["seat", "interval", "collect"] as const;
 export type Delivery = (typeof DELIVERIES)[number];
 
 export const DELIVERY_LABEL: Record<Delivery, string> = {
-  seat: "To my seat now",
+  seat: "To my seat",
   interval: "To my seat at the interval",
   collect: "I'll collect at the counter",
 };
@@ -70,6 +70,44 @@ export function normalizeSeat(rows: readonly SeatRow[], seat: string): string | 
   return r && n >= 1 && n <= r.seats ? `${row}${n}` : null;
 }
 
+/** Stored seats nobody can sit in ("F12"), limited to seats the layout has. */
+export function cleanBlockedSeats(raw: unknown, rows: readonly SeatRow[]): string[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((s): s is string => typeof s === "string" && normalizeSeat(rows, s) === s))];
+}
+
+/** "F12, G3-G5" -> F12, G3, G4, G5, in row then seat order. Empty: none. */
+export function parseBlockedSeats(input: string, rows: readonly SeatRow[]): string[] {
+  const seats: string[] = [];
+  for (const part of input.toUpperCase().split(/[,\n]/).map((p) => p.trim()).filter(Boolean)) {
+    const m = /^([A-Z])\s*(\d{1,2})(?:\s*-\s*([A-Z])?\s*(\d{1,2}))?$/.exec(part);
+    if (!m || (m[3] && m[3] !== m[1])) throw new QrInputError(`"${part}" isn't a seat. Write seats like F12 or G3-G5.`);
+    const from = Number(m[2]);
+    const to = m[4] ? Number(m[4]) : from;
+    if (to < from) throw new QrInputError(`"${part}" goes backwards.`);
+    for (let n = from; n <= to; n++) {
+      const seat = normalizeSeat(rows, `${m[1]}${n}`);
+      if (!seat) throw new QrInputError(`Seat ${m[1]}${n} isn't in the seat rows.`);
+      if (!seats.includes(seat)) seats.push(seat);
+    }
+  }
+  return seats.sort((a, b) => a[0]!.localeCompare(b[0]!) || Number(a.slice(1)) - Number(b.slice(1)));
+}
+
+/** The reverse of parseBlockedSeats: "F12, G3-G5". */
+export function formatBlockedSeats(seats: readonly string[]): string {
+  const parts: string[] = [];
+  for (let i = 0; i < seats.length; ) {
+    const row = seats[i]![0];
+    const first = Number(seats[i]!.slice(1));
+    let n = 1;
+    while (seats[i + n] === `${row}${first + n}`) n++;
+    parts.push(n === 1 ? seats[i]! : `${seats[i]}-${row}${first + n - 1}`);
+    i += n;
+  }
+  return parts.join(", ");
+}
+
 /** Minutes, kept in app_settings under `qr_windows`. */
 export type QrWindows = {
   /** Orders open this long before the show starts. */
@@ -124,6 +162,11 @@ export function deliveryChoices(
   }
   if (enabled.includes("collect")) choices.push("collect");
   return choices;
+}
+
+/** Without show times there is no interval to deliver at. */
+export function deliveriesNow(enabled: readonly Delivery[], useShows: boolean): Delivery[] {
+  return DELIVERIES.filter((d) => enabled.includes(d) && (useShows || d !== "interval"));
 }
 
 /** Stored or submitted delivery choices; unknown values dropped, order kept as in DELIVERIES. */

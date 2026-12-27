@@ -34,6 +34,12 @@ test("every response gets the security headers", () => {
   }
 });
 
+test("USB is closed unless the app prints tickets on USB printers", () => {
+  const policy = (usb: boolean) => securityHeaders({ usb }).find((x) => x.key === "Permissions-Policy")!.value;
+  assert.match(policy(false), /usb=\(\)/);
+  assert.match(policy(true), /usb=\(self\)/);
+});
+
 test("only an app that asks for it may load Razorpay Checkout", () => {
   const guest = directives(contentSecurityPolicy({ razorpay: true }));
   for (const name of ["script-src", "frame-src", "connect-src", "img-src"]) assert.ok(guest.get(name)!.includes("https://*.razorpay.com"), name);

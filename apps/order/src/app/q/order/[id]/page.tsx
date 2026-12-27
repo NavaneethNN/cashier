@@ -6,7 +6,7 @@ import { OrderLive } from "@/components/order-live";
 import { Skeleton } from "@kg/ui/skeleton";
 import { formatRupees } from "@kg/core/cash";
 import { orderPlace } from "@kg/qr/order-place";
-import { getGuestOrder, qrGuestVersion } from "@kg/qr/orders";
+import { getGuestOrder, qrGuestVersion, sectionNames } from "@kg/qr/orders";
 
 export const metadata: Metadata = { title: "Your order" };
 
@@ -24,6 +24,7 @@ const STEPS = [
   { key: "ready", label: "Ready", icon: CheckCircle2 },
   { key: "served", label: "With you", icon: HandPlatter },
 ] as const;
+const PART_LABEL: Record<string, string> = { placed: "Received", accepted: "Received", preparing: "Being prepared", ready: "Ready", served: "With you", cancelled: "Cancelled" };
 const RANK: Record<string, number> = { placed: 0, accepted: 0, preparing: 1, ready: 2, served: 3 };
 
 async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">, "params" | "searchParams">) {
@@ -36,6 +37,8 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
     return <p className="mt-10 text-center text-muted-foreground">We couldn&apos;t find this order. Please ask at the counter.</p>;
   }
   const place = orderPlace(order);
+  // Several deliveries (or counters to collect from): show where each part stands.
+  const names = order.workflow === "separate" && order.parts.length > 1 ? await sectionNames() : null;
   const rank = RANK[order.status] ?? 0;
   const finished = order.status === "served" || order.status === "cancelled";
   return (
@@ -70,15 +73,30 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
       )}
 
       <section className="rounded-2xl border bg-card p-4">
-        <ul className="space-y-1 text-sm">
-          {order.items.map((i) => (
-            <li key={i.id} className="flex gap-2">
-              <span className="w-8 text-right tabular-nums">{i.quantity}×</span>
-              <span className="flex-1">{i.name}</span>
-              <span className="tabular-nums">{formatRupees(i.pricePaise * i.quantity)}</span>
-            </li>
-          ))}
-        </ul>
+        {names && order.status !== "cancelled" && (
+          <p className="mb-2 text-sm text-muted-foreground">{order.delivery === "collect" ? "Collect each part at its own counter." : "Your order comes in separate deliveries."}</p>
+        )}
+        {(names ? order.parts : [null]).map((p) => (
+          <div key={p?.partNo ?? 0} className="mb-2" data-testid={p ? `guest-part-${p.partNo}` : undefined}>
+            {p && (
+              <p className="flex justify-between gap-2 text-sm font-medium">
+                <span>{(p.sectionId && names?.[p.sectionId]) || "Counter"}</span>
+                <span className="text-primary">{PART_LABEL[p.status]}</span>
+              </p>
+            )}
+            <ul className="space-y-1 text-sm">
+              {order.items
+                .filter((i) => !p || i.partNo === p.partNo)
+                .map((i) => (
+                  <li key={i.id} className="flex gap-2">
+                    <span className="w-8 text-right tabular-nums">{i.quantity}×</span>
+                    <span className="flex-1">{i.name}</span>
+                    <span className="tabular-nums">{formatRupees(i.pricePaise * i.quantity)}</span>
+                  </li>
+                ))}
+            </ul>
+          </div>
+        ))}
         <p className="mt-2 flex justify-between border-t pt-2 font-semibold">
           <span>{order.paid ? "Paid" : "To pay at the counter or on delivery"}</span>
           <span className="tabular-nums">{formatRupees(order.subtotalPaise)}</span>

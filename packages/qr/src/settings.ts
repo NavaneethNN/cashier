@@ -4,18 +4,26 @@
  *
  * - `enabled`: the QR pages are in the menu for roles that open them. Off by default.
  * - `guestsCanOrder`: the screen QR codes take orders (only while `enabled`). Off by default.
- * - `deliveries`: which delivery choices guests get (the pilot starts with interval and collect).
- * - `windows`: when a show takes orders.
+ * - `paused`: staff stopped new orders for now; `pauseNote` is what guests read.
+ * - `useShows`: orders belong to a show and open around it (`windows`). Off by default: anyone who
+ *   scans can order at any time and no shows are kept.
+ * - `deliveries`: which delivery choices guests get (at the interval only with `useShows`).
+ * - `workflow`: how several sections handle one order (./routing.ts).
  * - `counterPayments`: guests may pay at the counter or on delivery. On by default.
  * - `onlinePayments`: guests may pay online with Razorpay (super admins, Admin → Payments; needs keys).
  */
-import { cleanDeliveries, cleanWindows, type Delivery, type QrWindows } from "./seats";
+import { isWorkflow, type Workflow } from "./routing";
+import { cleanDeliveries, cleanWindows, deliveriesNow, type Delivery, type QrWindows } from "./seats";
 
 export const QR_SETTING_KEY = "qr_ordering";
 
 export type QrSetting = {
   enabled: boolean;
   guestsCanOrder: boolean;
+  paused: boolean;
+  pauseNote: string | null;
+  useShows: boolean;
+  workflow: Workflow;
   deliveries: Delivery[];
   windows: QrWindows;
   counterPayments: boolean;
@@ -24,17 +32,24 @@ export type QrSetting = {
   byName: string | null;
 };
 
-export const DEFAULT_DELIVERIES: Delivery[] = ["interval", "collect"];
+export const DEFAULT_DELIVERIES: Delivery[] = ["seat", "interval", "collect"];
+export const MAX_PAUSE_NOTE = 160;
 
 export function cleanQrSetting(raw: unknown): QrSetting {
   const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const enabled = v.enabled === true;
   const deliveries = Array.isArray(v.deliveries) ? cleanDeliveries(v.deliveries) : DEFAULT_DELIVERIES;
+  const useShows = v.useShows === true;
+  const paused = v.paused === true;
   const counterPayments = v.counterPayments !== false;
   const onlinePayments = v.onlinePayments === true;
   return {
     enabled,
-    guestsCanOrder: enabled && v.guestsCanOrder === true && deliveries.length > 0 && (counterPayments || onlinePayments),
+    guestsCanOrder: enabled && v.guestsCanOrder === true && deliveriesNow(deliveries, useShows).length > 0 && (counterPayments || onlinePayments),
+    paused,
+    pauseNote: paused && typeof v.pauseNote === "string" ? v.pauseNote.trim().slice(0, MAX_PAUSE_NOTE) || null : null,
+    useShows,
+    workflow: isWorkflow(v.workflow) ? v.workflow : "parts",
     deliveries,
     windows: cleanWindows(v.windows),
     counterPayments,

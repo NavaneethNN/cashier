@@ -15,12 +15,12 @@ import { guestOrigin, guestPath, qrSvg } from "@/lib/qr/guest-url";
 import { parseDate } from "@/lib/search-params";
 import { ScreensManager } from "./screens-manager";
 
-export const metadata: Metadata = { title: "Screens and shows" };
+export const metadata: Metadata = { title: "Screens" };
 
 export default function ScreensPage({ searchParams }: PageProps<"/admin/screens">) {
   return (
     <>
-      <PageHeader title="Screens and shows" description="Each screen's QR code, its seat layout, and the shows guests can order for." />
+      <PageHeader title="Screens" description="Each screen's QR code, its seats, and the section its orders go to." />
       <Suspense fallback={<TableSkeleton rows={6} columns={4} />}>
         <Screens searchParams={searchParams} />
       </Suspense>
@@ -36,8 +36,8 @@ async function Screens({ searchParams }: Pick<PageProps<"/admin/screens">, "sear
   const date = parseDate((await searchParams).date, today);
   const [screens, shows, previous, sections, origin] = await Promise.all([
     getQrScreens(),
-    getQrShows([date]),
-    getQrShows([addDays(date, -1)]),
+    setting.useShows ? getQrShows([date]) : [],
+    setting.useShows ? getQrShows([addDays(date, -1)]) : [],
     getSections(),
     guestOrigin(),
   ]);
@@ -48,6 +48,7 @@ async function Screens({ searchParams }: Pick<PageProps<"/admin/screens">, "sear
       <ScreensManager
         screens={screens}
         codes={codes}
+        useShows={setting.useShows}
         shows={shows}
         previousCount={previous.filter((s) => !s.isCancelled).length}
         sections={sections.filter((s) => s.isActive).map((s) => ({ id: s.id, name: s.name }))}

@@ -21,13 +21,17 @@ import { Input } from "@kg/ui/input";
 import { NativeSelect } from "@kg/ui/native-select";
 import { Switch } from "@kg/ui/switch";
 import { Textarea } from "@kg/ui/textarea";
+import { MenuPhoto, MenuPhotoField } from "@/components/qr/menu-photo";
 import { useAction } from "@/hooks/use-action";
+import { discardFormDraft, useFormDraft, useReopenDraft } from "@/hooks/use-form-draft";
 import { formatRupees } from "@kg/core/cash";
 import type { QrCategory, QrMenuItem } from "@/lib/data/qr";
 import { formatQuantity } from "@kg/core/quantity";
 
 type Option = { id: string; name: string };
 type Product = { id: string; name: string; unit: string };
+
+const ITEM_DRAFT = "qr-item";
 
 export function QrMenuManager({
   categories,
@@ -40,11 +44,16 @@ export function QrMenuManager({
   products: Product[];
   sections: Option[];
 }) {
-  const [editingItem, setEditingItem] = useState<QrMenuItem | "new" | null>(null);
+  const [picked, setPicked] = useState<QrMenuItem | "new" | null>(null);
+  const { canEdit } = usePermit();
+  // An item left half typed (a reload, Back) opens again.
+  const left = useReopenDraft(ITEM_DRAFT);
+  const editingItem = picked ?? (!canEdit || left === null || categories.length === 0 ? null : left === "new" ? "new" : (items.find((i) => i.id === left) ?? null));
+  const setEditingItem = setPicked;
   const [editingCategory, setEditingCategory] = useState<QrCategory | "new" | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const archivedCount = items.filter((i) => !i.isActive).length;
-  const sectionName = (id: string | null) => sections.find((s) => s.id === id)?.name ?? null;
+  const madeIn = (i: QrMenuItem) => sections.filter((s) => i.sectionIds.includes(s.id)).map((s) => s.name);
 
   return (
     <div className="space-y-6">
@@ -86,7 +95,7 @@ export function QrMenuManager({
             ) : (
               <ul className="grid gap-2 md:grid-cols-2">
                 {list.map((i) => (
-                  <ItemCard key={i.id} item={i} prepSection={sectionName(i.prepSectionId)} onEdit={() => setEditingItem(i)} />
+                  <ItemCard key={i.id} item={i} madeIn={madeIn(i)} onEdit={() => setEditingItem(i)} />
                 ))}
               </ul>
             )}
@@ -100,10 +109,18 @@ export function QrMenuManager({
         </Button>
       )}
 
-      <Dialog open={editingItem !== null} onOpenChange={(o) => !o && setEditingItem(null)}>
+      <Dialog
+        open={editingItem !== null}
+        onOpenChange={(o) => {
+          if (o) return;
+          discardFormDraft(ITEM_DRAFT);
+          setEditingItem(null);
+        }}
+      >
         <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
           {editingItem !== null && (
             <ItemForm
+              key={editingItem === "new" ? "new" : editingItem.id}
               item={editingItem === "new" ? null : editingItem}
               categories={categories}
               products={products}
@@ -143,7 +160,7 @@ function CategoryControls({ category: c, first, last, onEdit }: { category: QrCa
   );
 }
 
-function ItemCard({ item: i, prepSection, onEdit }: { item: QrMenuItem; prepSection: string | null; onEdit: () => void }) {
+function ItemCard({ item: i, madeIn, onEdit }: { item: QrMenuItem; madeIn: string[]; onEdit: () => void }) {
   const available = useAction(setQrItemAvailable);
   const archive = useAction(setQrItemActive);
   const { canEdit } = usePermit();
@@ -162,16 +179,17 @@ function ItemCard({ item: i, prepSection, onEdit }: { item: QrMenuItem; prepSect
             {!i.isActive && <Badge variant="secondary">Archived</Badge>}
             {i.isActive && !i.isAvailable && <Badge variant="destructive">Sold out</Badge>}
           </p>
-          <p className="text-sm tabular-nums">{formatRupees(i.pricePaise)}</p>
+          <p className="text-sm tabular-nums">{i.sizes.length ? i.sizes.map((z) => `${z.name} ${formatRupees(z.pricePaise)}`).join(" · ") : formatRupees(i.pricePaise)}</p>
           {i.description && <p className="text-xs text-muted-foreground">{i.description}</p>}
           <p className="mt-1 text-xs text-muted-foreground">
             {i.products.length
               ? `Uses ${i.products.map((p) => `${formatQuantity(p.quantity)} ${p.unit} ${p.productName}`).join(", ")}`
               : "Not linked to a stock product yet"}
-            {prepSection ? ` · Prepared in ${prepSection}` : ""}
+            {` · Made in ${madeIn.length ? madeIn.join(", ") : "every section"}`}
             {i.dailyLimit !== null ? ` · ${i.dailyLimit} a day` : ""}
           </p>
         </div>
+        {i.photoId && <MenuPhoto id={i.photoId} name={i.name} className="size-16 shrink-0 rounded-xl object-cover" />}
       </div>
       {i.isActive && (
         <div className="mt-2 flex flex-wrap items-center gap-2 border-t pt-2">
@@ -252,27 +270,35 @@ function ItemForm({
   sections: Option[];
   onClose: () => void;
 }) {
-  const [form, setForm] = useState<QrItemInput>({
+  const [form, setForm, clearFormDraft] = useFormDraft<QrItemInput>(ITEM_DRAFT, item?.id ?? "new", {
     id: item?.id,
     categoryId: item?.categoryId ?? categories[0]?.id ?? "",
     name: item?.name ?? "",
     description: item?.description ?? "",
     price: item ? rupeesText(item.pricePaise) : "",
     isVeg: item?.isVeg ?? true,
-    prepSectionId: item?.prepSectionId ?? null,
+    photoId: item?.photoId ?? null,
+    sectionIds: item?.sectionIds ?? [],
+    sizes: item?.sizes.map((z) => ({ id: z.id, name: z.name, price: rupeesText(z.pricePaise), stockFactor: formatQuantity(z.stockFactor).replace(/,/g, "") })) ?? [],
     dailyLimit: item?.dailyLimit === null || item?.dailyLimit === undefined ? "" : String(item.dailyLimit),
     products: item?.products.map((p) => ({ productId: p.productId, quantity: formatQuantity(p.quantity).replace(/,/g, "") })) ?? [],
   });
   const action = useAction(saveQrMenuItem);
   const e = action.fieldErrors;
   const set = <K extends keyof QrItemInput>(key: K, value: QrItemInput[K]) => setForm((f) => ({ ...f, [key]: value }));
+  const close = () => {
+    clearFormDraft();
+    onClose();
+  };
+  const setSize = (n: number, patch: Partial<QrItemInput["sizes"][number]>) => set("sizes", form.sizes.map((z, k) => (k === n ? { ...z, ...patch } : z)));
+  const addSize = () => set("sizes", [...form.sizes, ...(form.sizes.length ? [""] : ["Regular", "Large"]).map((name, n) => ({ name, price: n === 0 && form.sizes.length === 0 ? form.price : "", stockFactor: "1" }))]);
   const unused = products.filter((p) => !form.products.some((l) => l.productId === p.id));
   return (
     <form
       className="grid gap-4"
       onSubmit={async (ev) => {
         ev.preventDefault();
-        if (await action.run(form)) onClose();
+        if (await action.run(form)) close();
       }}
     >
       <DialogHeader>
@@ -283,7 +309,7 @@ function ItemForm({
         <Field label="Name" error={e.name} className="sm:col-span-2">
           <Input value={form.name} maxLength={80} onChange={(ev) => set("name", ev.target.value)} placeholder="Salted popcorn (large)" data-testid="qr-item-name" />
         </Field>
-        <Field label="Category" error={e.categoryId}>
+        <Field label="Category" error={e.categoryId} className="content-start">
           <NativeSelect value={form.categoryId} onChange={(ev) => set("categoryId", ev.target.value)}>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
@@ -292,19 +318,30 @@ function ItemForm({
             ))}
           </NativeSelect>
         </Field>
-        <Field label="Price (₹)" error={e.price}>
-          <Input value={form.price} inputMode="decimal" onChange={(ev) => set("price", ev.target.value)} placeholder="250" data-testid="qr-item-price" />
+        <Field label="Price (₹)" hint={form.sizes.length ? "Each size has its own price below" : undefined} error={e.price}>
+          <Input value={form.sizes.length ? "" : form.price} disabled={form.sizes.length > 0} inputMode="decimal" onChange={(ev) => set("price", ev.target.value)} placeholder={form.sizes.length ? "By size" : "250"} data-testid="qr-item-price" />
         </Field>
-        <Field label="Prepared in" hint="The section whose kitchen display shows it" error={e.prepSectionId}>
-          <NativeSelect value={form.prepSectionId ?? ""} onChange={(ev) => set("prepSectionId", ev.target.value || null)}>
-            <option value="">Any preparing section</option>
-            {sections.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </NativeSelect>
-        </Field>
+        <fieldset className="space-y-2 sm:col-span-2" data-testid="qr-item-sections">
+          <legend className="mb-1 text-sm font-medium">Made in</legend>
+          <div className="flex flex-wrap gap-2">
+            {sections.map((x) => {
+              const on = form.sectionIds.includes(x.id);
+              return (
+                <label key={x.id} className={cn("flex h-9 cursor-pointer items-center gap-2 rounded-full border px-3 text-sm", on && "border-primary bg-primary/10")}>
+                  <input type="checkbox" className="size-4" checked={on} onChange={() => set("sectionIds", on ? form.sectionIds.filter((id) => id !== x.id) : [...form.sectionIds, x.id])} />
+                  {x.name}
+                </label>
+              );
+            })}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {form.sectionIds.length === 0
+              ? "None ticked: every section makes it, so it goes to the section serving the guest's seat."
+              : form.sectionIds.length === 1
+                ? "Always goes to this section, wherever the guest sits."
+                : "Goes to the section serving the guest's seat if it is ticked, else to another ticked one."}
+          </p>
+        </fieldset>
         <Field label="Daily limit (optional)" hint="Shows as sold out once this many are ordered by QR in a day" error={e.dailyLimit}>
           <Input value={form.dailyLimit ?? ""} inputMode="numeric" maxLength={5} onChange={(ev) => set("dailyLimit", ev.target.value)} placeholder="No limit" data-testid="qr-item-limit" />
         </Field>
@@ -315,6 +352,36 @@ function ItemForm({
         <Field label="Description (optional)" error={e.description} className="sm:col-span-2">
           <Textarea value={form.description} maxLength={200} rows={2} onChange={(ev) => set("description", ev.target.value)} />
         </Field>
+        <div className="sm:col-span-2">
+          <MenuPhotoField value={form.photoId} name={form.name} onChange={(id) => set("photoId", id)} />
+        </div>
+      </div>
+
+      <div className="space-y-2" data-testid="qr-item-sizes">
+        <p className="text-sm font-medium">Sizes (optional)</p>
+        {form.sizes.length === 0 && <p className="text-xs text-muted-foreground">For an item sold in sizes, such as Regular and Large, each with its own price.</p>}
+        {form.sizes.map((z, n) => (
+          <div key={z.id ?? `new-${n}`} className="flex items-start gap-2">
+            <Field label={n === 0 ? "Size" : <span className="sr-only">Size {n + 1}</span>} error={e[`sizes.${n}`] ?? e[`sizes.${n}.name`]} className="min-w-0 flex-1">
+              <Input value={z.name} maxLength={30} onChange={(ev) => setSize(n, { name: ev.target.value })} data-testid={`qr-size-name-${n}`} />
+            </Field>
+            <Field label={n === 0 ? "Price (₹)" : <span className="sr-only">Price of size {n + 1}</span>} error={e[`sizes.${n}.price`]} className="w-24">
+              <Input value={z.price} inputMode="decimal" onChange={(ev) => setSize(n, { price: ev.target.value })} data-testid={`qr-size-price-${n}`} />
+            </Field>
+            <Field label={n === 0 ? "Stock ×" : <span className="sr-only">Stock multiplier of size {n + 1}</span>} error={e[`sizes.${n}.stock`]} className="w-16">
+              <Input value={z.stockFactor} inputMode="decimal" onChange={(ev) => setSize(n, { stockFactor: ev.target.value })} />
+            </Field>
+            <Button type="button" variant="ghost" size="icon-sm" className={n === 0 ? "mt-7" : "mt-1"} aria-label={`Remove ${z.name || `size ${n + 1}`}`} onClick={() => set("sizes", form.sizes.filter((_, k) => k !== n))}>
+              <Trash2 />
+            </Button>
+          </div>
+        ))}
+        {form.sizes.length > 0 && <p className="text-xs text-muted-foreground">Stock ×: how many times the products below one of this size uses.</p>}
+        {form.sizes.length < 8 && (
+          <Button type="button" variant="outline" size="sm" onClick={addSize} data-testid="qr-size-add">
+            <Plus /> {form.sizes.length ? "Add a size" : "Sell in sizes"}
+          </Button>
+        )}
       </div>
 
       <div className="space-y-2">
@@ -363,7 +430,7 @@ function ItemForm({
       </div>
 
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose}>
+        <Button type="button" variant="outline" onClick={close}>
           Cancel
         </Button>
         <Button type="submit" disabled={action.pending} data-testid="qr-item-save">
