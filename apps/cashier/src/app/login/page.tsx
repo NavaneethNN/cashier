@@ -34,7 +34,7 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
           <BrandLogo eager className="size-12 sm:size-14" />
           <div className="leading-tight">
             <p className="text-sm font-semibold tracking-[0.18em]">KG CINEMAS</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">Stock &amp; Cash Management</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">Operations Management</p>
           </div>
         </header>
 
