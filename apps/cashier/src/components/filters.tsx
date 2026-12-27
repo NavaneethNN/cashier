@@ -28,7 +28,8 @@ export function DateInput({ name, label, value }: { name: string; label: string;
       <Label htmlFor={`f-${name}`} className="text-xs text-muted-foreground">
         {label} <span className="font-normal">({formatDate(value)})</span>
       </Label>
-      <Input id={`f-${name}`} type="date" name={name} defaultValue={value} className="h-9 w-40" required />
+      {/* The key: opening another date by a link shows it here too. */}
+      <Input key={value} id={`f-${name}`} type="date" name={name} defaultValue={value} className="h-9 w-40" required />
     </div>
   )
 }
@@ -39,7 +40,7 @@ export function SectionSelect({ sections, value, name = "section" }: { sections:
       <Label htmlFor={`f-${name}`} className="text-xs text-muted-foreground">
         Section
       </Label>
-      <NativeSelect id={`f-${name}`} name={name} defaultValue={value ?? ""} className="w-40">
+      <NativeSelect key={value ?? ""} id={`f-${name}`} name={name} defaultValue={value ?? ""} className="w-40">
         <option value="">All sections</option>
         {sections.map((s) => (
           <option key={s.id} value={s.slug}>

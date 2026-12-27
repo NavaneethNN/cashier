@@ -2,6 +2,7 @@ import "server-only";
 import { eq, inArray, or } from "drizzle-orm";
 import { db } from "@kg/db";
 import { appSettings, qrPushSubscriptions, roles, users } from "@kg/db/schema";
+import { sectionsToday } from "./section-people";
 import { open, seal } from "./secret-box";
 import { generateVapidKeys, sendPush, type Vapid } from "./web-push";
 
@@ -34,23 +35,30 @@ export async function getVapid(create = false): Promise<Vapid | null> {
 
 export type AlertKind = "new" | "ready";
 
-/** Sends a QR order alert to the phones of everyone whose role does that work. */
-export async function notifyStaff(kind: AlertKind, order: { number: number; where: string; items: string }): Promise<void> {
+/**
+ * Sends a QR order alert to the phones of people whose role does that work and who are in the
+ * order's section today, or in no section (the office, people off the roster). When that is
+ * nobody, everyone whose role does the work gets it.
+ */
+export async function notifyStaff(kind: AlertKind, order: { number: number; where: string; items: string; sectionId?: string | null }): Promise<void> {
   try {
     const vapid = await getVapid();
     if (!vapid) return;
     const switchOn = kind === "new" ? roles.preparesOrders : or(roles.handsOverOrders, roles.takesQrPayments);
-    const targets = await db
-      .select({ id: qrPushSubscriptions.id, endpoint: qrPushSubscriptions.endpoint, p256dh: qrPushSubscriptions.p256dh, auth: qrPushSubscriptions.auth })
+    const everyone = await db
+      .select({ id: qrPushSubscriptions.id, userId: qrPushSubscriptions.userId, endpoint: qrPushSubscriptions.endpoint, p256dh: qrPushSubscriptions.p256dh, auth: qrPushSubscriptions.auth })
       .from(qrPushSubscriptions)
       .innerJoin(users, eq(users.id, qrPushSubscriptions.userId))
       .innerJoin(roles, eq(roles.id, users.roleId))
       .where(or(eq(roles.isSuper, true), switchOn));
-    if (targets.length === 0) return;
+    if (everyone.length === 0) return;
+    const today = order.sectionId ? await sectionsToday() : null;
+    const near = today ? everyone.filter((t) => today.get(t.userId)?.includes(order.sectionId!) ?? true) : everyone;
+    const targets = near.length ? near : everyone;
     const payload = JSON.stringify(
       kind === "new"
         ? { title: `New QR order #${order.number}`, body: [order.where, order.items].filter(Boolean).join(" · ").slice(0, 180), url: "/staff/kitchen", tag: `qr-${order.number}` }
-        : { title: `QR order #${order.number} is ready`, body: "Ready to hand over.", url: "/staff/orders", tag: `qr-${order.number}` },
+        : { title: `QR order #${order.number} is ready`, body: [order.where, order.items].filter(Boolean).join(" · ").slice(0, 180) || "Ready to hand over.", url: "/staff/orders", tag: `qr-${order.number}` },
     );
     const gone: string[] = [];
     await Promise.all(

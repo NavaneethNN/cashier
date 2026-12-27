@@ -94,7 +94,7 @@ export async function buildClosingWorkbook(opts: {
 }): Promise<Buffer> {
   const { from, to, sections, entries, movements = [] } = opts;
   const wb = new ExcelJS.Workbook();
-  wb.creator = "KG Cinemas Stock Management System";
+  wb.creator = "KG Cinemas Operations Management";
   wb.created = new Date();
   const used = new Set<string>();
   const single = from === to;

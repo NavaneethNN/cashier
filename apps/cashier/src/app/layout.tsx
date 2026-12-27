@@ -10,8 +10,8 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: "KG Cinemas — Stock Management System", template: "%s · KG Cinemas" },
-  description: "Daily opening and closing stock counts for KG Cinemas (Gold, Lobby, Kitchen, Lounge).",
+  title: { default: "KG Cinemas Operations Management", template: "%s · KG Cinemas" },
+  description: "Stock, cash, duty rosters and QR ordering for KG Cinemas.",
   robots: { index: false, follow: false },
 };
 

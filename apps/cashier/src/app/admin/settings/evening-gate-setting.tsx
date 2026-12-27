@@ -31,7 +31,7 @@ export function EveningGateSetting({ businessDate, gate }: { businessDate: strin
   const startedEarly = !waiting && gate.override === null && gate.pending.length > 0
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3" data-testid="evening-gate">
+    <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5" data-testid="evening-gate">
       {waiting && <AutoRefresh seconds={15} paused={busy || confirm !== null} />}
       <div className="min-w-0">
         <p className="text-sm font-medium">

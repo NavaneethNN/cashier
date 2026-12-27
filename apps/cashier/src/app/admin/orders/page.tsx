@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/page-header";
 import { PermitProvider } from "@/components/permit";
 import { QrOffNote } from "@/components/qr/qr-off-note";
 import { QrOrderCard } from "@/components/qr/order-card";
+import { PauseOrdering } from "@/components/qr/pause-ordering";
 import { QrLive } from "@/components/qr/qr-live";
 import { TableSkeleton } from "@/components/skeletons";
 import { requirePermission } from "@/lib/auth/dal";
@@ -48,6 +49,7 @@ async function Orders({ searchParams }: Pick<PageProps<"/admin/orders">, "search
       {version !== null && <QrLive version={version} quietMs={20000} />}
       <div className="space-y-4">
         <OrdersDayNav date={date} today={today} />
+        {date === today && setting.guestsCanOrder && <PauseOrdering paused={setting.paused} note={setting.pauseNote} canPause={caps.manages} />}
         <dl className="grid gap-2 sm:grid-cols-4" data-testid="qr-orders-totals">
           <Stat label="Orders" value={`${live.length}${orders.length > live.length ? ` (+${orders.length - live.length} cancelled)` : ""}`} />
           <Stat label="Still open" value={String(open.length)} />

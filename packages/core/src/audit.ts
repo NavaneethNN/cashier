@@ -121,6 +121,9 @@ export const AUDIT_ACTIONS = [
   "QR_PAYMENT_KEYS_REMOVED",
   "QR_ORDER_PAID_ONLINE",
   "QR_PUSH_SUBSCRIBED",
+  "QR_PAUSED",
+  "QR_RESUMED",
+  "QR_EXTRA_PAYMENT_REFUNDED",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

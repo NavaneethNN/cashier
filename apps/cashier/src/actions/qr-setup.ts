@@ -1,11 +1,11 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
-import { and, eq, max, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, max, ne, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { atomic, db } from "@kg/db";
-import { qrCategories, qrMenuItemProducts, qrMenuItems, qrScreens, qrShows, sections } from "@kg/db/schema";
+import { qrCategories, qrMenuItemProducts, qrMenuItems, qrMenuItemSections, qrMenuItemSizes, qrMenuPhotos, qrScreens, qrShows, sections } from "@kg/db/schema";
 import { type ActionResult, runAction, UserError } from "@kg/core/action";
 import { auditStatement } from "@kg/core/audit";
 import { assertPermission } from "@/lib/auth/dal";
@@ -14,13 +14,14 @@ import { getQrSetting, qrSettingWrite } from "@kg/qr/qr-setting";
 import { getQrShows } from "@/lib/data/qr";
 import { addDays, isIsoDate } from "@kg/core/dates";
 import { QrInputError } from "@kg/qr/errors";
-import { formatSeatLayout, parseSeatLayout } from "@kg/qr/seats";
+import { checkRowSections, cleanRowSections } from "@kg/qr/routing";
+import { cleanBlockedSeats, cleanSeatRows, formatBlockedSeats, formatSeatLayout, parseBlockedSeats, parseSeatLayout } from "@kg/qr/seats";
 import { parseShowTimes } from "@kg/qr/show-times";
 import { parseQuantity, toDbQuantity } from "@kg/core/quantity";
 import { fieldErrorsOf, uuidSchema } from "@/lib/validation";
 
 /*
- * QR ordering setup: the Settings switch, Admin → QR menu and Admin → Screens and shows.
+ * QR ordering setup: the Settings switch, Admin → QR menu and Admin → Screens.
  * Setup is shared by real and test mode (like products), so its audit rows go to the real log.
  */
 
@@ -53,10 +54,11 @@ const nameText = (maxLen: number, what: string) =>
     .max(maxLen, `At most ${maxLen} characters`)
     .transform((v) => v.replace(/\s+/g, " "));
 
-async function sectionExists(id: string | null) {
-  if (!id) return;
-  const [row] = await db.select({ id: sections.id }).from(sections).where(eq(sections.id, id));
-  if (!row) throw new UserError("That section no longer exists. Reload the page.");
+async function sectionsExist(ids: (string | null)[]) {
+  const wanted = [...new Set(ids.filter((id) => id !== null))];
+  if (wanted.length === 0) return;
+  const rows = await db.select({ id: sections.id }).from(sections).where(inArray(sections.id, wanted));
+  if (rows.length !== wanted.length) throw new UserError("A section you picked no longer exists. Reload the page.");
 }
 
 /* ---------------------------------------------------------------- */
@@ -165,7 +167,11 @@ const itemSchema = z.object({
   description: z.string().trim().max(200, "At most 200 characters"),
   price: z.string(),
   isVeg: z.boolean(),
-  prepSectionId: uuidSchema.nullable(),
+  photoId: uuidSchema.nullable(),
+  /** The sections that make it; none ticked means every section does. */
+  sectionIds: z.array(uuidSchema).max(30),
+  /** Sizes with their own prices, in order. None: `price` is the item's price. */
+  sizes: z.array(z.object({ id: uuidSchema.optional(), name: z.string().trim().max(30, "At most 30 characters"), price: z.string(), stockFactor: z.string() })).max(8, "At most 8 sizes"),
   /** Most sold by QR in a business day ("" for no limit); it shows as sold out after that. */
   dailyLimit: z.string().trim().regex(/^\d{0,5}$/, "A whole number, or empty").optional(),
   products: z.array(z.object({ productId: uuidSchema, quantity: z.string() })).max(10, "At most 10 products"),
@@ -176,9 +182,24 @@ export async function saveQrMenuItem(input: QrItemInput): Promise<ActionResult> 
   return runAction(async () => {
     const session = await assertPermission("qr_menu");
     const v = parsed(itemSchema, input);
-    const price = parseAmount(v.price);
-    if (!price.ok || v.price.trim() === "") throw new UserError("Please correct the highlighted fields.", { price: price.ok ? "Enter the price" : price.error });
-    if (price.value > 10_000_000) throw new UserError("Please correct the highlighted fields.", { price: "Too large" });
+    const fix = (errors: Record<string, string>) => new UserError("Please correct the highlighted fields.", errors);
+    const priceOf = (text: string, field: string) => {
+      const price = parseAmount(text);
+      if (!price.ok || text.trim() === "") throw fix({ [field]: price.ok ? "Enter the price" : price.error });
+      if (price.value > 10_000_000) throw fix({ [field]: "Too large" });
+      return price.value;
+    };
+    const sizes: { id: string; name: string; pricePaise: number; stockFactor: number }[] = [];
+    for (const [n, z] of v.sizes.entries()) {
+      const name = z.name.replace(/\s+/g, " ");
+      if (!name) throw fix({ [`sizes.${n}`]: "Name the size" });
+      if (sizes.some((x) => x.name.toLowerCase() === name.toLowerCase())) throw fix({ [`sizes.${n}`]: "Listed twice" });
+      const factor = parseQuantity(z.stockFactor.trim() || "1");
+      if (!factor.ok || factor.value <= 0) throw fix({ [`sizes.${n}.stock`]: factor.ok ? "More than 0" : factor.error });
+      sizes.push({ id: z.id ?? crypto.randomUUID(), name, pricePaise: priceOf(z.price, `sizes.${n}.price`), stockFactor: factor.value });
+    }
+    if (sizes.length === 1) throw fix({ "sizes.0": "Add a second size, or remove this one" });
+    const pricePaise = sizes.length ? Math.min(...sizes.map((x) => x.pricePaise)) : priceOf(v.price, "price");
     const links: { productId: string; quantity: number }[] = [];
     for (const [n, p] of v.products.entries()) {
       const q = parseQuantity(p.quantity);
@@ -188,7 +209,12 @@ export async function saveQrMenuItem(input: QrItemInput): Promise<ActionResult> 
     }
     const [cat] = await db.select({ id: qrCategories.id }).from(qrCategories).where(eq(qrCategories.id, v.categoryId));
     if (!cat) throw new UserError("That category no longer exists. Reload the page.");
-    await sectionExists(v.prepSectionId);
+    const sectionIds = [...new Set(v.sectionIds)].sort();
+    await sectionsExist(sectionIds);
+    if (v.photoId) {
+      const [photo] = await db.select({ id: qrMenuPhotos.id }).from(qrMenuPhotos).where(eq(qrMenuPhotos.id, v.photoId));
+      if (!photo) throw new UserError("The photo is gone. Add it again.");
+    }
     const [clash] = await db
       .select({ id: qrMenuItems.id })
       .from(qrMenuItems)
@@ -199,27 +225,37 @@ export async function saveQrMenuItem(input: QrItemInput): Promise<ActionResult> 
       categoryId: v.categoryId,
       name: v.name,
       description: v.description || null,
-      pricePaise: price.value,
+      pricePaise,
       isVeg: v.isVeg,
-      prepSectionId: v.prepSectionId,
+      photoId: v.photoId,
       dailyLimit: v.dailyLimit ? Number(v.dailyLimit) : null,
     };
-    const after = { ...values, products: links };
+    const after = { ...values, sectionIds, sizes, products: links };
+    const sectionRows = (menuItemId: string) => sectionIds.map((sectionId) => ({ menuItemId, sectionId }));
+    const sizeRow = (menuItemId: string, n: number) => ({ ...sizes[n]!, menuItemId, stockFactor: toDbQuantity(sizes[n]!.stockFactor), displayOrder: n + 1, isActive: true });
     const linkRows = (menuItemId: string) => links.map((l) => ({ menuItemId, productId: l.productId, quantity: toDbQuantity(l.quantity) }));
 
     if (v.id) {
       const id = v.id;
       const [cur] = await db.select().from(qrMenuItems).where(eq(qrMenuItems.id, id));
       if (!cur) throw new UserError("This item no longer exists. Reload the page.");
-      const curLinks = await db.select().from(qrMenuItemProducts).where(eq(qrMenuItemProducts.menuItemId, id));
+      const [curLinks, curSections, allSizes] = await Promise.all([
+        db.select().from(qrMenuItemProducts).where(eq(qrMenuItemProducts.menuItemId, id)),
+        db.select().from(qrMenuItemSections).where(eq(qrMenuItemSections.menuItemId, id)),
+        db.select().from(qrMenuItemSizes).where(eq(qrMenuItemSizes.menuItemId, id)).orderBy(qrMenuItemSizes.displayOrder),
+      ]);
+      const known = new Set(allSizes.map((x) => x.id));
+      if (v.sizes.some((x) => x.id && !known.has(x.id))) throw new UserError("The sizes of this item changed. Reload the page.");
       const before = {
         categoryId: cur.categoryId,
         name: cur.name,
         description: cur.description,
         pricePaise: cur.pricePaise,
         isVeg: cur.isVeg,
-        prepSectionId: cur.prepSectionId,
+        photoId: cur.photoId,
         dailyLimit: cur.dailyLimit,
+        sectionIds: curSections.map((x) => x.sectionId).sort(),
+        sizes: allSizes.filter((x) => x.isActive).map((x) => ({ id: x.id, name: x.name, pricePaise: x.pricePaise, stockFactor: Number(x.stockFactor) })),
         products: curLinks.map((l) => ({ productId: l.productId, quantity: Number(l.quantity) })),
       };
       if (JSON.stringify(before) === JSON.stringify(after)) throw new UserError("Nothing changed.");
@@ -227,15 +263,26 @@ export async function saveQrMenuItem(input: QrItemInput): Promise<ActionResult> 
         db.update(qrMenuItems).set(values).where(eq(qrMenuItems.id, id)),
         db.delete(qrMenuItemProducts).where(eq(qrMenuItemProducts.menuItemId, id)),
         ...(links.length ? [db.insert(qrMenuItemProducts).values(linkRows(id))] : []),
+        db.delete(qrMenuItemSections).where(eq(qrMenuItemSections.menuItemId, id)),
+        ...(sectionIds.length ? [db.insert(qrMenuItemSections).values(sectionRows(id))] : []),
+        // Sizes taken off are kept, hidden, for the orders that used them.
+        db.update(qrMenuItemSizes).set({ isActive: false }).where(eq(qrMenuItemSizes.menuItemId, id)),
+        ...sizes.map((x, n) => {
+          const row = sizeRow(id, n);
+          return known.has(x.id) ? db.update(qrMenuItemSizes).set(row).where(eq(qrMenuItemSizes.id, x.id)) : db.insert(qrMenuItemSizes).values(row);
+        }),
         auditStatement({ userId: session.userId, action: "QR_ITEM_UPDATED", entityType: "qr_menu_item", entityId: id, oldValue: before, newValue: after }),
       ]);
       return done(`${v.name} saved.`);
     }
     const [{ top }] = await db.select({ top: max(qrMenuItems.displayOrder) }).from(qrMenuItems).where(eq(qrMenuItems.categoryId, v.categoryId));
     const id = crypto.randomUUID();
+    if (v.sizes.some((x) => x.id)) throw new UserError("Something went wrong with the sizes. Reload the page.");
     await atomic([
       db.insert(qrMenuItems).values({ id, ...values, displayOrder: (top ?? 0) + 1 }),
       ...(links.length ? [db.insert(qrMenuItemProducts).values(linkRows(id))] : []),
+      ...(sectionIds.length ? [db.insert(qrMenuItemSections).values(sectionRows(id))] : []),
+      ...(sizes.length ? [db.insert(qrMenuItemSizes).values(sizes.map((_, n) => sizeRow(id, n)))] : []),
       auditStatement({ userId: session.userId, action: "QR_ITEM_CREATED", entityType: "qr_menu_item", entityId: id, newValue: after }),
     ]);
     return done(`${v.name} added.`);
@@ -285,7 +332,11 @@ const screenSchema = z.object({
   id: uuidSchema.optional(),
   name: nameText(40, "name"),
   seats: z.string().max(400, "Too long"),
+  /** Seats nobody can sit in, like "F12, G3-G5". */
+  blocked: z.string().max(600, "Too long"),
   serveSectionId: uuidSchema.nullable(),
+  /** Rows another section serves. */
+  rowSections: z.array(z.object({ from: z.string().max(1), to: z.string().max(1), sectionId: z.string().max(40) })).max(26),
 });
 export type QrScreenInput = z.input<typeof screenSchema>;
 
@@ -294,21 +345,30 @@ export async function saveQrScreen(input: QrScreenInput): Promise<ActionResult> 
     const session = await assertPermission("qr_screens");
     const v = parsed(screenSchema, input);
     const seatRows = rule(() => parseSeatLayout(v.seats), "seats");
-    await sectionExists(v.serveSectionId);
+    const blockedSeats = rule(() => parseBlockedSeats(v.blocked, seatRows), "blocked");
+    const rowSections = rule(() => checkRowSections(v.rowSections, seatRows), "rowSections");
+    await sectionsExist([v.serveSectionId, ...rowSections.map((r) => r.sectionId)]);
     const [clash] = await db
       .select({ id: qrScreens.id })
       .from(qrScreens)
       .where(and(sql`lower(${qrScreens.name}) = lower(${v.name})`, v.id ? ne(qrScreens.id, v.id) : undefined));
     if (clash) throw new UserError("A screen with this name already exists.", { name: "Name already in use" });
-    const after = { name: v.name, seats: formatSeatLayout(seatRows), serveSectionId: v.serveSectionId };
+    const after = { name: v.name, seats: formatSeatLayout(seatRows), blocked: formatBlockedSeats(blockedSeats), serveSectionId: v.serveSectionId, rowSections };
     if (v.id) {
       const id = v.id;
       const [cur] = await db.select().from(qrScreens).where(eq(qrScreens.id, id));
       if (!cur) throw new UserError("This screen no longer exists. Reload the page.");
-      const before = { name: cur.name, seats: formatSeatLayout(cur.seatRows as { row: string; seats: number }[]), serveSectionId: cur.serveSectionId };
+      const curRows = cleanSeatRows(cur.seatRows);
+      const before = {
+        name: cur.name,
+        seats: formatSeatLayout(curRows),
+        blocked: formatBlockedSeats(cleanBlockedSeats(cur.blockedSeats, curRows)),
+        serveSectionId: cur.serveSectionId,
+        rowSections: cleanRowSections(cur.rowSections),
+      };
       if (JSON.stringify(before) === JSON.stringify(after)) throw new UserError("Nothing changed.");
       await atomic([
-        db.update(qrScreens).set({ name: v.name, seatRows, serveSectionId: v.serveSectionId }).where(eq(qrScreens.id, id)),
+        db.update(qrScreens).set({ name: v.name, seatRows, blockedSeats, rowSections, serveSectionId: v.serveSectionId }).where(eq(qrScreens.id, id)),
         auditStatement({ userId: session.userId, action: "QR_SCREEN_UPDATED", entityType: "qr_screen", entityId: id, oldValue: before, newValue: after }),
       ]);
       return done(`${v.name} saved.`);
@@ -316,7 +376,7 @@ export async function saveQrScreen(input: QrScreenInput): Promise<ActionResult> 
     const [{ top }] = await db.select({ top: max(qrScreens.displayOrder) }).from(qrScreens);
     const id = crypto.randomUUID();
     await atomic([
-      db.insert(qrScreens).values({ id, name: v.name, token: newToken(), seatRows, serveSectionId: v.serveSectionId, displayOrder: (top ?? 0) + 1 }),
+      db.insert(qrScreens).values({ id, name: v.name, token: newToken(), seatRows, blockedSeats, rowSections, serveSectionId: v.serveSectionId, displayOrder: (top ?? 0) + 1 }),
       auditStatement({ userId: session.userId, action: "QR_SCREEN_CREATED", entityType: "qr_screen", entityId: id, newValue: after }),
     ]);
     return done(`${v.name} added. Print its QR code from the screen card.`);

@@ -239,6 +239,13 @@
       "when": 1798284820226,
       "tag": "0033_qr_payments_ops",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798342460516,
+      "tag": "0034_qr_routing",
+      "breakpoints": true
     }
   ]
 }

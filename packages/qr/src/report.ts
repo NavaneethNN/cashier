@@ -1,9 +1,10 @@
 import "server-only";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@kg/db";
-import { products, qrMenuItemProducts, qrScreens, sections, users } from "@kg/db/schema";
+import { products, qrMenuItemProducts, qrMenuItemSizes, qrScreens, sections, users } from "@kg/db/schema";
 import { dataTables } from "@kg/core/test-mode";
 import type { Delivery } from "./seats";
+import { itemLabel } from "./pricing";
 import type { PaidVia } from "./order-status";
 
 /*
@@ -131,27 +132,33 @@ export async function getQrDayReport(businessDate: string): Promise<QrDayReport>
     .select({
       menuItemId: t.qrOrderItems.menuItemId,
       name: t.qrOrderItems.name,
+      sizeName: t.qrOrderItems.sizeName,
+      stockFactor: qrMenuItemSizes.stockFactor,
       quantity: sql<number>`sum(${t.qrOrderItems.quantity})::int`,
       paise: sql<number>`sum(${t.qrOrderItems.quantity} * ${t.qrOrderItems.pricePaise})::int`,
       section: sections.name,
     })
     .from(t.qrOrderItems)
     .leftJoin(sections, eq(sections.id, t.qrOrderItems.prepSectionId))
+    .leftJoin(qrMenuItemSizes, eq(qrMenuItemSizes.id, t.qrOrderItems.sizeId))
     .where(inArray(t.qrOrderItems.orderId, liveIds))
-    .groupBy(t.qrOrderItems.menuItemId, t.qrOrderItems.name, sections.name);
-  const items = new Map<string, { name: string; quantity: number; paise: number }>();
+    .groupBy(t.qrOrderItems.menuItemId, t.qrOrderItems.name, t.qrOrderItems.sizeName, qrMenuItemSizes.stockFactor, sections.name);
+  const items = new Map<string, { menuItemId: string; name: string; quantity: number; paise: number }>();
   const secs = new Map<string, number>();
   const qtyByItem = new Map<string, number>();
   for (const l of lines) {
-    const it = items.get(l.menuItemId) ?? { name: l.name, quantity: 0, paise: 0 };
+    // Each size is its own row.
+    const key = `${l.menuItemId}|${l.sizeName ?? ""}`;
+    const it = items.get(key) ?? { menuItemId: l.menuItemId, name: itemLabel(l.name, l.sizeName), quantity: 0, paise: 0 };
     it.quantity += l.quantity;
     it.paise += l.paise;
-    items.set(l.menuItemId, it);
-    qtyByItem.set(l.menuItemId, (qtyByItem.get(l.menuItemId) ?? 0) + l.quantity);
+    items.set(key, it);
+    // A large may use twice the stock of a regular.
+    qtyByItem.set(l.menuItemId, (qtyByItem.get(l.menuItemId) ?? 0) + l.quantity * Number(l.stockFactor ?? 1));
     const s = l.section ?? "No section";
     secs.set(s, (secs.get(s) ?? 0) + l.quantity);
   }
-  report.items = [...items.values()].sort((a, b) => b.quantity - a.quantity || a.name.localeCompare(b.name));
+  report.items = [...items.values()].map(({ name, quantity, paise }) => ({ name, quantity, paise })).sort((a, b) => b.quantity - a.quantity || a.name.localeCompare(b.name));
   report.sections = [...secs.entries()].map(([label, quantity]) => ({ label, quantity })).sort((a, b) => b.quantity - a.quantity);
 
   const links = await db
@@ -167,12 +174,12 @@ export async function getQrDayReport(businessDate: string): Promise<QrDayReport>
   }
   report.products = [...prods.values()].sort((a, b) => a.name.localeCompare(b.name));
   const linked = new Set(links.map((l) => l.menuItemId));
-  report.unlinked = [...items.entries()].filter(([id]) => !linked.has(id)).map(([, it]) => it.name);
+  report.unlinked = [...items.values()].filter((it) => !linked.has(it.menuItemId)).map((it) => it.name);
 
   const events = await db
     .select({ orderId: t.qrOrderEvents.orderId, toStatus: t.qrOrderEvents.toStatus, at: t.qrOrderEvents.createdAt })
     .from(t.qrOrderEvents)
-    .where(and(inArray(t.qrOrderEvents.orderId, liveIds), inArray(t.qrOrderEvents.toStatus, ["placed", "ready", "served"])));
+    .where(and(inArray(t.qrOrderEvents.orderId, liveIds), isNull(t.qrOrderEvents.partNo), inArray(t.qrOrderEvents.toStatus, ["placed", "ready", "served"])));
   const times = new Map<string, Partial<Record<string, number>>>();
   for (const e of events) {
     const m = times.get(e.orderId) ?? {};

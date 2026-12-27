@@ -148,7 +148,7 @@ export const AREAS = [
   {
     key: "qr_screens",
     group: "qr",
-    label: "Screens and shows",
+    label: "Screens",
     href: "/admin/screens",
     hint: "Screen QR codes, seat layouts and the day's shows",
     edit: true,

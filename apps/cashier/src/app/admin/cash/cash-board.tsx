@@ -330,7 +330,7 @@ function CashBoardInner({
           {approval ? <ShieldCheck className="size-3.5 shrink-0" /> : <BellRing className="size-3.5 shrink-0" />}
           {approval ? "Staff confirm before a record locks" : "Direct lock"}
           <span aria-hidden>·</span>
-          <AreaLink area="settings" href="/admin/settings" className="text-primary hover:underline">
+          <AreaLink area="settings" href="/admin/settings?tab=cash" className="text-primary hover:underline">
             Settings
           </AreaLink>
         </p>

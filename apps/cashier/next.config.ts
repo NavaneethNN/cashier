@@ -5,6 +5,8 @@ import { securityHeaders } from "@kg/config/security-headers";
 const headers = securityHeaders({
   dev: process.env.NODE_ENV !== "production",
   preview: process.env.VERCEL_ENV === "preview",
+  // Kitchen tickets on USB receipt printers.
+  usb: true,
 });
 
 const nextConfig: NextConfig = {

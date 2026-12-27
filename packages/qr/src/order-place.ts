@@ -11,11 +11,13 @@ export interface PlacedFields {
   seat: string | null;
   delivery: Delivery;
   intervalAt: Date | null;
+  /** The section the guest collects from, or that brings it. */
+  serveSectionName?: string | null;
 }
 
 export function orderPlace(o: PlacedFields): { where: string; when: string | null } {
   const screen = o.screenName ?? "Cinema";
-  if (o.delivery === "collect") return { where: `${screen} · Collect at counter`, when: null };
+  if (o.delivery === "collect") return { where: `${screen} · Collect at ${o.serveSectionName ? `${o.serveSectionName} counter` : "counter"}`, when: null };
   const where = `${screen} · Seat ${o.seat ?? "-"}`;
   if (o.delivery === "seat") return { where, when: "Deliver now" };
   const at = o.intervalAt

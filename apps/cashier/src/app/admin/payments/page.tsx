@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { after } from "next/server";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
 import { FormSkeleton } from "@/components/skeletons";
@@ -7,7 +8,9 @@ import { QrOffNote } from "@/components/qr/qr-off-note";
 import { requireSuper } from "@/lib/auth/dal";
 import { getQrSetting } from "@kg/qr/qr-setting";
 import { formatDateTime, getBusinessDate } from "@kg/core/dates";
+import { formatRupees } from "@kg/core/cash";
 import { getPaymentSetup } from "@kg/qr/payment-keys";
+import { type ExtraPaymentView, getExtraPayments, paymentUpkeep } from "@kg/qr/payment-safety";
 import { guestOrigin, WEBHOOK_PATH } from "@/lib/qr/guest-url";
 import { OnlinePaymentsSwitch, RazorpayKeysForm, RemoveKeysButton, SettlementCheck } from "./payments-forms";
 
@@ -26,8 +29,9 @@ export default function PaymentsPage() {
 
 async function Payments() {
   await requireSuper();
-  const [setting, setup, origin] = await Promise.all([getQrSetting(), getPaymentSetup(), guestOrigin()]);
+  const [setting, setup, origin, extra] = await Promise.all([getQrSetting(), getPaymentSetup(), guestOrigin(), getExtraPayments()]);
   if (!setting.enabled) return <QrOffNote canOpenSettings />;
+  after(paymentUpkeep);
   return (
     <div className="max-w-xl space-y-4">
       <section className="space-y-3 rounded-2xl border bg-card p-4 sm:p-5" data-testid="razorpay-setup">
@@ -73,6 +77,34 @@ async function Payments() {
       </section>
 
       {setup && (
+        <section className="space-y-3 rounded-2xl border bg-card p-4 sm:p-5" data-testid="payment-safety">
+          <div>
+            <h2 className="font-semibold">Payment checks</h2>
+            <p className="text-sm text-muted-foreground">
+              While a QR order screen is open, the app asks Razorpay about unfinished payments from the last 2 hours and makes the order of any that went through. A guest charged twice for one order gets the second payment back by itself.
+            </p>
+          </div>
+          {extra.length === 0 ? (
+            <p className="text-sm">No guest has been charged twice.</p>
+          ) : (
+            <ul className="divide-y text-sm">
+              {extra.map((x) => (
+                <li key={x.razorpayPaymentId} className="py-2">
+                  <p className="flex justify-between gap-2">
+                    <span>
+                      {x.orderNumber === null ? "Second payment" : `Second payment for #${x.orderNumber}`} · {formatDateTime(x.createdAt)}
+                    </span>
+                    <span className="tabular-nums">{formatRupees(x.amountPaise)}</span>
+                  </p>
+                  <p className={x.status === "failed" ? "text-destructive" : "text-muted-foreground"}>{extraText(x)}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {setup && (
         <section className="space-y-3 rounded-2xl border bg-card p-4 sm:p-5" data-testid="settlement-check">
           <div>
             <h2 className="font-semibold">Check a settlement</h2>
@@ -85,4 +117,10 @@ async function Payments() {
       )}
     </div>
   );
+}
+
+function extraText(x: ExtraPaymentView): string {
+  if (x.status === "refunded") return `Refunded. ${x.razorpayPaymentId}`;
+  if (x.status === "refunding") return `Being refunded. ${x.razorpayPaymentId}`;
+  return `The refund didn't go through: ${x.error ?? "unknown reason"} It is tried again every 10 minutes, or refund ${x.razorpayPaymentId} in Razorpay.`;
 }

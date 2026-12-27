@@ -25,7 +25,7 @@ export function Brand({ className, compact = false }: { className?: string; comp
       {!compact && (
         <span className="leading-tight">
           <span className="block text-sm font-semibold tracking-wide">KG CINEMAS</span>
-          <span className="block text-[11px] text-muted-foreground">Stock Management</span>
+          <span className="block text-[11px] text-muted-foreground">Operations Management</span>
         </span>
       )}
     </div>

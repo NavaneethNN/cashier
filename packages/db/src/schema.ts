@@ -408,9 +408,30 @@ export const qrCategories = pgTable(
 );
 
 /**
+ * Photos of menu items (JPEG or WebP, base64), made small by the browser before uploading. Kept
+ * apart so lists never load the image. A new photo is a new row, so its address can be cached for good.
+ */
+export const qrMenuPhotos = pgTable(
+  "qr_menu_photos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    mime: varchar("mime", { length: 20 }).notNull(),
+    bytes: integer("bytes").notNull(),
+    data: text("data").notNull(),
+    uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("qr_menu_photos_bytes", sql`${t.bytes} > 0 AND ${t.bytes} <= 524288`),
+    check("qr_menu_photos_mime", sql`${t.mime} IN ('image/jpeg', 'image/webp')`),
+  ],
+);
+
+/**
  * What a guest can order. The price is set in the app (by the duty
  * officer); `is_available` is the quick sold-out switch, `is_active` false archives the item.
- * `prep_section_id` is the section that prepares it (null: any preparing section).
+ * With sizes (`qr_menu_item_sizes`) the guest picks one and pays its price; `price_paise` is then
+ * the lowest of them. The sections that make it are in `qr_menu_item_sections`.
  */
 export const qrMenuItems = pgTable(
   "qr_menu_items",
@@ -426,7 +447,9 @@ export const qrMenuItems = pgTable(
     isAvailable: boolean("is_available").notNull().default(true),
     isActive: boolean("is_active").notNull().default(true),
     displayOrder: integer("display_order").notNull(),
+    /** Not used any more: replaced by qr_menu_item_sections (migration 0034 copied it there). */
     prepSectionId: uuid("prep_section_id").references(() => sections.id, { onDelete: "set null" }),
+    photoId: uuid("photo_id").references(() => qrMenuPhotos.id, { onDelete: "set null" }),
     /** How many can be sold by QR in a business day (null: no limit); reaching it shows the item as sold out. */
     dailyLimit: integer("daily_limit"),
     ...timestamps,
@@ -437,6 +460,46 @@ export const qrMenuItems = pgTable(
     check("qr_menu_items_price_range", sql`${t.pricePaise} >= 0 AND ${t.pricePaise} <= 10000000`),
     check("qr_menu_items_daily_limit_range", sql`${t.dailyLimit} IS NULL OR (${t.dailyLimit} >= 0 AND ${t.dailyLimit} <= 100000)`),
   ],
+);
+
+/** Sizes of a menu item with their own prices (Regular, Large…). `stock_factor`: how many times the item's stock products a size uses. */
+export const qrMenuItemSizes = pgTable(
+  "qr_menu_item_sizes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    menuItemId: uuid("menu_item_id")
+      .notNull()
+      .references(() => qrMenuItems.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 30 }).notNull(),
+    pricePaise: paise("price_paise").notNull(),
+    stockFactor: quantity("stock_factor").notNull().default("1"),
+    displayOrder: integer("display_order").notNull(),
+    /** Off: taken off the item (kept for the orders that used it). */
+    isActive: boolean("is_active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [
+    index("qr_menu_item_sizes_item_idx").on(t.menuItemId, t.displayOrder),
+    check("qr_menu_item_sizes_price_range", sql`${t.pricePaise} >= 0 AND ${t.pricePaise} <= 10000000`),
+    check("qr_menu_item_sizes_factor_positive", sql`${t.stockFactor} > 0`),
+  ],
+);
+
+/**
+ * The sections that make a menu item. None: every section makes it. An order's item goes to the
+ * section serving the guest's seat when it makes the item, else to one that does (packages/qr/src/routing.ts).
+ */
+export const qrMenuItemSections = pgTable(
+  "qr_menu_item_sections",
+  {
+    menuItemId: uuid("menu_item_id")
+      .notNull()
+      .references(() => qrMenuItems.id, { onDelete: "cascade" }),
+    sectionId: uuid("section_id")
+      .notNull()
+      .references(() => sections.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.menuItemId, t.sectionId] })],
 );
 
 /** The stock products (and quantities) one menu item uses; a combo has several. */
@@ -461,7 +524,9 @@ export const qrMenuItemProducts = pgTable(
 /**
  * A screen guests order from. `token` is the random part of its QR code's address
  * (/q/<token>); changing it makes the old printed code stop working. `seat_rows` is the layout
- * ([{ row: "A", seats: 20 }, …]); `serve_section_id` is the section whose runners serve it.
+ * ([{ row: "A", seats: 20 }, …]) and `blocked_seats` the seats nobody can sit in (["F12"]).
+ * `row_sections` says which section serves which rows ([{ from: "D", to: "P", sectionId }]); every
+ * other row, and orders collected at the counter, go to `serve_section_id`.
  */
 export const qrScreens = pgTable(
   "qr_screens",
@@ -470,6 +535,8 @@ export const qrScreens = pgTable(
     name: varchar("name", { length: 40 }).notNull(),
     token: varchar("token", { length: 32 }).notNull().unique(),
     seatRows: jsonb("seat_rows").notNull().default([]),
+    blockedSeats: jsonb("blocked_seats").notNull().default([]),
+    rowSections: jsonb("row_sections").notNull().default([]),
     serveSectionId: uuid("serve_section_id").references(() => sections.id, { onDelete: "set null" }),
     displayOrder: integer("display_order").notNull(),
     isActive: boolean("is_active").notNull().default(true),
@@ -1102,7 +1169,10 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
    * QR orders (see packages/qr/src/). Numbered per business date (`qr_order_counters`); prices are
    * copied from the menu when the order is placed. `guest_key` is the secret in the guest's
    * tracker link. Payment (`paid_*`) is taken at the counter, or online before the order is made
-   * (`payment_method` 'online', see qr_online_payments).
+   * (`payment_method` 'online', see qr_online_payments). `show_id` is null unless show times are used.
+   * `workflow` is how its sections work together, copied from Settings when it is placed, and
+   * `status` follows its parts (qr_order_parts, packages/qr/src/routing.ts). `serve_section_id` is
+   * the section that brings it to the guest.
    */
   const qrOrders = pgTable(
     "qr_orders",
@@ -1110,9 +1180,9 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
       id: uuid("id").primaryKey().defaultRandom(),
       businessDate: date("business_date", { mode: "string" }).notNull(),
       number: integer("number").notNull(),
-      showId: uuid("show_id")
-        .notNull()
-        .references(() => qrShows.id, { onDelete: "restrict" }),
+      showId: uuid("show_id").references(() => qrShows.id, { onDelete: "restrict" }),
+      workflow: varchar("workflow", { length: 10 }).notNull().default("parts"),
+      serveSectionId: uuid("serve_section_id").references(() => sections.id, { onDelete: "set null" }),
       screenId: uuid("screen_id")
         .notNull()
         .references(() => qrScreens.id, { onDelete: "restrict" }),
@@ -1148,6 +1218,7 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
       check("qr_orders_payment_method_valid", sql`${t.paymentMethod} IS NULL OR ${t.paymentMethod} IN ('cash', 'card', 'upi', 'online')`),
       check("qr_orders_paid_complete", sql`(${t.paidAt} IS NULL) = (${t.paymentMethod} IS NULL)`),
       check("qr_orders_subtotal_range", sql`${t.subtotalPaise} >= 0`),
+      check("qr_orders_workflow_valid", sql`${t.workflow} IN ('parts', 'single', 'separate')`),
     ],
   );
 
@@ -1165,11 +1236,41 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
       pricePaise: paise("price_paise").notNull(),
       quantity: integer("quantity").notNull(),
       notes: varchar("notes", { length: 120 }),
+      sizeId: uuid("size_id").references(() => qrMenuItemSizes.id, { onDelete: "set null" }),
+      sizeName: varchar("size_name", { length: 30 }),
+      /** The section this line was sent to when the order was placed. */
       prepSectionId: uuid("prep_section_id").references(() => sections.id, { onDelete: "set null" }),
+      /** Its part of the order (qr_order_parts). */
+      partNo: integer("part_no").notNull().default(1),
     },
     (t) => [index("qr_order_items_order_idx").on(t.orderId), check("qr_order_items_quantity_range", sql`${t.quantity} >= 1 AND ${t.quantity} <= 50`)],
   );
 
+  /**
+   * An order split by section: one part per section that makes something in it, each with its own
+   * status and kitchen ticket. `printed_at` is claimed before an automatic print, so a ticket
+   * prints once however many screens are open.
+   */
+  const qrOrderParts = pgTable(
+    "qr_order_parts",
+    {
+      orderId: uuid("order_id")
+        .notNull()
+        .references(() => qrOrders.id, { onDelete: "cascade" }),
+      partNo: integer("part_no").notNull(),
+      sectionId: uuid("section_id").references(() => sections.id, { onDelete: "set null" }),
+      status: varchar("status", { length: 12 }).notNull().default("placed"),
+      readyAt: timestamp("ready_at", { withTimezone: true }),
+      handedOverAt: timestamp("handed_over_at", { withTimezone: true }),
+      handedOverBy: uuid("handed_over_by").references(() => users.id, { onDelete: "set null" }),
+      printedAt: timestamp("printed_at", { withTimezone: true }),
+      printedBy: uuid("printed_by").references(() => users.id, { onDelete: "set null" }),
+    },
+    (t) => [
+      primaryKey({ columns: [t.orderId, t.partNo] }),
+      check("qr_order_parts_status_valid", sql`${t.status} IN ('placed', 'accepted', 'preparing', 'ready', 'served', 'cancelled')`),
+    ],
+  );
 
   /** The last order number given on a business date (gap-free numbering). */
   const qrOrderCounters = pgTable("qr_order_counters", {
@@ -1187,6 +1288,8 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
         .references(() => qrOrders.id, { onDelete: "cascade" }),
       fromStatus: varchar("from_status", { length: 12 }),
       toStatus: varchar("to_status", { length: 12 }).notNull(),
+      /** Set when one section's part moved; null when the whole order did. */
+      partNo: integer("part_no"),
       note: varchar("note", { length: 200 }),
       userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
       createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1215,6 +1318,8 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
       refundedPaise: paise("refunded_paise"),
       refundedAt: timestamp("refunded_at", { withTimezone: true }),
       refundedBy: uuid("refunded_by").references(() => users.id, { onDelete: "set null" }),
+      /** When Razorpay was last asked whether an unconfirmed payment went through. */
+      checkedAt: timestamp("checked_at", { withTimezone: true }),
       createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     },
     (t) => [
@@ -1224,6 +1329,30 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
       index("qr_online_payments_order_idx").on(t.orderId),
       check("qr_online_payments_status_valid", sql`${t.status} IN ('created', 'paid', 'refunded')`),
       check("qr_online_payments_amount_positive", sql`${t.amountPaise} > 0`),
+    ],
+  );
+
+  /**
+   * A second payment for a checkout that was already paid (a slow UPI app finishing twice),
+   * refunded by itself. 'failed' is tried again (packages/qr/src/payment-safety.ts).
+   */
+  const qrExtraPayments = pgTable(
+    "qr_extra_payments",
+    {
+      razorpayPaymentId: varchar("razorpay_payment_id", { length: 40 }).primaryKey(),
+      onlinePaymentId: uuid("online_payment_id")
+        .notNull()
+        .references(() => qrOnlinePayments.id, { onDelete: "cascade" }),
+      amountPaise: paise("amount_paise").notNull(),
+      status: varchar("status", { length: 10 }).notNull().default("refunding"),
+      refundId: varchar("refund_id", { length: 40 }),
+      error: varchar("error", { length: 200 }),
+      triedAt: timestamp("tried_at", { withTimezone: true }).notNull().defaultNow(),
+      createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [
+      index("qr_extra_payments_payment_idx").on(t.onlinePaymentId),
+      check("qr_extra_payments_status_valid", sql`${t.status} IN ('refunding', 'refunded', 'failed')`),
     ],
   );
 
@@ -1248,9 +1377,11 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     cashVouchers,
     qrOrders,
     qrOrderItems,
+    qrOrderParts,
     qrOrderCounters,
     qrOrderEvents,
     qrOnlinePayments,
+    qrExtraPayments,
   };
 }
 
@@ -1276,9 +1407,11 @@ export const {
   cashVouchers,
   qrOrders,
   qrOrderItems,
+  qrOrderParts,
   qrOrderCounters,
   qrOrderEvents,
   qrOnlinePayments,
+  qrExtraPayments,
 } = realTables;
 
 /** Test mode's copy of the data tables. */
@@ -1305,9 +1438,11 @@ export const {
   cashVouchers: testCashVouchers,
   qrOrders: testQrOrders,
   qrOrderItems: testQrOrderItems,
+  qrOrderParts: testQrOrderParts,
   qrOrderCounters: testQrOrderCounters,
   qrOrderEvents: testQrOrderEvents,
   qrOnlinePayments: testQrOnlinePayments,
+  qrExtraPayments: testQrExtraPayments,
 } = testTables;
 
 /** One set of data tables (real or test); both have the same columns. */

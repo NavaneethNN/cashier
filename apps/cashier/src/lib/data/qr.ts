@@ -1,14 +1,16 @@
 import "server-only";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@kg/db";
-import { products, qrCategories, qrMenuItemProducts, qrMenuItems, qrScreens, qrShows } from "@kg/db/schema";
-import { cleanSeatRows, type SeatRow } from "@kg/qr/seats";
+import { products, qrCategories, qrMenuItemProducts, qrMenuItems, qrMenuItemSections, qrMenuItemSizes, qrScreens, qrShows } from "@kg/db/schema";
+import { cleanRowSections, type RowSection } from "@kg/qr/routing";
+import { cleanBlockedSeats, cleanSeatRows, type SeatRow } from "@kg/qr/seats";
 import { toNumber } from "@kg/core/quantity";
 
-/* QR ordering setup reads (Admin → QR menu, Admin → Screens and shows, and the guest page). */
+/* QR ordering setup reads (Admin → QR menu, Admin → Screens, and the guest page). */
 
 export type QrCategory = { id: string; name: string; displayOrder: number; isActive: boolean };
 export type QrItemProduct = { productId: string; productName: string; unit: string; quantity: number };
+export type QrItemSize = { id: string; name: string; pricePaise: number; stockFactor: number };
 export type QrMenuItem = {
   id: string;
   categoryId: string;
@@ -19,7 +21,10 @@ export type QrMenuItem = {
   isAvailable: boolean;
   isActive: boolean;
   displayOrder: number;
-  prepSectionId: string | null;
+  photoId: string | null;
+  /** The sections that make it (none: every section). */
+  sectionIds: string[];
+  sizes: QrItemSize[];
   dailyLimit: number | null;
   products: QrItemProduct[];
 };
@@ -33,7 +38,7 @@ export async function getQrCategories(): Promise<QrCategory[]> {
 
 /** Every menu item (archived too) with the stock products it uses, in category then display order. */
 export async function getQrMenuItems(): Promise<QrMenuItem[]> {
-  const [items, links] = await Promise.all([
+  const [items, links, makers, sizes] = await Promise.all([
     db.select().from(qrMenuItems).orderBy(asc(qrMenuItems.displayOrder), asc(qrMenuItems.name)),
     db
       .select({
@@ -46,6 +51,8 @@ export async function getQrMenuItems(): Promise<QrMenuItem[]> {
       .from(qrMenuItemProducts)
       .innerJoin(products, eq(products.id, qrMenuItemProducts.productId))
       .orderBy(asc(products.productName)),
+    db.select().from(qrMenuItemSections),
+    db.select().from(qrMenuItemSizes).where(eq(qrMenuItemSizes.isActive, true)).orderBy(asc(qrMenuItemSizes.displayOrder)),
   ]);
   return items.map((i) => ({
     id: i.id,
@@ -57,7 +64,9 @@ export async function getQrMenuItems(): Promise<QrMenuItem[]> {
     isAvailable: i.isAvailable,
     isActive: i.isActive,
     displayOrder: i.displayOrder,
-    prepSectionId: i.prepSectionId,
+    photoId: i.photoId,
+    sectionIds: makers.filter((m) => m.menuItemId === i.id).map((m) => m.sectionId),
+    sizes: sizes.filter((z) => z.menuItemId === i.id).map((z) => ({ id: z.id, name: z.name, pricePaise: z.pricePaise, stockFactor: toNumber(z.stockFactor) ?? 1 })),
     dailyLimit: i.dailyLimit,
     products: links
       .filter((l) => l.menuItemId === i.id)
@@ -79,7 +88,10 @@ export type QrScreen = {
   name: string;
   token: string;
   seatRows: SeatRow[];
+  blockedSeats: string[];
+  /** The section serving every row not in `rowSections`, and the counter for collecting. */
   serveSectionId: string | null;
+  rowSections: RowSection[];
   displayOrder: number;
   isActive: boolean;
 };
@@ -89,7 +101,9 @@ const toScreen = (r: typeof qrScreens.$inferSelect): QrScreen => ({
   name: r.name,
   token: r.token,
   seatRows: cleanSeatRows(r.seatRows),
+  blockedSeats: cleanBlockedSeats(r.blockedSeats, cleanSeatRows(r.seatRows)),
   serveSectionId: r.serveSectionId,
+  rowSections: cleanRowSections(r.rowSections),
   displayOrder: r.displayOrder,
   isActive: r.isActive,
 });

@@ -62,13 +62,13 @@ export function RangePicker({
           <Label htmlFor="h-from" className="text-xs text-muted-foreground">
             From
           </Label>
-          <Input id="h-from" type="date" name="from" defaultValue={range.from} className="h-9 w-40" required />
+          <Input key={range.from} id="h-from" type="date" name="from" defaultValue={range.from} className="h-9 w-40" required />
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="h-to" className="text-xs text-muted-foreground">
             To
           </Label>
-          <Input id="h-to" type="date" name="to" defaultValue={range.to} className="h-9 w-40" required />
+          <Input key={range.to} id="h-to" type="date" name="to" defaultValue={range.to} className="h-9 w-40" required />
         </div>
         <SubmitButton size="lg" variant="secondary">
           <CalendarRange /> Show

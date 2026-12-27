@@ -39,6 +39,7 @@ export function useLiveVersion({
   version,
   hold,
   keepAlive,
+  whileHidden = false,
 }: {
   url: string;
   version: string;
@@ -48,6 +49,8 @@ export function useLiveVersion({
    * while with no change it checks every `keepAlive` ms instead of stopping.
    */
   keepAlive?: number;
+  /** Goes on checking while the tab is behind another one (a kitchen display that rings and prints). */
+  whileHidden?: boolean;
 }): LiveVersion {
   const router = useRouter();
   const [refreshing, startRefresh] = useTransition();
@@ -93,7 +96,7 @@ export function useLiveVersion({
 
     const schedule = () => {
       clearTimeout(timer);
-      if (stopped || document.hidden) return;
+      if (stopped || (document.hidden && !whileHidden)) return;
       const delay = checkDelay(Date.now() - active) ?? keepAlive ?? null;
       if (delay === null) {
         pace = "paused";
@@ -106,7 +109,7 @@ export function useLiveVersion({
 
     async function check() {
       clearTimeout(timer);
-      if (stopped || document.hidden) return;
+      if (stopped || (document.hidden && !whileHidden)) return;
       controller?.abort();
       const current = (controller = new AbortController());
       try {
@@ -168,7 +171,7 @@ export function useLiveVersion({
       window.removeEventListener("online", onOnline);
       for (const type of ACTIVITY) window.removeEventListener(type, onActivity);
     };
-  }, [url, router, keepAlive]);
+  }, [url, router, keepAlive, whileHidden]);
 
   return {
     state,
