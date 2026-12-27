@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { db } from "@/db";
 import { getSession } from "@/lib/auth/dal";
 import { dataTables } from "@/lib/data/mode";
+import { isSameOrigin } from "@/lib/same-origin";
 import { PHOTO_MAX_BYTES, PHOTO_MAX_SIDE, photoRefusal } from "@/lib/vouchers";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
@@ -24,8 +25,7 @@ export async function POST(request: NextRequest) {
   if (!session) return error("Not signed in", 401);
   if (!session.access.declaresCash) return error("Forbidden", 403);
   // Same-site only: the camera screen posts from this app.
-  const origin = request.headers.get("origin");
-  if (origin && origin !== request.nextUrl.origin) return error("Forbidden", 403);
+  if (!isSameOrigin(request.headers)) return error("Forbidden", 403);
   if (request.headers.get("content-type") !== "image/jpeg") return error("Only photos taken with the camera here are accepted.", 415);
   if (Number(request.headers.get("content-length") ?? 0) > PHOTO_MAX_BYTES) return error("The photo is too large. Take it again.", 413);
 

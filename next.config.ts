@@ -1,18 +1,18 @@
 import type { NextConfig } from "next";
+import { securityHeaders } from "./src/lib/security-headers";
 
-const securityHeaders = [
-  { key: "X-Frame-Options", value: "DENY" },
-  { key: "X-Content-Type-Options", value: "nosniff" },
-  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  // The camera is used only by the voucher photo screen on this site.
-  { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=()" },
-  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
-];
+const responseHeaders = securityHeaders({
+  dev: process.env.NODE_ENV !== "production",
+  preview: process.env.VERCEL_ENV === "preview",
+});
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
+  // Loaded by Node at run time, not bundled: exceljs's file reader (unused here; the app only writes
+  // workbooks) pulls in unzipper, whose optional S3 support would otherwise break the bundle.
+  serverExternalPackages: ["exceljs"],
   // Read in client code too (shift screens): inlined at build time so browser and server agree.
   env: { BUSINESS_DAY_START_HOUR: process.env.BUSINESS_DAY_START_HOUR || "6" },
   // Stock Reports became the Staff counts tab of Stock Closing: old links and bookmarks still open.
@@ -23,7 +23,7 @@ const nextConfig: NextConfig = {
     ];
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [{ source: "/:path*", headers: responseHeaders }];
   },
   turbopack: {
     rules: {

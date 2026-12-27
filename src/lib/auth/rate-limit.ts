@@ -2,50 +2,9 @@ import "server-only";
 import { inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { loginAttempts } from "@/db/schema";
+import { accountBuckets, type Bucket, LOCK_MS, WINDOW_MS } from "./limits";
 
-/**
- * Fixed-window login throttling stored in Postgres, so it holds across
- * serverless instances. Three buckets per attempt:
- *  - ip+username: 5 failures / 15 min → 15 min lock (stops a single guesser)
- *  - username:   20 failures / 15 min → 15 min lock (stops distributed guessing)
- *  - ip:         30 failures / 15 min → 15 min lock (stops one device trying
- *    many Staff IDs — PINs are only 4 digits)
- */
-const WINDOW_MS = 15 * 60 * 1000;
-const LOCK_MS = 15 * 60 * 1000;
-
-type Bucket = { key: string; limit: number };
-
-export function loginBuckets(ip: string, username: string): Bucket[] {
-  return [
-    { key: `ip:${ip}|u:${username}`, limit: 5 },
-    { key: `u:${username}`, limit: 20 },
-    { key: `ip:${ip}`, limit: 30 },
-  ];
-}
-
-/**
- * Buckets for choosing a PIN at first sign-in. Every request counts (the PIN is saved
- * only on the last one), keyed like sign-in for this Staff ID, but with a separate,
- * larger per-IP bucket: many people choosing their PIN on the shop's one connection
- * (after "Reset all PINs") must not lock sign-in for everyone else on it.
- */
-export function pinSetupBuckets(ip: string, username: string): Bucket[] {
-  return [
-    { key: `ip:${ip}|u:${username}`, limit: 5 },
-    { key: `u:${username}`, limit: 20 },
-    { key: `setup-ip:${ip}`, limit: 120 },
-  ];
-}
-
-/**
- * Checking a Staff ID while the PIN is typed: every lookup counts, per IP, so
- * valid IDs can't be collected by trying every one. Large
- * enough for a whole shift signing in on the shop's one connection.
- */
-export function staffLookupBuckets(ip: string): Bucket[] {
-  return [{ key: `lookup-ip:${ip}`, limit: 100 }];
-}
+export { credentialChangeBuckets, loginBuckets, pinSetupBuckets, staffLookupBuckets, type Bucket } from "./limits";
 
 /** Returns seconds until the caller may retry, or 0 when allowed. */
 export async function retryAfterSeconds(buckets: Bucket[]): Promise<number> {
@@ -59,11 +18,11 @@ export async function retryAfterSeconds(buckets: Bucket[]): Promise<number> {
 }
 
 export async function recordFailure(buckets: Bucket[]): Promise<void> {
-  const windowStart = new Date(Date.now() - WINDOW_MS).toISOString();
-  const lockUntil = new Date(Date.now() + LOCK_MS).toISOString();
   await Promise.all(
-    buckets.map(({ key, limit }) =>
-      db
+    buckets.map(({ key, limit, windowMs = WINDOW_MS, lockMs = LOCK_MS }) => {
+      const windowStart = new Date(Date.now() - windowMs).toISOString();
+      const lockUntil = new Date(Date.now() + lockMs).toISOString();
+      return db
         .insert(loginAttempts)
         .values({ key, attempts: 1, windowStart: new Date() })
         .onConflictDoUpdate({
@@ -73,8 +32,8 @@ export async function recordFailure(buckets: Bucket[]): Promise<void> {
             windowStart: sql`CASE WHEN ${loginAttempts.windowStart} < ${windowStart}::timestamptz THEN now() ELSE ${loginAttempts.windowStart} END`,
             lockedUntil: sql`CASE WHEN ${loginAttempts.windowStart} >= ${windowStart}::timestamptz AND ${loginAttempts.attempts} + 1 >= ${limit} THEN ${lockUntil}::timestamptz ELSE ${loginAttempts.lockedUntil} END`,
           },
-        }),
-    ),
+        });
+    }),
   );
 }
 
@@ -84,4 +43,10 @@ export async function recordFailure(buckets: Bucket[]): Promise<void> {
  */
 export async function clearFailures(buckets: Bucket[]): Promise<void> {
   await db.delete(loginAttempts).where(inArray(loginAttempts.key, [buckets[0].key]));
+}
+
+/** An admin gave the account a new PIN (or reset it): its sign-in locks no longer apply. */
+export async function clearAccountLocks(usernames: string[]): Promise<void> {
+  if (usernames.length === 0) return;
+  await db.delete(loginAttempts).where(inArray(loginAttempts.key, usernames.flatMap((u) => accountBuckets(u).map((b) => b.key))));
 }

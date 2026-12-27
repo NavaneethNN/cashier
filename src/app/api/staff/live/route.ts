@@ -8,6 +8,7 @@ import { isCountShift } from "@/lib/count-shift";
 import { mayFillCountShift } from "@/lib/data/shifts";
 import { getEveningGate } from "@/lib/data/evening-gate";
 import { eveningLockedMessage } from "@/lib/evening-gate";
+import { isSameOrigin } from "@/lib/same-origin";
 import { uuidSchema } from "@/lib/validation";
 
 /*
@@ -49,20 +50,8 @@ export async function GET(request: NextRequest) {
   return Response.json(snapshot, { headers: NO_STORE });
 }
 
-/** Same-origin check for this cookie-authenticated JSON endpoint (defence in depth on top of SameSite=Lax). */
-function sameOrigin(request: NextRequest): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return false;
-  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-  try {
-    return new URL(origin).host === host;
-  } catch {
-    return false;
-  }
-}
-
 export async function POST(request: NextRequest) {
-  if (!sameOrigin(request)) return Response.json({ error: "Forbidden" }, { status: 403 });
+  if (!isSameOrigin(request.headers)) return Response.json({ error: "Forbidden" }, { status: 403 });
 
   let body: LiveWriteBody;
   try {

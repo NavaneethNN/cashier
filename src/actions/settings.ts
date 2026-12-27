@@ -8,7 +8,8 @@ import { sections, users } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { assertPermission, assertSession } from "@/lib/auth/dal";
-import { hashPassword, verifyPassword } from "@/lib/auth/password";
+import { checkCurrentSecret } from "@/lib/auth/current-secret";
+import { hashPassword } from "@/lib/auth/password";
 import { revokeUserSessions } from "@/lib/auth/session";
 import { SECTIONS_TAG } from "@/lib/data/sections";
 import { fieldErrorsOf, passwordSchema, sectionNameSchema, uuidSchema } from "@/lib/validation";
@@ -65,9 +66,7 @@ export async function changeOwnPassword(input: z.input<typeof ownPasswordSchema>
     if (!session.passwordLogin) throw new UserError("You sign in with a PIN: use Change PIN.");
     const data = parse(ownPasswordSchema, input);
     const [me] = await db.select({ hash: users.passwordHash }).from(users).where(eq(users.id, session.userId));
-    if (!(await verifyPassword(data.current, me?.hash))) {
-      throw new UserError("Current password is incorrect.", { current: "Incorrect password" });
-    }
+    await checkCurrentSecret(session.userId, data.current, me?.hash, "password");
     if (data.current === data.password) throw new UserError("Choose a new password.", { password: "Same as current" });
 
     await db

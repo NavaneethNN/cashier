@@ -9,7 +9,9 @@ import { roles, sessions, users } from "@/db/schema";
 import { type ActionResult, runAction, UserError } from "@/lib/action";
 import { audit, auditStatement } from "@/lib/audit";
 import { assertPermission, assertPinAccount, roleAccessColumns, type Session } from "@/lib/auth/dal";
-import { hashPassword, verifyPassword } from "@/lib/auth/password";
+import { checkCurrentSecret } from "@/lib/auth/current-secret";
+import { hashPassword } from "@/lib/auth/password";
+import { clearAccountLocks } from "@/lib/auth/rate-limit";
 import { revokeUserSessions } from "@/lib/auth/session";
 import { getRoles, type RoleView } from "@/lib/data/roles";
 import { type Access, canManageRole, cleanAccess, pinSetByAdmin } from "@/lib/permissions";
@@ -174,7 +176,7 @@ const idSchema = z.object({ userId: uuidSchema });
  * their next sign-in. Audited per person. Returns who was reset.
  */
 async function clearPins(adminId: string, where: ReturnType<typeof and>) {
-  return withTransaction(async (tx) => {
+  const reset = await withTransaction(async (tx) => {
     const reset = await tx
       .update(users)
       .set({ passwordHash: null, passwordChangedAt: new Date() })
@@ -195,6 +197,9 @@ async function clearPins(adminId: string, where: ReturnType<typeof and>) {
     }
     return reset;
   });
+  // A fresh PIN starts with no sign-in lock left over from someone guessing the old one.
+  await clearAccountLocks(reset.map((r) => r.username));
+  return reset;
 }
 
 /** Resets a staff member's PIN: it is cleared and they choose a new one at their next sign-in. */
@@ -241,6 +246,7 @@ export async function setStaffPin(input: z.input<typeof staffPinSchema>): Promis
       return account;
     });
     if (!done) throw new UserError("Account not found.");
+    await clearAccountLocks([done.username]);
     refresh();
     return { ok: true, message: `${done.fullName}'s PIN set. Tell them the PIN; they can change it after signing in.` };
   });
@@ -302,9 +308,7 @@ export async function changeOwnPin(input: z.input<typeof ownPinSchema>): Promise
     const session = await assertPinAccount();
     const data = parse(ownPinSchema, input);
     const [me] = await db.select({ hash: users.passwordHash }).from(users).where(eq(users.id, session.userId));
-    if (!(await verifyPassword(data.current, me?.hash))) {
-      throw new UserError("Current PIN is incorrect.", { current: "Incorrect PIN" });
-    }
+    await checkCurrentSecret(session.userId, data.current, me?.hash, "PIN");
     await db
       .update(users)
       .set({ passwordHash: await hashPassword(data.pin), passwordChangedAt: new Date() })
