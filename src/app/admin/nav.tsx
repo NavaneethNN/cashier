@@ -25,7 +25,8 @@ import {
   Wallet,
 } from "lucide-react";
 import { cn } from "cn";
-import { type Access, type Area, can, hasOffice, MY_CASH_PATH, openAreas } from "@/lib/permissions";
+import { adminMenu, type MenuIcon, type MenuSection } from "@/lib/admin-menu";
+import type { Access, Area } from "@/lib/permissions";
 
 /** The link's icon, swapped for a spinner while the page it opens is loading. */
 function NavIcon({ icon: Icon, className }: { icon: LucideIcon; className?: string }) {
@@ -48,23 +49,14 @@ export const AREA_ICON: Record<Area, LucideIcon> = {
   settings: Settings,
 };
 
-type Item = { href: string; label: string; icon: LucideIcon };
-
-/** The menu for a role: only what it opens. */
-function navItems(access: Access): Item[] {
-  const items: Item[] = [];
-  if (access.onRoster) items.push({ href: "/staff", label: "My shift", icon: ClipboardCheck });
-  if (hasOffice(access)) items.push({ href: "/admin", label: "Dashboard", icon: LayoutDashboard });
-  // People on the roster declare on their staff pages.
-  if (access.declaresCash && !access.onRoster) items.push({ href: MY_CASH_PATH, label: "My Cash", icon: Banknote });
-  for (const a of openAreas(access)) {
-    items.push({ href: a.href, label: a.label, icon: AREA_ICON[a.key] });
-    // Categories are a tab under Products; without Products they get their own page.
-    if (a.key === "closing" && !can(access, "products")) items.push({ href: "/admin/categories", label: "Categories", icon: Tags });
-    if (a.key === "staff" && access.isSuper) items.push({ href: "/admin/roles", label: "Roles", icon: ShieldCheck });
-  }
-  return items;
-}
+const MENU_ICON: Record<MenuIcon, LucideIcon> = {
+  ...AREA_ICON,
+  my_shift: ClipboardCheck,
+  dashboard: LayoutDashboard,
+  my_cash: Banknote,
+  categories: Tags,
+  roles: ShieldCheck,
+};
 
 /** The first path segment under /admin a link stands for (null for the dashboard, undefined for a link that leaves it). */
 const segmentOf = (href: string) => (href === "/admin" ? null : href.startsWith("/admin/") ? href.split("/")[2] : undefined);
@@ -75,10 +67,10 @@ const segmentOf = (href: string) => (href === "/admin" ? null : href.startsWith(
  */
 export function AdminNav({ access, kind }: { access: Access; kind: "sidebar" | "mobile" }) {
   const Links = kind === "sidebar" ? SidebarLinks : MobileLinks;
-  const items = navItems(access);
+  const sections = adminMenu(access);
   return (
-    <Suspense fallback={<Links items={items} isActive={() => false} />}>
-      <WithSegment render={(current) => <Links items={items} isActive={(href) => segmentOf(href) === current} />} />
+    <Suspense fallback={<Links sections={sections} isActive={() => false} />}>
+      <WithSegment render={(current) => <Links sections={sections} isActive={(href) => segmentOf(href) === current} />} />
     </Suspense>
   );
 }
@@ -87,53 +79,70 @@ function WithSegment({ render }: { render: (current: string | null) => React.Rea
   return render(useSelectedLayoutSegment());
 }
 
-type LinksProps = { items: Item[]; isActive: (href: string) => boolean };
+type LinksProps = { sections: MenuSection[]; isActive: (href: string) => boolean };
 
-function SidebarLinks({ items, isActive }: LinksProps) {
+function SidebarLinks({ sections, isActive }: LinksProps) {
   return (
-    <nav className="grid gap-1" aria-label="Admin">
-      {items.map(({ href, label, icon }) => {
-        const active = isActive(href);
+    <nav className="grid gap-4" aria-label="Admin">
+      {sections.map(({ key, label, items }) => {
+        const headingId = `admin-nav-${key}`;
         return (
-          <Link
-            key={href}
-            href={href}
-            aria-current={active ? "page" : undefined}
-            className={cn(
-              "flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm transition-colors",
-              active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
+          <div key={key} role="group" aria-labelledby={label ? headingId : undefined} className="grid gap-1" data-nav-section={key}>
+            {label && (
+              <p id={headingId} className="px-3 pb-0.5 text-[11px] font-semibold tracking-wide text-muted-foreground/80 uppercase">
+                {label}
+              </p>
             )}
-          >
-            <NavIcon icon={icon} className={cn("size-4", active && "text-primary")} />
-            {label}
-          </Link>
+            {items.map(({ href, label, icon }) => {
+              const active = isActive(href);
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm transition-colors",
+                    active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
+                  )}
+                >
+                  <NavIcon icon={MENU_ICON[icon]} className={cn("size-4", active && "text-primary")} />
+                  {label}
+                </Link>
+              );
+            })}
+          </div>
         );
       })}
     </nav>
   );
 }
 
-/** Horizontal, scrollable nav for small screens. */
-function MobileLinks({ items, isActive }: LinksProps) {
+/** Horizontal, scrollable nav for small screens: the same sections, with a thin line between them. */
+function MobileLinks({ sections, isActive }: LinksProps) {
   return (
-    <nav className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-2 [scrollbar-width:none]" aria-label="Admin">
-      {items.map(({ href, label, icon }) => {
-        const active = isActive(href);
-        return (
-          <Link
-            key={href}
-            href={href}
-            aria-current={active ? "page" : undefined}
-            className={cn(
-              "flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs whitespace-nowrap",
-              active ? "border-primary/40 bg-primary/10 text-primary" : "text-muted-foreground",
-            )}
-          >
-            <NavIcon icon={icon} className="size-3.5" />
-            {label}
-          </Link>
-        );
-      })}
+    <nav className="-mx-4 flex items-center gap-1 overflow-x-auto px-4 pb-2 [scrollbar-width:none]" aria-label="Admin">
+      {sections.map(({ key, label, items }, i) => (
+        <div key={key} role="group" aria-label={label || undefined} className="flex shrink-0 items-center gap-1" data-nav-section={key}>
+          {i > 0 && <span className="mx-1 h-5 w-px shrink-0 bg-border" aria-hidden />}
+          {items.map(({ href, label, icon }) => {
+            const active = isActive(href);
+            return (
+              <Link
+                key={href}
+                href={href}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs whitespace-nowrap",
+                  active ? "border-primary/40 bg-primary/10 text-primary" : "text-muted-foreground",
+                )}
+              >
+                <NavIcon icon={MENU_ICON[icon]} className="size-3.5" />
+                {label}
+              </Link>
+            );
+          })}
+        </div>
+      ))}
     </nav>
   );
 }
