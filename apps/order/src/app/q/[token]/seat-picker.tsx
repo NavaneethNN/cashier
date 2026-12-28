@@ -9,7 +9,7 @@ export function SeatPicker({ rows, blocked, value, onChange }: { rows: SeatRow[]
   const [row, setRow] = useState(value[0] ?? "");
   const seats = rows.find((r) => r.row === row)?.seats ?? 0;
   const free = Array.from({ length: seats }, (_, i) => `${row}${i + 1}`).filter((s) => !blocked.includes(s));
-  const chip = (on: boolean) => cn("h-11 rounded-lg border text-base font-medium tabular-nums", on ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted");
+  const chip = (on: boolean) => cn("h-11 rounded-lg border text-base font-medium tabular-nums", on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-foreground/90 hover:bg-muted");
   return (
     <div className="grid gap-3" data-testid="guest-seat-picker">
       <div className="grid gap-1.5">

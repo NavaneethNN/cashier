@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { getTestMode } from "@kg/core/test-mode";
 import { TestModeStrip } from "@kg/ui/test-mode-strip";
 import "@kg/ui/globals.css";
+import "./guest-theme.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 
@@ -13,12 +14,13 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export const viewport: Viewport = { themeColor: "#ffffff", width: "device-width", initialScale: 1 };
+// Matches --background in guest-theme.css, so the phone's bars stay dark too.
+export const viewport: Viewport = { themeColor: "#0d0e12", colorScheme: "dark", width: "device-width", initialScale: 1 };
 
-/** Guest pages (no sign-in): a phone-sized column. */
+/** Guest pages (no sign-in): a phone-sized column, always dark (guest-theme.css) for use inside the auditorium. */
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en-IN" className={`${geistSans.variable} h-full antialiased`}>
+    <html lang="en-IN" className={`${geistSans.variable} dark h-full antialiased`}>
       <body className="flex min-h-full flex-col">
         <Suspense fallback={null}>
           <TestMode />

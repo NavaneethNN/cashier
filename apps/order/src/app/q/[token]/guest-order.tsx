@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Minus, Plus, ShoppingBag } from "lucide-react";
+import { ChevronRight, Loader2, Minus, Plus, ShoppingBag } from "lucide-react";
 import { cn } from "cn";
 import { confirmQrOnlinePayment, findQrPayment, type Paid, startQrOnlineCheckout } from "@/actions/order";
 import { payWithRazorpay } from "@/lib/razorpay-checkout";
@@ -53,7 +53,11 @@ const refundText = (paise: number) => `Your payment of ${formatRupees(paise)} re
 
 const scrollHere = (el: HTMLElement | null) => el?.scrollIntoView({ block: "center" });
 
-/** The guest's menu, cart and checkout. The cart and their name stay on the phone. `test`: the staff's pass for a test order. */
+/**
+ * The guest's menu, cart and checkout. The cart and their name stay on the phone. `test`: the staff's pass for a test order.
+ * Top to bottom: header (screen; later the show line, 8, and a Tamil/English switch, 9), notices, menu
+ * (MenuList, whose comment lists the ideas that go above and inside it), and the cart bar at the bottom.
+ */
 export function GuestOrder({ token, screen, shows, deliveries, menu, test }: { token: string; screen: { name: string; rows: SeatRow[]; blocked: string[] }; shows: Show[] | null; deliveries: Delivery[]; menu: GuestMenu; test: string | null }) {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [checkout, setCheckout] = useState(false);
@@ -106,15 +110,15 @@ export function GuestOrder({ token, screen, shows, deliveries, menu, test }: { t
 
   return (
     <div className="space-y-5">
-      <header>
-        <p className="text-xs tracking-widest text-muted-foreground uppercase">KG Cinemas</p>
-        <h1 className="text-2xl font-bold">{screen.name}</h1>
+      <header className="space-y-1 pt-1">
+        <p className="text-xs font-medium tracking-[0.2em] text-primary/80 uppercase">KG Cinemas</p>
+        <h1 className="text-2xl leading-tight font-bold">{screen.name}</h1>
         <p className="text-sm text-muted-foreground">{deliveries.every((d) => d === "collect") ? "Order here and collect at the counter." : "Order snacks and we'll bring them to you."}</p>
       </header>
-      {test && <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-900">Test mode: this is a test order.</p>}
+      {test && <p className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-sm font-medium text-amber-200">Test mode: this is a test order.</p>}
       {refund !== null && (
         // The page may reopen scrolled down the menu, where the guest was.
-        <p ref={scrollHere} role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-900" data-testid="guest-late-refund">
+        <p ref={scrollHere} role="alert" className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-sm font-medium text-amber-200" data-testid="guest-late-refund">
           {refundText(refund)}
         </p>
       )}
@@ -122,17 +126,23 @@ export function GuestOrder({ token, screen, shows, deliveries, menu, test }: { t
       <MenuList menu={menu} cart={cart} onChange={update} />
 
       {count > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 p-3 backdrop-blur">
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border/60 bg-background/90 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur">
           <div className="mx-auto max-w-lg">
-            <Button size="lg" className="h-12 w-full text-base" onClick={() => setCheckout(true)} data-testid="guest-checkout">
-              <ShoppingBag /> {count} {count === 1 ? "item" : "items"} · {formatRupees(subtotalPaise)} · Continue
+            {/* The one filled amber button on the page: easy to find without lighting up the screen. */}
+            <Button size="lg" className="h-13 w-full justify-between rounded-2xl px-4 text-base font-semibold" onClick={() => setCheckout(true)} data-testid="guest-checkout">
+              <span className="flex items-center gap-2">
+                <ShoppingBag className="size-5" /> {count} {count === 1 ? "item" : "items"} · <span className="tabular-nums">{formatRupees(subtotalPaise)}</span>
+              </span>
+              <span className="flex items-center gap-0.5">
+                Continue <ChevronRight className="size-5" />
+              </span>
             </Button>
           </div>
         </div>
       )}
 
       <Dialog open={checkout} onOpenChange={setCheckout}>
-        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-md">
+        <DialogContent className="max-h-[92dvh] overflow-y-auto rounded-2xl ring-border sm:max-w-md">
           {checkout && (
             <Checkout
               token={token}
@@ -262,13 +272,13 @@ function Checkout({
       }}
     >
       <DialogHeader>
-        <DialogTitle>Your order · {formatRupees(total)}</DialogTitle>
+        <DialogTitle className="text-lg">Your order · {formatRupees(total)}</DialogTitle>
         <DialogDescription>
           Pay now with UPI or card. Your order is placed once it is paid.
         </DialogDescription>
       </DialogHeader>
       {soldOut && <p className="rounded-lg bg-destructive/10 p-2 text-sm text-destructive">Something in your order just sold out. Remove it to continue.</p>}
-      <ul className="divide-y rounded-xl border" data-testid="guest-cart">
+      <ul className="divide-y divide-border/70 rounded-xl border border-border/70 bg-card" data-testid="guest-cart">
         {cart.map((l) => {
           const key = lineKey(l);
           const line = lines.get(key);
@@ -276,7 +286,7 @@ function Checkout({
             <li key={key} className="flex items-center gap-2 px-3 py-2 text-sm">
               <span className="min-w-0 flex-1">
                 {line?.name}
-                {line?.available === false && <span className="block text-xs text-destructive">Sold out</span>}
+                {line?.available === false && <span className="block text-xs font-medium text-destructive">Sold out</span>}
               </span>
               <Button type="button" variant="outline" size="icon" aria-label={`One less ${line?.name}`} onClick={() => onCart(setQuantity(cart, key, line?.available === false ? 0 : l.quantity - 1))}>
                 <Minus />
@@ -315,7 +325,7 @@ function Checkout({
               role="radio"
               aria-checked={chosen === d}
               onClick={() => setDelivery(d)}
-              className={cn("rounded-xl border p-3 text-left text-sm", chosen === d ? "border-primary bg-primary/10" : "hover:bg-muted")}
+              className={cn("min-h-12 rounded-xl border p-3 text-left text-sm", chosen === d ? "border-primary/60 bg-primary/10" : "border-border bg-card hover:bg-muted")}
               data-testid={`guest-delivery-${d}`}
             >
               <span className="font-medium">{DELIVERY_LABEL[d]}</span>
@@ -326,24 +336,24 @@ function Checkout({
       )}
       {needsSeat && <SeatPicker rows={screen.rows} blocked={screen.blocked} value={seat} onChange={setSeat} />}
       <Field label="Your name">
-        <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoComplete="given-name" className="h-11 text-base" data-testid="guest-name" />
+        <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoComplete="given-name" className="h-12 rounded-xl text-base" data-testid="guest-name" />
       </Field>
       <Field label="Mobile (optional)" hint="Only if we need to reach you about this order">
-        <Input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} inputMode="tel" autoComplete="tel" className="h-11 text-base" data-testid="guest-phone" />
+        <Input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} inputMode="tel" autoComplete="tel" className="h-12 rounded-xl text-base" data-testid="guest-phone" />
       </Field>
       <Field label="Anything we should know? (optional)">
-        <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} rows={2} />
+        <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} rows={2} className="rounded-xl text-base" />
       </Field>
       {error && (
         <p role="alert" className="rounded-lg bg-destructive/10 p-2 text-sm text-destructive" data-testid="guest-error">
           {error}
         </p>
       )}
-      <DialogFooter>
-        <Button type="button" variant="outline" size="lg" onClick={onClose}>
+      <DialogFooter className="rounded-b-2xl">
+        <Button type="button" variant="outline" size="lg" className="h-12 rounded-xl" onClick={onClose}>
           Back
         </Button>
-        <Button type="submit" size="lg" disabled={!ready} data-testid="guest-pay-online">
+        <Button type="submit" size="lg" className="h-12 rounded-xl text-base font-semibold" disabled={!ready} data-testid="guest-pay-online">
           {pending && <Loader2 className="animate-spin" />} Pay {formatRupees(total)}
         </Button>
       </DialogFooter>

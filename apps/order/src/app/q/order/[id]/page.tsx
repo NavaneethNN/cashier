@@ -18,7 +18,11 @@ export default function TrackerPage({ params, searchParams }: PageProps<"/q/orde
   );
 }
 
-/** Received → being prepared → delivered; an order to collect is also called when it is ready. */
+/**
+ * Received → being prepared → delivered; an order to collect is also called when it is ready.
+ * Dark like the menu: the guest keeps this page open during the film. Later, "Order again for the
+ * interval" (idea 12) goes under the order, as a second order with its own UPI payment.
+ */
 const stepsFor = (collect: boolean) => [
   { key: "placed", label: "Order received", icon: Clock },
   { key: "preparing", label: "Being prepared", icon: ChefHat },
@@ -52,12 +56,12 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
     <div className="space-y-5" data-testid="guest-tracker">
       {waiting && version && <OrderLive id={id} orderKey={key} version={version} />}
       <header className="text-center">
-        <p className="text-xs tracking-widest text-muted-foreground uppercase">KG Cinemas · {order.screenName}</p>
+        <p className="text-xs font-medium tracking-[0.2em] text-primary/80 uppercase">KG Cinemas · {order.screenName}</p>
         <p className="mt-2 text-sm text-muted-foreground">Order number</p>
-        <p className="text-5xl font-bold tabular-nums" data-testid="guest-order-number">
+        <p className="text-6xl font-bold text-primary tabular-nums" data-testid="guest-order-number">
           {order.number}
         </p>
-        <p className="mt-1 text-sm">
+        <p className="mt-1 text-sm text-foreground/90">
           {place.where}
           {place.when ? ` · ${place.when}` : ""}
         </p>
@@ -71,8 +75,8 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
       ) : (
         <ol className="grid gap-2" data-testid="guest-status">
           {steps.map((s, i) => (
-            <li key={s.key} className={cn("flex items-center gap-3 rounded-xl border p-3", i <= rank ? "border-primary/50 bg-primary/5" : "text-muted-foreground")}>
-              <s.icon className={cn("size-5", i <= rank && "text-primary")} />
+            <li key={s.key} className={cn("flex min-h-12 items-center gap-3 rounded-xl border p-3", i === rank ? "border-primary/60 bg-primary/10" : i < rank ? "border-border bg-card" : "border-border/60 text-muted-foreground")}>
+              <s.icon className={cn("size-5", i <= rank ? "text-primary" : "opacity-60")} />
               <span className={cn(i === rank && "font-semibold")}>{s.label}</span>
             </li>
           ))}
@@ -80,14 +84,14 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
       )}
 
       {order.refund && (
-        <p className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm font-medium text-amber-900" data-testid="guest-refund">
+        <p className="rounded-2xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm font-medium text-amber-200" data-testid="guest-refund">
           {order.refund.given
             ? `${formatRupees(order.refund.paise)} was given back to you in cash.`
             : `Please collect ${formatRupees(order.refund.paise)} back in cash at the counter${order.status === "cancelled" ? "" : " for the items that were cancelled"}. Show this page.`}
         </p>
       )}
 
-      <section className="rounded-2xl border bg-card p-4">
+      <section className="rounded-2xl border border-border/70 bg-card p-4">
         {names && order.status !== "cancelled" && (
           <p className="mb-2 text-sm text-muted-foreground">{collect ? "Collect each part at its own counter." : "Your order comes in separate deliveries."}</p>
         )}
@@ -112,7 +116,7 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
             </ul>
           </div>
         ))}
-        <p className="mt-2 flex justify-between border-t pt-2 font-semibold">
+        <p className="mt-2 flex justify-between border-t border-border/70 pt-2 font-semibold">
           <span>{order.paid ? "Paid" : "Total"}</span>
           <span className="tabular-nums">{formatRupees(order.subtotalPaise)}</span>
         </p>

@@ -1,0 +1,52 @@
+/*
+ * Guest ordering app: always dark, for phones used inside a dark auditorium.
+ * Only apps/order imports this file, so the staff app keeps its light theme.
+ *
+ * - Near-black, not pure black, so white text doesn't smear on OLED screens.
+ * - Off-white text, never pure white, to cut glare.
+ * - One warm amber accent: warm light is easier on eyes adjusted to the dark
+ *   than the staff app's bright blue, and it reads as "cinema".
+ * - Green and red stay only for the veg and non-veg marks.
+ */
+:root.dark {
+  color-scheme: dark;
+  --background: oklch(0.145 0.008 265);
+  --foreground: oklch(0.88 0.012 85);
+  --card: oklch(0.19 0.009 265);
+  --card-foreground: oklch(0.88 0.012 85);
+  --popover: oklch(0.2 0.01 265);
+  --popover-foreground: oklch(0.88 0.012 85);
+  --primary: oklch(0.76 0.12 72);
+  --primary-foreground: oklch(0.2 0.03 70);
+  --secondary: oklch(0.24 0.01 265);
+  --secondary-foreground: oklch(0.88 0.012 85);
+  --muted: oklch(0.225 0.01 265);
+  --muted-foreground: oklch(0.66 0.014 85);
+  --accent: oklch(0.26 0.025 72);
+  --accent-foreground: oklch(0.88 0.012 85);
+  --destructive: oklch(0.66 0.17 25);
+  --success: oklch(0.7 0.13 155);
+  --warning: oklch(0.52 0.11 65);
+  --border: oklch(0.27 0.01 265);
+  --input: oklch(0.32 0.012 265);
+  --ring: oklch(0.76 0.12 72 / 50%);
+}
+
+/* The page colour is set before any content paints, so opening the link never flashes white. */
+:root.dark,
+:root.dark body {
+  background-color: var(--background);
+}
+
+/* Behind the checkout: dim the menu instead of the light tint the staff app uses. */
+:root.dark [data-slot="dialog-overlay"] {
+  background-color: oklch(0 0 0 / 0.62);
+}
+
+/* Rows of chips scroll sideways without a scrollbar. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
