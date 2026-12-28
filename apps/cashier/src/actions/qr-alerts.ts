@@ -6,6 +6,7 @@ import { atomic, db } from "@kg/db";
 import { qrPushSubscriptions } from "@kg/db/schema";
 import { type ActionResult, runAction, UserError } from "@kg/core/action";
 import { auditStatement } from "@kg/core/audit";
+import { assertSession } from "@/lib/auth/dal";
 import { assertChangesOrders } from "@/lib/auth/qr";
 import { getVapid } from "@kg/qr/alerts";
 
@@ -39,10 +40,10 @@ export async function subscribeQrAlerts(input: z.input<typeof subSchema>): Promi
   });
 }
 
-/** Turns QR order alerts off for this phone. */
+/** Turns QR order alerts off for this phone: anyone their own, also after losing the permission. */
 export async function unsubscribeQrAlerts(input: { endpoint: string }): Promise<ActionResult> {
   return runAction(async () => {
-    const { session } = await assertChangesOrders();
+    const session = await assertSession();
     await db.delete(qrPushSubscriptions).where(and(eq(qrPushSubscriptions.endpoint, String(input.endpoint).slice(0, 1000)), eq(qrPushSubscriptions.userId, session.userId)));
     return { ok: true, message: "Alerts are off for this phone." };
   });

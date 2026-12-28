@@ -33,3 +33,9 @@ test("QR order entries are for the office, not for floor staff with Orders", () 
   assert.deepEqual(seen(role({ qr_orders: "READ" })), ["qr_order"]);
   assert.deepEqual(auditRules(role({ qr_orders: "EDIT", audit: "READ" }, { onRoster: true })), []);
 });
+
+test("one person's own permissions are for super admins", () => {
+  assert.ok(auditRules(role({ audit: "READ", staff: "EDIT" })).some((r) => r.entity === "user" && r.notAction === "STAFF_PERMISSIONS"));
+  assert.ok(!auditRules(role({ audit: "READ", staff: "EDIT" })).some((r) => r.action === "STAFF_PERMISSIONS"));
+  assert.ok(auditRules(role({}, { isSuper: true })).some((r) => r.action === "STAFF_PERMISSIONS"));
+});

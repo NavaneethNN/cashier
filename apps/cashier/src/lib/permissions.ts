@@ -230,8 +230,67 @@ export function cleanPermissions(raw: unknown): Permissions {
   return out;
 }
 
-/** A role's access with switches that need something else turned off when it is missing. */
-export function cleanAccess(a: Omit<Access, "permissions" | keyof QrSwitches> & QrSwitches & { permissions: unknown }): Access {
+/** The work switches one person can have different from their role. */
+export const PERSON_SWITCHES = ["countsStock", "teamLeader", "declaresCash", "locksStock", "cancelsOrders"] as const;
+export type PersonSwitch = (typeof PERSON_SWITCHES)[number];
+
+/**
+ * Where one person differs from their role (`users.access_changes`). What isn't named follows the
+ * role, also when the role is edited later. Being on the Duty Roster always comes from the role.
+ */
+export type AccessChanges = { permissions?: Partial<Record<Area, Level | "NONE">>; orderSections?: string[] } & Partial<Record<PersonSwitch, boolean>>;
+
+/** Stored changes, with anything unknown dropped; null when nothing is left. */
+export function cleanChanges(raw: unknown): AccessChanges | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const out: AccessChanges = {};
+  const levels = r.permissions && typeof r.permissions === "object" ? (r.permissions as Record<string, unknown>) : {};
+  const permissions: AccessChanges["permissions"] = { ...cleanPermissions(levels) };
+  for (const [key, level] of Object.entries(levels)) if (AREA_KEYS.has(key) && level === "NONE") permissions[key as Area] = "NONE";
+  if (Object.keys(permissions).length > 0) out.permissions = permissions;
+  if (Array.isArray(r.orderSections)) out.orderSections = cleanSectionIds(r.orderSections);
+  for (const s of PERSON_SWITCHES) if (typeof r[s] === "boolean") out[s] = r[s];
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+type StoredAccess = Omit<Access, "permissions" | keyof QrSwitches> & QrSwitches & { permissions: unknown; /** The person's own changes to the role. */ changes?: unknown };
+
+function withChanges({ changes: raw, ...role }: StoredAccess): StoredAccess {
+  const changes = cleanChanges(raw);
+  if (!changes) return role;
+  const { permissions: levels = {}, ...rest } = changes;
+  const permissions: Record<string, unknown> = { ...(role.permissions as Record<string, unknown> | null) };
+  for (const [area, level] of Object.entries(levels)) {
+    if (level === "NONE") delete permissions[area];
+    else permissions[area] = level;
+  }
+  return { ...role, ...rest, permissions };
+}
+
+/** What must be stored for `role` to become `wanted`: only the differences that mean something; null when there are none. */
+export function changesFrom(role: Access, wanted: Access): AccessChanges | null {
+  const permissions: NonNullable<AccessChanges["permissions"]> = {};
+  for (const { key } of AREAS) if (role.permissions[key] !== wanted.permissions[key]) permissions[key] = wanted.permissions[key] ?? "NONE";
+  const applies: Record<PersonSwitch, boolean> = {
+    countsStock: role.onRoster,
+    teamLeader: role.onRoster,
+    declaresCash: true,
+    locksStock: wanted.permissions.closing === "EDIT",
+    cancelsOrders: wanted.permissions.qr_orders === "EDIT",
+  };
+  const out: AccessChanges = { permissions };
+  for (const s of PERSON_SWITCHES) if (applies[s] && role[s] !== wanted[s]) out[s] = wanted[s];
+  if (wanted.permissions.qr_orders && cleanSectionIds(role.orderSections).join() !== cleanSectionIds(wanted.orderSections).join()) out.orderSections = wanted.orderSections;
+  return cleanChanges(out);
+}
+
+/** How many things differ from the role. */
+export const countChanges = (c: AccessChanges | null) => (c ? Object.keys(c.permissions ?? {}).length + Object.keys(c).filter((k) => k !== "permissions").length : 0);
+
+/** A role's access, with the person's own changes when given, and switches that need something else turned off when it is missing. */
+export function cleanAccess(stored: StoredAccess): Access {
+  const a = stored.isSuper ? stored : withChanges(stored);
   if (a.isSuper) {
     return {
       isSuper: true,
@@ -309,14 +368,19 @@ const rank = (access: Access, area: Area) => (access.isSuper ? 2 : access.permis
 /**
  * Does `manager` have at least everything `target` opens: every office area at the same level or
  * higher, and locking the stock closing or cancelling QR orders if `target` does? (Being on the
- * roster, counting and declaring one's own cash open nothing of others and are not compared.) A
- * manager tied to sections for QR orders covers only roles tied to those too.
+ * roster, counting and declaring one's own cash open nothing of others and are not compared.) QR
+ * orders: every section's only from a manager who sees every section's, and a tied section only from
+ * one tied to it too.
  */
 export const coversAccess = (manager: Access, target: Access) =>
   manager.isSuper || (!target.isSuper && AREAS.every((a) => rank(target, a.key) <= rank(manager, a.key)) && (!target.locksStock || canLockStock(manager)) && (!target.cancelsOrders || canCancelOrders(manager)) && coversOrders(manager, target));
 
 const coversOrders = (manager: Access, target: Access) =>
-  manager.orderSections.length === 0 || !can(target, "qr_orders") || (target.orderSections.length > 0 && target.orderSections.every((id) => manager.orderSections.includes(id)));
+  !can(target, "qr_orders") ||
+  seesAllOrders(manager) ||
+  (!seesAllOrders(target) && (target.orderSections.length > 0 || manager.orderSections.length > 0
+    ? target.orderSections.length > 0 && target.orderSections.every((id) => manager.orderSections.includes(id))
+    : true));
 
 /**
  * May someone with `manager` add, change, disable or reset the PIN of an account whose role

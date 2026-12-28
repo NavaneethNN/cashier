@@ -1,20 +1,22 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { atomic, db, type Tx, withTransaction } from "@kg/db";
 import { qrPushSubscriptions, roles, sessions, users } from "@kg/db/schema";
 import { type ActionResult, runAction, UserError } from "@kg/core/action";
 import { audit, auditStatement } from "@kg/core/audit";
-import { assertPermission, assertPinAccount, roleAccessColumns, type Session } from "@/lib/auth/dal";
+import { accessColumns, assertPermission, assertPinAccount, assertSuper, type Session } from "@/lib/auth/dal";
 import { checkCurrentSecret } from "@/lib/auth/current-secret";
 import { hashPassword } from "@/lib/auth/password";
 import { clearAccountLocks } from "@/lib/auth/rate-limit";
 import { revokeSessionsStatement } from "@/lib/auth/session";
 import { getRoles, type RoleView } from "@/lib/data/roles";
-import { type Access, canManageRole, cleanAccess, pinSetByAdmin } from "@/lib/permissions";
+import { accessAuditValue, loadSectionNames } from "@/lib/data/access-audit";
+import { accessVersion, getStaffAccounts } from "@/lib/data/accounts";
+import { type Access, canManageRole, changesFrom, cleanAccess, cleanChanges, countChanges, pinSetByAdmin } from "@/lib/permissions";
 import { autoStaffIds, staffIdClashes } from "@/lib/staff-ids";
 import {
   fieldErrorsOf,
@@ -37,13 +39,17 @@ const notLoginAccount = ne(users.role, "ADMIN");
 /** An account with its role, as it is now. */
 async function accountOf(userId: string) {
   const [row] = await db
-    .select({ id: users.id, fullName: users.fullName, username: users.username, roleId: roles.id, roleName: roles.name, access: roleAccessColumns })
+    .select({ id: users.id, fullName: users.fullName, username: users.username, roleId: roles.id, roleName: roles.name, access: accessColumns })
     .from(users)
     .innerJoin(roles, eq(roles.id, users.roleId))
     .where(and(eq(users.id, userId), notLoginAccount));
   if (!row) throw new UserError("Staff member not found.");
-  return { ...row, access: cleanAccess(row.access) };
+  return { ...row, access: cleanAccess(row.access), changes: cleanChanges(row.access.changes), stored: row.access.changes };
 }
+
+/** That account, only while its role and own permissions are still the ones that were checked. */
+const unchanged = (a: { id: string; roleId: string; stored: unknown }) =>
+  and(eq(users.id, a.id), notLoginAccount, eq(users.roleId, a.roleId), sql`${users.accessChanges} IS NOT DISTINCT FROM ${a.stored == null ? null : JSON.stringify(a.stored)}::jsonb`);
 
 /**
  * Refuses what this session may not do: change their own account, or (unless a super admin)
@@ -140,6 +146,8 @@ export async function updateStaff(input: z.input<typeof updateSchema>): Promise<
     const role = await roleById(data.roleId);
     checkManage(session, current);
     checkManage(session, { id: null, access: role.access });
+    // Their own permissions stay with a new role: together they mustn't open more than this session may give.
+    if (role.access.isSuper === false) checkManage(session, { id: null, access: cleanAccess({ ...role.access, changes: current.changes }) });
     const username = data.username ?? current.username;
     if (current.fullName === data.fullName && current.roleId === role.id && current.username === username) throw new UserError("Nothing changed.");
     if (username !== current.username) {
@@ -151,8 +159,8 @@ export async function updateStaff(input: z.input<typeof updateSchema>): Promise<
       const [saved] = await tx
         .update(users)
         // `role` is the old column, kept safe for the previous version; access comes from `roleId`, read on every request.
-        .set({ fullName: data.fullName, username, ...(current.roleId === role.id ? {} : { roleId: role.id, role: "ASSOCIATE" as const }) })
-        .where(and(eq(users.id, data.userId), notLoginAccount, eq(users.roleId, current.roleId)))
+        .set({ fullName: data.fullName, username, ...(current.roleId === role.id ? {} : { roleId: role.id, role: "ASSOCIATE" as const, ...(role.access.isSuper && { accessChanges: null }) }) })
+        .where(unchanged(current))
         .returning({ id: users.id });
       if (!saved) return false;
       await audit(
@@ -168,11 +176,69 @@ export async function updateStaff(input: z.input<typeof updateSchema>): Promise<
       );
       return true;
     });
-    // Someone changed their role a moment ago (the check above was made on the old one): nothing was saved.
+    // Someone changed their role or permissions a moment ago (the check above was made on the old one): nothing was saved.
     if (!saved) throw new UserError("This person was just changed by someone else. Reload the page and try again.");
     refresh();
     const idNote = username !== current.username ? ` Their Staff ID is now ${username}; they sign in with it and their same PIN.` : "";
     return { ok: true, message: `${data.fullName} saved (${role.name}).${idNote}` };
+  });
+}
+
+const level = z.enum(["READ", "EDIT"]);
+const personAccessSchema = z.object({
+  userId: uuidSchema,
+  /** The account and role as the form showed them (`accessVersion`). */
+  base: z.string().max(80),
+  permissions: z.record(z.string().max(40), level),
+  countsStock: z.boolean(),
+  teamLeader: z.boolean(),
+  declaresCash: z.boolean(),
+  locksStock: z.boolean(),
+  cancelsOrders: z.boolean(),
+  orderSections: z.array(uuidSchema).max(30),
+});
+
+/**
+ * Sets what one person may do. Only what differs from their role is kept, so the rest goes on
+ * following the role. Applies at their next tap. Super admins only.
+ */
+export async function saveStaffAccess(input: z.input<typeof personAccessSchema>): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertSuper();
+    const { userId, base, ...wanted } = parse(personAccessSchema, input);
+    if (userId === session.userId) throw new UserError("You cannot change your own permissions. Ask another super admin.");
+    const names = await loadSectionNames();
+    if (wanted.orderSections.some((id) => !names.has(id))) throw new UserError("A section you picked no longer exists. Reload the page.");
+    const saved = await withTransaction(async (tx) => {
+      const [person] = await tx.select().from(users).where(and(eq(users.id, userId), notLoginAccount)).for("update");
+      if (!person) throw new UserError("Staff member not found.");
+      const [role] = await tx.select().from(roles).where(eq(roles.id, person.roleId)).for("share");
+      if (role.isSuper) throw new UserError("A super admin already has full access.");
+      if (base !== accessVersion(person.updatedAt, role.updatedAt)) throw new UserError("This person or their role was just changed. Reload the page and try again.");
+      const ofRole = cleanAccess(role);
+      const changes = changesFrom(ofRole, cleanAccess({ ...wanted, isSuper: false, onRoster: ofRole.onRoster }));
+      const before = cleanAccess({ ...role, changes: person.accessChanges });
+      const after = cleanAccess({ ...role, changes });
+      await tx.update(users).set({ accessChanges: changes, updatedAt: new Date() }).where(eq(users.id, userId));
+      const about = { fullName: person.fullName, username: person.username, role: role.name };
+      await audit(
+        {
+          userId: session.userId,
+          action: "STAFF_PERMISSIONS",
+          entityType: "user",
+          entityId: userId,
+          oldValue: { ...accessAuditValue(role.name, before, names), ...about },
+          newValue: { ...accessAuditValue(role.name, after, names), ...about, ...(!changes && { followsRole: true }) },
+        },
+        tx,
+      );
+      return { name: person.fullName, role: role.name, count: countChanges(changes), needsPin: person.passwordHash === null && pinSetByAdmin(after) };
+    });
+    refresh();
+    return {
+      ok: true,
+      message: `${saved.count === 0 ? `${saved.name} follows the ${saved.role} role.` : `${saved.name}'s permissions saved.`}${saved.needsPin ? " Set a PIN for them before they sign in." : ""}`,
+    };
   });
 }
 
@@ -248,7 +314,7 @@ export async function setStaffPin(input: z.input<typeof staffPinSchema>): Promis
       const [account] = await tx
         .update(users)
         .set({ passwordHash, passwordChangedAt: new Date() })
-        .where(and(eq(users.id, userId), eq(users.roleId, target.roleId)))
+        .where(unchanged(target))
         .returning({ id: users.id, username: users.username, fullName: users.fullName });
       if (!account) return null;
       await signOutEverywhere(tx, [account.id]);
@@ -258,7 +324,7 @@ export async function setStaffPin(input: z.input<typeof staffPinSchema>): Promis
       );
       return account;
     });
-    if (!done) throw new UserError("Account not found.");
+    if (!done) throw new UserError("This person was just changed by someone else. Reload the page and try again.");
     await clearAccountLocks([done.username]);
     refresh();
     return { ok: true, message: `${done.fullName}'s PIN set. Tell them the PIN; they can change it after signing in.` };
@@ -269,8 +335,8 @@ export async function setStaffPin(input: z.input<typeof staffPinSchema>): Promis
 export async function resetAllStaffPins(): Promise<ActionResult> {
   return runAction(async () => {
     const session = await assertPermission("staff");
-    const own = (await getRoles()).filter((r) => !pinSetByAdmin(r.access) && canManageRole(session.access, r.access)).map((r) => r.id);
-    const reset = own.length === 0 ? [] : await clearPins(session.userId, and(notLoginAccount, ne(users.id, session.userId), inArray(users.roleId, own), isNotNull(users.passwordHash)));
+    const own = (await getStaffAccounts()).filter((s) => s.hasPin && s.id !== session.userId && !pinSetByAdmin(s.access) && canManageRole(session.access, s.access)).map((s) => s.id);
+    const reset = own.length === 0 ? [] : await clearPins(session.userId, and(notLoginAccount, inArray(users.id, own), isNotNull(users.passwordHash)));
     refresh();
     if (reset.length === 0) return { ok: true, message: "Nobody had a PIN to reset." };
     return {

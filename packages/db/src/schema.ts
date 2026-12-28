@@ -131,6 +131,8 @@ export const users = pgTable(
     roleId: uuid("role_id")
       .notNull()
       .references(() => roles.id, { onDelete: "restrict" }),
+    /** Where this person's permissions differ from their role's (Admin → Staff → Permissions); null: they follow the role. */
+    accessChanges: jsonb("access_changes"),
     fullName: varchar("full_name", { length: 80 }).notNull(),
     isActive: boolean("is_active").notNull().default(true),
     passwordChangedAt: timestamp("password_changed_at", { withTimezone: true }).notNull().defaultNow(),

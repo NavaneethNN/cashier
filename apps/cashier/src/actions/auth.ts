@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { db, withTransaction } from "@kg/db";
 import { qrPushSubscriptions, roles, users } from "@kg/db/schema";
 import { audit } from "@kg/core/audit";
-import { getSession, roleAccessColumns } from "@/lib/auth/dal";
+import { getSession, accessColumns } from "@/lib/auth/dal";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { clearFailures, loginBuckets, pinSetupBuckets, recordFailure, retryAfterSeconds, staffLookupBuckets } from "@/lib/auth/rate-limit";
 import { endSession, startSession } from "@/lib/auth/session";
@@ -57,7 +57,7 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
         passwordHash: users.passwordHash,
         login: users.role,
         isActive: users.isActive,
-        access: roleAccessColumns,
+        access: accessColumns,
       })
       .from(users)
       .innerJoin(roles, eq(roles.id, users.roleId))
@@ -111,7 +111,7 @@ export async function checkStaffId(rawId: unknown): Promise<StaffIdCheck> {
   if (wait > 0) return { ok: false, error: tooMany(wait, id).error! };
   const [[account]] = await Promise.all([
     db
-      .select({ login: users.role, isActive: users.isActive, hasPin: sql<boolean>`${users.passwordHash} IS NOT NULL`, access: roleAccessColumns })
+      .select({ login: users.role, isActive: users.isActive, hasPin: sql<boolean>`${users.passwordHash} IS NOT NULL`, access: accessColumns })
       .from(users)
       .innerJoin(roles, eq(roles.id, users.roleId))
       .where(eq(users.username, id))

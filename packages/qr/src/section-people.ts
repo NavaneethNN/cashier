@@ -1,8 +1,10 @@
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@kg/db";
 import { qrMenuItems, qrMenuItemSections, qrScreens, sections, sectionStaff, staffDayTeams, staffShifts } from "@kg/db/schema";
 import { getBusinessDate } from "@kg/core/dates";
+import { dataTables } from "@kg/core/test-mode";
+import { OPEN_STATUSES } from "./order-status";
 import { getQrSetting } from "./qr-setting";
 import { cleanRowSections, handlerOf, ownSections } from "./routing";
 
@@ -91,16 +93,22 @@ export async function deliveryNeeds(ids: readonly string[], noDeliveries: readon
   return null;
 }
 
-/** The sections with their own QR orders: the ones that serve a screen or make a menu item, or take orders for one that does. */
+/** The sections with their own QR orders: the ones that serve a screen or make a menu item, or take orders for one that does. One nothing uses any more stays while it has today's orders to finish. */
 export async function qrSections(): Promise<SectionOption[]> {
-  const [all, screens, makers, { handledBy }] = await Promise.all([
+  const { qrOrders, qrOrderParts } = await dataTables();
+  const [all, screens, makers, { handledBy }, open] = await Promise.all([
     activeSections(),
     db.select({ main: qrScreens.serveSectionId, rows: qrScreens.rowSections }).from(qrScreens).where(eq(qrScreens.isActive, true)),
     db.selectDistinct({ id: qrMenuItemSections.sectionId }).from(qrMenuItemSections),
     getQrSetting(),
+    db
+      .selectDistinct({ serve: qrOrders.serveSectionId, part: qrOrderParts.sectionId })
+      .from(qrOrders)
+      .leftJoin(qrOrderParts, eq(qrOrderParts.orderId, qrOrders.id))
+      .where(and(inArray(qrOrders.status, [...OPEN_STATUSES]), eq(qrOrders.businessDate, getBusinessDate()))),
   ]);
   const active = new Set(all.map((x) => x.id));
   const via = (id: string | null) => handlerOf(id, handledBy, active);
-  const used = new Set([...makers.map((m) => via(m.id)), ...screens.flatMap((x) => [x.main, ...cleanRowSections(x.rows).map((r) => r.sectionId)])]);
+  const used = new Set([...makers.map((m) => via(m.id)), ...screens.flatMap((x) => [x.main, ...cleanRowSections(x.rows).map((r) => r.sectionId)]), ...open.flatMap((o) => [via(o.serve), via(o.part)])]);
   return all.filter((x) => used.has(x.id));
 }

@@ -100,6 +100,12 @@ export const ORDER_SECTIONS_KEY = "qr_order_sections";
 export const roleOrderSections = (permissions: unknown): string[] =>
   permissions && typeof permissions === "object" && (permissions as Record<string, unknown>).qr_orders ? cleanSectionIds((permissions as Record<string, unknown>)[ORDER_SECTIONS_KEY]) : [];
 
+/** The same for one person: their own choice (`users.access_changes`), else their role's. */
+export function personOrderSections(permissions: unknown, changes: unknown): string[] {
+  const own = changes && typeof changes === "object" ? (changes as Record<string, unknown>).orderSections : undefined;
+  return Array.isArray(own) ? cleanSectionIds(own) : roleOrderSections(permissions);
+}
+
 /**
  * The sections someone gets orders for: the ones their role is tied to, whatever the Duty Roster
  * says, else where they are today. `placed` is empty on a week off (no orders), undefined for someone not on the roster.

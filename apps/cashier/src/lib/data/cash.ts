@@ -15,7 +15,7 @@ import { getMyShift, getShiftMap } from "./shifts";
 import type { VoucherStatus } from "@kg/core/vouchers";
 import { linesOf, mustDeclare, type VistaReportLine, type VistaReportView } from "@/lib/vista-cash";
 import type { HistoryDay } from "@/lib/cash-history";
-import { isCashAccount } from "./staff-filter";
+import { declaresCash, isCashAccount } from "./staff-filter";
 import type { Session } from "@/lib/auth/dal";
 
 /* ------------------------------------------------------------------ */
@@ -315,7 +315,7 @@ export async function getDayCash(businessDate: string, alsoIds: string[] = []): 
   const ids = [...new Set([...shifts.keys(), ...declarations.map((d) => d.userId), ...recons.map((r) => r.userId), ...alsoIds])];
   if (ids.length === 0) return [];
   const people = await db
-    .select({ id: users.id, fullName: users.fullName, username: users.username, roleName: roles.name, onRoster: roles.onRoster, declaresCash: roles.declaresCash })
+    .select({ id: users.id, fullName: users.fullName, username: users.username, roleName: roles.name, onRoster: roles.onRoster, declaresCash })
     .from(users)
     .innerJoin(roles, eq(roles.id, users.roleId))
     .where(inArray(users.id, ids));

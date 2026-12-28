@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { OrderStatus } from "../src/order-status";
-import { checkRowSections, cleanHandledBy, cleanRowSections, combinedStatus, type OrderCard, orderCards, ownSections, roleOrderSections, routeItem, servingSection, splitParts, handlerOf, requestState, unfinishedParts, type Workflow } from "../src/routing";
+import { checkRowSections, cleanHandledBy, cleanRowSections, combinedStatus, type OrderCard, orderCards, ownSections, personOrderSections, roleOrderSections, routeItem, servingSection, splitParts, handlerOf, requestState, unfinishedParts, type Workflow } from "../src/routing";
 import { parseSeatLayout } from "../src/seats";
 
 const [GROUND, LOBBY, LOUNGE, KITCHEN] = ["ground", "lobby", "lounge", "kitchen"];
@@ -164,4 +164,10 @@ test("whose orders someone gets: their role's sections, else where they are toda
   assert.deepEqual([ownSections([], ["gold"]), ownSections([], undefined)], [["gold"], []]);
   assert.deepEqual(roleOrderSections({ qr_orders: "EDIT", qr_order_sections: ["lobby", "gold", "lobby", 3] }), ["gold", "lobby"]);
   assert.deepEqual([roleOrderSections({ qr_order_sections: ["lobby"] }), roleOrderSections({ qr_orders: "EDIT" }), roleOrderSections(null)], [[], [], []]);
+});
+
+test("a person's own order sections win over their role's", () => {
+  const ofRole = { qr_orders: "EDIT", qr_order_sections: ["gold"] };
+  assert.deepEqual([personOrderSections(ofRole, null), personOrderSections(ofRole, { orderSections: ["lobby"] }), personOrderSections(ofRole, { orderSections: [] })], [["gold"], ["lobby"], []]);
+  assert.deepEqual(personOrderSections(ofRole, { permissions: { cash: "READ" } }), ["gold"]);
 });

@@ -561,6 +561,10 @@ Guests scan the QR code of their screen and order from their phone, without sign
   office roles have Admin → Orders, with past days. The money totals need the separate *QR sales* permission.
   *Which section's orders?* on the role ties it to one or more sections (a *Lobby orders* role): its people get only those orders
   and alerts, whatever the Duty Roster says, and none on their week off. Kept in `roles.permissions` as `qr_order_sections`.
+- **One person's own permissions** (Admin → Staff → Permissions, super admins only): any page level, order sections and work
+  switch can be raised or lowered for one person. Only the differences are stored (`users.access_changes`), so the rest keeps
+  following the role. Being on the Duty Roster always comes from the role. `cleanAccess` applies them everywhere; SQL that needs
+  them uses `lib/data/staff-filter.ts`.
 - **More than one job**: floor staff whose role has several jobs (Orders, counting, cash, an office page like Stock Closing) get
   tabs at the bottom of every screen, one per job, and *Office work* on My duties. A role with one job has no tabs.
   While they are on another screen, a new order (or one ready to pick up) shows as a banner with the sound until it is opened,

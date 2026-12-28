@@ -2,6 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rowScopeFor } from "../src/lib/allocation";
 import {
+  changesFrom,
+  cleanChanges,
+  countChanges,
   type Access,
   AREAS,
   can,
@@ -158,4 +161,60 @@ test("cancelling QR orders is its own switch and needs Edit on Orders", () => {
   const canceller = role({ ...cre, permissions: { qr_orders: "EDIT" }, cancelsOrders: true });
   assert.equal(canCancelOrders(canceller), true);
   assert.equal(canManageRole(role({ permissions: { staff: "EDIT", qr_orders: "EDIT" } }), canceller), false, "needs a manager who cancels");
+});
+
+test("one person's own permissions: raised or lowered, the rest follows the role", () => {
+  const person = (r: Access, changes: unknown) => cleanAccess({ ...r, changes });
+  const changes = { permissions: { qr_orders: "EDIT", closing: "READ" }, orderSections: ["lobby"] };
+  const arun = person(cre, changes);
+  assert.deepEqual([can(arun, "qr_orders", "EDIT"), can(arun, "closing"), can(arun, "closing", "EDIT"), arun.orderSections, arun.countsStock], [true, true, false, ["lobby"], true]);
+  // The role is edited later: what wasn't changed for them follows, what was stays.
+  const later = person(role({ ...cre, declaresCash: false, permissions: { products: "READ", qr_orders: "READ" } }), changes);
+  assert.deepEqual([later.declaresCash, can(later, "products"), can(later, "qr_orders", "EDIT")], [false, true, true]);
+  // Taken away, though the role has it.
+  const less = person(officer, { permissions: { cash: "NONE" }, locksStock: false });
+  assert.deepEqual([can(officer, "cash"), can(less, "cash"), canLockStock(officer), canLockStock(less)], [true, false, true, false]);
+  assert.deepEqual(person(cre, null), cre);
+  assert.deepEqual(person(superAdmin, { permissions: { cash: "NONE" } }), superAdmin, "a super admin always has everything");
+});
+
+test("a person's switches still need what they depend on", () => {
+  assert.equal(cleanAccess({ ...store, changes: { countsStock: true, teamLeader: true } }).countsStock, false, "not on the roster");
+  assert.equal(cleanAccess({ ...cre, changes: { locksStock: true, cancelsOrders: true } }).locksStock, false, "needs Edit on Stock Closing");
+  assert.equal(cleanAccess({ ...cre, changes: { permissions: { closing: "EDIT" }, locksStock: true } }).locksStock, true);
+});
+
+test("only real differences from the role are kept", () => {
+  assert.equal(changesFrom(cre, cre), null);
+  const wanted = role({ ...cre, countsStock: false, permissions: { qr_orders: "EDIT", audit: "READ" }, orderSections: ["lobby"] });
+  const kept = changesFrom(cre, wanted);
+  assert.deepEqual(kept, { permissions: { qr_orders: "EDIT", audit: "READ" }, orderSections: ["lobby"], countsStock: false });
+  assert.equal(countChanges(kept), 4);
+  assert.deepEqual(cleanAccess({ ...cre, changes: JSON.parse(JSON.stringify(kept)) }), wanted, "stored and read back");
+  const lower = role({ ...officer, permissions: { ...officer.permissions, closing: "READ" } });
+  assert.deepEqual(changesFrom(officer, lower), { permissions: { closing: "READ" } }, "locking goes with Edit: not a change of its own");
+  const tied = role({ ...cre, permissions: { qr_orders: "EDIT" }, orderSections: ["gold"] });
+  assert.deepEqual(changesFrom(tied, { ...tied, orderSections: [] }), { orderSections: [] }, "untied from the role's section");
+  assert.deepEqual(cleanAccess({ ...cre, permissions: storedPermissions(tied), orderSections: undefined, changes: { orderSections: [] } }).orderSections, []);
+});
+
+test("damaged stored changes are ignored", () => {
+  for (const bad of [null, "x", [], {}, { permissions: { nope: "EDIT", cash: "ALL" }, isSuper: true, onRoster: true, declaresCash: "yes" }]) assert.equal(cleanChanges(bad), null);
+  assert.deepEqual(cleanChanges({ permissions: { audit: "EDIT" } }), { permissions: { audit: "READ" } }, "a view-only page");
+});
+
+test("a staff manager gives only the QR orders they see themselves", () => {
+  const manager = (more: Partial<Access>) => role({ permissions: { staff: "EDIT", qr_orders: "EDIT" }, ...more });
+  const orders = (more: Partial<Access>) => role({ permissions: { qr_orders: "EDIT" }, ...more });
+  const office = manager({});
+  const floor = manager({ onRoster: true });
+  const lobby = manager({ orderSections: ["lobby"] });
+  for (const target of [orders({}), orders({ onRoster: true }), orders({ orderSections: ["gold"] })]) assert.equal(canManageRole(office, target), true, "the office sees every section");
+  assert.equal(canManageRole(lobby, orders({ orderSections: ["lobby"] })), true);
+  assert.equal(canManageRole(lobby, orders({ orderSections: ["lobby", "gold"] })), false);
+  assert.equal(canManageRole(lobby, orders({})), false, "every section");
+  assert.equal(canManageRole(floor, orders({})), false, "every section");
+  assert.equal(canManageRole(floor, orders({ onRoster: true })), true, "both: the section they are in that day");
+  assert.equal(canManageRole(floor, orders({ orderSections: ["gold"] })), false);
+  assert.equal(canManageRole(lobby, role({ permissions: { staff: "READ" } })), true, "no orders at all");
 });

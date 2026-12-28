@@ -107,6 +107,7 @@ const LABELS: Record<string, string> = {
   ACCOUNT_DEACTIVATED: "Account disabled",
   STAFF_CREATED: "Staff added",
   STAFF_UPDATED: "Staff edited",
+  STAFF_PERMISSIONS: "Own permissions changed",
   PIN_RESET: "PIN reset",
   PIN_CHANGED: "PIN changed",
   PIN_SET: "PIN chosen by the person",
@@ -233,6 +234,8 @@ function summarize(row: AuditRow): string {
       return `${n.fullName} (${n.username}) · ${roleLabel(n.role)}`
     case "STAFF_UPDATED":
       return `${o.fullName} (${roleLabel(o.role)}) → ${n.fullName} (${roleLabel(n.role)})`
+    case "STAFF_PERMISSIONS":
+      return [`${n.fullName} (${roleLabel(n.role)})`, roleChanges(o, n), n.followsRole && "follows the role again"].filter(Boolean).join(" · ")
     case "ALLOCATION_UPDATED":
     case "SHIFTS_UPDATED":
       return [`For ${String(n.businessDate ?? "").split("-").reverse().join("-")}`, n.sheet].filter(Boolean).join(" · ")

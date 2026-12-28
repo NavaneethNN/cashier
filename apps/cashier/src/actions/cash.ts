@@ -22,6 +22,7 @@ import {
 import { getRoster } from "@/lib/data/allocation";
 import { billedInVista, CASH_LOCK_APPROVAL_KEY, getCashDay, getCashLockApproval, getVoucherPhotoSetting } from "@/lib/data/cash";
 import { getMyShift } from "@/lib/data/shifts";
+import { declaresCash } from "@/lib/data/staff-filter";
 import { addDays, formatDate, formatTime, getBusinessDate, isIsoDate } from "@kg/core/dates";
 import { canGiveChange } from "@/lib/change-cash";
 import { getChangeCashSetting, getChangeReceivers } from "@/lib/data/change-cash";
@@ -433,7 +434,7 @@ export async function saveVistaFigures(input: unknown): Promise<ActionResult<{ c
       });
     const weekOff = !(await isTestMode()) && (await getRoster(v.businessDate))[v.userId] === WEEK_OFF;
     const saved = await withTransaction(async (tx) => {
-      const [person] = await tx.select({ fullName: users.fullName, declaresCash: roles.declaresCash }).from(users).innerJoin(roles, eq(roles.id, users.roleId)).where(eq(users.id, v.userId));
+      const [person] = await tx.select({ fullName: users.fullName, declaresCash }).from(users).innerJoin(roles, eq(roles.id, users.roleId)).where(eq(users.id, v.userId));
       const [d] = await tx
         .select({ id: cashDeclarations.id, status: cashDeclarations.status })
         .from(cashDeclarations)
@@ -840,7 +841,7 @@ export async function reopenCash(input: unknown): Promise<ActionResult> {
     if (!isIsoDate(v.businessDate) || v.businessDate > today || v.businessDate < addDays(today, -1))
       throw new UserError("Cash can be reopened for today or yesterday only.");
     const [[person], [declared], entry] = await Promise.all([
-      db.select({ fullName: users.fullName, declaresCash: roles.declaresCash }).from(users).innerJoin(roles, eq(roles.id, users.roleId)).where(eq(users.id, v.userId)),
+      db.select({ fullName: users.fullName, declaresCash }).from(users).innerJoin(roles, eq(roles.id, users.roleId)).where(eq(users.id, v.userId)),
       db
         .select({ id: cashDeclarations.id })
         .from(cashDeclarations)

@@ -27,8 +27,8 @@ export type Session = {
   passwordLogin: boolean;
 };
 
-/** The columns `accessOf` needs from `roles`. */
-export const roleAccessColumns = {
+/** What `cleanAccess` needs for a person: their role's columns, and their own changes to it. */
+export const accessColumns = {
   isSuper: roles.isSuper,
   permissions: roles.permissions,
   onRoster: roles.onRoster,
@@ -37,6 +37,7 @@ export const roleAccessColumns = {
   teamLeader: roles.teamLeader,
   locksStock: roles.locksStock,
   cancelsOrders: roles.cancelsOrders,
+  changes: users.accessChanges,
 };
 
 /** A section a staff member is allocated to count today. */
@@ -60,7 +61,7 @@ export const getSession = cache(async (): Promise<Session | null> => {
       isActive: users.isActive,
       roleId: roles.id,
       roleName: roles.name,
-      access: roleAccessColumns,
+      access: accessColumns,
     })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))

@@ -8,6 +8,8 @@ import { getStaffAccounts } from "@/lib/data/accounts";
 import { getRoles } from "@/lib/data/roles";
 import { formatDateTime } from "@kg/core/dates";
 import { canManageRole, hasOffice, pinSetByAdmin } from "@/lib/permissions";
+import { getQrSetting } from "@kg/qr/qr-setting";
+import { activeSections } from "@kg/qr/section-people";
 import { StaffManager } from "./staff-manager";
 
 export const metadata: Metadata = { title: "Staff" };
@@ -27,7 +29,9 @@ export default function StaffAdminPage() {
 
 async function Staff() {
   const session = await requirePermission("staff");
-  const [staff, roles] = await Promise.all([getStaffAccounts(), getRoles()]);
+  const isSuper = session.access.isSuper;
+  const [staff, roles, sections, { noDeliveries }] = await Promise.all([getStaffAccounts(), getRoles(), isSuper ? activeSections() : [], getQrSetting()]);
+  const tied = new Set(staff.flatMap((s) => [...s.access.orderSections, ...s.roleAccess.orderSections]));
   const giveable = roles.filter((r) => canManageRole(session.access, r.access));
   // New people get the role most people have, unless another is picked.
   const usual = [...giveable].sort((a, b) => b.people - a.people)[0];
@@ -35,6 +39,7 @@ async function Staff() {
     <PermitProvider access={session.access} area="staff">
       <StaffManager
         roles={giveable.map((r) => ({ id: r.id, name: r.name, adminSetsPin: pinSetByAdmin(r.access) }))}
+        sections={sections.filter((s) => !noDeliveries.includes(s.id) || tied.has(s.id))}
         defaultRoleId={usual?.id ?? ""}
         takenIds={staff.map((s) => s.username)}
         staff={staff.map((s) => ({
@@ -50,6 +55,8 @@ async function Staff() {
           self: s.id === session.userId,
           manageable: s.id !== session.userId && canManageRole(session.access, s.access),
           pinChangedAt: formatDateTime(s.passwordChangedAt),
+          changes: s.changes,
+          access: isSuper && !s.access.isSuper && s.id !== session.userId ? { role: s.roleAccess, now: s.access, version: s.accessVersion } : null,
         }))}
       />
     </PermitProvider>

@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Check, CircleAlert, Copy, KeyRound, ListRestart, Loader2, Pencil, Plus, Search, UserPlus, Users, X } from "lucide-react";
+import { Check, CircleAlert, Copy, KeyRound, ListRestart, Loader2, Pencil, Plus, Search, ShieldCheck, UserPlus, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 import { type AddedStaff, addStaff, resetAllStaffPins, resetStaffPin, setStaffPin, setStaffActive, updateStaff } from "@/actions/staff";
@@ -18,6 +18,8 @@ import { useAction } from "@/hooks/use-action";
 import { STAFF_NAME_MAX } from "@/lib/constants";
 import { clearDraft, loadDraft, saveDraft, useHasDraft } from "@/lib/drafts";
 import { splitVistaUser } from "@/lib/staff-ids";
+import type { SectionOption } from "@kg/qr/section-people";
+import { type PersonAccess, PersonPermissions } from "./person-access";
 
 export type StaffRow = {
   id: string;
@@ -36,6 +38,10 @@ export type StaffRow = {
   /** The viewer may change this account. */
   manageable: boolean;
   pinChangedAt: string;
+  /** How many of their permissions differ from the role's. */
+  changes: number;
+  /** Their permissions, for a viewer who may change them (a super admin). */
+  access: PersonAccess | null;
 };
 /** How a role's badge looks: opens office areas, a team leader, or other staff. */
 export type RoleLook = "office" | "leader" | "staff";
@@ -49,13 +55,15 @@ const MAX_ADD = 50;
 
 /** The roles this viewer can give, in picker order. */
 const RoleOptions = createContext<RoleOption[]>([]);
+/** The sections QR orders can be tied to. */
+const OrderSectionOptions = createContext<SectionOption[]>([]);
 
 /**
  * Staff list columns when there is room (by the list's own width): ID, name, role, PIN,
  * status, actions. Fixed widths, so every row and the headings line up. Narrower lists
  * stack role and PIN under the name.
  */
-const LIST_COLUMNS = "@4xl:grid-cols-[3.5rem_minmax(0,1fr)_8rem_12rem_7rem_12.5rem] @4xl:gap-x-4";
+const LIST_COLUMNS = "@4xl:grid-cols-[3.5rem_minmax(0,1fr)_9rem_11.5rem_7rem_20rem] @4xl:gap-x-4";
 
 /** Add staff columns: name, Vista ID, role and, with several rows, remove. */
 const addColumns = (rows: number) => (rows > 1 ? "sm:grid-cols-[1fr_7rem_10rem_2.25rem]" : "sm:grid-cols-[1fr_7rem_10rem]");
@@ -68,11 +76,12 @@ const firstPinNote = (own: boolean, admin: boolean) =>
       ? "Give them a PIN with Set PIN before they sign in."
       : "They choose their own PIN at first sign-in.";
 
-export function StaffManager({ staff, takenIds, roles, defaultRoleId }: {
+export function StaffManager({ staff, takenIds, roles, sections, defaultRoleId }: {
   staff: StaffRow[];
   takenIds: string[];
   /** The roles the viewer may give. */
   roles: RoleOption[];
+  sections: SectionOption[];
   defaultRoleId: string;
 }) {
   const { canEdit } = usePermit();
@@ -94,6 +103,7 @@ export function StaffManager({ staff, takenIds, roles, defaultRoleId }: {
 
   return (
     <RoleOptions.Provider value={roles}>
+    <OrderSectionOptions.Provider value={sections}>
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-48 flex-1 sm:max-w-xs">
@@ -166,6 +176,7 @@ export function StaffManager({ staff, takenIds, roles, defaultRoleId }: {
         }}
       />
     </div>
+    </OrderSectionOptions.Provider>
     </RoleOptions.Provider>
   );
 }
@@ -189,6 +200,9 @@ function StaffItem({ staff }: { staff: StaffRow }) {
   const [resetting, setResetting] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [settingPin, setSettingPin] = useState(false);
+  const [permitting, setPermitting] = useState(false);
+  const sections = useContext(OrderSectionOptions);
+  const hasDraft = useHasDraft(`person-access:${staff.id}`, staff.access?.version);
   const toggle = useAction(setStaffActive);
   const reset = useAction(resetStaffPin);
   const { canEdit } = usePermit();
@@ -207,8 +221,13 @@ function StaffItem({ staff }: { staff: StaffRow }) {
           {staff.fullName}
         </p>
         <div className="flex flex-col gap-1 @xl:flex-row @xl:items-center @4xl:contents">
-          <span className="flex min-w-0 @xl:w-28 @4xl:w-auto" data-col="role">
+          <span className="flex min-w-0 flex-col items-start gap-0.5 @xl:w-28 @4xl:w-auto" data-col="role">
             <RoleBadge name={staff.roleName} look={staff.look} />
+            {staff.changes > 0 && (
+              <span className="text-xs text-amber-800" data-testid="staff-changes">
+                {staff.changes} own {staff.changes === 1 ? "permission" : "permissions"}
+              </span>
+            )}
           </span>
           <span className="text-xs text-muted-foreground tabular-nums" data-col="pin">
             {staff.hasPin ? (
@@ -237,6 +256,11 @@ function StaffItem({ staff }: { staff: StaffRow }) {
             <Button variant="outline" size="sm" className="@xl:w-20" onClick={() => setEditing(true)} aria-label={`Edit ${staff.fullName}`}>
               <Pencil /> <span className="hidden @xl:inline">Edit</span>
             </Button>
+            {staff.access && (
+              <Button variant="outline" size="sm" className="@xl:w-28" onClick={() => setPermitting(true)} aria-label={`Permissions of ${staff.fullName}`} title={hasDraft ? "Not saved yet" : undefined}>
+                <ShieldCheck className={cn(hasDraft && "text-warning")} /> <span className="hidden @xl:inline">Permissions</span>
+              </Button>
+            )}
             {staff.adminSetsPin ? (
               <Button variant="outline" size="sm" className="@xl:w-26" onClick={() => setSettingPin(true)} aria-label={`Set PIN for ${staff.fullName}`}>
                 <KeyRound /> <span className="hidden @xl:inline">Set PIN</span>
@@ -264,6 +288,12 @@ function StaffItem({ staff }: { staff: StaffRow }) {
 
       <Dialog open={editing} onOpenChange={setEditing}>
         <DialogContent>{editing && <EditStaff staff={staff} onClose={() => setEditing(false)} />}</DialogContent>
+      </Dialog>
+
+      <Dialog open={permitting} onOpenChange={setPermitting}>
+        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
+          {permitting && staff.access && <PersonPermissions person={staff} access={staff.access} sections={sections} onClose={() => setPermitting(false)} />}
+        </DialogContent>
       </Dialog>
 
       <Dialog open={settingPin} onOpenChange={setSettingPin}>
@@ -743,6 +773,11 @@ function EditStaff({ staff, onClose }: { staff: StaffRow; onClose: () => void })
       <div className="grid gap-1.5">
         <p className="text-sm font-medium">Role</p>
         <RoleSelect className="[&>select]:h-11 [&>select]:bg-transparent" value={form.roleId} onChange={(roleId) => setForm({ ...form, roleId })} />
+        {form.roleId !== staff.roleId && staff.changes > 0 && (
+          <p className="text-xs text-muted-foreground" data-testid="staff-keeps-changes">
+            Permissions set for them alone stay with the new role. A super admin can reset them under Permissions.
+          </p>
+        )}
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={action.pending}>

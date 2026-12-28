@@ -19,6 +19,7 @@ export type AuditRule = {
 };
 
 const SECTION_STAFF = "SECTION_STAFF_UPDATED";
+const PERSON_PERMISSIONS = "STAFF_PERMISSIONS";
 const PAYMENT_SETTINGS = ["qr_payment_settings"];
 /** Online payment on or off: kept with the QR ordering options, but done on the Payments page. */
 const PAYMENT_SWITCH = "QR_PAYMENTS_SET";
@@ -28,8 +29,9 @@ const TEST_MODE_SETTINGS = ["test_mode"];
 const EVENING_SETTINGS = [EVENING_OVERRIDE_KEY, EVENING_OVERRIDE_TEST_KEY];
 
 const RULES: readonly (AuditRule & { seen: Area | ((access: Access) => boolean) })[] = [
-  { entity: "user", seen: "staff" },
-  // Only super admins open Roles and Payments.
+  { entity: "user", notAction: PERSON_PERMISSIONS, seen: "staff" },
+  // Only super admins set one person's permissions, and open Roles and Payments.
+  { entity: "user", action: PERSON_PERMISSIONS, seen: (a) => a.isSuper },
   { entity: "role", seen: (a) => a.isSuper },
   { entity: "settings", ids: PAYMENT_SETTINGS, seen: (a) => a.isSuper },
   { entity: "settings", action: PAYMENT_SWITCH, seen: (a) => a.isSuper },
