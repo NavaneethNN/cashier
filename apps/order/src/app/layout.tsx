@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Baloo_Thambi_2, Mukta_Malar } from "next/font/google";
+import { Figtree, Noto_Sans_Tamil } from "next/font/google";
 import { Suspense } from "react";
 import { getTestMode } from "@kg/core/test-mode";
 import { TestModeStrip } from "@kg/ui/test-mode-strip";
@@ -7,14 +7,15 @@ import "@kg/ui/globals.css";
 import "./guest-theme.css";
 
 /*
- * Two faces from one Indian foundry (Ek Type), both with Tamil and Latin drawn together, so a Tamil menu
- * (idea 9) looks the same as the English one. The Tamil files load only when Tamil text is on the page.
- * - Baloo Thambi 2 (font-display): rounded and friendly, for headings, item names, prices and buttons.
- *   Rounded type was liked more, read as easier and was matched with sweet tastes (Velasco et al., 2015).
- * - Mukta Malar (body): open, even strokes that stay clear in small sizes at low screen brightness.
+ * One font per language, each picked on its own merits (guest-theme.css puts them in one stack).
+ * - English: Figtree, a clean, friendly geometric sans made for apps: round letters, a large x-height and
+ *   clear figures, so names and prices read at a glance on a dim phone. One family, set apart by weight.
+ *   Rounder type was liked more and read as easier (Velasco et al., 2015).
+ * - Tamil: Noto Sans Tamil, Google's Tamil sans, familiar from Android, with weights that match Figtree's.
+ *   The browser takes its glyphs only for Tamil letters, and downloads it only when Tamil is on the page.
  */
-const display = Baloo_Thambi_2({ variable: "--font-display", subsets: ["latin", "tamil"], display: "swap" });
-const body = Mukta_Malar({ variable: "--font-body", subsets: ["latin", "tamil"], weight: ["400", "500", "600"], display: "swap" });
+const english = Figtree({ variable: "--font-english", subsets: ["latin"], display: "swap" });
+const tamil = Noto_Sans_Tamil({ variable: "--font-tamil", subsets: ["tamil"], display: "swap" });
 
 export const metadata: Metadata = {
   title: { default: "Order to your seat · KG Cinemas", template: "%s · KG Cinemas" },
@@ -28,7 +29,7 @@ export const viewport: Viewport = { themeColor: "#0d0e12", colorScheme: "dark", 
 /** Guest pages (no sign-in): a phone-sized column, always dark (guest-theme.css) for use inside the auditorium. */
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en-IN" className={`${display.variable} ${body.variable} dark h-full antialiased`}>
+    <html lang="en-IN" className={`${english.variable} ${tamil.variable} dark h-full antialiased`}>
       <body className="flex min-h-full flex-col">
         <Suspense fallback={null}>
           <TestMode />
