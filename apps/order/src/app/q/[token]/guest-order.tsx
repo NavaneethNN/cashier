@@ -112,8 +112,8 @@ export function GuestOrder({ token, screen, shows, deliveries, menu, test }: { t
     <div className="space-y-5">
       <header className="space-y-1 pt-1">
         <p className="text-xs font-medium tracking-[0.2em] text-primary/80 uppercase">KG Cinemas</p>
-        <h1 className="text-2xl leading-tight font-bold">{screen.name}</h1>
-        <p className="text-sm text-muted-foreground">{deliveries.every((d) => d === "collect") ? "Order here and collect at the counter." : "Order snacks and we'll bring them to you."}</p>
+        <h1 className="font-display text-[26px] leading-tight font-bold">{screen.name}</h1>
+        <p className="text-[15px] text-muted-foreground">{deliveries.every((d) => d === "collect") ? "Order here and collect at the counter." : "Order snacks and we'll bring them to you."}</p>
       </header>
       {test && <p className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-sm font-medium text-amber-200">Test mode: this is a test order.</p>}
       {refund !== null && (
@@ -129,7 +129,7 @@ export function GuestOrder({ token, screen, shows, deliveries, menu, test }: { t
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border/60 bg-background/90 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur">
           <div className="mx-auto max-w-lg">
             {/* The one filled amber button on the page: easy to find without lighting up the screen. */}
-            <Button size="lg" className="h-13 w-full justify-between rounded-2xl px-4 text-base font-semibold" onClick={() => setCheckout(true)} data-testid="guest-checkout">
+            <Button size="lg" className="font-display h-13 w-full justify-between rounded-2xl px-4 text-[17px] font-semibold" onClick={() => setCheckout(true)} data-testid="guest-checkout">
               <span className="flex items-center gap-2">
                 <ShoppingBag className="size-5" /> {count} {count === 1 ? "item" : "items"} · <span className="tabular-nums">{formatRupees(subtotalPaise)}</span>
               </span>
@@ -272,7 +272,7 @@ function Checkout({
       }}
     >
       <DialogHeader>
-        <DialogTitle className="text-lg">Your order · {formatRupees(total)}</DialogTitle>
+        <DialogTitle className="font-display text-xl font-semibold">Your order · {formatRupees(total)}</DialogTitle>
         <DialogDescription>
           Pay now with UPI or card. Your order is placed once it is paid.
         </DialogDescription>
@@ -283,7 +283,7 @@ function Checkout({
           const key = lineKey(l);
           const line = lines.get(key);
           return (
-            <li key={key} className="flex items-center gap-2 px-3 py-2 text-sm">
+            <li key={key} className="flex items-center gap-2 px-3 py-2 text-[15px]">
               <span className="min-w-0 flex-1">
                 {line?.name}
                 {line?.available === false && <span className="block text-xs font-medium text-destructive">Sold out</span>}
@@ -353,7 +353,7 @@ function Checkout({
         <Button type="button" variant="outline" size="lg" className="h-12 rounded-xl" onClick={onClose}>
           Back
         </Button>
-        <Button type="submit" size="lg" className="h-12 rounded-xl text-base font-semibold" disabled={!ready} data-testid="guest-pay-online">
+        <Button type="submit" size="lg" className="font-display h-12 rounded-xl text-[17px] font-semibold" disabled={!ready} data-testid="guest-pay-online">
           {pending && <Loader2 className="animate-spin" />} Pay {formatRupees(total)}
         </Button>
       </DialogFooter>

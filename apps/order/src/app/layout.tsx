@@ -1,12 +1,20 @@
 import type { Metadata, Viewport } from "next";
-import { Geist } from "next/font/google";
+import { Baloo_Thambi_2, Mukta_Malar } from "next/font/google";
 import { Suspense } from "react";
 import { getTestMode } from "@kg/core/test-mode";
 import { TestModeStrip } from "@kg/ui/test-mode-strip";
 import "@kg/ui/globals.css";
 import "./guest-theme.css";
 
-const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
+/*
+ * Two faces from one Indian foundry (Ek Type), both with Tamil and Latin drawn together, so a Tamil menu
+ * (idea 9) looks the same as the English one. The Tamil files load only when Tamil text is on the page.
+ * - Baloo Thambi 2 (font-display): rounded and friendly, for headings, item names, prices and buttons.
+ *   Rounded type was liked more, read as easier and was matched with sweet tastes (Velasco et al., 2015).
+ * - Mukta Malar (body): open, even strokes that stay clear in small sizes at low screen brightness.
+ */
+const display = Baloo_Thambi_2({ variable: "--font-display", subsets: ["latin", "tamil"], display: "swap" });
+const body = Mukta_Malar({ variable: "--font-body", subsets: ["latin", "tamil"], weight: ["400", "500", "600"], display: "swap" });
 
 export const metadata: Metadata = {
   title: { default: "Order to your seat · KG Cinemas", template: "%s · KG Cinemas" },
@@ -20,7 +28,7 @@ export const viewport: Viewport = { themeColor: "#0d0e12", colorScheme: "dark", 
 /** Guest pages (no sign-in): a phone-sized column, always dark (guest-theme.css) for use inside the auditorium. */
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en-IN" className={`${geistSans.variable} dark h-full antialiased`}>
+    <html lang="en-IN" className={`${display.variable} ${body.variable} dark h-full antialiased`}>
       <body className="flex min-h-full flex-col">
         <Suspense fallback={null}>
           <TestMode />

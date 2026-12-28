@@ -32,6 +32,21 @@
   --ring: oklch(0.76 0.12 72 / 50%);
 }
 
+/* Type: Mukta Malar for text (the shared font-sans reads this variable), Baloo Thambi 2 for .font-display. See layout.tsx. */
+:root.dark {
+  --font-geist-sans: var(--font-body);
+}
+:root.dark body {
+  font-size: 16px;
+  line-height: 1.5;
+  /* Light text on dark looks tighter than it is: a touch of space keeps letters apart. */
+  letter-spacing: 0.005em;
+}
+.font-display {
+  font-family: var(--font-display), var(--font-body), system-ui, sans-serif;
+  letter-spacing: 0;
+}
+
 /* The page colour is set before any content paints, so opening the link never flashes white. */
 :root.dark,
 :root.dark body {

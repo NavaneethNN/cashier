@@ -57,8 +57,8 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
       {waiting && version && <OrderLive id={id} orderKey={key} version={version} />}
       <header className="text-center">
         <p className="text-xs font-medium tracking-[0.2em] text-primary/80 uppercase">KG Cinemas · {order.screenName}</p>
-        <p className="mt-2 text-sm text-muted-foreground">Order number</p>
-        <p className="text-6xl font-bold text-primary tabular-nums" data-testid="guest-order-number">
+        <p className="mt-2 mb-1 text-sm text-muted-foreground">Order number</p>
+        <p className="font-display text-7xl leading-none font-bold text-primary tabular-nums" data-testid="guest-order-number">
           {order.number}
         </p>
         <p className="mt-1 text-sm text-foreground/90">
@@ -77,7 +77,7 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
           {steps.map((s, i) => (
             <li key={s.key} className={cn("flex min-h-12 items-center gap-3 rounded-xl border p-3", i === rank ? "border-primary/60 bg-primary/10" : i < rank ? "border-border bg-card" : "border-border/60 text-muted-foreground")}>
               <s.icon className={cn("size-5", i <= rank ? "text-primary" : "opacity-60")} />
-              <span className={cn(i === rank && "font-semibold")}>{s.label}</span>
+              <span className={cn("text-base", i === rank && "font-display font-semibold")}>{s.label}</span>
             </li>
           ))}
         </ol>

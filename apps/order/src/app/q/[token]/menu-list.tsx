@@ -91,8 +91,8 @@ export function MenuList({ menu, cart, onChange }: { menu: GuestMenu; cart: Cart
       {shown.map((c) => (
         // Room above for the search bar when a category button jumps here.
         <section key={c.id} id={`c-${c.id}`} className="scroll-mt-32 space-y-2.5">
-          <h2 className="flex items-baseline justify-between px-1 text-lg font-semibold">
-            {c.name} <span className="text-xs font-normal text-muted-foreground tabular-nums">{c.items.length}</span>
+          <h2 className="font-display flex items-baseline justify-between px-1 text-xl font-bold">
+            {c.name} <span className="font-sans text-xs font-normal text-muted-foreground tabular-nums">{c.items.length}</span>
           </h2>
           <ul className="divide-y divide-border/70 overflow-hidden rounded-2xl border border-border/70 bg-card">
             {c.items.map((i) => (
@@ -124,12 +124,12 @@ function Item({ item: i, cart, onChange }: { item: GuestMenuItem; cart: CartLine
           <img src={`/api/photo/${i.photoId}`} alt="" loading="lazy" className={cn("size-22 shrink-0 rounded-xl bg-muted object-cover", !i.isAvailable && "grayscale")} />
         )}
         <div className="min-w-0 flex-1">
-          <p className="flex items-start gap-2 text-base leading-snug font-semibold">
-            <VegMark veg={i.isVeg} className="mt-1" /> <span className="min-w-0">{i.name}</span>
+          <p className="font-display flex items-start gap-2 text-[17px] leading-snug font-semibold">
+            <VegMark veg={i.isVeg} className="mt-[3px]" /> <span className="min-w-0">{i.name}</span>
           </p>
-          {i.description && <p className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-muted-foreground">{i.description}</p>}
+          {i.description && <p className="mt-0.5 line-clamp-2 text-sm leading-snug text-muted-foreground">{i.description}</p>}
           {(!i.isAvailable || i.sizes.length === 0) && (
-            <p className={cn("mt-1 tabular-nums", i.isAvailable ? "text-[15px] font-medium" : "text-xs font-semibold tracking-wide text-muted-foreground uppercase")}>{i.isAvailable ? formatRupees(i.pricePaise) : "Sold out"}</p>
+            <p className={cn("mt-1 tabular-nums", i.isAvailable ? "font-display text-base font-semibold" : "text-xs font-semibold tracking-wide text-muted-foreground uppercase")}>{i.isAvailable ? formatRupees(i.pricePaise) : "Sold out"}</p>
           )}
         </div>
         {i.isAvailable && i.sizes.length === 0 && <Stepper name={i.name} id={lineKey({ itemId: i.id })} cart={cart} onChange={onChange} />}
@@ -138,8 +138,8 @@ function Item({ item: i, cart, onChange }: { item: GuestMenuItem; cart: CartLine
         <ul className="grid gap-2">
           {i.sizes.map((s) => (
             <li key={s.id} className="flex items-center gap-3 rounded-xl bg-muted/70 py-1.5 pr-1.5 pl-3">
-              <span className="min-w-0 flex-1 text-sm">
-                {s.name} <span className="font-medium tabular-nums">{formatRupees(s.pricePaise)}</span>
+              <span className="min-w-0 flex-1 text-[15px]">
+                {s.name} <span className="font-display font-semibold tabular-nums">{formatRupees(s.pricePaise)}</span>
               </span>
               <Stepper name={`${i.name} ${s.name}`} id={lineKey({ itemId: i.id, sizeId: s.id })} cart={cart} onChange={onChange} />
             </li>
@@ -157,7 +157,7 @@ function Stepper({ name, id, cart, onChange }: { name: string; id: string; cart:
       <Button
         variant="outline"
         size="lg"
-        className="h-11 min-w-20 rounded-full border-primary/50 bg-transparent px-5 text-[15px] font-semibold text-primary hover:bg-primary/10 hover:text-primary dark:border-primary/50 dark:bg-transparent dark:hover:bg-primary/10"
+        className="font-display h-11 min-w-20 rounded-full border-primary/50 bg-transparent px-5 text-base font-semibold text-primary hover:bg-primary/10 hover:text-primary dark:border-primary/50 dark:bg-transparent dark:hover:bg-primary/10"
         aria-label={`Add ${name}`}
         onClick={() => onChange(setQuantity(cart, id, 1))}
         data-testid={`guest-add-${name}`}
@@ -173,7 +173,7 @@ function Stepper({ name, id, cart, onChange }: { name: string; id: string; cart:
       <Button variant="ghost" size="icon-lg" className={step} aria-label={`One less ${name}`} onClick={() => onChange(setQuantity(cart, id, q - 1))}>
         <Minus />
       </Button>
-      <span className="w-6 text-center text-base font-semibold text-primary tabular-nums">{q}</span>
+      <span className="font-display w-6 text-center text-[17px] font-semibold text-primary tabular-nums">{q}</span>
       <Button variant="ghost" size="icon-lg" className={step} aria-label={`One more ${name}`} onClick={() => onChange(setQuantity(cart, id, q + 1))}>
         <Plus />
       </Button>
