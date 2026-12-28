@@ -10,9 +10,20 @@ export const LIVE_CHECK_MS = 3_000;
 export const LIVE_SLOW_CHECK_MS = 15_000;
 export const LIVE_SLOW_AFTER_MS = 10 * 60_000;
 export const LIVE_PAUSE_AFTER_MS = 30 * 60_000;
+/**
+ * While push updates arrive (useLiveVersion's `stream`), a change shows within about a second, so the
+ * timed check is only a safety net in case a push goes missing.
+ */
+export const LIVE_PUSHED_CHECK_MS = 30_000;
 
 /** The wait before the next check, `idleMs` after the page last changed or was used; null: stop until it is used. */
 export function checkDelay(idleMs: number): number | null {
   if (idleMs >= LIVE_PAUSE_AFTER_MS) return null;
   return idleMs >= LIVE_SLOW_AFTER_MS ? LIVE_SLOW_CHECK_MS : LIVE_CHECK_MS;
+}
+
+/** The wait before the next timed check: `checkDelay`, then `keepAlive`; while pushes arrive, at least LIVE_PUSHED_CHECK_MS. */
+export function nextCheckDelay(idleMs: number, keepAlive: number | undefined, pushed: boolean): number | null {
+  const delay = checkDelay(idleMs) ?? keepAlive ?? null;
+  return delay !== null && pushed ? Math.max(delay, LIVE_PUSHED_CHECK_MS) : delay;
 }

@@ -553,6 +553,14 @@ Guests scan the QR code of their screen and order from their phone, without sign
   button per card. Floor staff see and change only the orders of the section they are rostered in today, and none when they
   aren't rostered; office roles pick a section or *All sections*, and the device remembers it for 14 hours.
   New orders ring until accepted, the page title flashes, and the waiting time turns amber after 5 minutes and red after 10. With a USB printer connected, accepting also prints the ticket.
+- **Live updates:** the guest's tracker and the staff screens (staff Orders, Admin → Orders, QR sales) show a change
+  within about a second. Each change to an order, a cash refund or the QR setting fires a database trigger
+  (`pg_notify` on `kg_live`, migration 0040); each server instance keeps one `LISTEN` connection
+  (`packages/db/src/live.ts`) and passes the nudge to the open screens over Server-Sent Events
+  (`/api/live/stream` for a guest's order, `/api/qr/live/stream` for staff; `packages/qr/src/live-stream.ts`).
+  The screen then checks its stamp (`/api/live`, `/api/qr/live`) and reloads only if it changed. If the stream
+  drops, the screens go back to checking every few seconds until it is back; while it is up they still check every
+  30 seconds as a safety net.
 - **Admin → Orders** lists a day's orders with status filters, search and each order's log (who did what, when).
   Orders left open from an earlier day are flagged there with their date; nothing is cancelled by itself.
 - **Who does what** follows the role's *Orders* permission (Admin → Roles), for any role: *Read only* views orders, *Edit*

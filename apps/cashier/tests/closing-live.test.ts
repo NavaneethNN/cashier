@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { addFlash, flashKey, liveChanges, liveSheets } from "../src/lib/closing-live";
-import { checkDelay, LIVE_CHECK_MS, LIVE_PAUSE_AFTER_MS, LIVE_SLOW_AFTER_MS, LIVE_SLOW_CHECK_MS } from "@kg/ui/hooks/live-refresh";
+import { checkDelay, LIVE_CHECK_MS, LIVE_PAUSE_AFTER_MS, LIVE_PUSHED_CHECK_MS, LIVE_SLOW_AFTER_MS, LIVE_SLOW_CHECK_MS, nextCheckDelay } from "@kg/ui/hooks/live-refresh";
 import { previousPeriods, SHEET_PRODUCT_KEYS, SHIFT_WISE, type StockPlan } from "../src/lib/operation-mode";
 import type { VistaPeriod } from "../src/lib/vista-period";
 
@@ -13,6 +13,15 @@ test("live checks: every 3 s, every 15 s after 10 idle minutes, none after 30", 
   assert.equal(checkDelay(LIVE_PAUSE_AFTER_MS - 1), LIVE_SLOW_CHECK_MS);
   assert.equal(checkDelay(LIVE_PAUSE_AFTER_MS), null);
   assert.equal(checkDelay(24 * 60 * 60_000), null);
+});
+
+test("live checks with push updates: the timer is only a 30 s safety net; keepAlive screens never stop", () => {
+  assert.equal(nextCheckDelay(0, undefined, false), LIVE_CHECK_MS);
+  assert.equal(nextCheckDelay(0, 8_000, true), LIVE_PUSHED_CHECK_MS);
+  assert.equal(nextCheckDelay(LIVE_PAUSE_AFTER_MS, 8_000, false), 8_000);
+  assert.equal(nextCheckDelay(LIVE_PAUSE_AFTER_MS, 8_000, true), LIVE_PUSHED_CHECK_MS);
+  assert.equal(nextCheckDelay(LIVE_PAUSE_AFTER_MS, 60_000, true), 60_000);
+  assert.equal(nextCheckDelay(LIVE_PAUSE_AFTER_MS, undefined, true), null);
 });
 
 const key = (s: { date: string; period: VistaPeriod }) => `${s.date}:${s.period}`;
