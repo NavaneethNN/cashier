@@ -4,6 +4,8 @@ import { PageHeader } from "@/components/page-header";
 import { TableSkeleton } from "@/components/skeletons";
 import { requireSuper } from "@/lib/auth/dal";
 import { getRoles } from "@/lib/data/roles";
+import { getQrSetting } from "@kg/qr/qr-setting";
+import { activeSections } from "@kg/qr/section-people";
 import { RolesManager } from "./roles-manager";
 
 export const metadata: Metadata = { title: "Roles" };
@@ -21,5 +23,8 @@ export default function RolesPage() {
 
 async function Roles() {
   await requireSuper();
-  return <RolesManager roles={await getRoles()} />;
+  const [roles, sections] = await Promise.all([getRoles(), activeSections()]);
+  const { noDeliveries } = await getQrSetting();
+  // One without deliveries stays only while a role is still tied to it, so it can be taken off.
+  return <RolesManager roles={roles} sections={sections.filter((s) => !noDeliveries.includes(s.id) || roles.some((r) => r.access.orderSections.includes(s.id)))} />;
 }

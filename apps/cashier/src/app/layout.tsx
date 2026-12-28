@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { NavigationProgress } from "@/components/navigation-progress";
 import { TestModeBanner } from "@/components/test-mode-banner";
 import { Toaster } from "@/components/toaster";
+import { WorkBar } from "@/components/work-bar";
 import "@kg/ui/globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -30,6 +31,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <TestModeBanner />
         </Suspense>
         {children}
+        <Suspense fallback={null}>
+          <WorkBar />
+        </Suspense>
         <Toaster />
       </body>
     </html>

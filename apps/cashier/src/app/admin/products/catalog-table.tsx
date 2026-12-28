@@ -181,7 +181,7 @@ function CatalogTableInner({ products, sections, units, restore, query, setQuery
 
       {changeCount > 0 && (
         <div
-          className="sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-2 rounded-b-2xl border-t bg-card/95 px-3 py-2.5 backdrop-blur sm:px-4"
+          className="sticky bottom-(--work-bar) z-20 flex flex-wrap items-center justify-between gap-2 rounded-b-2xl border-t bg-card/95 px-3 py-2.5 backdrop-blur sm:px-4"
           role="status"
         >
           <p className="text-sm text-warning">

@@ -9,10 +9,10 @@ import { assertChangesOrders, assertOrderOffice, assertPermission } from "@/lib/
 import { NO_SECTION_TODAY } from "@/lib/qr/section-choice";
 import { getQrSetting, qrSettingWrite } from "@kg/qr/qr-setting";
 import { checkTransition, OPEN_STATUSES } from "@kg/qr/order-status";
-import { changeOrder, claimTicket, finishPickups, getOrder, type OrderView, releaseTicket, sectionNames } from "@kg/qr/orders";
+import { changeOrder, claimTicket, finishPickups, getOpenOrders, getOrder, type OrderView, releaseTicket, sectionNames } from "@kg/qr/orders";
 import { giveRefund } from "@kg/qr/refunds";
-import { cleanHandledBy, type OrderCard, orderCards, requestedParts, unfinishedParts, WORKFLOWS } from "@kg/qr/routing";
-import { activeSections } from "@kg/qr/section-people";
+import { cleanHandledBy, cleanSectionIds, type OrderCard, orderCards, requestedParts, unfinishedParts, WORKFLOWS } from "@kg/qr/routing";
+import { activeSections, deliveryNeeds } from "@kg/qr/section-people";
 import { DELIVERIES, deliveriesNow } from "@kg/qr/seats";
 import { MAX_PAUSE_NOTE } from "@kg/qr/settings";
 import { fieldErrorsOf, uuidSchema } from "@/lib/validation";
@@ -220,6 +220,7 @@ const optionsSchema = z.object({
   useShows: z.boolean(),
   workflow: z.enum(WORKFLOWS),
   handledBy: z.record(uuidSchema, uuidSchema),
+  noDeliveries: z.array(uuidSchema).max(30),
   pickupStep: z.boolean(),
   hideGuest: z.boolean(),
   deliveries: z.array(z.enum(DELIVERIES)).max(3),
@@ -243,12 +244,20 @@ export async function saveQrOptions(input: QrOptionsInput): Promise<ActionResult
     if (v.guestsCanOrder && !current.onlinePayments) {
       throw new UserError("Guests pay online when they order. Ask a super admin to turn on online payment in Payments first.", { guestsCanOrder: "Online payment is off" });
     }
-    const handledBy = cleanHandledBy(v.handledBy);
+    const noDeliveries = cleanSectionIds(v.noDeliveries);
+    const handledBy = cleanHandledBy(v.handledBy, noDeliveries);
     if (Object.keys(handledBy).length !== Object.keys(v.handledBy).length) throw new UserError("A section that takes orders for another one must have its own orders.");
     const active = new Set((await activeSections()).map((s) => s.id));
-    if (Object.entries(handledBy).flat().some((id) => !active.has(id))) throw new UserError("One of those sections isn't in use any more. Reload the page.");
-    const before = { guestsCanOrder: current.guestsCanOrder, useShows: current.useShows, workflow: current.workflow, handledBy: current.handledBy, pickupStep: current.pickupStep, hideGuest: current.hideGuest, deliveries: current.deliveries, windows: current.windows };
-    const after = { guestsCanOrder: v.guestsCanOrder, useShows: v.useShows, workflow: v.workflow, handledBy, pickupStep: v.pickupStep, hideGuest: v.hideGuest, deliveries, windows: v.windows };
+    if ([...Object.entries(handledBy).flat(), ...noDeliveries.filter((id) => !current.noDeliveries.includes(id))].some((id) => !active.has(id))) throw new UserError("One of those sections isn't in use any more. Reload the page.");
+    const stopping = noDeliveries.filter((id) => !current.noDeliveries.includes(id));
+    if (stopping.length > 0) {
+      const needed = await deliveryNeeds(stopping, noDeliveries);
+      if (needed) throw new UserError(needed);
+      const open = (await getOpenOrders()).find((o) => [o.serveSectionId, ...o.parts.map((p) => p.sectionId)].some((id) => id !== null && stopping.includes(id)));
+      if (open) throw new UserError(`Finish order #${open.number} first: a section you set to No deliveries is still working on it.`);
+    }
+    const before = { guestsCanOrder: current.guestsCanOrder, useShows: current.useShows, workflow: current.workflow, handledBy: current.handledBy, noDeliveries: current.noDeliveries, pickupStep: current.pickupStep, hideGuest: current.hideGuest, deliveries: current.deliveries, windows: current.windows };
+    const after = { guestsCanOrder: v.guestsCanOrder, useShows: v.useShows, workflow: v.workflow, handledBy, noDeliveries, pickupStep: v.pickupStep, hideGuest: v.hideGuest, deliveries, windows: v.windows };
     await atomic([...qrSettingWrite(current, after, session, "QR_OPTIONS_SET", { oldValue: before, newValue: after })]);
     // Orders that were only waiting for the pick-up to be confirmed are ready now.
     if (current.pickupStep && !v.pickupStep) await finishPickups(session.userId);

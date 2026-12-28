@@ -1,7 +1,7 @@
 import "server-only";
 import { getQrSetting } from "@kg/qr/qr-setting";
 import type { QrCapabilities } from "@kg/qr/order-status";
-import { orderSectionsToday } from "@kg/qr/section-people";
+import { orderSectionsFinder } from "@kg/qr/section-people";
 import { isTestMode } from "@kg/core/test-mode";
 import { can, canCancelOrders, seesAllOrders } from "@/lib/permissions";
 import { AuthorizationError, assertPermission, getSession, requirePermission, requireThat, type Session } from "./dal";
@@ -14,11 +14,12 @@ export const qrCaps = (session: Session): QrCapabilities => ({
   cancels: canCancelOrders(session.access),
 });
 
-/** The sections whose orders someone sees and changes: null is every section (the office), floor staff only where they are today. */
+/** The sections whose orders someone sees and changes: null is every section (the office), a role tied to sections those, floor staff where they are today. */
 export async function orderSections(session: Session): Promise<string[] | null> {
-  // Test mode lifts the roster, for orders as for counting.
-  if (seesAllOrders(session.access) || (await isTestMode())) return null;
-  return (await orderSectionsToday()).get(session.userId) ?? [];
+  const tied = session.access.orderSections;
+  // Test mode lifts the roster, for orders as for counting, but not what the role is tied to.
+  if (seesAllOrders(session.access) || (tied.length === 0 && (await isTestMode()))) return null;
+  return (await orderSectionsFinder())(session.userId, tied);
 }
 
 export type OrderEditor = { session: Session; caps: QrCapabilities; sections: string[] | null };

@@ -5,7 +5,7 @@
  *
  * Pages and actions still check permissions themselves; this only decides what the menu shows.
  */
-import { type Access, type Area, can, hasOffice, menuAreas, MY_CASH_PATH } from "./permissions";
+import { type Access, type Area, can, hasOffice, menuAreas, MY_CASH_PATH, ORDERS_PATH } from "./permissions";
 
 /** The menu's sections, top to bottom. The first has no heading. */
 export const MENU_SECTIONS = [
@@ -62,6 +62,8 @@ export function adminMenu(access: Access, qrOn = false): MenuSection[] {
   const add = (section: MenuSectionKey, item: MenuItem) => byKey.get(section)!.push(item);
 
   if (access.onRoster) add("home", { href: "/staff", label: "My shift", icon: "my_shift" });
+  // Floor staff take orders on the staff screen, not on an office page.
+  if (qrOn && access.onRoster && can(access, "qr_orders")) add("home", { href: ORDERS_PATH, label: "Orders", icon: "qr_orders" });
   if (hasOffice(access)) add("home", { href: "/admin", label: "Dashboard", icon: "dashboard" });
   // People on the roster declare on their staff pages.
   if (access.declaresCash && !access.onRoster) add("home", { href: MY_CASH_PATH, label: "My Cash", icon: "my_cash" });

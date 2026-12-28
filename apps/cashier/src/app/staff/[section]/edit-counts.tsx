@@ -419,7 +419,7 @@ function EditForm({
           }}
         />
       ) : (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
+        <div className="fixed inset-x-0 bottom-(--work-bar) z-30 border-t bg-card/95 pb-[max(0px,calc(env(safe-area-inset-bottom)-var(--work-bar)))] backdrop-blur">
           <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
             <p className="min-w-0 flex-1 text-sm text-muted-foreground">
               {changedCount === 0

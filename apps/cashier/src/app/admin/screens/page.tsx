@@ -74,7 +74,7 @@ async function Screens({ searchParams }: Pick<PageProps<"/admin/screens">, "sear
         useShows={setting.useShows}
         shows={shows}
         previousCount={previous.filter((s) => !s.isCancelled).length}
-        sections={sections.filter((s) => s.isActive).map((s) => ({ id: s.id, name: s.name }))}
+        sections={sections.filter((s) => s.isActive && !setting.noDeliveries.includes(s.id)).map((s) => ({ id: s.id, name: s.name }))}
         date={date}
         today={today}
       />

@@ -14,10 +14,12 @@ import {
   cleanPermissions,
   hasOffice,
   homePath,
+  menuAreas,
   openAreas,
   type Permissions,
   pinSetByAdmin,
   seesAllOrders,
+  storedPermissions,
 } from "../src/lib/permissions";
 
 const role = (a: Partial<Access> & { permissions?: Permissions } = {}): Access =>
@@ -121,6 +123,26 @@ test("QR orders: any role can view or change them, and floor roles stay floor ro
   assert.equal(canManageRole(role({ permissions: { staff: "EDIT" } }), office), false);
   assert.equal(seesAllOrders(role({ onRoster: true, permissions: { qr_orders: "EDIT", products: "READ" } })), false, "on the roster: only the section they are in");
   assert.deepEqual([seesAllOrders(superAdmin), seesAllOrders(store)], [true, false]);
+});
+
+test("a role tied to sections gets only their orders", () => {
+  const lobby = role({ permissions: { qr_orders: "EDIT" }, orderSections: ["lobby", "lobby"] });
+  assert.deepEqual(lobby.orderSections, ["lobby"]);
+  assert.deepEqual([seesAllOrders(lobby), homePath(lobby), pinSetByAdmin(lobby)], [false, "/staff/orders", true]);
+  assert.deepEqual(menuAreas(lobby, true).map((a) => a.href), ["/staff/orders"]);
+  assert.equal(homePath(role({ permissions: { qr_orders: "EDIT", products: "READ" }, orderSections: ["lobby"] })), "/admin");
+  assert.equal(homePath(role({ ...cre, permissions: { qr_orders: "EDIT" }, orderSections: ["lobby"] })), "/staff");
+  // Stored with the permissions, and read back from there; meaningless without Orders.
+  const stored = storedPermissions(lobby);
+  assert.deepEqual(stored, { qr_orders: "EDIT", qr_order_sections: ["lobby"] });
+  assert.deepEqual(cleanAccess({ ...lobby, orderSections: undefined, permissions: stored }), lobby);
+  assert.deepEqual(role({ permissions: { products: "READ" }, orderSections: ["lobby"] }).orderSections, []);
+  // A manager tied to the Lobby can't hand out other sections' orders.
+  const manager = role({ permissions: { staff: "EDIT", qr_orders: "EDIT" }, orderSections: ["lobby"] });
+  const office = role({ permissions: { qr_orders: "EDIT" } });
+  const gold = role({ permissions: { qr_orders: "EDIT" }, orderSections: ["gold"] });
+  assert.deepEqual([lobby, gold, office].map((r) => canManageRole(manager, r)), [true, false, false]);
+  assert.equal(canManageRole(role({ permissions: { staff: "EDIT", qr_orders: "EDIT" } }), gold), true);
 });
 
 test("cash settings need Edit on both Settings and Cash & Card", () => {

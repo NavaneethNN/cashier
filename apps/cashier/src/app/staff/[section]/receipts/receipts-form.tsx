@@ -221,7 +221,7 @@ function ReceiptsFormInner({
       </ul>
 
       {!locked && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-card/95 backdrop-blur supports-backdrop-filter:bg-card/85">
+        <div className="fixed inset-x-0 bottom-(--work-bar) z-30 border-t bg-card/95 backdrop-blur supports-backdrop-filter:bg-card/85">
           <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
             <p className="text-sm text-muted-foreground" aria-live="polite">
               {changed.length === 0

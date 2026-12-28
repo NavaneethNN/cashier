@@ -19,7 +19,7 @@ import { itemLabel, type CartLine, type MenuPrice, type PricedLine, priceLines }
 import { alertRefundDue, refundRow } from "./refunds";
 import { cleanRowSections, combinedStatus, isWorkflow, routeItem, type RowSection, servingSection, splitParts, type Workflow, handlerOf, requestedParts, unfinishedParts } from "./routing";
 import { cleanBlockedSeats, cleanSeatRows, deliveriesNow, deliveryChoices, type Delivery, isOrderable, normalizeSeat, type QrWindows, type SeatRow } from "./seats";
-import { activeSections } from "./section-people";
+import { deliverySections } from "./section-people";
 import { QR_SETTING_KEY, type QrSetting } from "./settings";
 import { BOTH_TABLES } from "./test-pass";
 
@@ -299,7 +299,7 @@ export async function checkCheckout(input: PlaceInput, setting: QrSetting): Prom
         .where(inArray(qrMenuItems.id, itemIds)),
     sizesOf(itemIds),
     itemIds.length === 0 ? [] : db.select().from(qrMenuItemSections).where(inArray(qrMenuItemSections.menuItemId, itemIds)),
-    activeSections(),
+    deliverySections(),
     stockUses(itemIds),
   ]);
   const menu = new Map<string, MenuPrice>(

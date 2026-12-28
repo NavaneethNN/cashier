@@ -17,6 +17,9 @@ const SWITCHES = {
 }
 const levelName = (level: string | undefined) => (level === "EDIT" ? "Edit" : level === "READ" ? "Read only" : "No access")
 
+/** The sections making a QR item; none picked is all of them. */
+const madeIn = (names: unknown) => (Array.isArray(names) && names.length ? names.join(", ") : "Every section");
+
 /** One product, or the list of a change made to several at once. */
 const productNames = (v: { product?: string; products?: string[] }) => v.product ?? (v.products ?? []).join(", ");
 
@@ -26,6 +29,8 @@ function roleChanges(o: RoleValue, n: RoleValue): string {
     (a) => `${a.label}: ${levelName(o.permissions?.[a.key])} → ${levelName(n.permissions?.[a.key])}`,
   )
   for (const [key, label] of Object.entries(SWITCHES)) if (Boolean(o[key]) !== Boolean(n[key])) parts.push(`${label} ${n[key] ? "on" : "off"}`)
+  const orders = (v: RoleValue) => (Array.isArray(v.orderSections) ? v.orderSections.join(", ") : "not tied to a section")
+  if (orders(o) !== orders(n)) parts.push(`QR orders: ${orders(o)} → ${orders(n)}`)
   return parts.join(" · ")
 }
 
@@ -38,6 +43,7 @@ const LABELS: Record<string, string> = {
   QR_CATEGORY_RESTORED: "QR category shown again",
   QR_ITEM_CREATED: "QR menu item added",
   QR_ITEM_UPDATED: "QR menu item edited",
+  QR_ITEM_MADE_IN: "Where a QR item is made",
   QR_ITEM_SOLD_OUT: "QR item sold out",
   QR_ITEM_BACK_IN_STOCK: "QR item available again",
   QR_ITEM_ARCHIVED: "QR item archived",
@@ -284,6 +290,8 @@ function summarize(row: AuditRow): string {
     }
     case "CLOSING_CARRY":
       return `${n.sheet} · ${n.period} · ${day(n.businessDate)} · ${n.carry ? "taken off the variance" : "not taken off"}`
+    case "QR_ITEM_MADE_IN":
+      return `${n.name}: ${madeIn(o.sections)} → ${madeIn(n.sections)}`
     case "QR_REFUND_DUE":
       return `${rupees(n.amountPaise)} · ${n.why ?? ""}`
     case "QR_REFUND_GIVEN":

@@ -526,7 +526,7 @@ Guests scan the QR code of their screen and order from their phone, without sign
 - **Which section gets an order** (Admin → Screens): each screen has a main section, and row ranges can go to
   another one (Screen 3: rows D to P to the Lobby). That is the *serving section*. An order collected at the
   counter goes to the main section.
-- **Which section makes an item** (Admin → QR menu, *Made in*): none ticked means every section makes it. An item
+- **Which section makes an item** (Admin → QR menu → *Made in*, all items on one page, or in each item's form): *Every section*, or the ones picked. An item
   goes to the serving section if that makes it, else to the screen's main section, else to the first section that
   does (`packages/qr/src/routing.ts`). The routing is fixed when the order is placed.
 - **An order with items from several sections** follows the workflow picked in Settings: *one delivery, once
@@ -545,7 +545,8 @@ Guests scan the QR code of their screen and order from their phone, without sign
   with *Sent to Lobby* on the pizza, then *Lobby is preparing*, then *Ready: pick up at Lobby*. The Lobby gets a card
   *From Ground Floor* with only the pizza, and taps **Ready**. The Ground Floor is alerted, fetches it, taps **Order ready**, then
   **Delivered**. Three options in Settings: *Who takes each section's orders* (Kitchen through Lobby: kitchen items go to
-  the Lobby's screen, and people rostered in the Kitchen work from it), *Confirm the pick-up* (off: **Delivered** straight away)
+  the Lobby's screen, and people rostered in the Kitchen work from it; *No deliveries*, for the Box Office: the section serves no
+  seats, makes no items and gets no orders or alerts, and can't be picked in Screens or the QR menu), *Confirm the pick-up* (off: **Delivered** straight away)
   and *Hide the guest from the other section* (its card, ticket and alert leave out the guest, seat and payment). The first applies
   to new orders.
 - **Orders** (`/staff/orders`) shows open orders in two columns, *New orders* and *Preparing* (tabs on a phone), with one big
@@ -558,6 +559,12 @@ Guests scan the QR code of their screen and order from their phone, without sign
   also accepts, delivers, prints tickets and pauses ordering. *Can cancel orders*
   is a separate switch. Roles on the Duty Roster find Orders under My duties and stay floor roles;
   office roles have Admin → Orders, with past days. The money totals need the separate *QR sales* permission.
+  *Which section's orders?* on the role ties it to one or more sections (a *Lobby orders* role): its people get only those orders
+  and alerts, whatever the Duty Roster says, and none on their week off. Kept in `roles.permissions` as `qr_order_sections`.
+- **More than one job**: floor staff whose role has several jobs (Orders, counting, cash, an office page like Stock Closing) get
+  tabs at the bottom of every screen, one per job, and *Office work* on My duties. A role with one job has no tabs.
+  While they are on another screen, a new order (or one ready to pick up) shows as a banner with the sound until it is opened,
+  closed or accepted by someone else; the Orders tab counts what waits. Office roles keep their menu and get no banner.
 - **Tickets**, one per section, print in the browser's print window or straight to a USB thermal printer (58 or 80 mm,
   ESC/POS over WebUSB: Chrome or Edge). Printers, and *print by itself*, are set per device under *Printers*;
   an order prints by itself on one device only.

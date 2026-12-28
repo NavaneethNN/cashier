@@ -7,7 +7,7 @@ import { type QrOptionsInput, saveQrOptions } from "@/actions/qr-orders";
 import { usePermit } from "@/components/permit";
 import { useAction } from "@/hooks/use-action";
 import { clearDraft, loadDraft, saveDraft, useHasDraft } from "@/lib/drafts";
-import { cleanHandledBy, WORKFLOW_LABEL, WORKFLOWS } from "@kg/qr/routing";
+import { cleanHandledBy, cleanSectionIds, WORKFLOW_LABEL, WORKFLOWS } from "@kg/qr/routing";
 import { DELIVERIES, DELIVERY_LABEL } from "@kg/qr/seats";
 import type { SectionOption } from "@kg/qr/section-people";
 import type { QrSetting } from "@kg/qr/settings";
@@ -20,6 +20,8 @@ import { Switch } from "@kg/ui/switch";
 import { SettingGroup, SettingNote, SettingRow } from "./setting-layout";
 
 export const QR_OPTIONS_DRAFT = "settings:qr";
+/** The choice for a section that takes no QR orders (`noDeliveries`). */
+const NO_DELIVERIES = "none";
 
 /** The options as typed: the windows stay text until they are saved. */
 type Form = Omit<QrOptionsInput, "windows"> & { windows: Record<keyof QrOptionsInput["windows"], string> };
@@ -29,6 +31,7 @@ const formOf = (s: QrSetting): Form => ({
   useShows: s.useShows,
   workflow: s.workflow,
   handledBy: s.handledBy,
+  noDeliveries: s.noDeliveries,
   pickupStep: s.pickupStep,
   hideGuest: s.hideGuest,
   deliveries: s.deliveries,
@@ -59,6 +62,13 @@ export function QrOptionsForm({ setting, sections }: { setting: QrSetting; secti
     else saveDraft(QR_OPTIONS_DRAFT, next, base);
   }
   const setWindow = (key: keyof Form["windows"], value: string) => set({ windows: { ...form.windows, [key]: value } });
+
+  /** Who takes a section's orders: itself (""), another section, or nobody. */
+  function setHandler(id: string, to: string) {
+    const none = to === NO_DELIVERIES;
+    const others = form.noDeliveries.filter((x) => x !== id);
+    set({ handledBy: cleanHandledBy({ ...form.handledBy, [id]: none ? "" : to }), noDeliveries: cleanSectionIds(none ? [...others, id] : others) });
+  }
 
   return (
     <form
@@ -142,7 +152,7 @@ export function QrOptionsForm({ setting, sections }: { setting: QrSetting; secti
         <SettingNote>A change of who delivers applies to new orders. Orders already placed go on as they were.</SettingNote>
       </SettingGroup>
 
-      <SettingGroup title="Who takes each section's orders" description="A section inside another one can work through it: with the Kitchen set to Lobby, kitchen items go to the Lobby's Orders screen." testId="qr-handled-by">
+      <SettingGroup title="Who takes each section's orders" description="A section inside another one can work through it: with the Kitchen set to Lobby, kitchen items go to the Lobby's Orders screen. One that never handles QR orders, like the Box Office, is set to No deliveries." testId="qr-handled-by">
         {sections.map((s) => (
           <SettingRow
             key={s.id}
@@ -151,20 +161,21 @@ export function QrOptionsForm({ setting, sections }: { setting: QrSetting; secti
               <NativeSelect
                 aria-label={`Who takes orders for ${s.name}`}
                 className="w-48"
-                value={form.handledBy[s.id] ?? ""}
+                value={form.noDeliveries.includes(s.id) ? NO_DELIVERIES : (form.handledBy[s.id] ?? "")}
                 // One that already takes another section's orders keeps its own screen.
                 disabled={!canEdit || Object.values(form.handledBy).includes(s.id)}
-                onChange={(ev) => set({ handledBy: cleanHandledBy({ ...form.handledBy, [s.id]: ev.target.value }) })}
+                onChange={(ev) => setHandler(s.id, ev.target.value)}
                 data-testid={`qr-handled-${s.name}`}
               >
                 <option value="">Its own screen</option>
                 {sections
-                  .filter((x) => x.id !== s.id && !form.handledBy[x.id])
+                  .filter((x) => x.id !== s.id && !form.handledBy[x.id] && !form.noDeliveries.includes(x.id))
                   .map((x) => (
                     <option key={x.id} value={x.id}>
                       Through {x.name}
                     </option>
                   ))}
+                <option value={NO_DELIVERIES}>No deliveries</option>
               </NativeSelect>
             }
           />
@@ -195,7 +206,7 @@ export function QrOptionsForm({ setting, sections }: { setting: QrSetting; secti
       </SettingGroup>
 
       {canEdit && changed && (
-        <div className="sticky bottom-4 z-20 flex items-center gap-2 rounded-2xl border bg-card p-3 shadow-lg sm:pl-5" data-testid="qr-options-unsaved">
+        <div className="sticky bottom-[calc(var(--work-bar)+1rem)] z-20 flex items-center gap-2 rounded-2xl border bg-card p-3 shadow-lg sm:pl-5" data-testid="qr-options-unsaved">
           <p className="mr-auto text-sm font-medium">Unsaved changes</p>
           <Button
             type="button"

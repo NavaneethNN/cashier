@@ -102,7 +102,7 @@ export function OrdersColumns({ cards, caps, sections }: { cards: Card[]; caps: 
         <button
           type="button"
           onClick={() => open("making")}
-          className="fixed inset-x-3 bottom-3 z-50 mx-auto flex max-w-xl items-center gap-3 rounded-lg border-2 border-emerald-600 bg-card p-4 text-left shadow-xl lg:hidden"
+          className="fixed inset-x-3 bottom-[calc(var(--work-bar)+0.75rem)] z-50 mx-auto flex max-w-xl items-center gap-3 rounded-lg border-2 border-emerald-600 bg-card p-4 text-left shadow-xl lg:hidden"
           data-testid="qr-pickup-notice"
         >
           <PackageCheck className="size-8 shrink-0 text-emerald-600" aria-hidden />
@@ -117,7 +117,7 @@ export function OrdersColumns({ cards, caps, sections }: { cards: Card[]; caps: 
       )}
 
       {notice && (
-        <aside role="status" className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-xl rounded-lg border-2 border-amber-400 bg-card p-4 shadow-xl lg:hidden" data-testid="qr-new-notice">
+        <aside role="status" className="fixed inset-x-3 bottom-[calc(var(--work-bar)+0.75rem)] z-50 mx-auto max-w-xl rounded-lg border-2 border-amber-400 bg-card p-4 shadow-xl lg:hidden" data-testid="qr-new-notice">
           <div className="flex items-center gap-3">
             <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700">
               <Bell className="size-6" aria-hidden />

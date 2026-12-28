@@ -82,13 +82,29 @@ export function routeItem(makes: readonly string[], serving: string | null, main
 /** Section id → the section that takes orders for its items (the Kitchen's through the Lobby). */
 export type HandledBy = Record<string, string>;
 
-/** Stored choices, sorted, without anything malformed and without chains (the Kitchen through the Lobby through the Lounge). */
-export function cleanHandledBy(raw: unknown): HandledBy {
+/** Stored choices, sorted, without anything malformed and without chains (the Kitchen through the Lobby through the Lounge) or sections without deliveries. */
+export function cleanHandledBy(raw: unknown, noDeliveries: readonly string[] = []): HandledBy {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-  const pairs = Object.entries(raw).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== "" && e[0] !== e[1]);
+  const pairs = Object.entries(raw).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== "" && e[0] !== e[1] && !noDeliveries.includes(e[0]) && !noDeliveries.includes(e[1]));
   const from = new Set(pairs.map(([id]) => id));
   return Object.fromEntries(pairs.filter(([, to]) => !from.has(to)).sort(([a], [b]) => a.localeCompare(b)));
 }
+
+/** A stored list of section ids: each once, sorted. */
+export const cleanSectionIds = (raw: unknown): string[] => (Array.isArray(raw) ? [...new Set(raw.filter((id): id is string => typeof id === "string" && id !== ""))].sort() : []);
+
+/** Where a role's own order sections are kept, inside its `permissions`. */
+export const ORDER_SECTIONS_KEY = "qr_order_sections";
+
+/** The sections a role is tied to for QR orders (Admin → Roles), from its stored permissions. None: the person's section that day, or every section for the office. */
+export const roleOrderSections = (permissions: unknown): string[] =>
+  permissions && typeof permissions === "object" && (permissions as Record<string, unknown>).qr_orders ? cleanSectionIds((permissions as Record<string, unknown>)[ORDER_SECTIONS_KEY]) : [];
+
+/**
+ * The sections someone gets orders for: the ones their role is tied to, whatever the Duty Roster
+ * says, else where they are today. `placed` is empty on a week off (no orders), undefined for someone not on the roster.
+ */
+export const ownSections = (tied: readonly string[], placed: readonly string[] | undefined): readonly string[] => (tied.length > 0 && placed?.length !== 0 ? tied : (placed ?? []));
 
 /** The section whose Orders screen shows a section's items. */
 export const handlerOf = (sectionId: string | null, handledBy: HandledBy, active?: ReadonlySet<string>): string | null => {

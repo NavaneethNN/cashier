@@ -3,7 +3,8 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@kg/db";
 import { appSettings, qrPushSubscriptions, roles, users } from "@kg/db/schema";
 import { isTestMode } from "@kg/core/test-mode";
-import { orderSectionsToday } from "./section-people";
+import { roleOrderSections } from "./routing";
+import { orderSectionsFinder } from "./section-people";
 import { open, seal } from "./secret-box";
 import { generateVapidKeys, sendPush, type Vapid } from "./web-push";
 
@@ -46,24 +47,30 @@ export async function getVapid(create = false): Promise<Vapid | null> {
 }
 
 export type AlertKind = "new" | "ready";
-type Target = { id: string; userId: string; endpoint: string; p256dh: string; auth: string; office: boolean };
+type Target = { id: string; userId: string; endpoint: string; p256dh: string; auth: string; office: boolean; sections: string[] };
 type Message = { title: string; body: string; url: string; tag: string };
 
 /** Phones with alerts on, of people who may still sign in and whose role changes orders. */
 async function phones(): Promise<Target[]> {
-  return db
+  const rows = await db
     .select({
       id: qrPushSubscriptions.id,
       userId: qrPushSubscriptions.userId,
       endpoint: qrPushSubscriptions.endpoint,
       p256dh: qrPushSubscriptions.p256dh,
       auth: qrPushSubscriptions.auth,
-      office: sql<boolean>`${roles.isSuper} or not ${roles.onRoster}`,
+      isSuper: roles.isSuper,
+      onRoster: roles.onRoster,
+      permissions: roles.permissions,
     })
     .from(qrPushSubscriptions)
     .innerJoin(users, eq(users.id, qrPushSubscriptions.userId))
     .innerJoin(roles, eq(roles.id, users.roleId))
     .where(and(eq(users.isActive, true), or(eq(roles.isSuper, true), sql`${roles.permissions}->>'qr_orders' = 'EDIT'`)));
+  return rows.map(({ isSuper, onRoster, permissions, ...phone }) => {
+    const sections = isSuper ? [] : roleOrderSections(permissions);
+    return { ...phone, sections, office: isSuper || (!onRoster && sections.length === 0) };
+  });
 }
 
 async function send(targets: readonly Target[], vapid: Vapid, message: Message): Promise<void> {
@@ -84,17 +91,17 @@ async function send(targets: readonly Target[], vapid: Vapid, message: Message):
 
 /**
  * Sends a QR order alert to the phones of the people in the order's section today, and of the
- * office (roles that aren't on the roster). Floor staff with no section today, or a week off, get none.
+ * office. A role tied to sections hears only of those. Floor staff with no section today, or a week off, get none.
  */
 export async function notifyStaff(kind: AlertKind, order: { number: number; where: string; items: string; sectionId?: string | null }): Promise<void> {
   try {
     const [vapid, all] = await Promise.all([getVapid(), phones()]);
     if (!vapid || all.length === 0) return;
-    const [today, test] = await Promise.all([orderSectionsToday(), isTestMode()]);
-    const onDuty = all.filter((t) => t.office || (today.get(t.userId)?.length ?? 0) > 0);
-    const near = onDuty.filter((t) => t.office || !order.sectionId || today.get(t.userId)!.includes(order.sectionId));
+    const [today, test] = await Promise.all([orderSectionsFinder(), isTestMode()]);
+    const onDuty = all.filter((t) => t.office || today(t.userId, t.sections).length > 0);
+    const near = onDuty.filter((t) => t.office || !order.sectionId || today(t.userId, t.sections).includes(order.sectionId));
     // Test mode lifts the roster. Nobody of that section with alerts on: everyone on duty hears of it.
-    const targets = test ? all : near.length ? near : onDuty;
+    const targets = test ? all : near.length ? near : onDuty.filter((t) => t.sections.length === 0);
     await send(targets, vapid, {
       title: kind === "new" ? `New QR order #${order.number}` : `Order #${order.number}: ready to pick up`,
       body: [order.where, order.items].filter(Boolean).join(" · "),

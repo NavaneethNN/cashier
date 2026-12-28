@@ -12,6 +12,7 @@ import { assertPermission } from "@/lib/auth/dal";
 import { parseAmount } from "@kg/core/cash";
 import { getQrSetting, qrSettingWrite } from "@kg/qr/qr-setting";
 import { getQrShows } from "@/lib/data/qr";
+import { sameSections } from "@/lib/qr/made-in";
 import { addDays, isIsoDate } from "@kg/core/dates";
 import { QrInputError } from "@kg/qr/errors";
 import { checkRowSections, cleanRowSections } from "@kg/qr/routing";
@@ -211,6 +212,8 @@ export async function saveQrMenuItem(input: QrItemInput): Promise<ActionResult> 
     if (!cat) throw new UserError("That category no longer exists. Reload the page.");
     const sectionIds = [...new Set(v.sectionIds)].sort();
     await sectionsExist(sectionIds);
+    const { noDeliveries } = await getQrSetting();
+    if (sectionIds.length > 0 && sectionIds.every((id) => noDeliveries.includes(id))) throw new UserError("Pick a section that takes QR orders: this one is set to No deliveries in Settings.");
     if (v.photoId) {
       const [photo] = await db.select({ id: qrMenuPhotos.id }).from(qrMenuPhotos).where(eq(qrMenuPhotos.id, v.photoId));
       if (!photo) throw new UserError("The photo is gone. Add it again.");
@@ -289,6 +292,44 @@ export async function saveQrMenuItem(input: QrItemInput): Promise<ActionResult> 
   });
 }
 
+const madeInSchema = z.object({
+  changes: z.array(z.object({ itemId: uuidSchema, was: z.array(uuidSchema).max(30), sectionIds: z.array(uuidSchema).max(30) })).min(1).max(500),
+});
+
+/** Admin → QR menu → Made in: where several items are made, at once. `was` is what the person saw, so nobody else's change is overwritten. */
+export async function saveQrMadeIn(input: z.input<typeof madeInSchema>): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertPermission("qr_menu");
+    const { changes } = parsed(madeInSchema, input);
+    const ids = changes.map((c) => c.itemId);
+    if (new Set(ids).size !== ids.length) throw new UserError("An item is listed twice. Reload the page.");
+    const [items, makers, all, { noDeliveries }] = await Promise.all([
+      db.select({ id: qrMenuItems.id, name: qrMenuItems.name }).from(qrMenuItems).where(inArray(qrMenuItems.id, ids)),
+      db.select().from(qrMenuItemSections).where(inArray(qrMenuItemSections.menuItemId, ids)),
+      db.select({ id: sections.id, name: sections.name }).from(sections),
+      getQrSetting(),
+    ]);
+    const sectionName = new Map(all.map((s) => [s.id, s.name]));
+    const names = (list: readonly string[]) => list.map((id) => sectionName.get(id));
+    const events = changes.map((c) => {
+      const item = items.find((i) => i.id === c.itemId);
+      if (!item) throw new UserError("One of these items no longer exists. Reload the page.");
+      const now = makers.filter((m) => m.menuItemId === c.itemId).map((m) => m.sectionId);
+      if (!sameSections(now, [...new Set(c.was)])) throw new UserError(`Someone else changed where ${item.name} is made. Reload the page and try again.`);
+      if (c.sectionIds.some((id) => !sectionName.has(id))) throw new UserError("A section you picked no longer exists. Reload the page.");
+      if (c.sectionIds.length > 0 && c.sectionIds.every((id) => noDeliveries.includes(id))) throw new UserError(`${item.name}: pick a section that takes QR orders. This one is set to No deliveries in Settings.`);
+      return { userId: session.userId, action: "QR_ITEM_MADE_IN" as const, entityType: "qr_menu_item" as const, entityId: item.id, oldValue: { name: item.name, sections: names(now) }, newValue: { name: item.name, sections: names(c.sectionIds) } };
+    });
+    const rows = changes.flatMap((c) => [...new Set(c.sectionIds)].map((sectionId) => ({ menuItemId: c.itemId, sectionId })));
+    await atomic([
+      db.delete(qrMenuItemSections).where(inArray(qrMenuItemSections.menuItemId, ids)),
+      ...(rows.length ? [db.insert(qrMenuItemSections).values(rows)] : []),
+      auditStatement(events),
+    ]);
+    return done(`Saved where ${changes.length === 1 ? events[0]!.newValue.name : `${changes.length} items`} ${changes.length === 1 ? "is" : "are"} made.`);
+  });
+}
+
 /** The quick sold-out switch: guests see a sold-out item greyed out and can't add it. */
 export async function setQrItemAvailable(input: { id: string; available: boolean }): Promise<ActionResult> {
   return runAction(async () => {
@@ -347,7 +388,10 @@ export async function saveQrScreen(input: QrScreenInput): Promise<ActionResult> 
     const seatRows = rule(() => parseSeatLayout(v.seats), "seats");
     const blockedSeats = rule(() => parseBlockedSeats(v.blocked, seatRows), "blocked");
     const rowSections = rule(() => checkRowSections(v.rowSections, seatRows), "rowSections");
-    await sectionsExist([v.serveSectionId, ...rowSections.map((r) => r.sectionId)]);
+    const serving = [v.serveSectionId, ...rowSections.map((r) => r.sectionId)];
+    await sectionsExist(serving);
+    const { noDeliveries } = await getQrSetting();
+    if (serving.some((id) => id !== null && noDeliveries.includes(id))) throw new UserError("A section you picked is set to No deliveries in Settings. Pick another one.");
     const [clash] = await db
       .select({ id: qrScreens.id })
       .from(qrScreens)

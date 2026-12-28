@@ -40,3 +40,11 @@ test("other sections' items: picked up and without the guest unless turned off",
   const s = cleanQrSetting({ pickupStep: false, hideGuest: false, handledBy: { kitchen: "lobby" } });
   assert.deepEqual([s.pickupStep, s.hideGuest, s.handledBy], [false, false, { kitchen: "lobby" }]);
 });
+
+test("a section without deliveries takes no orders, its own or another section's", () => {
+  assert.deepEqual(cleanQrSetting({}).noDeliveries, []);
+  assert.deepEqual(cleanQrSetting({ noDeliveries: "box" }).noDeliveries, []);
+  const s = cleanQrSetting({ noDeliveries: ["lobby", "box", "box", 7, ""], handledBy: { kitchen: "lobby", box: "gold", lounge: "gold" } });
+  assert.deepEqual(s.noDeliveries, ["box", "lobby"]);
+  assert.deepEqual(s.handledBy, { lounge: "gold" });
+});

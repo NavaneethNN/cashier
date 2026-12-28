@@ -11,12 +11,14 @@
  * - `workflow`: how several sections handle one order (./routing.ts).
  * - `handledBy`: a section whose items another section takes orders for (the Kitchen's by the Lobby,
  *   where it stands), section id → section id.
+ * - `noDeliveries`: sections that take no QR orders at all (the Box Office), by id: they serve no seats
+ *   and make no items, and the people in them have none on their Orders screen.
  * - `pickupStep`: the delivering section confirms it fetched the other sections' items (`parts`).
  * - `hideGuest`: a section making items for another one sees "From Ground Floor", not the guest and seat.
  * - `onlinePayments`: guests pay with Razorpay (super admins, Admin → Payments; needs keys). It is the
  *   only way to pay, so nobody can order while it is off.
  */
-import { cleanHandledBy, type HandledBy, isWorkflow, type Workflow } from "./routing";
+import { cleanHandledBy, cleanSectionIds, type HandledBy, isWorkflow, type Workflow } from "./routing";
 import { cleanDeliveries, cleanWindows, deliveriesNow, type Delivery, type QrWindows } from "./seats";
 
 export const QR_SETTING_KEY = "qr_ordering";
@@ -29,6 +31,7 @@ export type QrSetting = {
   useShows: boolean;
   workflow: Workflow;
   handledBy: HandledBy;
+  noDeliveries: string[];
   pickupStep: boolean;
   hideGuest: boolean;
   deliveries: Delivery[];
@@ -48,6 +51,7 @@ export function cleanQrSetting(raw: unknown): QrSetting {
   const useShows = v.useShows === true;
   const paused = v.paused === true;
   const onlinePayments = v.onlinePayments === true;
+  const noDeliveries = cleanSectionIds(v.noDeliveries);
   return {
     enabled,
     guestsCanOrder: enabled && v.guestsCanOrder === true && deliveriesNow(deliveries, useShows).length > 0 && onlinePayments,
@@ -55,7 +59,8 @@ export function cleanQrSetting(raw: unknown): QrSetting {
     pauseNote: paused && typeof v.pauseNote === "string" ? v.pauseNote.trim().slice(0, MAX_PAUSE_NOTE) || null : null,
     useShows,
     workflow: isWorkflow(v.workflow) ? v.workflow : "parts",
-    handledBy: cleanHandledBy(v.handledBy),
+    handledBy: cleanHandledBy(v.handledBy, noDeliveries),
+    noDeliveries,
     pickupStep: v.pickupStep !== false,
     hideGuest: v.hideGuest !== false,
     deliveries,

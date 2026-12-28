@@ -91,6 +91,24 @@
   --sidebar-ring: oklch(0.62 0.15 245 / 60%);
 }
 
+/* Height of the tab bar at the bottom (apps/cashier/src/components/work-tabs.tsx), 0 without one: what sticks to the bottom sits on it. */
+:root {
+  --work-bar: 0px;
+}
+:root:has([data-work-bar="all"]) {
+  --work-bar: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+}
+@media (width < 64rem) {
+  :root:has([data-work-bar="phone"]) {
+    --work-bar: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+@media print {
+  :root {
+    --work-bar: 0px !important;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Copy, Eye, KeyRound, Loader2, Lock, LogIn, Pencil, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { Check, Copy, Eye, KeyRound, Loader2, Lock, LogIn, Pencil, Plus, ReceiptText, ShieldCheck, Trash2 } from "lucide-react";
 import { cn } from "cn";
 import { deleteRole, saveRole } from "@/actions/roles";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -27,8 +27,11 @@ import {
   MY_CASH_PATH,
   NO_ACCESS_PATH,
   openAreas,
+  ORDERS_PATH,
   pinSetByAdmin,
 } from "@/lib/permissions";
+import { toggleSection } from "@/lib/qr/made-in";
+import type { SectionOption } from "@kg/qr/section-people";
 
 type Form = { name: string } & Omit<Access, "isSuper">;
 
@@ -41,10 +44,11 @@ const EMPTY: Form = {
   teamLeader: false,
   locksStock: false,
   cancelsOrders: false,
+  orderSections: [],
 };
 const formOf = (role: RoleView): Form => {
-  const { permissions, onRoster, countsStock, declaresCash, teamLeader, locksStock, cancelsOrders } = role.access;
-  return { name: role.name, permissions, onRoster, countsStock, declaresCash, teamLeader, locksStock, cancelsOrders };
+  const { permissions, onRoster, countsStock, declaresCash, teamLeader, locksStock, cancelsOrders, orderSections } = role.access;
+  return { name: role.name, permissions, onRoster, countsStock, declaresCash, teamLeader, locksStock, cancelsOrders, orderSections };
 };
 
 const NEW_DRAFT = "role-new";
@@ -54,7 +58,7 @@ const copyDraft = (role: RoleView) => `role-copy:${role.id}`;
 /** What is open: an existing role, or a new one (blank, or a copy of another). */
 type Editing = { role: RoleView | null; start: Form; /** Where it is kept on the device until saved. */ draftKey: string };
 
-export function RolesManager({ roles }: { roles: RoleView[] }) {
+export function RolesManager({ roles, sections }: { roles: RoleView[]; sections: SectionOption[] }) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const hasDraft = useHasDraft(NEW_DRAFT);
   return (
@@ -79,6 +83,7 @@ export function RolesManager({ roles }: { roles: RoleView[] }) {
           <RoleCard
             key={r.id}
             role={r}
+            sections={sections}
             onEdit={() => setEditing({ role: r, start: formOf(r), draftKey: editDraft(r) })}
             onCopy={() => setEditing({ role: null, start: { ...formOf(r), name: "" }, draftKey: copyDraft(r) })}
           />
@@ -87,14 +92,14 @@ export function RolesManager({ roles }: { roles: RoleView[] }) {
 
       <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
         <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
-          {editing && <RoleForm key={editing.draftKey} {...editing} onClose={() => setEditing(null)} />}
+          {editing && <RoleForm key={editing.draftKey} {...editing} sections={sections} onClose={() => setEditing(null)} />}
         </DialogContent>
       </Dialog>
     </div>
   );
 }
 
-function RoleCard({ role, onEdit, onCopy }: { role: RoleView; onEdit: () => void; onCopy: () => void }) {
+function RoleCard({ role, sections, onEdit, onCopy }: { role: RoleView; sections: SectionOption[]; onEdit: () => void; onCopy: () => void }) {
   const [confirm, setConfirm] = useState(false);
   const remove = useAction(deleteRole);
   const hasDraft = useHasDraft(editDraft(role), role.version);
@@ -109,6 +114,7 @@ function RoleCard({ role, onEdit, onCopy }: { role: RoleView; onEdit: () => void
     a.declaresCash && "Declares own cash",
     !a.isSuper && a.locksStock && "Locks stock closing",
     !a.isSuper && a.cancelsOrders && "Cancels QR orders",
+    a.orderSections.length > 0 && `QR orders: ${sectionList(a.orderSections, sections)}`,
   ].filter((x) => x !== false);
   return (
     <li className="flex flex-col rounded-2xl border bg-card p-4" data-testid={`role-${role.name}`}>
@@ -208,7 +214,7 @@ const WORK = {
 } as const;
 
 /** A new role or an edit. What is typed stays on this device until it is saved or cancelled. */
-function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () => void }) {
+function RoleForm({ role, start, draftKey, sections, onClose }: Editing & { sections: SectionOption[]; onClose: () => void }) {
   const base = role?.version ?? null;
   const [form, setForm] = useState<Form>(() => {
     const draft = loadDraft<Partial<Form>>(draftKey, base);
@@ -239,7 +245,7 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
       className="grid gap-6"
       onSubmit={async (e) => {
         e.preventDefault();
-        const { permissions, onRoster, countsStock, declaresCash, teamLeader, locksStock, cancelsOrders } = access;
+        const { permissions, onRoster, countsStock, declaresCash, teamLeader, locksStock, cancelsOrders, orderSections } = access;
         const input = {
           name: form.name,
           permissions: permissions as Record<string, Level>,
@@ -249,6 +255,7 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
           teamLeader,
           locksStock,
           cancelsOrders,
+          orderSections,
         };
         if (await action.run(role ? { ...input, id: role.id, base: role.version } : input)) {
           clearDraft(draftKey);
@@ -336,8 +343,13 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
                       testId="role-locks-stock"
                       icon={<Lock className="size-3.5" />}
                     />
-                  ) : a.key === "qr_orders" && form.permissions.qr_orders === "EDIT" ? (
-                    <Toggle label="Can cancel orders" hint={WORK.cancelsOrders} checked={form.cancelsOrders} onChange={(cancelsOrders) => setForm({ ...form, cancelsOrders })} testId="role-cancels-orders" />
+                  ) : a.key === "qr_orders" && form.permissions.qr_orders ? (
+                    <>
+                      <OrderSections picked={form.orderSections} sections={sections} onRoster={form.onRoster} onChange={(orderSections) => setForm({ ...form, orderSections })} />
+                      {form.permissions.qr_orders === "EDIT" && (
+                        <Toggle label="Can cancel orders" hint={WORK.cancelsOrders} checked={form.cancelsOrders} onChange={(cancelsOrders) => setForm({ ...form, cancelsOrders })} testId="role-cancels-orders" />
+                      )}
+                    </>
                   ) : null
                 }
               />
@@ -346,7 +358,7 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
         </section>
       ))}
 
-      <Summary access={access} />
+      <Summary access={access} sections={sections} />
 
       <DialogFooter>
         <Button
@@ -366,6 +378,50 @@ function RoleForm({ role, start, draftKey, onClose }: Editing & { onClose: () =>
         </Button>
       </DialogFooter>
     </form>
+  );
+}
+
+const sectionList = (ids: readonly string[], sections: readonly SectionOption[]) => ids.map((id) => sections.find((s) => s.id === id)?.name ?? "a section not in use").join(", ");
+
+/** Whose QR orders a role gets: by itself (the roster's section, or all for the office), or only the sections picked. */
+function OrderSections({ picked, sections, onRoster, onChange }: { picked: string[]; sections: SectionOption[]; onRoster: boolean; onChange: (ids: string[]) => void }) {
+  // One no longer in use is still listed, so it can be taken off.
+  const gone = picked.filter((id) => !sections.some((s) => s.id === id)).map((id) => ({ id, name: "Section not in use" }));
+  const choices = [{ id: null, name: onRoster ? "Their section that day" : "Every section" }, ...sections, ...gone];
+  return (
+    <div className="grid gap-2 rounded-lg border bg-muted/40 p-3" role="group" aria-labelledby="role-order-sections" data-testid="role-order-sections">
+      <p id="role-order-sections" className="text-sm font-medium">
+        Which section&apos;s orders?
+      </p>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {choices.map((c) => {
+          const on = c.id === null ? picked.length === 0 : picked.includes(c.id);
+          return (
+            <button
+              key={c.id ?? "auto"}
+              type="button"
+              role="checkbox"
+              aria-checked={on}
+              onClick={() => onChange(c.id === null ? [] : toggleSection(picked, c.id))}
+              className={cn(
+                "flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2 py-1 text-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                on ? "border-primary bg-primary font-medium text-primary-foreground" : "bg-background text-muted-foreground hover:bg-muted",
+              )}
+            >
+              {on && <Check className="size-4 shrink-0" aria-hidden />}
+              {c.name}
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {picked.length > 0
+          ? "They get only these sections' orders and alerts, whatever the Duty Roster says (none on their week off)."
+          : onRoster
+            ? "They get the orders of the section the Duty Roster puts them in. Pick a section to always give them that one."
+            : "They get every section's orders. Pick one or more to give them only those."}
+      </p>
+    </div>
   );
 }
 
@@ -436,10 +492,10 @@ function LevelLine({ term, on, text }: { term: string; on: boolean; text: string
   );
 }
 
-const HOME_LABEL: Record<string, string> = { "/staff": "My duties", "/admin": "the Dashboard", [MY_CASH_PATH]: "My Cash", [NO_ACCESS_PATH]: "a page saying nothing is open yet" };
+const HOME_LABEL: Record<string, string> = { "/staff": "My duties", "/admin": "the Dashboard", [ORDERS_PATH]: "the Orders screen", [MY_CASH_PATH]: "My Cash", [NO_ACCESS_PATH]: "a page saying nothing is open yet" };
 
 /** Everything the role will allow, read back in plain words before it is saved. */
-function Summary({ access }: { access: Access }) {
+function Summary({ access, sections }: { access: Access; sections: SectionOption[] }) {
   const areas = openAreas(access);
   const edit = areas.filter((a) => a.edit && can(access, a.key, "EDIT"));
   const read = areas.filter((a) => !edit.includes(a));
@@ -462,6 +518,12 @@ function Summary({ access }: { access: Access }) {
         {edit.length > 0 && <SummaryLine icon={<Pencil className="size-3.5" />}>Can change: {edit.map((a) => a.label).join(", ")}.</SummaryLine>}
         {read.length > 0 && <SummaryLine icon={<Eye className="size-3.5" />}>Can only look at: {read.map((a) => a.label).join(", ")}.</SummaryLine>}
         {work.length > 0 && <SummaryLine icon={<ShieldCheck className="size-3.5" />}>Floor work: {work.join(", ")}.</SummaryLine>}
+        {can(access, "qr_orders") && (
+          <SummaryLine icon={<ReceiptText className="size-3.5" />}>
+            {can(access, "qr_orders", "EDIT") ? "Receive" : "See"} QR orders of{" "}
+            {access.orderSections.length > 0 ? `${sectionList(access.orderSections, sections)} only` : access.onRoster ? "the section they are in that day" : "every section"}.
+          </SummaryLine>
+        )}
         <SummaryLine icon={<KeyRound className="size-3.5" />}>
           {pinSetByAdmin(access)
             ? "An admin sets their PIN in Staff, because they open office pages, declare cash or change QR orders."

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { OrderStatus } from "../src/order-status";
-import { checkRowSections, cleanHandledBy, cleanRowSections, combinedStatus, type OrderCard, orderCards, routeItem, servingSection, splitParts, handlerOf, requestState, unfinishedParts, type Workflow } from "../src/routing";
+import { checkRowSections, cleanHandledBy, cleanRowSections, combinedStatus, type OrderCard, orderCards, ownSections, roleOrderSections, routeItem, servingSection, splitParts, handlerOf, requestState, unfinishedParts, type Workflow } from "../src/routing";
 import { parseSeatLayout } from "../src/seats";
 
 const [GROUND, LOBBY, LOUNGE, KITCHEN] = ["ground", "lobby", "lounge", "kitchen"];
@@ -155,4 +155,13 @@ test("a section can take orders for another one", () => {
 test("requested items: sent, being made, ready, fetched", () => {
   const at = (status: OrderStatus, pickedUpAt: Date | null = null) => requestState({ partNo: 2, sectionId: KITCHEN, status, pickedUpAt });
   assert.deepEqual([at("placed"), at("preparing"), at("ready"), at("ready", new Date())], ["sent", "making", "ready", "fetched"]);
+});
+
+test("whose orders someone gets: their role's sections, else where they are today, none on a week off", () => {
+  assert.deepEqual(ownSections(["lobby"], undefined), ["lobby"], "not on the roster");
+  assert.deepEqual(ownSections(["lobby"], ["gold"]), ["lobby"], "placed elsewhere");
+  assert.deepEqual(ownSections(["lobby"], []), [], "week off");
+  assert.deepEqual([ownSections([], ["gold"]), ownSections([], undefined)], [["gold"], []]);
+  assert.deepEqual(roleOrderSections({ qr_orders: "EDIT", qr_order_sections: ["lobby", "gold", "lobby", 3] }), ["gold", "lobby"]);
+  assert.deepEqual([roleOrderSections({ qr_order_sections: ["lobby"] }), roleOrderSections({ qr_orders: "EDIT" }), roleOrderSections(null)], [[], [], []]);
 });

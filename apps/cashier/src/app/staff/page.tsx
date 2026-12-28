@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { Building2, CalendarClock, ChevronRight, ClipboardCheck, Info, FlaskConical, PackagePlus, Ticket, Wallet } from "lucide-react";
+import { CalendarClock, ChevronRight, ClipboardCheck, Info, FlaskConical, PackagePlus, Ticket, Wallet } from "lucide-react";
 import { CashStatusBadge } from "@/components/cash";
 import { getCashHome, hasOwnCash } from "@/lib/data/cash";
 import { getHandoverHome } from "@/lib/data/change-cash";
@@ -24,9 +24,10 @@ import { closesAt, formatClock, shiftHours, WEEK_OFF } from "@/lib/shifts";
 import { getEntrySummaries } from "@/lib/data/stock";
 import { formatDate, formatDateLong, formatTime, getBusinessDate } from "@kg/core/dates";
 import { ChangePinButton } from "@/components/change-pin";
-import { buttonVariants } from "@kg/ui/button";
 import { nothingToDeclare } from "@/lib/cash-window";
-import { can, hasOffice } from "@/lib/permissions";
+import { can, canLockStock } from "@/lib/permissions";
+import { officeWork } from "@/lib/work-tabs";
+import { getQrSetting } from "@kg/qr/qr-setting";
 import { QrStaffCard } from "@/components/qr/qr-staff-card";
 
 export const metadata: Metadata = { title: "My duties" };
@@ -43,7 +44,7 @@ async function StaffHome() {
   const session = await requireStaff();
   const today = getBusinessDate();
   const { access } = session;
-  const [countable, entries, mine, sections, people, dayShifts, cash, mode, change, gate] = await Promise.all([
+  const [countable, entries, mine, sections, people, dayShifts, cash, mode, change, gate, qr] = await Promise.all([
     getCountingSections(session.userId, today),
     getEntrySummaries(today, today),
     getMyShift(session.userId, today),
@@ -54,7 +55,10 @@ async function StaffHome() {
     getTestMode(),
     getHandoverHome(session.userId),
     getEveningGate(today),
+    getQrSetting(),
   ]);
+  const office = officeWork(access, qr.enabled);
+  const toClose = entries.filter((e) => dayStatus(e) === "COMPLETED").length;
   const testMode = mode.enabled;
   // Counting needs both: the role counts stock, and the section they are in today does.
   const counting = access.countsStock ? countable : [];
@@ -100,11 +104,6 @@ async function StaffHome() {
         <div className="mx-auto flex h-16 max-w-3xl items-center justify-between gap-3 px-4">
           <Brand />
           <div className="flex items-center gap-2">
-            {hasOffice(access) && (
-              <Link href="/admin" className={buttonVariants({ variant: "outline", size: "lg" })} data-testid="office-link">
-                <Building2 /> Office
-              </Link>
-            )}
             <ChangePinButton />
             <LogoutButton iconOnly />
           </div>
@@ -193,7 +192,7 @@ async function StaffHome() {
           </Link>
         )}
 
-        <section className="space-y-2">
+        <section id="count" className="scroll-mt-20 space-y-2">
           <h2 className="text-sm font-medium text-muted-foreground">{onlyCash ? "Today's duty" : "Count stock"}</h2>
           {testMode && access.countsStock && (
             <p className="rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-sm" data-testid="test-mode-pick">
@@ -275,6 +274,34 @@ async function StaffHome() {
             </ul>
           )}
         </section>
+
+        {office.length > 0 && (
+          <section className="space-y-2" data-testid="office-work">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-medium text-muted-foreground">Office work</h2>
+              <Link href="/admin" className="text-sm font-medium text-primary hover:underline" data-testid="office-link">
+                Dashboard
+              </Link>
+            </div>
+            <ul className="grid gap-2">
+              {office.map((a) => (
+                <li key={a.key}>
+                  <Link href={a.href} className="flex items-center gap-3 rounded-2xl border bg-card p-4 transition-colors hover:bg-muted/50" data-testid={`office-${a.key}`}>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold">{a.label}</span>
+                      <span className="block text-sm text-muted-foreground">
+                        {a.key === "closing" && toClose > 0
+                          ? `${toClose} ${toClose === 1 ? "count" : "counts"} submitted today, ${canLockStock(access) ? "waiting for you to close" : "waiting to be closed"}`
+                          : a.hint}
+                      </span>
+                    </span>
+                    <ChevronRight className="size-5 shrink-0 text-muted-foreground" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {access.countsStock && (
           <Link

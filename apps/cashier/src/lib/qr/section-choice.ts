@@ -5,7 +5,7 @@ import { orderSections } from "@/lib/auth/qr";
 import { orderSectionsToday, qrSections, type SectionOption } from "@kg/qr/section-people";
 import { SECTION_COOKIE } from "./section-cookie";
 
-export const NO_SECTION_TODAY = "You have no section today. Ask the admin to set it on the Duty Roster.";
+export const NO_SECTION_TODAY = "You have no section with QR orders today. If that is wrong, ask the admin to check the Duty Roster and your role.";
 
 export type SectionChoice = {
   /** The sections this person can switch between. */

@@ -9,6 +9,8 @@
  * Counting stock and declaring cash also depend on the section a person is rostered in
  * that day (`sections.counts_stock`, `sections.declares_cash`): both must allow it.
  */
+import { cleanSectionIds, ORDER_SECTIONS_KEY, roleOrderSections } from "@kg/qr/routing";
+
 export type Level = "READ" | "EDIT";
 
 /**
@@ -132,7 +134,7 @@ export const AREAS = [
     href: "/admin/orders",
     hint: "QR orders and where each one stands",
     edit: true,
-    read: "View orders: what guests ordered, where each order goes and where it stands. Roles on the Duty Roster see only the section they are in that day; office roles see every section, past days and cash to give back.",
+    read: "View orders: what guests ordered, where each order goes and where it stands. Roles on the Duty Roster see only the section they are in that day; office roles see every section, past days and cash to give back. Tie the role to sections below to give it only those.",
     change: "Change order status: accept, make ready and deliver. Also print tickets and pause ordering. Office roles record cash given back to guests.",
   },
   {
@@ -207,10 +209,12 @@ export type Access = {
   locksStock: boolean;
   /** May cancel QR orders; the guest then gets cash back (needs Edit on Orders). */
   cancelsOrders: boolean;
+  /** The only sections whose QR orders this role gets, by id. None: the section they are in that day, or every section for a role that isn't on the Duty Roster. */
+  orderSections: string[];
 };
 
 /** Optional where a role is read or built (roles saved before QR ordering have none). */
-type QrSwitches = Partial<Pick<Access, "cancelsOrders">>;
+type QrSwitches = Partial<Pick<Access, "cancelsOrders" | "orderSections">>;
 
 const AREA_KEYS = new Set<string>(AREAS.map((a) => a.key));
 const canEditArea = (key: string) => AREAS.some((a) => a.key === key && a.edit);
@@ -238,6 +242,7 @@ export function cleanAccess(a: Omit<Access, "permissions" | keyof QrSwitches> & 
       teamLeader: false,
       locksStock: true,
       cancelsOrders: true,
+      orderSections: [],
     };
   }
   const permissions = cleanPermissions(a.permissions);
@@ -250,8 +255,13 @@ export function cleanAccess(a: Omit<Access, "permissions" | keyof QrSwitches> & 
     teamLeader: a.onRoster && a.teamLeader,
     locksStock: permissions.closing === "EDIT" && a.locksStock,
     cancelsOrders: permissions.qr_orders === "EDIT" && a.cancelsOrders === true,
+    // Kept inside the stored permissions; a form gives them by themselves.
+    orderSections: a.orderSections ? (permissions.qr_orders ? cleanSectionIds(a.orderSections) : []) : roleOrderSections(a.permissions),
   };
 }
+
+/** What is stored in `roles.permissions`: the areas, and the sections the role is tied to for orders. */
+export const storedPermissions = (a: Access): Record<string, unknown> => ({ ...a.permissions, ...(a.orderSections.length > 0 && { [ORDER_SECTIONS_KEY]: a.orderSections }) });
 
 /** May this role see (READ) or change (EDIT) an area? Edit includes Read. */
 export function can(access: Access, area: Area, level: Level = "READ"): boolean {
@@ -265,7 +275,11 @@ export const openAreas = (access: Access) => AREAS.filter((a) => can(access, a.k
 /** For someone on the Duty Roster, QR orders are floor work under My duties, not an office page. */
 const isFloorWork = (access: Access, area: Area) => area === "qr_orders" && access.onRoster;
 /** The areas this role sees in the office menu and on the dashboard: the QR pages only while QR ordering is on. */
-export const menuAreas = (access: Access, qrOn: boolean) => openAreas(access).filter((a) => (qrOn || !QR_AREAS.has(a.key)) && !isFloorWork(access, a.key));
+export const menuAreas = (access: Access, qrOn: boolean) =>
+  openAreas(access)
+    .filter((a) => (qrOn || !QR_AREAS.has(a.key)) && !isFloorWork(access, a.key))
+    // A role tied to sections works on the staff Orders screen; the office's page is for every section.
+    .map((a) => ({ ...a, href: a.key === "qr_orders" && !seesAllOrders(access) ? ORDERS_PATH : a.href }));
 /** Uses the office pages (/admin). */
 export const hasOffice = (access: Access) => access.isSuper || openAreas(access).some((a) => !isFloorWork(access, a.key));
 /** Locks and unlocks the stock closing. */
@@ -274,10 +288,10 @@ export const canLockStock = (access: Access) => access.isSuper || (can(access, "
 export const canCancelOrders = (access: Access) => access.isSuper || (can(access, "qr_orders", "EDIT") && access.cancelsOrders);
 /**
  * Sees the QR orders of every section, and the office's order page (past days, guests' numbers,
- * cash to give back): Orders, for a role that isn't on the Duty Roster. Floor staff see only the
- * section they are in that day.
+ * cash to give back): Orders, for a role that isn't on the Duty Roster or tied to sections. Floor
+ * staff see only the section they are in that day, a tied role only its own.
  */
-export const seesAllOrders = (access: Access) => access.isSuper || (can(access, "qr_orders") && !access.onRoster);
+export const seesAllOrders = (access: Access) => access.isSuper || (can(access, "qr_orders") && !access.onRoster && access.orderSections.length === 0);
 /** Changes the cash settings in Settings: they decide how Cash & Card works, so both are needed. */
 export const canSetCashRules = (access: Access) => can(access, "settings", "EDIT") && can(access, "cash", "EDIT");
 /** Changes some team's duty sheet: with Edit on the Duty Roster every team's, a team leader their own. */
@@ -295,10 +309,14 @@ const rank = (access: Access, area: Area) => (access.isSuper ? 2 : access.permis
 /**
  * Does `manager` have at least everything `target` opens: every office area at the same level or
  * higher, and locking the stock closing or cancelling QR orders if `target` does? (Being on the
- * roster, counting and declaring one's own cash open nothing of others and are not compared.)
+ * roster, counting and declaring one's own cash open nothing of others and are not compared.) A
+ * manager tied to sections for QR orders covers only roles tied to those too.
  */
 export const coversAccess = (manager: Access, target: Access) =>
-  manager.isSuper || (!target.isSuper && AREAS.every((a) => rank(target, a.key) <= rank(manager, a.key)) && (!target.locksStock || canLockStock(manager)) && (!target.cancelsOrders || canCancelOrders(manager)));
+  manager.isSuper || (!target.isSuper && AREAS.every((a) => rank(target, a.key) <= rank(manager, a.key)) && (!target.locksStock || canLockStock(manager)) && (!target.cancelsOrders || canCancelOrders(manager)) && coversOrders(manager, target));
+
+const coversOrders = (manager: Access, target: Access) =>
+  manager.orderSections.length === 0 || !can(target, "qr_orders") || (target.orderSections.length > 0 && target.orderSections.every((id) => manager.orderSections.includes(id)));
 
 /**
  * May someone with `manager` add, change, disable or reset the PIN of an account whose role
@@ -311,10 +329,14 @@ export const canManageRole = (manager: Access, target: Access) =>
 
 export const NO_ACCESS_PATH = "/no-access";
 export const MY_CASH_PATH = "/admin/my-cash";
+/** The staff Orders screen. */
+export const ORDERS_PATH = "/staff/orders";
 
 /** Where a person lands after signing in. */
 export function homePath(access: Access): string {
   if (access.onRoster) return "/staff";
+  // Only takes one or more sections' orders: straight to them.
+  if (access.orderSections.length > 0 && !access.declaresCash && openAreas(access).length === 1) return ORDERS_PATH;
   if (hasOffice(access)) return "/admin";
   return access.declaresCash ? MY_CASH_PATH : NO_ACCESS_PATH;
 }
@@ -333,6 +355,7 @@ export function describeAccess(a: Access): string {
     (edit > 0 || read > 0) && [edit > 0 && `${edit} ${edit === 1 ? "area" : "areas"} to edit`, read > 0 && `${read} read only`].filter(Boolean).join(", "),
     a.locksStock && "Locks stock closing",
     a.cancelsOrders && "Cancels QR orders",
+    a.orderSections.length > 0 && `QR orders of ${a.orderSections.length} ${a.orderSections.length === 1 ? "section" : "sections"} only`,
   ].filter(Boolean);
   return parts.length ? parts.join(" · ") : "No access to anything yet";
 }
