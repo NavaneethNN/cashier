@@ -20,7 +20,7 @@ export function qrSettingWrite(
   current: QrSetting,
   patch: Partial<Omit<QrSetting, "since" | "byName">>,
   who: { userId: string; fullName: string },
-  action: "QR_SETTING" | "QR_OPTIONS_SET" | "QR_PAYMENTS_SET" | "QR_PAUSED" | "QR_RESUMED",
+  action: "QR_SETTING" | "QR_OPTIONS_SET" | "QR_PAYMENTS_SET" | "QR_PAUSED" | "QR_RESUMED" | "QR_SPEND_TARGET_SET",
   audit: { oldValue: unknown; newValue: unknown },
 ) {
   const value = { ...storedQrSetting(current), ...patch, since: new Date().toISOString(), byName: who.fullName };

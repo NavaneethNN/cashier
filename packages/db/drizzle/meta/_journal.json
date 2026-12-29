@@ -302,6 +302,13 @@
       "when": 1798565862636,
       "tag": "0042_qr_upsells",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798572928970,
+      "tag": "0043_qr_spend_targets",
+      "breakpoints": true
     }
   ]
 }

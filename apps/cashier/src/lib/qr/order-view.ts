@@ -17,6 +17,7 @@ export function asRequest(o: OrderView, makes: readonly number[]): OrderView {
     seat: null,
     screenName: "",
     subtotalPaise: 0,
+    discountPaise: 0,
     paid: false,
     paidAt: null,
     paidByName: null,

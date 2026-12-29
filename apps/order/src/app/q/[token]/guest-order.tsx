@@ -4,7 +4,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useRouter } from "next/navigation";
 import { Armchair, ArrowLeft, ChevronRight, Loader2, LockKeyhole, type LucideIcon, Minus, NotebookPen, Phone, Plus, Store, UserRound, X } from "lucide-react";
 import { cn } from "cn";
-import { confirmQrOnlinePayment, findQrPayment, type Paid, startQrOnlineCheckout } from "@/actions/order";
+import { askQrSpendTarget, confirmQrOnlinePayment, findQrPayment, type Paid, startQrOnlineCheckout } from "@/actions/order";
 import { Roll } from "@/components/roll";
 import { SHEET, SheetFooter } from "@/components/sheet";
 import { answer, FLIGHT_MS, glideTo } from "@/lib/motion";
@@ -18,11 +18,13 @@ import { type GuestUpsell, takeUpsell, targetKey, upsellFor } from "@kg/qr/upsel
 import { cleanPhone } from "@kg/qr/phone";
 import { itemLabel, lineKey } from "@kg/qr/pricing";
 import { type Delivery, normalizeSeat, type SeatRow } from "@kg/qr/seats";
+import { discountFor, type GuestSpendTarget } from "@kg/qr/spend-target";
 import { zonedClock } from "@kg/qr/show-times";
 import { MenuHome } from "./menu-home";
 import { VegMark } from "./menu-item";
 import { OrderBar } from "./order-bar";
 import { SeatPicker } from "./seat-picker";
+import { GoalLine, SpendGoal } from "./spend-goal";
 import type { Offer } from "./upsell-offer";
 import { useBackClose } from "./use-back-close";
 
@@ -66,6 +68,8 @@ function deviceId(): string | null {
     return null;
   }
 }
+/** The time, for event handlers (React's purity check takes a handler's own `Date.now()` for one during render). */
+const clock = () => Date.now();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Asks the server again when it can't be reached, for about 15 seconds: reception inside a hall comes and goes. */
 async function reach<T>(ask: () => Promise<T>): Promise<T | null> {
@@ -88,6 +92,23 @@ const NOTE = "rounded-2xl bg-amber-300/10 p-4 text-sm leading-6 font-medium text
 const scrollHere = (el: HTMLElement | null) => el?.scrollIntoView({ block: "center" });
 
 /** Suggestions the guest closed with "No thanks": not offered again in this tab. */
+/**
+ * The spend target this phone was given, kept in the tab for the cart bar (the server keeps the real one,
+ * and the bill asks it again each time it opens).
+ */
+type KeptGoal = GuestSpendTarget & { showId: string | null };
+const goalKey = (token: string) => `qr-target:${token}`;
+function readGoal(token: string): KeptGoal | null {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(goalKey(token)) ?? "null") as KeptGoal | null;
+    return v && typeof v.id === "string" && typeof v.targetPaise === "number" && typeof v.rewardPaise === "number" ? v : null;
+  } catch {
+    return null;
+  }
+}
+/** The target that can take money off now: kept for this show, and not used by an order yet. */
+const liveGoal = (goal: KeptGoal | null, showId: string | null) => (goal && !goal.used && goal.showId === showId ? goal : null);
+
 const closedKey = (token: string) => `qr-upsell-closed:${token}`;
 function readClosed(token: string): Set<string> {
   try {
@@ -110,6 +131,7 @@ export function GuestOrder({
   deliveries,
   menu,
   upsells = [],
+  spendTarget = false,
   test,
 }: {
   token: string;
@@ -119,9 +141,27 @@ export function GuestOrder({
   menu: GuestMenu;
   /** Admin → Upsell's rules on items on the menu now. */
   upsells?: GuestUpsell[];
+  /** Admin → Upsell → Spend target is on. */
+  spendTarget?: boolean;
   test: string | null;
 }) {
   const [cart, setCart] = useState<CartLine[]>([]);
+  const [goal, setGoal] = useState<KeptGoal | null>(null);
+  useEffect(() => {
+    // Read once the page is in the browser.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (spendTarget) setGoal(readGoal(token));
+  }, [token, spendTarget]);
+  const keepGoal = useCallback(
+    (next: KeptGoal | null) => {
+      setGoal(next);
+      try {
+        if (next) sessionStorage.setItem(goalKey(token), JSON.stringify(next));
+        else sessionStorage.removeItem(goalKey(token));
+      } catch {}
+    },
+    [token],
+  );
   const [checkout, setCheckout] = useState(false);
   const [landMs, setLandMs] = useState(0);
   const [refund, setRefund] = useState<number | null>(null);
@@ -176,6 +216,8 @@ export function GuestOrder({
         localStorage.removeItem(payingKey(token));
         if (r.data.kind === "refund") return setRefund(r.data.amountPaise);
         localStorage.removeItem(cartKey(token));
+        // The order may have used the spend target: the bill asks again next time.
+        sessionStorage.removeItem(goalKey(token));
         return router.push(r.data.path);
       }
     };
@@ -225,6 +267,8 @@ export function GuestOrder({
     })
     .slice(0, 3);
   const soldOut = cart.filter((l) => lines.get(lineKey(l))?.available === false);
+  // Over the cart bar once the guest has seen their target, while it can still take money off.
+  const barGoal = spendTarget && !checkout ? liveGoal(goal, goal?.showId ?? null) : null;
 
   useBackClose(checkout, () => setCheckout(false));
   const collectOnly = deliveries.every((d) => d === "collect");
@@ -256,6 +300,7 @@ export function GuestOrder({
         cart={cart}
         offer={offer}
         onOffer={onOffer ?? undefined}
+        barLine={barGoal !== null}
         onChange={(next, feel, place) => {
           changed(next, place);
           update(next);
@@ -268,7 +313,16 @@ export function GuestOrder({
       <p role="status" className="sr-only">
         {count > 0 && `${count} ${count === 1 ? "item" : "items"} in your order, ${formatRupeesShort(subtotalPaise)}`}
       </p>
-      {count > 0 && <OrderBar photos={photos} count={count} totalPaise={subtotalPaise} landMs={landMs} onOpen={() => setCheckout(true)} />}
+      {count > 0 && (
+        <OrderBar
+          photos={photos}
+          count={count}
+          totalPaise={subtotalPaise}
+          landMs={landMs}
+          onOpen={() => setCheckout(true)}
+          above={barGoal && <GoalLine target={barGoal} totalPaise={subtotalPaise} />}
+        />
+      )}
 
       <Dialog open={checkout} onOpenChange={setCheckout}>
         <DialogContent className={PAGE} showCloseButton={false}>
@@ -283,10 +337,14 @@ export function GuestOrder({
               onCart={update}
               total={subtotalPaise}
               soldOut={soldOut.length > 0}
+              spendTarget={spendTarget}
+              goal={goal}
+              onGoal={keepGoal}
               test={test}
-              onPlaced={() => {
+              onPlaced={(usedGoal) => {
                 localStorage.removeItem(cartKey(token));
                 sessionStorage.removeItem(draftKey(token));
+                if (usedGoal && goal) keepGoal({ ...goal, used: true });
               }}
               onClose={() => setCheckout(false)}
             />
@@ -315,6 +373,9 @@ function Checkout({
   onCart,
   total,
   soldOut,
+  spendTarget,
+  goal,
+  onGoal,
   test,
   onPlaced,
   onClose,
@@ -329,8 +390,12 @@ function Checkout({
   onCart: (cart: CartLine[]) => void;
   total: number;
   soldOut: boolean;
+  spendTarget: boolean;
+  goal: KeptGoal | null;
+  onGoal: (goal: KeptGoal | null) => void;
   test: string | null;
-  onPlaced: () => void;
+  /** `usedGoal`: the order had the spend target's money off. */
+  onPlaced: (usedGoal: boolean) => void;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -386,6 +451,25 @@ function Checkout({
       sessionStorage.setItem(draftKey(token), JSON.stringify({ showId, delivery, seat, notes, at: Date.now() } satisfies Draft));
     } catch {}
   }, [token, showId, delivery, seat, notes]);
+  // The spend target: asked once the bill opens with a place to send it to (so it is kept for that seat).
+  // The server answers with the target this phone or seat already has, so taking items out changes nothing.
+  const showNow = show?.id ?? null;
+  // Asked once per place, and again after a refused checkout (a price, or the target, may have changed); not on each change to the cart.
+  const askedFor = useRef("");
+  useEffect(() => {
+    const ask = `${showNow}|${chosen}|${seat}|${error ?? ""}`;
+    if (!spendTarget || !placed || placing || cart.length === 0 || askedFor.current === ask) return;
+    askedFor.current = ask;
+    askQrSpendTarget({ token, showId: showNow, delivery: chosen, seat, device: deviceId(), lines: cart, test })
+      .then((r) => {
+        if (r.ok) onGoal(r.data ? { ...r.data, showId: showNow } : null);
+      })
+      .catch(() => {});
+  }, [spendTarget, placed, placing, token, showNow, chosen, seat, test, onGoal, error, cart]);
+  const live = spendTarget ? liveGoal(goal, showNow) : null;
+  const discount = discountFor(live, total);
+  const toPay = total - discount;
+  const goalId = discount > 0 && live ? live.id : null;
   const ready = !pending && !soldOut && cart.length > 0 && name.trim() !== "" && (!needsSeat || seat !== "");
   /** What is still missing. Until it is there the button says so, and goes to it instead of paying. */
   const todo = soldOut
@@ -410,10 +494,21 @@ function Checkout({
         setError(null);
         setStep("Opening payment…");
         localStorage.setItem(guestKey, JSON.stringify({ name: name.trim(), phone: phone.trim() }));
-        const order = { token, showId: show?.id ?? null, delivery: chosen, seat, guestName: name, guestPhone: phone, notes, lines: cart, totalPaise: total };
+        const order = {
+          token,
+          showId: show?.id ?? null,
+          delivery: chosen,
+          seat,
+          guestName: name,
+          guestPhone: phone,
+          notes,
+          lines: cart,
+          totalPaise: toPay,
+          spendTargetId: goalId,
+        };
         const of = JSON.stringify(order);
         // Also a new one after 10 minutes: the server takes no payment for a checkout opened long ago.
-        if (checkout.current.of !== of || Date.now() - checkout.current.at > 10 * 60_000) checkout.current = { of, key: newKey(), at: Date.now() };
+        if (checkout.current.of !== of || clock() - checkout.current.at > 10 * 60_000) checkout.current = { of, key: newKey(), at: clock() };
         const idempotencyKey = checkout.current.key;
         const [last] = (localStorage.getItem(payingKey(token)) ?? "").split("|");
         const input = { ...order, idempotencyKey, previousKey: last && last !== idempotencyKey ? last : null, device: deviceId(), test };
@@ -431,7 +526,7 @@ function Checkout({
             return fail(refundText(done.amountPaise));
           }
           setStep("Order placed!");
-          onPlaced();
+          onPlaced(discount > 0);
           router.push(done.path);
         };
         const start = await startQrOnlineCheckout(input).catch(() => null);
@@ -444,7 +539,7 @@ function Checkout({
         }
         if (start.data.kind !== "pay") return settled(start.data);
         // Kept until the order is there, so it is found even if this page closes while paying.
-        localStorage.setItem(payingKey(token), `${idempotencyKey}|${Date.now()}`);
+        localStorage.setItem(payingKey(token), `${idempotencyKey}|${clock()}`);
         /** Money may have left the guest's account without this page hearing of it. */
         const late = async (message: string) => {
           setStep("Checking your payment…");
@@ -553,6 +648,8 @@ function Checkout({
           </label>
         </section>
 
+        {live && <SpendGoal target={live} totalPaise={total} onMore={onClose} />}
+
         <section className="overflow-hidden rounded-2xl bg-card">
           {toSeat.length > 0 && canCollect && (
             <div role="radiogroup" aria-label="How you get it" className="m-2 grid grid-cols-2 gap-1 rounded-xl bg-white/5 p-1">
@@ -630,9 +727,15 @@ function Checkout({
             <span>Item total</span>
             <span>{formatRupees(total)}</span>
           </p>
+          {discount > 0 && (
+            <p className="mt-2 flex justify-between text-[15px] text-(--highlight) tabular-nums" data-testid="guest-bill-discount">
+              <span>Spend target reward</span>
+              <span>−{formatRupees(discount)}</span>
+            </p>
+          )}
           <p className="dashed font-display mt-3 flex justify-between border-t pt-3 text-[17px] font-extrabold tabular-nums">
             <span>To pay</span>
-            <span>{formatRupees(total)}</span>
+            <span>{formatRupees(toPay)}</span>
           </p>
         </section>
 
@@ -654,7 +757,7 @@ function Checkout({
         {soldOut && !error && <p className="mb-3 text-center text-sm text-destructive">Something in your cart just sold out.</p>}
         <div className="flex items-center gap-3">
           <span className="shrink-0 leading-tight">
-            <span className="font-display block text-lg font-extrabold tabular-nums">{formatRupeesShort(total)}</span>
+            <span className="font-display block text-lg font-extrabold tabular-nums">{formatRupeesShort(toPay)}</span>
             <span className="block text-[11px] font-bold tracking-wider text-muted-foreground uppercase">To pay</span>
           </span>
           <button
@@ -674,7 +777,7 @@ function Checkout({
             data-testid="guest-pay-online"
           >
             {pending && <Loader2 className="size-5 animate-spin" />}
-            <span className="truncate">{step ?? todo?.label ?? `Pay ${formatRupeesShort(total)}${needsSeat ? ` · Seat ${seat}` : ""}`}</span>
+            <span className="truncate">{step ?? todo?.label ?? `Pay ${formatRupeesShort(toPay)}${needsSeat ? ` · Seat ${seat}` : ""}`}</span>
             {!pending && !todo && <ChevronRight className="size-5 shrink-0" strokeWidth={2.75} />}
           </button>
         </div>

@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDown, CopyPlus, Pencil, Plus, Repeat2, Sparkles, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowDown, CopyPlus, Gift, Pencil, Plus, Repeat2, Sparkles, Trash2, TriangleAlert } from "lucide-react";
 import { cn } from "cn";
-import { deleteUpsell, saveUpsell, setUpsellActive, type UpsellInput } from "@/actions/upsell";
+import { deleteUpsell, saveUpsell, setSpendTarget, setUpsellActive, type UpsellInput } from "@/actions/upsell";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EditOnly, usePermit } from "@/components/permit";
 import { useAction } from "@/hooks/use-action";
@@ -47,7 +47,19 @@ const ACTIONS: { key: UpsellAction; label: string; text: string; icon: typeof Re
  * Admin → Upsell: one block per strategy (UPSELL_STRATEGIES), each with its rules. The first strategy is
  * the premium suggestion: when a guest adds an item, the item picked here shows under it.
  */
-export function UpsellManager({ categories, items, rules }: { categories: QrCategory[]; items: QrMenuItem[]; rules: UpsellRule[] }) {
+type SpendTargetView = { on: boolean; examples: { cartPaise: number; targetPaise: number; rewardPaise: number }[] };
+
+export function UpsellManager({
+  categories,
+  items,
+  rules,
+  spendTarget,
+}: {
+  categories: QrCategory[];
+  items: QrMenuItem[];
+  rules: UpsellRule[];
+  spendTarget: SpendTargetView;
+}) {
   const { canEdit } = usePermit();
   const [picked, setPicked] = useState<{ strategy: UpsellStrategy; rule: UpsellRule | null } | null>(null);
   const left = useReopenDraft(RULE_DRAFT);
@@ -110,6 +122,8 @@ export function UpsellManager({ categories, items, rules }: { categories: QrCate
         );
       })}
 
+      <SpendTargetCard view={spendTarget} />
+
       <p className="text-xs text-muted-foreground">
         Suggestions only show for items guests can order now: a sold-out or archived item is skipped by itself. Prices are always the menu&apos;s.
       </p>
@@ -129,6 +143,54 @@ export function UpsellManager({ categories, items, rules }: { categories: QrCate
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+/** The spend target: one switch. Each target is worked out from the menu's prices, so there is nothing to set. */
+function SpendTargetCard({ view }: { view: SpendTargetView }) {
+  const { canEdit } = usePermit();
+  const turn = useAction(setSpendTarget);
+  return (
+    <section className="space-y-3" data-testid="upsell-strategy-spend-target">
+      <div className="flex flex-wrap items-start gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+          <Gift className="size-5" aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="flex flex-wrap items-center gap-2 font-semibold">
+            Spend target
+            <Badge variant={view.on ? "default" : "secondary"}>{view.on ? "On" : "Off"}</Badge>
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            When a guest opens their bill, they get one target a little above their total, and money off once their order reaches it. Worked out from your menu
+            prices, just past what one item can close, so guests add a little more. Shown once per phone and seat for each show.
+          </p>
+        </div>
+        <Switch
+          checked={view.on}
+          disabled={!canEdit || turn.pending}
+          aria-label="Spend target on"
+          onCheckedChange={(on) => turn.run({ on })}
+          data-testid="spend-target-switch"
+        />
+      </div>
+      {view.examples.length > 0 && (
+        <div className="rounded-2xl border p-4">
+          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">With today&apos;s menu</p>
+          <ul className="mt-2 grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2" data-testid="spend-target-examples">
+            {view.examples.map((e) => (
+              <li key={e.cartPaise} className="flex justify-between gap-3 tabular-nums">
+                <span className="text-muted-foreground">{formatRupeesShort(e.cartPaise)} cart</span>
+                <span>
+                  target <span className="font-semibold">{formatRupeesShort(e.targetPaise)}</span>, {formatRupeesShort(e.rewardPaise)} off
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-xs text-muted-foreground">Money off is a tenth of the target, up to ₹150. Sales reports show it.</p>
+        </div>
+      )}
+    </section>
   );
 }
 

@@ -79,6 +79,7 @@ export function MenuHome({
   onChange,
   offer,
   onOffer,
+  barLine = false,
 }: {
   screen: string;
   line: string;
@@ -88,6 +89,8 @@ export function MenuHome({
   /** The premium suggestion on show, for an item just added; it shows where that item was added. */
   offer?: Offer | null;
   onOffer?: { take: () => void; close: () => void; gone: () => void };
+  /** A line shows over the cart bar (the spend target): the Menu button sits above it. */
+  barLine?: boolean;
 }) {
   const [only, setOnly] = useState<Only>("all");
   const [sort, setSort] = useState<Sort>("menu");
@@ -324,7 +327,11 @@ export function MenuHome({
           type="button"
           className={cn(
             "press fixed right-4 z-30 flex h-12 items-center gap-2 rounded-2xl bg-[#2b2722] px-4 font-display text-[15px] font-extrabold tracking-wide shadow-xl shadow-black/60 ring-1 ring-white/10 transition-[bottom] duration-300 min-[600px]:right-[calc(50vw-17rem)]",
-            cart.length > 0 ? "bottom-[calc(5.75rem+env(safe-area-inset-bottom))]" : "bottom-[calc(1.25rem+env(safe-area-inset-bottom))]",
+            cart.length === 0
+              ? "bottom-[calc(1.25rem+env(safe-area-inset-bottom))]"
+              : barLine
+                ? "bottom-[calc(8.5rem+env(safe-area-inset-bottom))]"
+                : "bottom-[calc(5.75rem+env(safe-area-inset-bottom))]",
           )}
           onClick={() => setOpen("menu")}
           data-testid="guest-menu-button"

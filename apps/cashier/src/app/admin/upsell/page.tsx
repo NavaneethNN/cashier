@@ -9,6 +9,7 @@ import { getQrCategories, getQrMenuItems } from "@/lib/data/qr";
 import { getUpsellRules } from "@/lib/data/upsell";
 import { can } from "@/lib/permissions";
 import { getQrSetting } from "@kg/qr/qr-setting";
+import { menuPrices, planTarget } from "@kg/qr/spend-target";
 import { UpsellManager } from "./upsell-manager";
 
 export const metadata: Metadata = { title: "Upsell" };
@@ -29,9 +30,15 @@ async function Upsell() {
   const setting = await getQrSetting();
   if (!setting.enabled) return <QrOffNote canOpenSettings={can(session.access, "settings", "EDIT")} />;
   const [categories, items, rules] = await Promise.all([getQrCategories(), getQrMenuItems(), getUpsellRules()]);
+  // What guests would see now, from today's prices.
+  const prices = menuPrices(items.filter((i) => i.isActive));
+  const examples = [22000, 43000, 80000, 112000].flatMap((cartPaise) => {
+    const plan = planTarget(cartPaise, prices);
+    return plan ? [{ cartPaise, ...plan }] : [];
+  });
   return (
     <PermitProvider access={session.access} area="qr_upsell">
-      <UpsellManager categories={categories} items={items} rules={rules} />
+      <UpsellManager categories={categories} items={items} rules={rules} spendTarget={{ on: setting.spendTarget, examples }} />
     </PermitProvider>
   );
 }

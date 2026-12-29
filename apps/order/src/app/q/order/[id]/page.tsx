@@ -159,9 +159,15 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
             </ul>
           </div>
         ))}
-        <p className="dashed font-display mt-4 flex justify-between border-t pt-4 text-lg font-extrabold">
+        {order.discountPaise > 0 && (
+          <p className="dashed mt-4 flex justify-between border-t pt-4 text-[15px] text-(--highlight)" data-testid="guest-order-discount">
+            <span>Spend target reward</span>
+            <span className="tabular-nums">−{formatRupeesShort(order.discountPaise)}</span>
+          </p>
+        )}
+        <p className={`dashed font-display flex justify-between pt-4 text-lg font-extrabold ${order.discountPaise > 0 ? "mt-2" : "mt-4 border-t"}`}>
           <span>{order.paid ? "Paid" : "Total"}</span>
-          <span className="tabular-nums">{formatRupeesShort(order.subtotalPaise)}</span>
+          <span className="tabular-nums">{formatRupeesShort(order.subtotalPaise - order.discountPaise)}</span>
         </p>
       </section>
       {!finished && (

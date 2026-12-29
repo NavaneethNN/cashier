@@ -21,6 +21,8 @@ export type QrDayReport = {
   orders: number;
   cancelled: number;
   salesPaise: number;
+  /** Money off from spend targets on the day's orders (sales are after it). */
+  discountPaise: number;
   /** Not paid: only orders from when guests could also pay at the counter. */
   unpaidPaise: number;
   /** Cash to give back to guests (cancelled, paid twice, or paid too late), and how much of it was given. */
@@ -87,6 +89,7 @@ export async function getQrDayReport(businessDate: string): Promise<QrDayReport>
       delivery: t.qrOrders.delivery,
       screen: qrScreens.name,
       subtotalPaise: t.qrOrders.subtotalPaise,
+      discountPaise: t.qrOrders.discountPaise,
       paidAt: t.qrOrders.paidAt,
       paymentMethod: t.qrOrders.paymentMethod,
       createdAt: t.qrOrders.createdAt,
@@ -97,8 +100,8 @@ export async function getQrDayReport(businessDate: string): Promise<QrDayReport>
     .where(eq(t.qrOrders.businessDate, businessDate))
     .orderBy(asc(t.qrOrders.number));
   const [all, [refunds]] = await Promise.all([ordersOfDay, refundsOfDay]);
-  // Without the parts of an order that were cancelled.
-  const orders = all.map((o) => ({ ...o, paise: o.subtotalPaise - (o.status === "cancelled" ? 0 : o.cancelledPaise) }));
+  // What was paid (less money off), without the parts of an order that were cancelled.
+  const orders = all.map((o) => ({ ...o, paise: o.subtotalPaise - o.discountPaise - (o.status === "cancelled" ? 0 : o.cancelledPaise) }));
 
   const live = orders.filter((o) => o.status !== "cancelled");
   const liveIds = live.map((o) => o.id);
@@ -107,6 +110,7 @@ export async function getQrDayReport(businessDate: string): Promise<QrDayReport>
     orders: live.length,
     cancelled: orders.length - live.length,
     salesPaise: live.reduce((s, o) => s + o.paise, 0),
+    discountPaise: live.reduce((s, o) => s + o.discountPaise, 0),
     unpaidPaise: live.filter((o) => !o.paidAt).reduce((s, o) => s + o.paise, 0),
     refunds: refunds ?? { count: 0, paise: 0, givenPaise: 0 },
     open: live.filter((o) => o.status !== "served").length,
