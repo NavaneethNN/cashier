@@ -11,7 +11,7 @@ import { assertSuper } from "@/lib/auth/dal";
 import { getQrSetting, qrSettingWrite } from "@kg/qr/qr-setting";
 import { QrInputError } from "@kg/qr/errors";
 import { getOnlinePayments } from "@kg/qr/online-payments";
-import { loadPaymentKeys } from "@kg/qr/payment-keys";
+import { getPaymentSetup, loadPaymentKeys } from "@kg/qr/payment-keys";
 import { checkRazorpayKeys, KEY_ID, keyMode } from "@kg/qr/razorpay";
 import { compareSettlement, parseSettlementCsv, type SettlementResult } from "@kg/qr/settlement";
 import { seal } from "@kg/qr/secret-box";
@@ -44,6 +44,11 @@ export async function saveRazorpayKeys(input: z.input<typeof keysSchema>): Promi
   return runAction(async () => {
     const session = await assertSuper();
     const v = parsed(keysSchema, input);
+    // Going back to test keys by mistake would let anyone order without paying. Removing the live keys first also closes ordering.
+    if (keyMode(v.keyId) === "test" && (await getPaymentSetup())?.mode === "live")
+      throw new UserError("Live keys are in use. With test keys anyone could order without paying: remove the live keys first if you really want to test.", {
+        keyId: "These are test keys",
+      });
     try {
       await checkRazorpayKeys({ keyId: v.keyId, keySecret: v.keySecret });
     } catch (e) {
@@ -64,7 +69,11 @@ export async function saveRazorpayKeys(input: z.input<typeof keysSchema>): Promi
         newValue: { keyId: v.keyId, mode: keyMode(v.keyId) },
       }),
     ]);
-    return done(`Razorpay ${keyMode(v.keyId) === "live" ? "live" : "test"} keys saved.`);
+    return done(
+      keyMode(v.keyId) === "live"
+        ? "Razorpay live keys saved."
+        : "Razorpay test keys saved. No real money is taken: anyone can order without paying until live keys are saved.",
+    );
   });
 }
 

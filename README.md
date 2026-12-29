@@ -520,6 +520,21 @@ stock: its staff only declare cash & card.
 Guests scan the QR code of their screen and order from their phone, without signing in. It is off until
 **Admin → Settings → QR ordering** turns it on.
 
+- **The guest pages** look like the cinema: the gold of KG's badge on a warm near-black, large headings and
+  one strong colour for the next thing to do. An item's name has a line of its own.
+- **Finding something on the menu** without scrolling through it: the page opens with *What are you craving?* and a tile per category, together on
+  about one phone screen, each with how many of it are in the order. A tile opens that category alone, with tabs to the others and the next one at its end; the phone's Back
+  button returns to the tiles, and a reload stays where it was (the category is in the address, after the `#`). The search forgives slips ("piza"), knows other
+  words ("pepsi", "chips"), and offers words to tap, read from the item names. *Pick for me* suggests something to eat, to drink and sweet, by chance from what can be ordered now; each
+  can be changed or left out before adding them together. Veg and non-veg apply to all of it. Menus of up to 8 items are simply listed. An icon and the kind (eat, drink,
+  sweet) follow from the category's name: `apps/order/src/components/category-icon.tsx` and `apps/order/src/lib/menu.ts`.
+- **Checkout on the guest pages** is a sheet with two short steps that each fit a phone's screen: *Where are you sitting?* (tap the row, then the seat; or *I'll collect at
+  the counter*), then the order, the guest's name and Pay. Its button stays in view and says what is still missing. The seat, film and note picked
+  are kept in that browser tab until the order is placed, so closing the sheet or reloading loses nothing; the next order asks for the seat again.
+  Tablets and computers show the menu in two columns. Adding an item fills its
+  button with gold and sends its photo to the order bar, which takes it and rolls over to the new amount (about half a second, no sound); one more of the
+  same only rolls the numbers. The motion plays once, for a phone in a dark hall; phones set to less motion get none. Colours, type and motion are in
+  `apps/order/src/app/guest-theme.css` and `apps/order/src/lib/motion.ts`.
 - **When guests can order:** at any time, by default. No shows are listed or typed in. *Use show times*
   brings back the show list in Admin → Screens, the ordering windows around each show and *At the interval*
   delivery. Staff can **Pause ordering** on every screen, with a message guests read; orders already placed stay.
@@ -538,6 +553,20 @@ Guests scan the QR code of their screen and order from their phone, without sign
 - **Payment** is online only, through Razorpay (UPI or card), before the order is placed. There is no cash payment: turning
   online payment off, or removing the Razorpay keys, stops guests ordering. Staff bill QR orders in Vista by hand; QR sales
   don't change stock or anyone's cash declaration.
+- **No order without its payment.** The guest only sends what and how many; the server prices it from the menu, refuses it when
+  the total isn't the one the guest saw, and opens a Razorpay order for exactly that amount. An order is made only when Razorpay
+  itself, asked by the server, says the payment is collected, for that Razorpay order, in full, in rupees, with nothing sent back. The browser's
+  signed result and the webhook only say which payment to look at. The database refuses an order without such a
+  payment (migration 0041, `qr_orders_paid_only`), and one payment can't pay for two checkouts.
+  - **Test keys take no real money**, so while `rzp_test_` keys are saved anyone can order without paying (Admin → Payments warns about it). This is
+    for trying things out. Once live keys are saved, test payments make no orders any more, and test keys can't be saved over live ones: remove
+    those first, which also closes ordering.
+  - The payment window closes after 15 minutes. A checkout paid more than 30 minutes after it was opened gets no order: cash back.
+  - A guest who taps Pay again after a payment their phone didn't hear of gets that order instead of paying twice. If they changed the
+    order and paid the new one, and the earlier payment arrives after all, its money goes back in cash instead of making a second order.
+  - Limits per 15 minutes, against floods: checkouts per phone (6) and per network and screen (80), and paid orders per screen (two per seat).
+    Checkouts nobody pays for don't close a screen, and hold items of a daily limit once per phone, for 15 minutes.
+  - Forged or wrong payment news makes nothing and shows in Audit Logs as *Fake or wrong QR payment refused* (at most 20 an hour).
 - **Money back** is always cash, given by the staff. The app never sends a refund to Razorpay. Cancelling a paid order (or only
   one section's part, when each delivers its own) warns how much to give back and tells the guest to collect it. The amount
   stays under *Cash to give back* in Admin → Orders, Admin → Payments and on the dashboard until the office records it as given.
@@ -592,6 +621,8 @@ Guests scan the QR code of their screen and order from their phone, without sign
   screen is open and every 15 minutes on a schedule (`/api/cron/qr-payments`). One found within 15 minutes of paying gets its
   order; one found later, or a second payment for the same order, becomes cash to give back. Razorpay's webhook is optional:
   with its secret saved in Admin → Payments, such orders arrive within seconds. Admin → Payments lists what is unfinished.
+- **Speed:** Razorpay's payment window loads while the guest fills in the form, connections to Razorpay stay open between guests,
+  and the ordering app runs next to the database (`apps/order/vercel.json`: `cle1`, for Neon's `us-east-2`; change both together).
 - **Test orders:** while test mode is on, guests see that ordering is closed. Admin → Screens gives signed-in staff a link to
   place test orders, kept with the test data. Test data can't be deleted while a real (live key) payment in it is still owed.
 
@@ -707,8 +738,9 @@ repository root and serve both apps.
 | `AUTH_SECRET` | yes | ≥ 32 chars, signs session cookies (`openssl rand -base64 32`) |
 | `BUSINESS_DAY_START_HOUR` | no | Business day cut-over hour in IST (default `6`, matching Vista's 6 AM – 6 AM reports) |
 | `GUEST_APP_URL` | cashier app, in production | The customer ordering site's address, e.g. `https://order.example.com`. Screen QR codes and the Razorpay webhook address are made from it; in development it defaults to port 3001 |
-| `QR_SECRET_KEY` | recommended | 32 random bytes, base64 (`openssl rand -base64 32`), the same in both apps. Encrypts the Razorpay keys. Without it they are encrypted with `AUTH_SECRET`, which the ordering app then needs too |
+| `QR_SECRET_KEY` | recommended | 32 random bytes, base64 (`openssl rand -base64 32`), the same in both apps. Encrypts the Razorpay keys. Without it they are encrypted with `AUTH_SECRET`, which the ordering app then needs too. A computer that uses the live site's database needs the live site's value too: without it guests can't order there, and entering the Razorpay keys again from it would lock the live site out |
 | `CRON_SECRET` | cashier app, in production | At least 16 random characters (`openssl rand -hex 32`). Vercel sends it with the scheduled payment check, which refuses to run without it |
+| `RAZORPAY_API_URL` | never online | A stand-in for Razorpay in local tests. Only an address on the same computer (`http://127.0.0.1:…`) counts; anything else is ignored |
 | `PUSH_CONTACT` | no | An email address or `https://` address the phone companies can reach about order alerts (by default the app's own address) |
 | `SEED_ADMIN_PASSWORD` | seed only | Initial admin password (min 8 chars) |
 
@@ -790,7 +822,7 @@ apps/order/src/             customer ordering app (public, no sign-in)
   app/q/[token]             a screen's menu, cart and checkout
   app/q/order/[id]          the guest's order tracker (needs the key in its link)
   app/api/live              has this guest's order changed?
-  app/api/razorpay          Razorpay webhook (signed; optional)
+  app/api/razorpay          Razorpay webhook (signed, then looked up at Razorpay; optional)
   app/api/photo/[id]        a menu item's photo
   actions/order.ts          place an order, start and confirm an online payment, find a paid one again
 packages/db/                Drizzle schema (single source of truth), Neon client, SQL migrations

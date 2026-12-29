@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { type CSSProperties, Suspense } from "react";
 import { CheckCircle2, ChefHat, Clock, HandPlatter, XCircle } from "lucide-react";
 import { cn } from "cn";
+import { Brand } from "@/components/brand";
 import { OrderLive } from "@/components/order-live";
 import { Skeleton } from "@kg/ui/skeleton";
-import { formatRupees } from "@kg/core/cash";
+import { formatRupeesShort } from "@kg/core/cash";
 import { orderPlace } from "@kg/qr/order-place";
 import { getGuestOrder, qrGuestVersion, sectionNames } from "@kg/qr/orders";
 
@@ -12,7 +13,7 @@ export const metadata: Metadata = { title: "Your order" };
 
 export default function TrackerPage({ params, searchParams }: PageProps<"/q/order/[id]">) {
   return (
-    <Suspense fallback={<Skeleton className="h-80 rounded-2xl" />}>
+    <Suspense fallback={<Skeleton className="mx-auto mt-24 size-64 rounded-full" />}>
       <Tracker params={params} searchParams={searchParams} />
     </Suspense>
   );
@@ -20,7 +21,7 @@ export default function TrackerPage({ params, searchParams }: PageProps<"/q/orde
 
 /**
  * Received → being prepared → delivered; an order to collect is also called when it is ready.
- * Dark like the menu: the guest keeps this page open during the film. Later, "Order again for the
+ * The guest keeps this page open during the film: dark like the menu, and nothing on it keeps moving. Later, "Order again for the
  * interval" (idea 12) goes under the order, as a second order with its own UPI payment.
  */
 const stepsFor = (collect: boolean) => [
@@ -43,7 +44,7 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
   const version = await qrGuestVersion(id, key);
   const order = version === null ? null : await getGuestOrder(id, key);
   if (!order) {
-    return <p className="mt-10 text-center text-muted-foreground">We couldn&apos;t find this order. Please ask at the counter.</p>;
+    return <p className="mt-[30vh] text-center leading-7 text-balance text-foreground/80">We couldn&apos;t find this order. Please ask at the counter.</p>;
   }
   const place = orderPlace(order);
   // Several deliveries (or counters to collect from): show where each part stands.
@@ -55,82 +56,98 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
   // Also kept up to date until the guest has their money back.
   const waiting = !finished || order.refund?.given === false;
   return (
-    <div className="space-y-5" data-testid="guest-tracker">
+    <div className="mx-auto w-full max-w-lg space-y-8" data-testid="guest-tracker">
       {waiting && version && <OrderLive id={id} orderKey={key} version={version} />}
       <header className="text-center">
-        <p className="text-xs font-medium tracking-[0.2em] text-primary/80 uppercase">KG Cinemas · {order.screenName}</p>
-        <p className="mt-2 mb-1 text-sm text-muted-foreground">Order number</p>
-        <p className="font-display text-7xl leading-none font-bold text-primary tabular-nums" data-testid="guest-order-number">
-          {order.number}
-        </p>
-        <p className="mt-1 text-sm text-foreground/90">
-          {place.where}
-          {place.when ? ` · ${place.when}` : ""}
-        </p>
+        <Brand className="rise pt-2" />
+        <div className="pt-12 pb-8">
+          <p className="rise text-[15px] text-foreground/80 [--i:1]">Order number</p>
+          <p className="font-headline gold-text rise mt-2 text-8xl leading-none tabular-nums [--i:2]" data-testid="guest-order-number">
+            {order.number}
+          </p>
+        </div>
+        <p className="font-display rise text-lg font-semibold [--i:3]">{place.where}</p>
+        {place.when && <p className="rise mt-0.5 text-muted-foreground [--i:3]">{place.when}</p>}
       </header>
 
       {order.status === "cancelled" ? (
-        <div className="flex items-start gap-3 rounded-2xl border border-destructive/40 bg-destructive/10 p-4">
+        <div className="flex items-start gap-3 rounded-3xl bg-destructive/12 p-5">
           <XCircle className="size-5 shrink-0 text-destructive" />
-          <p className="text-sm">This order was cancelled. If you have a question, please ask at the counter.</p>
+          <p className="leading-6">This order was cancelled. If you have a question, please ask at the counter.</p>
         </div>
       ) : (
-        <ol className="grid gap-2" data-testid="guest-status">
+        <ol data-testid="guest-status">
           {steps.map((s, i) => (
             <li
               key={s.key}
-              className={cn(
-                "flex min-h-12 items-center gap-3 rounded-xl border p-3",
-                i === rank ? "border-primary/60 bg-primary/10" : i < rank ? "border-border bg-card" : "border-border/60 text-muted-foreground",
-              )}
+              aria-current={i === rank ? "step" : undefined}
+              className={cn("rise relative flex items-center gap-4 pb-6 last:pb-0", i > rank && "text-muted-foreground")}
+              style={{ "--i": i + 4 } as CSSProperties}
             >
-              <s.icon className={cn("size-5", i <= rank ? "text-primary" : "opacity-60")} />
-              <span className={cn("text-base", i === rank && "font-display font-semibold")}>{s.label}</span>
+              {/* The line down to the next step: lit once this one is done. */}
+              {i < steps.length - 1 && (
+                <span className={cn("absolute top-12 bottom-0 left-6 w-px", i < rank ? "bg-(--highlight)/60" : "bg-white/12")} aria-hidden />
+              )}
+              <span
+                className={cn(
+                  "flex size-12 shrink-0 items-center justify-center rounded-full",
+                  i === rank
+                    ? "bg-primary text-primary-foreground shadow-[0_0_2rem_-0.25rem_var(--primary)]"
+                    : i < rank
+                      ? "bg-primary/25 text-(--highlight)"
+                      : "bg-white/6",
+                )}
+              >
+                <s.icon className="size-5" aria-hidden />
+              </span>
+              <span className={cn("font-display text-lg", i === rank ? "font-semibold" : "font-medium")}>{s.label}</span>
             </li>
           ))}
         </ol>
       )}
 
       {order.refund && (
-        <p className="rounded-2xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm font-medium text-amber-200" data-testid="guest-refund">
+        <p className="rounded-3xl bg-amber-300/10 p-5 leading-6 font-medium text-amber-200" data-testid="guest-refund">
           {order.refund.given
-            ? `${formatRupees(order.refund.paise)} was given back to you in cash.`
-            : `Please collect ${formatRupees(order.refund.paise)} back in cash at the counter${order.status === "cancelled" ? "" : " for the items that were cancelled"}. Show this page.`}
+            ? `${formatRupeesShort(order.refund.paise)} was given back to you in cash.`
+            : `Please collect ${formatRupeesShort(order.refund.paise)} back in cash at the counter${order.status === "cancelled" ? "" : " for the items that were cancelled"}. Show this page.`}
         </p>
       )}
 
-      <section className="rounded-2xl border border-border/70 bg-card p-4">
+      <section className="rounded-3xl bg-white/5 p-5">
         {names && order.status !== "cancelled" && (
           <p className="mb-2 text-sm text-muted-foreground">{collect ? "Collect each part at its own counter." : "Your order comes in separate deliveries."}</p>
         )}
         {(names ? order.parts : [null]).map((p) => (
           <div key={p?.partNo ?? 0} className="mb-2" data-testid={p ? `guest-part-${p.partNo}` : undefined}>
             {p && (
-              <p className="flex justify-between gap-2 text-sm font-medium">
+              <p className="flex justify-between gap-2 pb-1 font-medium">
                 <span>{(p.sectionId && names?.[p.sectionId]) || "Counter"}</span>
-                <span className="text-primary">{partLabel(p.status, collect)}</span>
+                <span className="text-(--highlight)">{partLabel(p.status, collect)}</span>
               </p>
             )}
-            <ul className="space-y-1 text-sm">
+            <ul className="space-y-2">
               {order.items
                 .filter((i) => !p || i.partNo === p.partNo)
                 .map((i) => (
                   <li key={i.id} className="flex gap-2">
-                    <span className="w-8 text-right tabular-nums">{i.quantity}×</span>
+                    <span className="w-7 text-muted-foreground tabular-nums">{i.quantity}×</span>
                     <span className="flex-1">{i.name}</span>
-                    <span className="tabular-nums">{formatRupees(i.pricePaise * i.quantity)}</span>
+                    <span className="tabular-nums">{formatRupeesShort(i.pricePaise * i.quantity)}</span>
                   </li>
                 ))}
             </ul>
           </div>
         ))}
-        <p className="mt-2 flex justify-between border-t border-border/70 pt-2 font-semibold">
+        <p className="font-display mt-4 flex justify-between border-t border-white/10 pt-4 text-lg font-semibold">
           <span>{order.paid ? "Paid" : "Total"}</span>
-          <span className="tabular-nums">{formatRupees(order.subtotalPaise)}</span>
+          <span className="tabular-nums">{formatRupeesShort(order.subtotalPaise)}</span>
         </p>
       </section>
       {!finished && (
-        <p className="text-center text-xs text-muted-foreground">This page updates by itself. Keep it open, or show the order number at the counter.</p>
+        <p className="text-center text-sm leading-6 text-balance text-muted-foreground">
+          This page updates by itself. Keep it open, or show the order number at the counter.
+        </p>
       )}
     </div>
   );

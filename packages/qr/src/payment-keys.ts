@@ -21,7 +21,12 @@ export async function loadPaymentKeys(): Promise<{ keyId: string; keySecret: str
   try {
     return { keyId: row.keyId, keySecret: open(row.keySecretEnc), webhookSecret: openWebhook(row.webhookSecretEnc) };
   } catch {
-    console.error("[qr] Razorpay keys can't be decrypted (AUTH_SECRET or QR_SECRET_KEY changed?). Enter them again in Admin → Payments.");
+    // Usually a developer's computer on the live site's database: a warning there, not an error screen over every page.
+    const say = process.env.NODE_ENV === "development" ? console.warn : console.error;
+    say(
+      "[qr] The Razorpay keys were saved with another QR_SECRET_KEY (or AUTH_SECRET) than this server has, so guests can't order here. " +
+        "Give it the same QR_SECRET_KEY. Don't enter the keys again while another site uses this database: it couldn't read them any more.",
+    );
     return null;
   }
 }

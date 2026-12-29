@@ -72,6 +72,7 @@ const LABELS: Record<string, string> = {
   QR_PAYMENT_KEYS_SAVED: "Razorpay keys saved",
   QR_PAYMENT_KEYS_REMOVED: "Razorpay keys removed",
   QR_ORDER_PAID_ONLINE: "QR order paid online",
+  QR_PAYMENT_REFUSED: "Fake or wrong QR payment refused",
   QR_PUSH_SUBSCRIBED: "QR order alerts turned on",
   QR_PAUSED: "QR ordering paused",
   QR_RESUMED: "QR ordering resumed",
@@ -312,6 +313,8 @@ function summarize(row: AuditRow): string {
       return `${n.sheet} · ${n.period} · ${day(n.businessDate)} · ${n.carry ? "taken off the variance" : "not taken off"}`;
     case "QR_ITEM_MADE_IN":
       return `${n.name}: ${madeIn(o.sections)} → ${madeIn(n.sections)}`;
+    case "QR_PAYMENT_REFUSED":
+      return `${[n.why, n.paymentId].filter(Boolean).join(" · ")} · no order was made`;
     case "QR_REFUND_DUE":
       return `${rupees(n.amountPaise)} · ${n.why ?? ""}`;
     case "QR_REFUND_GIVEN":

@@ -29,6 +29,10 @@ test("the only POST route is the Razorpay webhook, which checks its signature", 
   assert.match(read(writers[0]!), /x-razorpay-signature/);
 });
 
+test("nothing here can call a checkout paid, or read the Razorpay keys", () => {
+  for (const f of files) assert.doesNotMatch(read(f), /\b(fulfil|collected|settledAs|capturePayment|loadPaymentKeys|qrOnlinePayments)\b/, f);
+});
+
 test("guests pay with Razorpay only: nothing here places an unpaid order", () => {
   for (const f of files) assert.doesNotMatch(read(f), /\b(placeOrder|placeQrOrder|insertOrder)\b|pay at the counter|pay later/i, f);
 });

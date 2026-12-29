@@ -63,7 +63,18 @@ async function Payments() {
               Saved {formatDateTime(setup.updatedAt)}
               {setup.byName ? ` by ${setup.byName}` : ""}.
             </p>
-            {!setup.readable && <p className="mt-1 text-destructive">The saved secret can&apos;t be read any more. Enter the keys again.</p>}
+            {setup.mode === "test" && (
+              <p className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-2 font-medium text-amber-900" data-testid="razorpay-test-keys-warning">
+                Test payments are allowed for now: guests can order, but no real money is taken, so anyone can order without paying. Save your live keys
+                (rzp_live_…) before you open to guests; test payments then stop by themselves.
+              </p>
+            )}
+            {!setup.readable && (
+              <p className="mt-1 text-destructive" data-testid="razorpay-keys-unreadable">
+                This server can&apos;t read the saved secret: its QR_SECRET_KEY isn&apos;t the one the keys were saved with. If guests can still order on the
+                live site, don&apos;t enter the keys again here, because that would stop the live site. Otherwise enter them again.
+              </p>
+            )}
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">No Razorpay account yet.</p>
@@ -83,7 +94,8 @@ async function Payments() {
               Webhook <Badge variant={setup.webhook ? "default" : "secondary"}>{setup.webhook ? "On" : "Optional"}</Badge>
             </h2>
             <p className="text-sm text-muted-foreground">
-              With it, Razorpay tells the app about a payment within seconds, even if the guest closes the page right after paying.
+              With it, Razorpay tells the app about a payment within seconds, even if the guest closes the page right after paying. The app still looks each
+              payment up at Razorpay before it makes an order.
             </p>
           </div>
           {!setup.webhook && (

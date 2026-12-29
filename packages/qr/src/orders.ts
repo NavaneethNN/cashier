@@ -1,7 +1,6 @@
 import "server-only";
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
-import { headers } from "next/headers";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
 import { after } from "next/server";
 import { atomic, db, type Tx, withTransaction } from "@kg/db";
 import {
@@ -13,7 +12,7 @@ import {
   qrMenuItems,
   qrMenuItemSections,
   qrMenuItemSizes,
-  qrRateLimits,
+  qrPaymentSettings,
   qrScreens,
   qrShows,
   sections,
@@ -32,6 +31,7 @@ import { isOrderStatus, OPEN_STATUSES, type OrderStatus, type PaidVia } from "./
 import { loadPaymentKeys } from "./payment-keys";
 import { cleanPhone } from "./phone";
 import { itemLabel, type CartLine, type MenuPrice, type PricedLine, priceLines } from "./pricing";
+import { clientIp, tidyRateLimits, underLimit } from "./rate-limit";
 import { alertRefundDue, refundRow } from "./refunds";
 import {
   cleanRowSections,
@@ -172,18 +172,25 @@ export async function soldToday(
 /** How long a checkout someone is paying for keeps its items of a daily limit. */
 export const HOLD_MINUTES = 15;
 
-/** Quantities in checkouts being paid right now, of other phones than `device`. */
+/**
+ * Quantities in checkouts being paid right now, of other phones than `device`. Only a phone's newest
+ * one counts: a guest who changes their order (or keeps opening new ones) holds its items once.
+ */
 async function heldNow(t: DataTables, itemIds: string[], device: string | null, runner: Pick<Tx, "execute"> | typeof db = db): Promise<Map<string, number>> {
   const p = t.qrOnlinePayments;
   const { rows } = await runner.execute(sql`
     select l->>'itemId' as id, sum((l->>'quantity')::int)::int as qty
-    from ${p}, jsonb_array_elements(${p.request}->'lines') l
-    where ${p.status} = 'created' and ${p.createdAt} > now() - make_interval(mins => ${HOLD_MINUTES})
-      and l->>'itemId' in (${sql.join(
-        itemIds.map((id) => sql`${id}`),
-        sql`, `,
-      )})
-      and ${p.request}->>'device' is distinct from ${device}
+    from (
+      select distinct on (coalesce(${p.request}->>'device', ${p.id}::text)) ${p.request} as request
+      from ${p}
+      where ${p.status} = 'created' and ${p.createdAt} > now() - make_interval(mins => ${HOLD_MINUTES})
+        and (${device}::text is null or ${p.request}->>'device' is distinct from ${device}::text)
+      order by coalesce(${p.request}->>'device', ${p.id}::text), ${p.createdAt} desc
+    ) held, jsonb_array_elements(held.request->'lines') l
+    where l->>'itemId' in (${sql.join(
+      itemIds.map((id) => sql`${id}`),
+      sql`, `,
+    )})
     group by 1`);
   return new Map((rows as { id: string; qty: number }[]).map((r) => [r.id, Number(r.qty)]));
 }
@@ -284,50 +291,28 @@ export type PlaceInput = {
   guestPhone: string;
   notes: string;
   lines: CartLine[];
+  /** The total the guest saw. They never pay another one: prices are the menu's, and a different total is refused. */
+  totalPaise: number;
   idempotencyKey: string;
+  /** The checkout this phone opened before, when nothing is known to have come of it: it may be paid after all. */
+  previousKey: string | null;
   /** A random id kept on the guest's phone, for the limit on orders per phone. */
   device: string | null;
 };
 
 /**
- * Per window. Orders: from one phone, from one network for one screen (a hall's Wi-Fi and mobile
- * networks put many guests behind one address, so it is high), and for one screen (see
- * `screenOrderLimit`). `tries` counts every checkout from a network, also ones that aren't right,
- * only to stop a flood.
+ * Per window. Checkouts: from one phone, from phones that keep no id, and from one network for one
+ * screen (a hall's Wi-Fi and mobile networks put many guests behind one address, so it is high).
+ * `tries` counts every checkout from a network, also ones that aren't right, only to stop a flood.
+ * Paid orders for one screen: see `screenOrderLimit`.
  */
-const LIMITS = { perPhone: 6, perNetwork: 80, tries: 400, windowMinutes: 15 };
+const LIMITS = { perPhone: 6, noPhone: 20, perNetwork: 80, tries: 400, windowMinutes: 15 };
 
-async function clientIp(): Promise<string> {
-  const h = await headers();
-  return (h.get("x-forwarded-for")?.split(",")[0] ?? h.get("x-real-ip") ?? "unknown").trim().slice(0, 64);
-}
-
-/** Now and then (about one checkout in 50), clears rate-limit rows whose window ended long ago, so the table stays small. */
-function tidyRateLimits() {
-  if (Math.random() < 0.02)
-    after(() =>
-      db
-        .delete(qrRateLimits)
-        .where(lt(qrRateLimits.windowStart, sql`now() - interval '1 hour'`))
-        .then(() => undefined),
-    );
-}
-
-/** Counts a hit in a fixed window; true while under the limit. */
-async function underLimit(key: string, max: number, windowMinutes: number): Promise<boolean> {
-  const expired = sql`${qrRateLimits.windowStart} < now() - make_interval(mins => ${windowMinutes})`;
-  const [row] = await db
-    .insert(qrRateLimits)
-    .values({ key, hits: 1 })
-    .onConflictDoUpdate({
-      target: qrRateLimits.key,
-      set: {
-        hits: sql`case when ${expired} then 1 else ${qrRateLimits.hits} + 1 end`,
-        windowStart: sql`case when ${expired} then now() else ${qrRateLimits.windowStart} end`,
-      },
-    })
-    .returning({ hits: qrRateLimits.hits });
-  return (row?.hits ?? 0) <= max;
+/** Orders paid for a screen in the window. Checkouts nobody paid don't count, or anyone could close a screen by opening many. */
+function paidLately(t: DataTables, screenId: string): Promise<number> {
+  const since = sql`now() - make_interval(mins => ${LIMITS.windowMinutes})`;
+  // Every order made since was also changed since, and that has an index.
+  return db.$count(t.qrOrders, and(eq(t.qrOrders.screenId, screenId), gt(t.qrOrders.updatedAt, since), gt(t.qrOrders.createdAt, since)));
 }
 
 const DEVICE = /^[\w-]{16,64}$/;
@@ -338,6 +323,8 @@ export type StockUse = { productId: string; name: string; unit: string; quantity
 /** A checked, priced checkout: everything needed to save the order, kept with its payment. */
 export type Checked = {
   device?: string | null;
+  /** The checkout the guest opened instead of this one (its payment's id). */
+  replacedBy?: string;
   screenId: string;
   screenName: string;
   showId: string | null;
@@ -355,8 +342,10 @@ export type Checked = {
   subtotalPaise: number;
 };
 
+export const PRICE_CHANGED = "A price just changed. Check the new total, then tap Pay again.";
+
 /** Checks a guest's checkout against the screen, the show, the menu and the limits on orders. Daily limits are left to the caller (`checkDailyLimits`). */
-export async function checkCheckout(input: PlaceInput, setting: QrSetting): Promise<{ checked: Checked; limits: DailyLimit[] }> {
+export async function checkCheckout(t: DataTables, input: PlaceInput, setting: QrSetting): Promise<{ checked: Checked; limits: DailyLimit[] }> {
   if (!setting.guestsCanOrder) throw new UserError("Ordering from your seat isn't open right now. Please visit the counter.");
   if (setting.paused) throw new UserError(setting.pauseNote ?? "We've stopped taking orders for a little while. Please try again soon, or visit the counter.");
   if (!/^[\w-]{8,64}$/.test(input.idempotencyKey)) throw new UserError("Something went wrong. Refresh the page and try again.");
@@ -419,6 +408,7 @@ export async function checkCheckout(input: PlaceInput, setting: QrSetting): Prom
   } catch (e) {
     return asUser(e);
   }
+  if (priced.subtotalPaise !== input.totalPaise) throw new UserError(PRICE_CHANGED);
   const order = sectionsInUse.map((x) => x.id);
   const active = new Set(order);
   const serving = servingSection(screen, seat, active);
@@ -432,13 +422,15 @@ export async function checkCheckout(input: PlaceInput, setting: QrSetting): Prom
     );
   // Counted last, so only orders that can go through use up the limit.
   const device = input.device && DEVICE.test(input.device) ? input.device : null;
-  const [phoneOk, networkOk, screenOk] = await Promise.all([
-    device === null || underLimit(`phone:${device}`, LIMITS.perPhone, LIMITS.windowMinutes),
+  const [phoneOk, networkOk, paid] = await Promise.all([
+    device === null
+      ? underLimit(`nophone:${screen.id}:${ip}`, LIMITS.noPhone, LIMITS.windowMinutes)
+      : underLimit(`phone:${device}`, LIMITS.perPhone, LIMITS.windowMinutes),
     underLimit(`network:${screen.id}:${ip}`, LIMITS.perNetwork, LIMITS.windowMinutes),
-    underLimit(`screen:${screen.id}`, screenOrderLimit(screen.seatRows), LIMITS.windowMinutes),
+    paidLately(t, screen.id),
   ]);
   if (!phoneOk) throw new UserError("You've placed several orders just now. Please wait a few minutes, or visit the counter.");
-  if (!networkOk || !screenOk) throw new UserError("We're very busy right now. Please order at the counter.");
+  if (!networkOk || paid >= screenOrderLimit(screen.seatRows)) throw new UserError("We're very busy right now. Please order at the counter.");
   const checked: Checked = {
     device,
     screenId: screen.id,
@@ -500,6 +492,8 @@ export class PaymentTooLate extends Error {}
 
 /** Marks the failed cast that stops `insertOrder` when the payment is already money to give back. */
 const TOO_LATE = "QR_PAYMENT_TOO_LATE ";
+/** The same, for a checkout that isn't paid. */
+const NOT_PAID = "QR_NOT_PAID ";
 
 /**
  * Whether the database stopped the save with that cast: the error itself or its cause (Drizzle wraps
@@ -517,11 +511,11 @@ export function stoppedTooLate(error: unknown): boolean {
 /**
  * Saves a paid order (numbered per business day), its lines, history and audit row, in one
  * transaction. The payment's row is locked, so it becomes an order or money to give back, never both.
+ * That row, not the caller, says whether it is paid, in full; migration 0041
+ * makes the database itself refuse an order without such a row.
  */
 export async function insertOrder(t: DataTables, c: Checked, payment: { id: string; paidAt: Date | null }): Promise<Placed> {
   const idempotencyKey = `pay-${payment.id}`;
-  const existing = await orderByKey(t, idempotencyKey);
-  if (existing) return existing;
   const day = getBusinessDate();
   const guestKey = randomBytes(16).toString("base64url");
   const split = splitParts(
@@ -530,13 +524,26 @@ export async function insertOrder(t: DataTables, c: Checked, payment: { id: stri
   );
   const orderId = randomUUID();
   const counters = t.qrOrderCounters;
+  const p = t.qrOnlinePayments;
+  const isPaid = and(
+    eq(p.status, "paid"),
+    isNotNull(p.razorpayPaymentId),
+    eq(p.amountPaise, c.subtotalPaise),
+    // The same kind of key as the saved ones: a test payment makes nothing once live keys are in use (`sameKind`).
+    sql`left(${p.keyId}, 9) = (select left(${qrPaymentSettings.keyId}, 9) from ${qrPaymentSettings})`,
+  );
   try {
     // One round trip, one transaction (`atomic`). The day's counter row is locked from its update to
     // the commit, so every paid order queues on it: over a WebSocket transaction that lock was held
     // for seven more round trips and orders jammed near 9 a second; here it is held for microseconds.
     const results = await atomic([
       // The payment's row is locked, so it becomes an order or money to give back, never both (refunds.ts locks it too).
-      db.select({ id: t.qrOnlinePayments.id }).from(t.qrOnlinePayments).where(eq(t.qrOnlinePayments.id, payment.id)).for("update"),
+      // Not paid: this cast fails and nothing is saved.
+      db
+        .select({ paid: sql<number>`case when ${isPaid} then 1 else (${NOT_PAID}::text || ${p.id}::text)::int end` })
+        .from(p)
+        .where(eq(p.id, payment.id))
+        .for("update"),
       // Already put down as money to give back: this cast fails and nothing is saved.
       db
         .select({ stop: sql<number>`(${TOO_LATE}::text || ${t.qrRefunds.id}::text)::int` })

@@ -1172,8 +1172,9 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
   /**
    * QR orders (see packages/qr/src/). Numbered per business date (`qr_order_counters`); prices are
    * copied from the menu when the order is placed. `guest_key` is the secret in the guest's
-   * tracker link. Payment (`paid_*`) is taken at the counter, or online before the order is made
-   * (`payment_method` 'online', see qr_online_payments). `show_id` is null unless show times are used.
+   * tracker link. Payment (`paid_*`) is taken online before the order is made (`payment_method`
+   * 'online', see qr_online_payments): a trigger (migration 0041) refuses an order whose
+   * `idempotency_key` doesn't name a paid checkout of the same amount. `show_id` is null unless show times are used.
    * `workflow` is how its sections work together, copied from Settings when it is placed, and
    * `status` follows its parts (qr_order_parts, packages/qr/src/routing.ts). `serve_section_id` is
    * the section that brings it to the guest.
@@ -1389,6 +1390,8 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     (t) => [
       uniqueIndex("qr_online_payments_idempotency_unique").on(t.idempotencyKey),
       uniqueIndex("qr_online_payments_rzp_order_unique").on(t.razorpayOrderId),
+      // One Razorpay payment pays for one checkout.
+      uniqueIndex("qr_online_payments_rzp_payment_unique").on(t.razorpayPaymentId),
       index("qr_online_payments_created_idx").on(t.createdAt),
       index("qr_online_payments_order_idx").on(t.orderId),
       check("qr_online_payments_status_valid", sql`${t.status} IN ('created', 'paid', 'refunded')`),

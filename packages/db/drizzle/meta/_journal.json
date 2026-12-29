@@ -288,6 +288,13 @@
       "when": 1798512209781,
       "tag": "0040_qr_batch_modes",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798542351388,
+      "tag": "0041_qr_paid_orders_only",
+      "breakpoints": true
     }
   ]
 }
