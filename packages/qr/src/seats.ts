@@ -15,6 +15,16 @@ export const DELIVERY_LABEL: Record<Delivery, string> = {
   collect: "I'll collect at the counter",
 };
 
+/**
+ * Orders one screen takes per window: two for each seat, and never fewer than 150. A full hall
+ * ordering at the interval must get through (a flat 150 stopped a 3-screen rush near 900 orders in
+ * 30 minutes); a flood still stops well short of filling the kitchen screens.
+ */
+export function screenOrderLimit(seatRows: readonly SeatRow[]): number {
+  const seats = seatRows.reduce((n, r) => n + Math.max(0, r.seats), 0);
+  return Math.max(150, 2 * seats);
+}
+
 /** "A-E:25, F:20" -> rows A..E with 25 seats and F with 20. One letter per row, up to 60 seats. */
 export function parseSeatLayout(input: string): SeatRow[] {
   const rows: SeatRow[] = [];

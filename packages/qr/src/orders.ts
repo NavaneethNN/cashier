@@ -1,9 +1,9 @@
 import "server-only";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
 import { headers } from "next/headers";
 import { after } from "next/server";
-import { db, type Tx, withTransaction } from "@kg/db";
+import { atomic, db, type Tx, withTransaction } from "@kg/db";
 import { type DataTables, appSettings, products, qrCategories, qrMenuItemProducts, qrMenuItems, qrMenuItemSections, qrMenuItemSizes, qrRateLimits, qrScreens, qrShows, sections, users } from "@kg/db/schema";
 import { UserError } from "@kg/core/action";
 import { type AuditAction, auditTable } from "@kg/core/audit";
@@ -17,6 +17,7 @@ import { QrInputError } from "./errors";
 import { isOrderStatus, OPEN_STATUSES, type OrderStatus, type PaidVia } from "./order-status";
 import { loadPaymentKeys } from "./payment-keys";
 import { cleanPhone } from "./phone";
+import { screenOrderLimit } from "./seats";
 import { itemLabel, type CartLine, type MenuPrice, type PricedLine, priceLines } from "./pricing";
 import { alertRefundDue, refundRow } from "./refunds";
 import { cleanRowSections, combinedStatus, isWorkflow, routeItem, type RowSection, servingSection, splitParts, type Workflow, handlerOf, requestedParts, unfinishedParts } from "./routing";
@@ -194,10 +195,11 @@ export type PlaceInput = {
 
 /**
  * Per window. Orders: from one phone, from one network for one screen (a hall's Wi-Fi and mobile
- * networks put many guests behind one address, so it is high), and for one screen. `tries` counts
- * every checkout from a network, also ones that aren't right, only to stop a flood.
+ * networks put many guests behind one address, so it is high), and for one screen (see
+ * `screenOrderLimit`). `tries` counts every checkout from a network, also ones that aren't right,
+ * only to stop a flood.
  */
-const LIMITS = { perPhone: 6, perNetwork: 80, perScreen: 150, tries: 400, windowMinutes: 15 };
+const LIMITS = { perPhone: 6, perNetwork: 80, tries: 400, windowMinutes: 15 };
 
 async function clientIp(): Promise<string> {
   const h = await headers();
@@ -323,7 +325,7 @@ export async function checkCheckout(input: PlaceInput, setting: QrSetting): Prom
   const [phoneOk, networkOk, screenOk] = await Promise.all([
     device === null || underLimit(`phone:${device}`, LIMITS.perPhone, LIMITS.windowMinutes),
     underLimit(`network:${screen.id}:${ip}`, LIMITS.perNetwork, LIMITS.windowMinutes),
-    underLimit(`screen:${screen.id}`, LIMITS.perScreen, LIMITS.windowMinutes),
+    underLimit(`screen:${screen.id}`, screenOrderLimit(screen.seatRows), LIMITS.windowMinutes),
   ]);
   if (!phoneOk) throw new UserError("You've placed several orders just now. Please wait a few minutes, or visit the counter.");
   if (!networkOk || !screenOk) throw new UserError("We're very busy right now. Please order at the counter.");
@@ -375,6 +377,9 @@ export async function orderByKey(t: DataTables, idempotencyKey: string): Promise
 /** Thrown when a payment was already put down as money to give back: it makes no order any more. */
 export class PaymentTooLate extends Error {}
 
+/** Marks the failed cast that stops `insertOrder` when the payment is already money to give back. */
+const TOO_LATE = "QR_PAYMENT_TOO_LATE ";
+
 /**
  * Saves a paid order (numbered per business day), its lines, history and audit row, in one
  * transaction. The payment's row is locked, so it becomes an order or money to give back, never both.
@@ -386,21 +391,27 @@ export async function insertOrder(t: DataTables, c: Checked, payment: { id: stri
   const day = getBusinessDate();
   const guestKey = randomBytes(16).toString("base64url");
   const split = splitParts(c.lines.map((l) => ({ ...l, sectionId: l.sectionId === undefined ? l.prepSectionId : l.sectionId })), c.serveSectionId ?? null);
+  const orderId = randomUUID();
+  const counters = t.qrOrderCounters;
   try {
-    const placed = await withTransaction(async (tx) => {
-      await tx.select({ id: t.qrOnlinePayments.id }).from(t.qrOnlinePayments).where(eq(t.qrOnlinePayments.id, payment.id)).for("update");
-      const [late] = await tx.select({ id: t.qrRefunds.id }).from(t.qrRefunds).where(and(eq(t.qrRefunds.onlinePaymentId, payment.id), eq(t.qrRefunds.kind, "late")));
-      if (late) throw new PaymentTooLate();
-      const [counter] = await tx
-        .insert(t.qrOrderCounters)
+    // One round trip, one transaction (`atomic`). The day's counter row is locked from its update to
+    // the commit, so every paid order queues on it: over a WebSocket transaction that lock was held
+    // for seven more round trips and orders jammed near 9 a second; here it is held for microseconds.
+    const results = await atomic([
+      // The payment's row is locked, so it becomes an order or money to give back, never both (refunds.ts locks it too).
+      db.select({ id: t.qrOnlinePayments.id }).from(t.qrOnlinePayments).where(eq(t.qrOnlinePayments.id, payment.id)).for("update"),
+      // Already put down as money to give back: this cast fails and nothing is saved.
+      db.select({ stop: sql<number>`(${TOO_LATE}::text || ${t.qrRefunds.id}::text)::int` }).from(t.qrRefunds).where(and(eq(t.qrRefunds.onlinePaymentId, payment.id), eq(t.qrRefunds.kind, "late"))),
+      db
+        .insert(counters)
         .values({ businessDate: day, last: 1 })
-        .onConflictDoUpdate({ target: t.qrOrderCounters.businessDate, set: { last: sql`${t.qrOrderCounters.last} + 1` } })
-        .returning({ last: t.qrOrderCounters.last });
-      const [order] = await tx
+        .onConflictDoUpdate({ target: counters.businessDate, set: { last: sql`${counters.last} + 1` } }),
+      db
         .insert(t.qrOrders)
         .values({
+          id: orderId,
           businessDate: day,
-          number: counter!.last,
+          number: sql`(select ${counters.last} from ${counters} where ${counters.businessDate} = ${day})`,
           showId: c.showId,
           workflow: c.workflow,
           serveSectionId: c.serveSectionId,
@@ -416,10 +427,10 @@ export async function insertOrder(t: DataTables, c: Checked, payment: { id: stri
           paidAt: payment.paidAt ?? new Date(),
           paymentMethod: "online",
         })
-        .returning({ id: t.qrOrders.id, number: t.qrOrders.number, guestKey: t.qrOrders.guestKey, createdAt: t.qrOrders.createdAt });
-      await tx.insert(t.qrOrderItems).values(
+        .returning({ id: t.qrOrders.id, number: t.qrOrders.number, guestKey: t.qrOrders.guestKey, createdAt: t.qrOrders.createdAt }),
+      db.insert(t.qrOrderItems).values(
         split.lines.map((l) => ({
-          orderId: order!.id,
+          orderId,
           menuItemId: l.itemId,
           sizeId: l.sizeId,
           sizeName: l.sizeName,
@@ -431,17 +442,16 @@ export async function insertOrder(t: DataTables, c: Checked, payment: { id: stri
           partNo: l.partNo,
           stock: l.stock ?? null,
         })),
-      );
-      await tx.insert(t.qrOrderParts).values(split.parts.map((p) => ({ orderId: order!.id, ...p })));
-      await tx.insert(t.qrOrderEvents).values({ orderId: order!.id, fromStatus: null, toStatus: "placed", note: "Paid online" });
-      await tx.update(t.qrOnlinePayments).set({ orderId: order!.id }).where(eq(t.qrOnlinePayments.id, payment.id));
-      await tx.insert(t.auditLogs).values({
+      ),
+      db.insert(t.qrOrderParts).values(split.parts.map((p) => ({ orderId, ...p }))),
+      db.insert(t.qrOrderEvents).values({ orderId, fromStatus: null, toStatus: "placed", note: "Paid online" }),
+      db.update(t.qrOnlinePayments).set({ orderId }).where(eq(t.qrOnlinePayments.id, payment.id)),
+      db.insert(t.auditLogs).values({
         userId: null,
         action: "QR_ORDER_PAID_ONLINE",
         entityType: "qr_order",
-        entityId: order!.id,
-        newValue: {
-          number: order!.number,
+        entityId: orderId,
+        newValue: sql`jsonb_build_object('number', (select ${counters.last} from ${counters} where ${counters.businessDate} = ${day})) || ${JSON.stringify({
           screen: c.screenName,
           ...(c.showTitle && { show: c.showTitle }),
           delivery: c.delivery,
@@ -449,10 +459,10 @@ export async function insertOrder(t: DataTables, c: Checked, payment: { id: stri
           subtotalPaise: c.subtotalPaise,
           items: c.lines.map((l) => `${l.quantity} x ${itemLabel(l.name, l.sizeName)}`),
           paid: "online",
-        },
-      });
-      return order!;
-    });
+        })}::jsonb`,
+      }),
+    ]);
+    const placed = (results[3] as { id: string; number: number; guestKey: string; createdAt: Date }[])[0]!;
     const { createdAt, ...placedOrder } = placed;
     const where = c.seat ? `${c.screenName} · Seat ${c.seat}` : c.screenName;
     after(async () => {
@@ -477,6 +487,7 @@ export async function insertOrder(t: DataTables, c: Checked, payment: { id: stri
     return placedOrder;
   } catch (error) {
     if (error instanceof PaymentTooLate) throw error;
+    if (String((error as { message?: unknown })?.message ?? "").includes(TOO_LATE)) throw new PaymentTooLate();
     // Two taps raced: the second returns the first one's order.
     const winner = await orderByKey(t, idempotencyKey);
     if (winner) return winner;

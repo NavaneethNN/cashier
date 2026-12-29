@@ -92,3 +92,10 @@ test("highlights: a new change restarts its cells and keeps the others", () => {
   assert.equal(third.cells.get(flashKey("VEG PUFF", "physical")), 3);
   assert.equal(first.cells.size, 1, "earlier highlights are not changed");
 });
+
+test("checkDelay: a page that checks less often keeps its own pace, and slows no faster than others", () => {
+  assert.equal(checkDelay(0, 10_000), 10_000);
+  assert.equal(checkDelay(LIVE_SLOW_AFTER_MS, 10_000), LIVE_SLOW_CHECK_MS);
+  assert.equal(checkDelay(LIVE_SLOW_AFTER_MS, 20_000), 20_000);
+  assert.equal(checkDelay(LIVE_PAUSE_AFTER_MS, 10_000), null);
+});

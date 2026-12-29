@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkTransition, type QrCapabilities } from "../src/order-status";
 import { priceLines } from "../src/pricing";
-import { cleanDeliveries, cleanWindows, deliveryChoices, formatSeatLayout, isOrderable, normalizeSeat, parseSeatLayout } from "../src/seats";
+import { cleanDeliveries, cleanWindows, deliveryChoices, formatSeatLayout, isOrderable, normalizeSeat, parseSeatLayout, screenOrderLimit } from "../src/seats";
 import { parseCart, reconcile, setNotes, setQuantity, totals } from "../src/cart";
 import { orderPlace } from "../src/order-place";
 import { normalizeClock, parseShowTimes } from "../src/show-times";
@@ -188,4 +188,11 @@ test("sizes have their own price and cart line, and one must be picked", () => {
   // The size was taken off the menu.
   assert.deepEqual(reconcile(cart, new Set(["c"])), [{ itemId: "c", quantity: 1 }]);
   assert.equal(parseCart(JSON.stringify(cart))[0]!.sizeId, "l");
+});
+
+test("screenOrderLimit: two orders per seat per window, never fewer than 150", () => {
+  assert.equal(screenOrderLimit([]), 150);
+  assert.equal(screenOrderLimit([{ row: "A", seats: 20 }, { row: "B", seats: 20 }]), 150);
+  assert.equal(screenOrderLimit(Array.from({ length: 20 }, (_, i) => ({ row: String.fromCharCode(65 + i), seats: 20 }))), 800);
+  assert.equal(screenOrderLimit([{ row: "A", seats: -5 }, { row: "B", seats: 100 }]), 200);
 });
