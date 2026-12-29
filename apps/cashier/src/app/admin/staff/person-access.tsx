@@ -34,7 +34,17 @@ const onOff = (on: boolean) => (on ? "On" : "Off");
  * One person's permissions: their role's to start with, and anything can be raised or lowered for
  * them alone. Whatever equals the role follows it. Unsaved choices stay on this device.
  */
-export function PersonPermissions({ person, access, sections, onClose }: { person: { id: string; fullName: string; roleName: string }; access: PersonAccess; sections: SectionOption[]; onClose: () => void }) {
+export function PersonPermissions({
+  person,
+  access,
+  sections,
+  onClose,
+}: {
+  person: { id: string; fullName: string; roleName: string };
+  access: PersonAccess;
+  sections: SectionOption[];
+  onClose: () => void;
+}) {
   const { role, now, version } = access;
   const draftKey = `person-access:${person.id}`;
   const [form, setForm] = useState<Form>(() => {
@@ -70,7 +80,17 @@ export function PersonPermissions({ person, access, sections, onClose }: { perso
       onSubmit={async (e) => {
         e.preventDefault();
         const { permissions, countsStock, teamLeader, declaresCash, locksStock, cancelsOrders, orderSections } = wanted;
-        const input = { userId: person.id, base: version, permissions: permissions as Record<string, Level>, countsStock, teamLeader, declaresCash, locksStock, cancelsOrders, orderSections };
+        const input = {
+          userId: person.id,
+          base: version,
+          permissions: permissions as Record<string, Level>,
+          countsStock,
+          teamLeader,
+          declaresCash,
+          locksStock,
+          cancelsOrders,
+          orderSections,
+        };
         if (await action.run(input)) {
           clearDraft(draftKey);
           onClose();
@@ -79,9 +99,7 @@ export function PersonPermissions({ person, access, sections, onClose }: { perso
     >
       <DialogHeader>
         <DialogTitle>{person.fullName}&apos;s permissions</DialogTitle>
-        <DialogDescription>
-          Change only what should be different for this person. Everything else follows the {person.roleName} role.
-        </DialogDescription>
+        <DialogDescription>Change only what should be different for this person. Everything else follows the {person.roleName} role.</DialogDescription>
       </DialogHeader>
 
       <div className="flex min-h-13 flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/40 px-3 py-2 text-sm" data-testid="person-changes">
@@ -101,22 +119,42 @@ export function PersonPermissions({ person, access, sections, onClose }: { perso
           {role.onRoster && (
             <>
               <Row changed={changes?.countsStock !== undefined}>
-                <Toggle label="Counts stock" hint={WORK.countsStock} checked={form.countsStock} onChange={(on) => set("countsStock", on)} testId="person-counts-stock" />
+                <Toggle
+                  label="Counts stock"
+                  hint={WORK.countsStock}
+                  checked={form.countsStock}
+                  onChange={(on) => set("countsStock", on)}
+                  testId="person-counts-stock"
+                />
                 {note("countsStock")}
               </Row>
               <Row changed={changes?.teamLeader !== undefined}>
-                <Toggle label="Team leader" hint={WORK.teamLeader} checked={form.teamLeader} onChange={(on) => set("teamLeader", on)} testId="person-team-leader" />
+                <Toggle
+                  label="Team leader"
+                  hint={WORK.teamLeader}
+                  checked={form.teamLeader}
+                  onChange={(on) => set("teamLeader", on)}
+                  testId="person-team-leader"
+                />
                 {note("teamLeader")}
               </Row>
             </>
           )}
           <Row changed={changes?.declaresCash !== undefined}>
-            <Toggle label="Declares own cash" hint={WORK.declaresCash} checked={form.declaresCash} onChange={(on) => set("declaresCash", on)} testId="person-declares-cash" />
+            <Toggle
+              label="Declares own cash"
+              hint={WORK.declaresCash}
+              checked={form.declaresCash}
+              onChange={(on) => set("declaresCash", on)}
+              testId="person-declares-cash"
+            />
             {note("declaresCash")}
           </Row>
         </div>
         <p className="text-xs text-muted-foreground">
-          {role.onRoster ? "Being on the Duty Roster comes from the role." : "The role isn't on the Duty Roster, so counting stock and team leader don't apply."}
+          {role.onRoster
+            ? "Being on the Duty Roster comes from the role."
+            : "The role isn't on the Duty Roster, so counting stock and team leader don't apply."}
         </p>
       </section>
 
@@ -141,22 +179,46 @@ export function PersonPermissions({ person, access, sections, onClose }: { perso
                   {changed && <Changed role={levelName(role.permissions[a.key])} onUndo={() => setLevel(a.key, role.permissions[a.key] ?? null)} />}
                   {a.key === "closing" && level === "EDIT" && (
                     <>
-                      <Toggle label="Can lock and unlock" hint={WORK.locksStock} checked={form.locksStock} onChange={(on) => set("locksStock", on)} testId="person-locks-stock" icon={<Lock className="size-3.5" />} />
+                      <Toggle
+                        label="Can lock and unlock"
+                        hint={WORK.locksStock}
+                        checked={form.locksStock}
+                        onChange={(on) => set("locksStock", on)}
+                        testId="person-locks-stock"
+                        icon={<Lock className="size-3.5" />}
+                      />
                       {note("locksStock")}
                     </>
                   )}
                   {a.key === "qr_orders" && level && (
                     <>
-                      <OrderSections picked={form.orderSections} sections={sections} onRoster={role.onRoster} onChange={(orderSections) => setForm((f) => ({ ...f, orderSections }))} />
+                      <OrderSections
+                        picked={form.orderSections}
+                        sections={sections}
+                        onRoster={role.onRoster}
+                        onChange={(orderSections) => setForm((f) => ({ ...f, orderSections }))}
+                      />
                       {changes?.orderSections && role.permissions.qr_orders && (
                         <Changed
-                          role={role.orderSections.length > 0 ? sectionList(role.orderSections, sections) : role.onRoster ? "Their section that day" : "Every section"}
+                          role={
+                            role.orderSections.length > 0
+                              ? sectionList(role.orderSections, sections)
+                              : role.onRoster
+                                ? "Their section that day"
+                                : "Every section"
+                          }
                           onUndo={() => setForm((f) => ({ ...f, orderSections: role.orderSections }))}
                         />
                       )}
                       {level === "EDIT" && (
                         <>
-                          <Toggle label="Can cancel orders" hint={WORK.cancelsOrders} checked={form.cancelsOrders} onChange={(on) => set("cancelsOrders", on)} testId="person-cancels-orders" />
+                          <Toggle
+                            label="Can cancel orders"
+                            hint={WORK.cancelsOrders}
+                            checked={form.cancelsOrders}
+                            onChange={(on) => set("cancelsOrders", on)}
+                            testId="person-cancels-orders"
+                          />
                           {note("cancelsOrders")}
                         </>
                       )}

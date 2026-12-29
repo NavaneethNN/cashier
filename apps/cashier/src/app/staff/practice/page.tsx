@@ -37,10 +37,7 @@ export default function PracticeMenuPage() {
           <h1 className="text-2xl font-semibold tracking-tight">Practice counting</h1>
           <p className="text-sm text-muted-foreground">Choose a section to practise on.</p>
         </div>
-        <div
-          className="flex items-start gap-3 rounded-2xl border border-warning/50 bg-warning/10 p-4"
-          data-testid="practice-warning"
-        >
+        <div className="flex items-start gap-3 rounded-2xl border border-warning/50 bg-warning/10 p-4" data-testid="practice-warning">
           <FlaskConical className="mt-0.5 size-5 shrink-0 text-warning" />
           <p className="text-sm font-semibold">Practice only · not saved to stock records</p>
         </div>

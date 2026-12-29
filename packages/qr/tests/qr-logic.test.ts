@@ -35,7 +35,13 @@ test("lines are priced from the menu, not the guest", () => {
     ["b", { name: "Coke", pricePaise: 12000, isAvailable: true }],
     ["c", { name: "Nachos", pricePaise: 18000, isAvailable: false }],
   ]);
-  const r = priceLines([{ itemId: "a", quantity: 2, notes: "  extra butter " }, { itemId: "b", quantity: 1 }], menu);
+  const r = priceLines(
+    [
+      { itemId: "a", quantity: 2, notes: "  extra butter " },
+      { itemId: "b", quantity: 1 },
+    ],
+    menu,
+  );
   assert.equal(r.subtotalPaise, 62000);
   assert.equal(r.lines[0]!.notes, "extra butter");
   assert.throws(() => priceLines([], menu), /empty/);
@@ -44,7 +50,17 @@ test("lines are priced from the menu, not the guest", () => {
   assert.throws(() => priceLines([{ itemId: "a", quantity: 0 }], menu), /Quantity/);
   assert.throws(() => priceLines([{ itemId: "a", quantity: 21 }], menu), /Quantity/);
   assert.throws(() => priceLines([{ itemId: "a", quantity: 1.5 }], menu), /Quantity/);
-  assert.throws(() => priceLines([{ itemId: "a", quantity: 1 }, { itemId: "a", quantity: 1 }], menu), /twice/);
+  assert.throws(
+    () =>
+      priceLines(
+        [
+          { itemId: "a", quantity: 1 },
+          { itemId: "a", quantity: 1 },
+        ],
+        menu,
+      ),
+    /twice/,
+  );
 });
 
 test("seat layouts parse, round-trip and reject bad input", () => {
@@ -98,8 +114,20 @@ test("cart quantity, notes, totals and reconcile", () => {
   cart = setQuantity(cart, "b", 1);
   cart = setQuantity(cart, "a", 3);
   cart = setNotes(cart, "a", "less salt");
-  assert.deepEqual(cart, [{ itemId: "a", quantity: 3, notes: "less salt" }, { itemId: "b", quantity: 1 }]);
-  assert.deepEqual(totals(cart, new Map([["a", 8000], ["b", 4050]])), { count: 4, subtotalPaise: 28050 });
+  assert.deepEqual(cart, [
+    { itemId: "a", quantity: 3, notes: "less salt" },
+    { itemId: "b", quantity: 1 },
+  ]);
+  assert.deepEqual(
+    totals(
+      cart,
+      new Map([
+        ["a", 8000],
+        ["b", 4050],
+      ]),
+    ),
+    { count: 4, subtotalPaise: 28050 },
+  );
   assert.equal(setQuantity(cart, "b", 0).length, 1);
   assert.equal(setQuantity([], "a", 99)[0]!.quantity, 20);
   assert.deepEqual(reconcile(cart, new Set(["a"])), [{ itemId: "a", quantity: 3, notes: "less salt" }]);
@@ -109,9 +137,7 @@ test("stored carts are parsed defensively", () => {
   assert.deepEqual(parseCart(null), []);
   assert.deepEqual(parseCart("not json"), []);
   assert.deepEqual(parseCart('{"a":1}'), []);
-  assert.deepEqual(parseCart('[{"itemId":"a","quantity":2},{"itemId":1},{"itemId":"b","quantity":-1}]'), [
-    { itemId: "a", quantity: 2, notes: undefined },
-  ]);
+  assert.deepEqual(parseCart('[{"itemId":"a","quantity":2},{"itemId":1},{"itemId":"b","quantity":-1}]'), [{ itemId: "a", quantity: 2, notes: undefined }]);
 });
 
 test("order place labels", () => {
@@ -143,7 +169,8 @@ test("show times are typed on a business date, late shows roll past midnight", (
 import { cleanPhone } from "../src/phone";
 
 test("mobile numbers: 91 is the country code only in front of 10 more digits", () => {
-  for (const typed of ["9123456789", "+91 91234 56789", "919123456789", "09123456789", "91234-56789", " 9123456789 "]) assert.equal(cleanPhone(typed), "9123456789", typed);
+  for (const typed of ["9123456789", "+91 91234 56789", "919123456789", "09123456789", "91234-56789", " 9123456789 "])
+    assert.equal(cleanPhone(typed), "9123456789", typed);
   assert.equal(cleanPhone("98765 43210"), "9876543210");
   assert.equal(cleanPhone("  "), "");
   for (const bad of ["12345", "5123456789", "91234567890", "+1 9123456789", "abc", "0091234"]) assert.equal(cleanPhone(bad), null, bad);
@@ -170,21 +197,59 @@ test("interval delivery needs show times", () => {
 });
 
 test("sizes have their own price and cart line, and one must be picked", () => {
-  const sizes = [{ id: "r", name: "Regular", pricePaise: 15000 }, { id: "l", name: "Large", pricePaise: 25000 }];
-  const menu = new Map([["p", { name: "Popcorn", pricePaise: 15000, isAvailable: true, sizes }], ["c", { name: "Coke", pricePaise: 9000, isAvailable: true }]]);
-  const r = priceLines([{ itemId: "p", sizeId: "l", quantity: 2 }, { itemId: "p", sizeId: "r", quantity: 1 }, { itemId: "c", quantity: 1 }], menu);
+  const sizes = [
+    { id: "r", name: "Regular", pricePaise: 15000 },
+    { id: "l", name: "Large", pricePaise: 25000 },
+  ];
+  const menu = new Map([
+    ["p", { name: "Popcorn", pricePaise: 15000, isAvailable: true, sizes }],
+    ["c", { name: "Coke", pricePaise: 9000, isAvailable: true }],
+  ]);
+  const r = priceLines(
+    [
+      { itemId: "p", sizeId: "l", quantity: 2 },
+      { itemId: "p", sizeId: "r", quantity: 1 },
+      { itemId: "c", quantity: 1 },
+    ],
+    menu,
+  );
   assert.equal(r.subtotalPaise, 74000);
-  assert.deepEqual(r.lines.map((l) => itemLabel(l.name, l.sizeName)), ["Popcorn (Large)", "Popcorn (Regular)", "Coke"]);
+  assert.deepEqual(
+    r.lines.map((l) => itemLabel(l.name, l.sizeName)),
+    ["Popcorn (Large)", "Popcorn (Regular)", "Coke"],
+  );
   assert.throws(() => priceLines([{ itemId: "p", quantity: 1 }], menu), /sizes/);
   assert.throws(() => priceLines([{ itemId: "p", sizeId: "gone", quantity: 1 }], menu), /sizes/);
   assert.throws(() => priceLines([{ itemId: "c", sizeId: "l", quantity: 1 }], menu), /sizes/);
-  assert.throws(() => priceLines([{ itemId: "p", sizeId: "l", quantity: 1 }, { itemId: "p", sizeId: "l", quantity: 1 }], menu), /twice/);
+  assert.throws(
+    () =>
+      priceLines(
+        [
+          { itemId: "p", sizeId: "l", quantity: 1 },
+          { itemId: "p", sizeId: "l", quantity: 1 },
+        ],
+        menu,
+      ),
+    /twice/,
+  );
   const large = lineKey({ itemId: "p", sizeId: "l" });
   let cart = setQuantity([], large, 2);
   cart = setQuantity(cart, "c", 1);
-  assert.deepEqual(cart, [{ itemId: "p", sizeId: "l", quantity: 2 }, { itemId: "c", quantity: 1 }]);
+  assert.deepEqual(cart, [
+    { itemId: "p", sizeId: "l", quantity: 2 },
+    { itemId: "c", quantity: 1 },
+  ]);
   assert.equal(quantityOf(cart, large), 2);
-  assert.equal(totals(cart, new Map([[large, 25000], ["c", 9000]])).subtotalPaise, 59000);
+  assert.equal(
+    totals(
+      cart,
+      new Map([
+        [large, 25000],
+        ["c", 9000],
+      ]),
+    ).subtotalPaise,
+    59000,
+  );
   // The size was taken off the menu.
   assert.deepEqual(reconcile(cart, new Set(["c"])), [{ itemId: "c", quantity: 1 }]);
   assert.equal(parseCart(JSON.stringify(cart))[0]!.sizeId, "l");
@@ -192,7 +257,19 @@ test("sizes have their own price and cart line, and one must be picked", () => {
 
 test("screenOrderLimit: two orders per seat per window, never fewer than 150", () => {
   assert.equal(screenOrderLimit([]), 150);
-  assert.equal(screenOrderLimit([{ row: "A", seats: 20 }, { row: "B", seats: 20 }]), 150);
+  assert.equal(
+    screenOrderLimit([
+      { row: "A", seats: 20 },
+      { row: "B", seats: 20 },
+    ]),
+    150,
+  );
   assert.equal(screenOrderLimit(Array.from({ length: 20 }, (_, i) => ({ row: String.fromCharCode(65 + i), seats: 20 }))), 800);
-  assert.equal(screenOrderLimit([{ row: "A", seats: -5 }, { row: "B", seats: 100 }]), 200);
+  assert.equal(
+    screenOrderLimit([
+      { row: "A", seats: -5 },
+      { row: "B", seats: 100 },
+    ]),
+    200,
+  );
 });

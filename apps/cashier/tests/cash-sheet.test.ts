@@ -13,12 +13,17 @@ function row(userId: string, name: string, opts: { cash?: number; card?: number;
     shift: null,
     weekOff: false,
     declaration: declared
-      ? ({ id: `d-${userId}`, cash: opts.cash!, card: opts.card ?? 0, status: "SUBMITTED", counts: {}, change: 0, version: 1 } as unknown as AdminCashRow["declaration"])
+      ? ({
+          id: `d-${userId}`,
+          cash: opts.cash!,
+          card: opts.card ?? 0,
+          status: "SUBMITTED",
+          counts: {},
+          change: 0,
+          version: 1,
+        } as unknown as AdminCashRow["declaration"])
       : null,
-    recon:
-      opts.vCash !== undefined
-        ? ({ expectedCash: opts.vCash, expectedCard: opts.vCard ?? 0 } as unknown as AdminCashRow["recon"])
-        : null,
+    recon: opts.vCash !== undefined ? ({ expectedCash: opts.vCash, expectedCard: opts.vCard ?? 0 } as unknown as AdminCashRow["recon"]) : null,
   } as unknown as AdminCashRow;
 }
 

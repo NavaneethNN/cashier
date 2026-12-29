@@ -3,15 +3,7 @@ import assert from "node:assert/strict";
 import ExcelJS from "exceljs";
 import JSZip from "jszip";
 import { KITCHEN_ONLY_PRODUCTS, SHEET_GROUPS, VISTA_GROUPS, VISTA_PRODUCTS } from "../src/lib/vista-products";
-import {
-  closingTotals,
-  fillVistaSheet,
-  sheetLocation,
-  stockRows,
-  type StoredFigures,
-  type VistaEntry,
-  type VistaSheetKey,
-} from "../src/lib/vista-sheet";
+import { closingTotals, fillVistaSheet, sheetLocation, stockRows, type StoredFigures, type VistaEntry, type VistaSheetKey } from "../src/lib/vista-sheet";
 import { buildStockSheet, FIRST_ROW, stockSheetFileName } from "../src/lib/stock-sheet";
 
 const sections = [
@@ -24,11 +16,7 @@ const sections = [
 const idOf = (name: string) => `p-${name}`;
 const productNames = new Map(VISTA_PRODUCTS.map((n) => [idOf(n), n]));
 
-const entry = (
-  sectionId: string,
-  items: [string, number | null][],
-  extra: Partial<VistaEntry> = {},
-): VistaEntry => ({
+const entry = (sectionId: string, items: [string, number | null][], extra: Partial<VistaEntry> = {}): VistaEntry => ({
   sectionId,
   status: "COMPLETED",
   closingStaffName: `${sectionId}-staff`,
@@ -41,17 +29,13 @@ const entry = (
   ...extra,
 });
 
-const fill = (key: VistaSheetKey, entries: VistaEntry[]) =>
-  fillVistaSheet({ key, date: "2026-12-08", sections, entries, productNames });
-const closingOf = (sheet: ReturnType<typeof fill>, name: string) =>
-  sheet.rows.find((r) => r.name === name)!.physicalClosing;
+const fill = (key: VistaSheetKey, entries: VistaEntry[]) => fillVistaSheet({ key, date: "2026-12-08", sections, entries, productNames });
+const closingOf = (sheet: ReturnType<typeof fill>, name: string) => sheet.rows.find((r) => r.name === name)!.physicalClosing;
 
 /** The rows a sheet's download lists, in that sheet's order, as the app passes them (sheetRows). */
 const layout = <T extends { name: string; group: string; slNo: number }>(key: keyof typeof SHEET_GROUPS, rows: T[]) => {
   let slNo = 0;
-  return SHEET_GROUPS[key].flatMap((g) =>
-    g.products.map((name) => ({ ...rows.find((r) => r.name === name)!, group: g.title, slNo: ++slNo })),
-  );
+  return SHEET_GROUPS[key].flatMap((g) => g.products.map((name) => ({ ...rows.find((r) => r.name === name)!, group: g.title, slNo: ++slNo })));
 };
 const LOBBY = SHEET_GROUPS["lobby-lounge"].flatMap((g) => g.products);
 
@@ -99,16 +83,7 @@ test("each sheet's layout: Gold and Lobby keep the 43, Kitchen follows its own p
           "NACHOSPACK",
         ],
       ],
-      [
-        "HD",
-        [
-          "SWIGGY CONTAINER 500 ML",
-          "SWIGGY 750 ML CONTAINER",
-          "SWIGGY 100 ML CONTAINER",
-          "SWIGGY 350 ML PET BOTTEL",
-          "MEDIUM COVER",
-        ],
-      ],
+      ["HD", ["SWIGGY CONTAINER 500 ML", "SWIGGY 750 ML CONTAINER", "SWIGGY 100 ML CONTAINER", "SWIGGY 350 ML PET BOTTEL", "MEDIUM COVER"]],
     ],
   );
   // Every layout name is a sheet product.
@@ -156,7 +131,12 @@ test("Lobby + Lounge: counts are added exactly", () => {
 });
 
 test("Lobby + Lounge: Lobby's counts are filled while Lounge is still counting", () => {
-  const onlyLobby = fill("lobby-lounge", [entry("s-lobby", [["VEG PUFF", 4], ["ICE CUP", 34]])]);
+  const onlyLobby = fill("lobby-lounge", [
+    entry("s-lobby", [
+      ["VEG PUFF", 4],
+      ["ICE CUP", 34],
+    ]),
+  ]);
   assert.equal(onlyLobby.ready, false);
   assert.deepEqual(onlyLobby.waitingFor, ["Lounge"]);
   assert.deepEqual(onlyLobby.counted, ["Lobby"]);
@@ -172,17 +152,19 @@ test("Lobby + Lounge: Lobby's counts are filled while Lounge is still counting",
   assert.equal(sheetLocation("LOBBY", both), "LOBBY");
   assert.equal(sheetLocation("LOBBY", fill("lobby-lounge", [])), "LOBBY", "nothing counted: no note");
 
-  const openingOnly = fill("lobby-lounge", [
-    entry("s-lobby", [["VEG PUFF", 4]]),
-    entry("s-lounge", [["VEG PUFF", null]], { status: "OPENING_COMPLETED" }),
-  ]);
+  const openingOnly = fill("lobby-lounge", [entry("s-lobby", [["VEG PUFF", 4]]), entry("s-lounge", [["VEG PUFF", null]], { status: "OPENING_COMPLETED" })]);
   assert.equal(openingOnly.ready, false);
   assert.deepEqual(openingOnly.waitingFor, ["Lounge"]);
   assert.equal(closingOf(openingOnly, "VEG PUFF"), 4, "an opening-only section adds nothing");
 });
 
 test("stock sheet: Lobby's counts land in Physical Closing (K) while Lounge is counting", async () => {
-  const sheet = fill("lobby-lounge", [entry("s-lobby", [["BROWINE", 42], ["ICE CUP", 34]])]);
+  const sheet = fill("lobby-lounge", [
+    entry("s-lobby", [
+      ["BROWINE", 42],
+      ["ICE CUP", 34],
+    ]),
+  ]);
   const rows = stockRows(sheet, figures({ BROWINE: { opening: 32, received: 0, sales: 1, vistaClosing: 31 } }));
   const buffer = await buildStockSheet({
     sheetName: "Lobby",
@@ -204,9 +186,7 @@ test("stock sheet: Lobby's counts land in Physical Closing (K) while Lounge is c
 });
 
 test("not closed by admin yet is flagged, still ready", () => {
-  const sheet = fill("gold", [
-    entry("s-gold", [["VEG PUFF", 1]], { closedAt: null }),
-  ]);
+  const sheet = fill("gold", [entry("s-gold", [["VEG PUFF", 1]], { closedAt: null })]);
   assert.equal(sheet.ready, true);
   assert.deepEqual(sheet.notClosed, ["Gold"]);
 });
@@ -239,7 +219,11 @@ const figures = (over: Record<string, Partial<StoredFigures>>): StoredFigures[] 
 
 test("stock rows: Vista figures + physical, exact variance, remarks", () => {
   const sheet = fill("lobby-lounge", [
-    entry("s-lobby", [["COFFEE CUP 250 ML", 50.1], ["MONSTER", 40], ["SAMOSA", 3]]),
+    entry("s-lobby", [
+      ["COFFEE CUP 250 ML", 50.1],
+      ["MONSTER", 40],
+      ["SAMOSA", 3],
+    ]),
     entry("s-lounge", [["COFFEE CUP 250 ML", 40.2]]),
   ]);
   const rows = stockRows(
@@ -288,17 +272,26 @@ async function cells(buffer: Buffer) {
 
 test("stock sheet: expected format, values, formulas and their results", async () => {
   const sheet = fill("lobby-lounge", [
-    entry("s-lobby", [["COFFEE CUP 250 ML", 50.1], ["BROWINE", 46]]),
-    entry("s-lounge", [["COFFEE CUP 250 ML", 40.2], ["SAMOSA", 3]]),
+    entry("s-lobby", [
+      ["COFFEE CUP 250 ML", 50.1],
+      ["BROWINE", 46],
+    ]),
+    entry("s-lounge", [
+      ["COFFEE CUP 250 ML", 40.2],
+      ["SAMOSA", 3],
+    ]),
   ]);
   const rows = layout(
     "lobby-lounge",
-    stockRows(sheet, figures({
-      "COFFEE CUP 250 ML": { opening: 37, received: 80, sales: 24, vistaClosing: 93 },
-      BROWINE: { opening: 56, received: -10, sales: 0, vistaClosing: 46 },
-      "SARAKKU MIX": { opening: 25.84, received: 12, sales: 4.46, vistaClosing: 33.38 },
-      "ICE CUP": { opening: 44, sales: 2, wastage: 1, vistaClosing: 41 },
-    })),
+    stockRows(
+      sheet,
+      figures({
+        "COFFEE CUP 250 ML": { opening: 37, received: 80, sales: 24, vistaClosing: 93 },
+        BROWINE: { opening: 56, received: -10, sales: 0, vistaClosing: 46 },
+        "SARAKKU MIX": { opening: 25.84, received: 12, sales: 4.46, vistaClosing: 33.38 },
+        "ICE CUP": { opening: 44, sales: 2, wastage: 1, vistaClosing: 41 },
+      }),
+    ),
   );
   const buffer = await buildStockSheet({
     sheetName: "Lobby",
@@ -310,7 +303,10 @@ test("stock sheet: expected format, values, formulas and their results", async (
 
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buffer as unknown as ArrayBuffer);
-  assert.deepEqual(wb.worksheets.map((w) => w.name), ["Lobby"]);
+  assert.deepEqual(
+    wb.worksheets.map((w) => w.name),
+    ["Lobby"],
+  );
   const ws = wb.getWorksheet("Lobby")!;
   assert.equal(ws.getCell("A1").value, "SHIFT");
   assert.equal(ws.getCell("F1").value, "DATE");
@@ -397,7 +393,13 @@ test("stock sheet: expected format, values, formulas and their results", async (
 
 test("stock sheet: renames the tab and its print titles", async () => {
   const sheet = fill("gold", [entry("s-gold", [])]);
-  const buffer = await buildStockSheet({ sheetName: "Gold", location: "GOLD", date: "2026-12-09", staffNames: [], rows: layout("gold", stockRows(sheet, null)) });
+  const buffer = await buildStockSheet({
+    sheetName: "Gold",
+    location: "GOLD",
+    date: "2026-12-09",
+    staffNames: [],
+    rows: layout("gold", stockRows(sheet, null)),
+  });
   const { workbook, map } = await cells(buffer);
   assert.match(workbook, /name="Gold"/);
   assert.match(workbook, /'Gold'!\$1:\$3/);
@@ -407,14 +409,23 @@ test("stock sheet: renames the tab and its print titles", async () => {
 });
 
 test("stock sheet: the Kitchen download follows the Kitchen paper sheet, with its own groups and formulas", async () => {
-  const sheet = fill("kitchen", [entry("s-kitchen", [["PARATHA", 137], ["MILKSHAKE CUP", 270], ["MEDIUM COVER", 20]])]);
+  const sheet = fill("kitchen", [
+    entry("s-kitchen", [
+      ["PARATHA", 137],
+      ["MILKSHAKE CUP", 270],
+      ["MEDIUM COVER", 20],
+    ]),
+  ]);
   const rows = layout(
     "kitchen",
-    stockRows(sheet, figures({
-      PARATHA: { opening: 79, received: 65, sales: 7, vistaClosing: 137 },
-      "MILKSHAKE CUP": { opening: 280, received: 0, sales: 9, vistaClosing: 271 },
-      "MEDIUM COVER": { opening: 20, sales: 0, vistaClosing: 20 },
-    })),
+    stockRows(
+      sheet,
+      figures({
+        PARATHA: { opening: 79, received: 65, sales: 7, vistaClosing: 137 },
+        "MILKSHAKE CUP": { opening: 280, received: 0, sales: 9, vistaClosing: 271 },
+        "MEDIUM COVER": { opening: 20, sales: 0, vistaClosing: 20 },
+      }),
+    ),
   );
   assert.equal(rows.length, 17);
   const buffer = await buildStockSheet({ sheetName: "Kitchen", location: "KITCHEN", date: "2026-12-13", staffNames: [], rows });
@@ -468,6 +479,8 @@ test("a section that counts no stock is never waited for, but a count it already
     closingTotals({ key: "lobby-lounge", sections: noLounge, entries, productNames: new Map() });
   const lounge = noLounge.find((s) => s.slug === "lounge")!;
   assert.deepEqual(run([]).waitingFor, [noLounge.find((s) => s.slug === "lobby")!.name]);
-  const started = { sectionId: lounge.id, status: "OPENED", closedAt: null, closingStaffName: null, items: [] } as unknown as Parameters<typeof closingTotals>[0]["entries"][number];
+  const started = { sectionId: lounge.id, status: "OPENED", closedAt: null, closingStaffName: null, items: [] } as unknown as Parameters<
+    typeof closingTotals
+  >[0]["entries"][number];
   assert.ok(run([started]).waitingFor.includes(lounge.name));
 });

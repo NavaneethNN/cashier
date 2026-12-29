@@ -39,7 +39,19 @@ export function ChangeCashInbox({ items, today }: { items: ChangeCashItem[]; tod
   );
 }
 
-function Card({ tone, icon: Icon, title, testId, children }: { tone: "warning" | "primary" | "success" | "destructive"; icon: typeof Coins; title: React.ReactNode; testId: string; children: React.ReactNode }) {
+function Card({
+  tone,
+  icon: Icon,
+  title,
+  testId,
+  children,
+}: {
+  tone: "warning" | "primary" | "success" | "destructive";
+  icon: typeof Coins;
+  title: React.ReactNode;
+  testId: string;
+  children: React.ReactNode;
+}) {
   const border = { warning: "border-warning/60", primary: "border-primary/40", success: "border-success/50", destructive: "border-destructive/50" }[tone];
   const color = { warning: "text-warning", primary: "text-primary", success: "text-success", destructive: "text-destructive" }[tone];
   return (
@@ -309,9 +321,7 @@ function Rejected({
             <Undo2 /> Put it back in my cash
           </Button>
         ) : (
-          <p className="text-xs text-muted-foreground sm:self-center">
-            Your cash is locked or pending.
-          </p>
+          <p className="text-xs text-muted-foreground sm:self-center">Your cash is locked or pending.</p>
         )}
       </div>
       <ConfirmDialog

@@ -109,7 +109,15 @@ export async function stopRun(sectionId: string, who: Who): Promise<boolean> {
       .set({ stoppedAt: t.qrBatchRuns.endsAt })
       .where(and(eq(t.qrBatchRuns.sectionId, sectionId), isNull(t.qrBatchRuns.stoppedAt), sql`${t.qrBatchRuns.endsAt} <= now()`));
     if (rows.length === 0) return false;
-    await tx.insert(log).values(rows.map((r) => ({ userId: who.userId, action: "QR_BATCH_STOPPED" as const, entityType: "qr_order" as const, entityId: r.id, newValue: { sectionId, mode: r.mode } })));
+    await tx.insert(log).values(
+      rows.map((r) => ({
+        userId: who.userId,
+        action: "QR_BATCH_STOPPED" as const,
+        entityType: "qr_order" as const,
+        entityId: r.id,
+        newValue: { sectionId, mode: r.mode },
+      })),
+    );
     return true;
   });
 }

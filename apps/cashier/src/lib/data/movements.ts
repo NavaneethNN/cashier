@@ -64,22 +64,12 @@ export async function getMovementsBetween(from: string, to: string): Promise<(Mo
 }
 
 /** One section's receipts and rejections in one shift. */
-export async function getSectionMovements(
-  sectionId: string,
-  businessDate: string,
-  shift: CountShift,
-): Promise<Movement[]> {
+export async function getSectionMovements(sectionId: string, businessDate: string, shift: CountShift): Promise<Movement[]> {
   const { stockMovements } = await dataTables();
   const rows = await db
     .select(columnsOf(stockMovements))
     .from(stockMovements)
-    .where(
-      and(
-        eq(stockMovements.sectionId, sectionId),
-        eq(stockMovements.businessDate, businessDate),
-        eq(stockMovements.shift, shift),
-      ),
-    );
+    .where(and(eq(stockMovements.sectionId, sectionId), eq(stockMovements.businessDate, businessDate), eq(stockMovements.shift, shift)));
   return rows.map(map);
 }
 

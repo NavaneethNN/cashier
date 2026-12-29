@@ -1,5 +1,5 @@
-import { cn } from "cn"
-import { Skeleton } from "@kg/ui/skeleton"
+import { cn } from "cn";
+import { Skeleton } from "@kg/ui/skeleton";
 
 /** Shared wrapper: announces loading to screen readers once. */
 function Loading({ className, children }: { className?: string; children: React.ReactNode }) {
@@ -8,11 +8,11 @@ function Loading({ className, children }: { className?: string; children: React.
       <span className="sr-only">Loading…</span>
       {children}
     </div>
-  )
+  );
 }
 
 // Fixed widths (not random) so server and browser render the same placeholder.
-const CELL_WIDTHS = ["w-24", "w-40", "w-16", "w-28", "w-20", "w-32"]
+const CELL_WIDTHS = ["w-24", "w-40", "w-16", "w-28", "w-20", "w-32"];
 
 /** A card holding a toolbar and a table: the shape of most admin screens. */
 export function TableSkeleton({ rows = 8, columns = 5, className }: { rows?: number; columns?: number; className?: string }) {
@@ -37,16 +37,13 @@ export function TableSkeleton({ rows = 8, columns = 5, className }: { rows?: num
         {Array.from({ length: rows }, (_, r) => (
           <div key={r} className="flex items-center gap-6 px-4 py-3.5">
             {Array.from({ length: columns }, (_, c) => (
-              <Skeleton
-                key={c}
-                className={cn("h-3.5", CELL_WIDTHS[(r + c) % CELL_WIDTHS.length], c >= 3 && "hidden sm:block")}
-              />
+              <Skeleton key={c} className={cn("h-3.5", CELL_WIDTHS[(r + c) % CELL_WIDTHS.length], c >= 3 && "hidden sm:block")} />
             ))}
           </div>
         ))}
       </div>
     </Loading>
-  )
+  );
 }
 
 /** A card of labelled fields: settings-style screens. */
@@ -62,7 +59,7 @@ export function FormSkeleton({ fields = 5, className }: { fields?: number; class
       ))}
       <Skeleton className="h-9 w-28 rounded-lg" />
     </Loading>
-  )
+  );
 }
 
 /** A grid of summary cards: dashboards and section pickers. */
@@ -84,5 +81,5 @@ export function CardGridSkeleton({ cards = 4, className }: { cards?: number; cla
         </div>
       ))}
     </Loading>
-  )
+  );
 }

@@ -23,7 +23,13 @@ const TONE: Record<HandoverStatus, string> = {
 };
 
 /** The day's change cash: who gave whom how much, where it stands, and Accept / Send back once returned. */
-export function ChangeCashPanel({ handovers, viewerId }: { handovers: HandoverView[]; /** The signed-in person: never accepts change cash they gave or took. */ viewerId: string }) {
+export function ChangeCashPanel({
+  handovers,
+  viewerId,
+}: {
+  handovers: HandoverView[];
+  /** The signed-in person: never accepts change cash they gave or took. */ viewerId: string;
+}) {
   if (handovers.length === 0) return null;
   const toReview = handovers.filter((h) => h.status === "RETURNED" && h.from.id !== viewerId && h.to.id !== viewerId).length;
   return (
@@ -33,9 +39,7 @@ export function ChangeCashPanel({ handovers, viewerId }: { handovers: HandoverVi
           <HandCoins className="size-5 text-primary" /> Change cash
         </h3>
         {toReview > 0 && (
-          <span className="rounded-full border border-warning/40 bg-warning/10 px-2.5 py-0.5 text-xs font-medium text-warning">
-            {toReview} to accept
-          </span>
+          <span className="rounded-full border border-warning/40 bg-warning/10 px-2.5 py-0.5 text-xs font-medium text-warning">{toReview} to accept</span>
         )}
       </header>
       <ul className="divide-y">
@@ -78,7 +82,10 @@ function Row({ h, own }: { h: HandoverView; own: boolean }) {
         {h.adminNote && <p className="text-xs text-warning">Sent back: “{h.adminNote}”</p>}
       </div>
       <span className="text-base font-semibold tabular-nums">{formatRupees(h.amount)}</span>
-      <span className={cn("inline-flex h-6 items-center rounded-full border px-2.5 text-xs font-medium whitespace-nowrap", TONE[h.status])} data-testid="admin-change-status">
+      <span
+        className={cn("inline-flex h-6 items-center rounded-full border px-2.5 text-xs font-medium whitespace-nowrap", TONE[h.status])}
+        data-testid="admin-change-status"
+      >
         {HANDOVER_LABEL[h.status].admin}
       </span>
       {canEdit && !own && h.status === "RETURNED" && (

@@ -103,7 +103,12 @@ export function ScreensManager({
               {formatDateLong(date)}: {shows.filter((s) => !s.isCancelled).length} shows. Type times as 24-hour time; a time before 6 AM is after midnight.
             </p>
             <EditOnly>
-              <Button variant="outline" disabled={copy.pending || previousCount === 0 || active.length === 0} onClick={() => copy.run({ businessDate: date })} data-testid="qr-shows-copy">
+              <Button
+                variant="outline"
+                disabled={copy.pending || previousCount === 0 || active.length === 0}
+                onClick={() => copy.run({ businessDate: date })}
+                data-testid="qr-shows-copy"
+              >
                 <Copy /> Copy previous day{previousCount ? ` (${previousCount})` : ""}
               </Button>
             </EditOnly>
@@ -113,7 +118,13 @@ export function ScreensManager({
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
               {active.map((s) => (
-                <ScreenShows key={s.id} screen={s} shows={shows.filter((x) => x.screenId === s.id)} onAdd={() => setEditingShow({ screenId: s.id })} onEdit={setEditingShow} />
+                <ScreenShows
+                  key={s.id}
+                  screen={s}
+                  shows={shows.filter((x) => x.screenId === s.id)}
+                  onAdd={() => setEditingShow({ screenId: s.id })}
+                  onEdit={setEditingShow}
+                />
               ))}
             </div>
           )}
@@ -129,7 +140,14 @@ export function ScreensManager({
         }}
       >
         <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
-          {editingScreen !== null && <ScreenForm key={editingScreen === "new" ? "new" : editingScreen.id} screen={editingScreen === "new" ? null : editingScreen} sections={sections} onClose={() => setEditingScreen(null)} />}
+          {editingScreen !== null && (
+            <ScreenForm
+              key={editingScreen === "new" ? "new" : editingScreen.id}
+              screen={editingScreen === "new" ? null : editingScreen}
+              sections={sections}
+              onClose={() => setEditingScreen(null)}
+            />
+          )}
         </DialogContent>
       </Dialog>
       <Dialog open={editingShow !== null} onOpenChange={(o) => !o && setEditingShow(null)}>
@@ -166,11 +184,18 @@ function ScreenCard({ screen: s, svg, sections, onEdit }: { screen: QrScreen; sv
         </p>
         {s.blockedSeats.length > 0 && <p className="text-xs text-muted-foreground">Not in use: {formatBlockedSeats(s.blockedSeats)}</p>}
         <p className="text-xs text-muted-foreground" data-testid={`qr-screen-serving-${s.name}`}>
-          {main || ranges.length ? [...ranges, `${ranges.length ? "Other rows:" : "Served from"} ${main ?? "no section yet"}`].join(" · ") : "No serving section yet"}
+          {main || ranges.length
+            ? [...ranges, `${ranges.length ? "Other rows:" : "Served from"} ${main ?? "no section yet"}`].join(" · ")
+            : "No serving section yet"}
         </p>
         <div className="flex flex-wrap gap-1 pt-1">
           {s.isActive && (
-            <Link href={`/admin/screens/${s.id}/print`} target="_blank" className="inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[0.8rem] hover:bg-muted" data-testid={`qr-screen-print-${s.name}`}>
+            <Link
+              href={`/admin/screens/${s.id}/print`}
+              target="_blank"
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[0.8rem] hover:bg-muted"
+              data-testid={`qr-screen-print-${s.name}`}
+            >
               <Printer className="size-3.5" /> Print QR
             </Link>
           )}
@@ -316,7 +341,8 @@ function ScreenForm({ screen, sections, onClose }: { screen: QrScreen | null; se
   };
   const rows = rowNames(form.seats);
   const ranges = form.rowSections;
-  const setRange = (n: number, patch: Partial<(typeof ranges)[number]>) => setForm({ ...form, rowSections: ranges.map((r, k) => (k === n ? { ...r, ...patch } : r)) });
+  const setRange = (n: number, patch: Partial<(typeof ranges)[number]>) =>
+    setForm({ ...form, rowSections: ranges.map((r, k) => (k === n ? { ...r, ...patch } : r)) });
   const addRange = () => {
     // The first rows no range has yet.
     const next = rows.find((r) => !ranges.some((x) => r >= x.from && r <= x.to)) ?? rows[0] ?? "A";
@@ -335,13 +361,24 @@ function ScreenForm({ screen, sections, onClose }: { screen: QrScreen | null; se
         <DialogDescription>Guests pick their seat from this layout.</DialogDescription>
       </DialogHeader>
       <Field label="Name" error={e.name}>
-        <Input value={form.name} maxLength={40} onChange={(ev) => setForm({ ...form, name: ev.target.value })} placeholder="Screen 1" data-testid="qr-screen-name" />
+        <Input
+          value={form.name}
+          maxLength={40}
+          onChange={(ev) => setForm({ ...form, name: ev.target.value })}
+          placeholder="Screen 1"
+          data-testid="qr-screen-name"
+        />
       </Field>
       <Field label="Seat rows" hint="One letter per row and its seat count, like A-J:20, K:16" error={e.seats}>
         <Input value={form.seats} onChange={(ev) => setForm({ ...form, seats: ev.target.value })} placeholder="A-J:20, K:16" data-testid="qr-screen-seats" />
       </Field>
       <Field label="Seats not in use (optional)" hint="Broken or missing seats, like F12, G3-G5. Guests can't pick them." error={e.blocked}>
-        <Input value={form.blocked} onChange={(ev) => setForm({ ...form, blocked: ev.target.value })} placeholder="F12, G3-G5" data-testid="qr-screen-blocked" />
+        <Input
+          value={form.blocked}
+          onChange={(ev) => setForm({ ...form, blocked: ev.target.value })}
+          placeholder="F12, G3-G5"
+          data-testid="qr-screen-blocked"
+        />
       </Field>
       <Field label="Served from" hint="The section orders from this screen go to, and where guests collect" error={e.serveSectionId}>
         <NativeSelect value={form.serveSectionId ?? ""} onChange={(ev) => setForm({ ...form, serveSectionId: ev.target.value || null })}>
@@ -355,17 +392,37 @@ function ScreenForm({ screen, sections, onClose }: { screen: QrScreen | null; se
       </Field>
       <fieldset className="grid gap-2" data-testid="qr-screen-ranges">
         <legend className="mb-1 text-sm font-medium">Rows served by another section (optional)</legend>
-        <p className="text-xs text-muted-foreground">For a screen more than one section covers: say, rows D to P go to the Lobby and every other row to the section above.</p>
+        <p className="text-xs text-muted-foreground">
+          For a screen more than one section covers: say, rows D to P go to the Lobby and every other row to the section above.
+        </p>
         {ranges.map((r, n) => (
           <div key={n} className="flex items-center gap-2">
-            <NativeSelect className="w-16" aria-label="From row" value={r.from} onChange={(ev) => setRange(n, { from: ev.target.value, to: ev.target.value > r.to ? ev.target.value : r.to })} data-testid={`qr-range-from-${n}`}>
+            <NativeSelect
+              className="w-16"
+              aria-label="From row"
+              value={r.from}
+              onChange={(ev) => setRange(n, { from: ev.target.value, to: ev.target.value > r.to ? ev.target.value : r.to })}
+              data-testid={`qr-range-from-${n}`}
+            >
               {rowOptions(rows, r.from)}
             </NativeSelect>
             <span className="text-sm">to</span>
-            <NativeSelect className="w-16" aria-label="To row" value={r.to} onChange={(ev) => setRange(n, { to: ev.target.value })} data-testid={`qr-range-to-${n}`}>
+            <NativeSelect
+              className="w-16"
+              aria-label="To row"
+              value={r.to}
+              onChange={(ev) => setRange(n, { to: ev.target.value })}
+              data-testid={`qr-range-to-${n}`}
+            >
               {rowOptions(rows, r.to)}
             </NativeSelect>
-            <NativeSelect className="min-w-0 flex-1" aria-label="Section" value={r.sectionId} onChange={(ev) => setRange(n, { sectionId: ev.target.value })} data-testid={`qr-range-section-${n}`}>
+            <NativeSelect
+              className="min-w-0 flex-1"
+              aria-label="Section"
+              value={r.sectionId}
+              onChange={(ev) => setRange(n, { sectionId: ev.target.value })}
+              data-testid={`qr-range-section-${n}`}
+            >
               <option value="">Pick a section</option>
               {sections.map((x) => (
                 <option key={x.id} value={x.id}>
@@ -373,7 +430,13 @@ function ScreenForm({ screen, sections, onClose }: { screen: QrScreen | null; se
                 </option>
               ))}
             </NativeSelect>
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove these rows" onClick={() => setForm({ ...form, rowSections: ranges.filter((_, k) => k !== n) })}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Remove these rows"
+              onClick={() => setForm({ ...form, rowSections: ranges.filter((_, k) => k !== n) })}
+            >
               <Trash2 />
             </Button>
           </div>

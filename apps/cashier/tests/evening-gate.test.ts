@@ -1,13 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  eveningGate,
-  eveningLockedMessage,
-  eveningWaitingText,
-  isMorningDone,
-  readEveningOverrides,
-  withEveningOverride,
-} from "../src/lib/evening-gate";
+import { eveningGate, eveningLockedMessage, eveningWaitingText, isMorningDone, readEveningOverrides, withEveningOverride } from "../src/lib/evening-gate";
 
 const gold = { id: "g", name: "Gold", slug: "gold" };
 const lobby = { id: "l", name: "Lobby", slug: "lobby" };
@@ -31,7 +24,10 @@ test("Evening stays locked until every section's Morning closing is in", () => {
   ]);
   const gate = eveningGate(all, status, null);
   assert.equal(gate.open, false);
-  assert.deepEqual(gate.pending.map((s) => s.name), ["Lounge", "Kitchen"]);
+  assert.deepEqual(
+    gate.pending.map((s) => s.name),
+    ["Lounge", "Kitchen"],
+  );
 });
 
 test("Evening opens once the last Morning closing is submitted", () => {
@@ -46,11 +42,21 @@ test("an early opening opens Evening for the day and keeps the pending list for 
   const gate = eveningGate(all, new Map([["g", "COMPLETED"]]), override);
   assert.equal(gate.open, true);
   assert.equal(gate.override, override);
-  assert.deepEqual(gate.pending.map((s) => s.slug), ["lobby", "lounge", "kitchen"]);
+  assert.deepEqual(
+    gate.pending.map((s) => s.slug),
+    ["lobby", "lounge", "kitchen"],
+  );
 });
 
 test("a status of a section that is not required changes nothing (e.g. an inactive section)", () => {
-  const gate = eveningGate([gold, lobby], new Map([["g", "COMPLETED"], ["l", "COMPLETED"]]), null);
+  const gate = eveningGate(
+    [gold, lobby],
+    new Map([
+      ["g", "COMPLETED"],
+      ["l", "COMPLETED"],
+    ]),
+    null,
+  );
   assert.equal(gate.open, true);
 });
 
@@ -95,11 +101,17 @@ test("writing an early opening keeps the last month and can take one back", () =
 });
 
 test("once the Evening closing has started it stays open, even if a section becomes required later", () => {
-  const status = new Map([["g", "COMPLETED"], ["l", "COMPLETED"]]);
+  const status = new Map([
+    ["g", "COMPLETED"],
+    ["l", "COMPLETED"],
+  ]);
   // Lounge and Kitchen were given products after the evening began.
   const gate = eveningGate(all, status, null, true);
   assert.equal(gate.open, true);
   assert.equal(gate.started, true);
-  assert.deepEqual(gate.pending.map((s) => s.name), ["Lounge", "Kitchen"]);
+  assert.deepEqual(
+    gate.pending.map((s) => s.name),
+    ["Lounge", "Kitchen"],
+  );
   assert.equal(eveningGate(all, status, null, false).open, false);
 });

@@ -44,7 +44,9 @@ export async function subscribeQrAlerts(input: z.input<typeof subSchema>): Promi
 export async function unsubscribeQrAlerts(input: { endpoint: string }): Promise<ActionResult> {
   return runAction(async () => {
     const session = await assertSession();
-    await db.delete(qrPushSubscriptions).where(and(eq(qrPushSubscriptions.endpoint, String(input.endpoint).slice(0, 1000)), eq(qrPushSubscriptions.userId, session.userId)));
+    await db
+      .delete(qrPushSubscriptions)
+      .where(and(eq(qrPushSubscriptions.endpoint, String(input.endpoint).slice(0, 1000)), eq(qrPushSubscriptions.userId, session.userId)));
     return { ok: true, message: "Alerts are off for this phone." };
   });
 }

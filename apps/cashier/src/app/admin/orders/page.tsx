@@ -44,7 +44,14 @@ async function Orders({ searchParams }: Pick<PageProps<"/admin/orders">, "search
   const isToday = date === today;
   // The stamp is read first, so a change made while the page loads makes the next check reload it.
   const version = isToday ? await qrBoardVersion() : null;
-  const [day, left, names, sections, due, given] = await Promise.all([getDayOrders(date), isToday ? getLeftOpen() : [], sectionNames(), qrSections(), getRefundsDue(), getRefundsGiven()]);
+  const [day, left, names, sections, due, given] = await Promise.all([
+    getDayOrders(date),
+    isToday ? getLeftOpen() : [],
+    sectionNames(),
+    qrSections(),
+    getRefundsDue(),
+    getRefundsGiven(),
+  ]);
   // Orders of earlier days nobody finished stay in today's queue until the office delivers or cancels them.
   const orders = [...day, ...left];
   const active = orders.filter((o) => o.status !== "served" && o.status !== "cancelled").length;
@@ -56,7 +63,10 @@ async function Orders({ searchParams }: Pick<PageProps<"/admin/orders">, "search
       <div className="flex flex-wrap items-center gap-2 sm:gap-3">
         <OrdersDayNav date={date} today={today} />
         {isToday && (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-xs font-bold text-primary" data-testid="qr-active-count">
+          <span
+            className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-xs font-bold text-primary"
+            data-testid="qr-active-count"
+          >
             <span className="size-2 animate-pulse rounded-full bg-primary" aria-hidden /> {active} active in queue
           </span>
         )}
@@ -74,7 +84,8 @@ async function Orders({ searchParams }: Pick<PageProps<"/admin/orders">, "search
       <RefundsDue due={due} given={given} canGive={caps.changes} />
       {left.length > 0 && (
         <p className="rounded-2xl border border-amber-400 bg-amber-50 p-4 text-sm font-medium text-amber-900" data-testid="qr-left-open">
-          {left.length === 1 ? "1 order of an earlier day was" : `${left.length} orders of earlier days were`} never finished. Find out what happened, then mark each one delivered or cancel it. They are first in the active queue.
+          {left.length === 1 ? "1 order of an earlier day was" : `${left.length} orders of earlier days were`} never finished. Find out what happened, then mark
+          each one delivered or cancel it. They are first in the active queue.
         </p>
       )}
       <OrdersList key={date} day={date} orders={orders} caps={caps} sections={names} today={isToday} pickupStep={setting.pickupStep} />

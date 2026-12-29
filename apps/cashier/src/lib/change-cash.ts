@@ -30,8 +30,8 @@ export const HANDOVER_LABEL: Record<HandoverStatus, { giver: string; receiver: s
 };
 
 /** Shifts that hand change cash over, and the shift that receives it. */
-export const GIVES_CHANGE: readonly Shift[] = ["MORNING", "MID"];
-export const RECEIVES_CHANGE: readonly Shift[] = ["EVENING"];
+const GIVES_CHANGE: readonly Shift[] = ["MORNING", "MID"];
+const RECEIVES_CHANGE: readonly Shift[] = ["EVENING"];
 export const canGiveChange = (worksAs: Shift | null | undefined) => !!worksAs && GIVES_CHANGE.includes(worksAs);
 export const canReceiveChange = (worksAs: Shift | null | undefined) => !!worksAs && RECEIVES_CHANGE.includes(worksAs);
 

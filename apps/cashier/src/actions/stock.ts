@@ -95,7 +95,9 @@ export async function submitOpening(input: CountInput): Promise<ActionResult> {
       db
         .select({ productId: countDrafts.productId, quantity: countDrafts.quantity, countedBy: countDrafts.countedBy })
         .from(countDrafts)
-        .where(and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.shift, shift), eq(countDrafts.stage, "OPENING"))),
+        .where(
+          and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.shift, shift), eq(countDrafts.stage, "OPENING")),
+        ),
     ]);
     const draftBy = new Map(drafts.map((d) => [d.productId, d]));
     // Who counted each product: the person whose shared count matches what is submitted.
@@ -105,7 +107,10 @@ export async function submitOpening(input: CountInput): Promise<ActionResult> {
       return d?.countedBy && sameQuantity(toNumber(d.quantity), value) ? d.countedBy : staffName;
     };
     if (productsList.length === 0) throw new UserError("No products are assigned to this section yet.");
-    assertSameProducts(productsList.map((p) => p.productId), input.quantities);
+    assertSameProducts(
+      productsList.map((p) => p.productId),
+      input.quantities,
+    );
 
     const errors: FieldErrors = {};
     const values = productsList.map((p) => {
@@ -140,7 +145,9 @@ export async function submitOpening(input: CountInput): Promise<ActionResult> {
       ),
       db
         .delete(countDrafts)
-        .where(and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.shift, shift), eq(countDrafts.stage, "OPENING"))),
+        .where(
+          and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.shift, shift), eq(countDrafts.stage, "OPENING")),
+        ),
       auditInto(await auditTable(), {
         userId: session.userId,
         action: "OPENING_SUBMITTED",
@@ -174,7 +181,10 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
       throw new UserError(`The ${SHIFT_LABEL[input.shift].toLowerCase()} closing has already been submitted. Use “Edit counts” to change it.`);
     if (!entry) return closingOnly(input, session, section);
     // After an opening, the closing counts exactly the opening's products.
-    assertSameProducts(entry.items.map((i) => i.productId), input.quantities);
+    assertSameProducts(
+      entry.items.map((i) => i.productId),
+      input.quantities,
+    );
     const staffName = session.fullName;
     const businessDate = input.businessDate;
     const shift = input.shift;
@@ -215,7 +225,13 @@ export async function submitClosing(input: CountInput): Promise<ActionResult> {
               WHERE d.section_id = ${section.id} AND d.business_date = ${businessDate} AND d.shift = ${shift} AND d.stage = 'CLOSING'
                 AND d.product_id = i.product_id AND d.quantity = v.q
             ), ${staffName}) END
-        FROM unnest(${pgArray(values.map((v) => v.id), "uuid")}, ${pgArray(values.map((v) => arrayQuantity(v.closing)), "numeric")}) AS v(id, q)
+        FROM unnest(${pgArray(
+          values.map((v) => v.id),
+          "uuid",
+        )}, ${pgArray(
+          values.map((v) => arrayQuantity(v.closing)),
+          "numeric",
+        )}) AS v(id, q)
         WHERE i.id = v.id AND i.stock_entry_id = ${entry.id} AND ${won}
       `),
       db.execute(sql`
@@ -256,10 +272,15 @@ async function closingOnly(
     db
       .select({ productId: countDrafts.productId, quantity: countDrafts.quantity, countedBy: countDrafts.countedBy })
       .from(countDrafts)
-      .where(and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.shift, shift), eq(countDrafts.stage, "CLOSING"))),
+      .where(
+        and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.shift, shift), eq(countDrafts.stage, "CLOSING")),
+      ),
   ]);
   if (productsList.length === 0) throw new UserError("No products are assigned to this section yet.");
-  assertSameProducts(productsList.map((p) => p.productId), input.quantities);
+  assertSameProducts(
+    productsList.map((p) => p.productId),
+    input.quantities,
+  );
   const draftBy = new Map(drafts.map((d) => [d.productId, d]));
   const countedBy = (productId: string, value: number | null) => {
     if (value === null) return null;
@@ -301,9 +322,7 @@ async function closingOnly(
       })),
     ),
     // The shift's opening can no longer be counted: drop both stages' shared drafts.
-    db
-      .delete(countDrafts)
-      .where(and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.shift, shift))),
+    db.delete(countDrafts).where(and(eq(countDrafts.sectionId, sectionId), eq(countDrafts.businessDate, businessDate), eq(countDrafts.shift, shift))),
     auditInto(await auditTable(), {
       userId: session.userId,
       action: "CLOSING_SUBMITTED",
@@ -403,8 +422,14 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
     // Unique marker of THIS edit; later statements only apply if our version bump won.
     const editedAt = new Date();
     const won = sql`EXISTS (SELECT 1 FROM ${stockEntries} e WHERE e.id = ${entry.id} AND e.closed_at IS NULL AND e.updated_at = ${editedAt.toISOString()}::timestamptz)`;
-    const ids = pgArray(changed.map((v) => v.item.id), "uuid");
-    const openings = pgArray(changed.map((v) => arrayQuantity(v.opening)), "numeric");
+    const ids = pgArray(
+      changed.map((v) => v.item.id),
+      "uuid",
+    );
+    const openings = pgArray(
+      changed.map((v) => arrayQuantity(v.opening)),
+      "numeric",
+    );
     const snapshot = (v: (typeof changed)[number], useNew: boolean) => ({
       product: v.item.productName,
       opening: useNew ? v.opening : v.item.opening,
@@ -439,7 +464,10 @@ export async function editCounts(input: EditInput): Promise<ActionResult> {
                 opening_counted_by = CASE WHEN i.opening_quantity IS DISTINCT FROM v.o THEN ${staffName} ELSE i.opening_counted_by END,
                 closing_counted_by = CASE WHEN i.closing_quantity IS DISTINCT FROM v.c THEN ${staffName} ELSE i.closing_counted_by END,
                 updated_at = now()
-            FROM unnest(${ids}, ${openings}, ${pgArray(changed.map((v) => arrayQuantity(v.closing)), "numeric")}) AS v(id, o, c)
+            FROM unnest(${ids}, ${openings}, ${pgArray(
+              changed.map((v) => arrayQuantity(v.closing)),
+              "numeric",
+            )}) AS v(id, o, c)
             WHERE i.id = v.id AND i.stock_entry_id = ${entry.id} AND ${won}
           `)
         : db.execute(sql`

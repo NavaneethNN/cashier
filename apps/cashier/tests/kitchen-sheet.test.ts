@@ -50,13 +50,22 @@ test("kitchen split: the Kitchen's own products in the Lobby report go to the Ki
     ["PIZZA BOX", "CHATPLATE"],
   );
   assert.equal(lobby.length, lobbyReport.length);
-  assert.deepEqual(lobby.find((f) => f.name === "PIZZA BOX"), absent("PIZZA BOX"));
+  assert.deepEqual(
+    lobby.find((f) => f.name === "PIZZA BOX"),
+    absent("PIZZA BOX"),
+  );
   assert.equal(lobby.find((f) => f.name === "VEG PUFF")!.vistaClosing, 6);
 });
 
 test("kitchen split: a locked Lobby sheet keeps what it showed", () => {
   // Locked after the Kitchen had a sheet: it left PIZZA BOX and CHATPLATE out.
-  const lockedNew = { rows: [{ name: "VEG PUFF", inReport: true }, { name: "PIZZA BOX", inReport: false }, { name: "CHATPLATE", inReport: false }] };
+  const lockedNew = {
+    rows: [
+      { name: "VEG PUFF", inReport: true },
+      { name: "PIZZA BOX", inReport: false },
+      { name: "CHATPLATE", inReport: false },
+    ],
+  };
   // The ticks changed since (CHATPLATE is no longer the Kitchen's): the locked sheet still decides.
   const moved = kitchenFromLobby({ lobbyReport, lobbyLocked: lockedNew, kitchenLocked: null, kitchenOnly: new Set(["pizza box"]) });
   assert.deepEqual([...moved].sort(), ["chatplate", "pizza box"]);

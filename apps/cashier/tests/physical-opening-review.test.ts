@@ -50,7 +50,17 @@ test("Overall physical variance follows the overall row's own sums, as the downl
   // Both counted: overall = (4 + 2) − (5 + 3 − 1 − 1) = 0, the same as its columns give.
   const k2 = at({ opening: 3, sales: 1, vistaClosing: 2, physical: 2 }, 3);
   const [o2] = combineLocations([gold, k2], { withVista: true, ready: true });
-  assert.equal(o2.physicalVariance, physicalVarianceOf({ physical: o2.physical, physicalOpening: o2.physicalOpening, received: o2.received, sales: o2.sales, wastage: o2.wastage, vistaIn: true }));
+  assert.equal(
+    o2.physicalVariance,
+    physicalVarianceOf({
+      physical: o2.physical,
+      physicalOpening: o2.physicalOpening,
+      received: o2.received,
+      sales: o2.sales,
+      wastage: o2.wastage,
+      vistaIn: true,
+    }),
+  );
   assert.equal(o2.physicalVariance, 0);
 });
 
@@ -76,7 +86,20 @@ test("Lobby + Lounge: a section that holds a product but left it blank makes tha
     { id: "lounge", name: "Lounge" },
   ];
   const sets = new Map([
-    ["lobby:MORNING", sectionOpening({ figures: new Map([["x", 5], ["y", 2]]), by: null, at: null }, null)],
+    [
+      "lobby:MORNING",
+      sectionOpening(
+        {
+          figures: new Map([
+            ["x", 5],
+            ["y", 2],
+          ]),
+          by: null,
+          at: null,
+        },
+        null,
+      ),
+    ],
     ["lounge:MORNING", sectionOpening({ figures: new Map([["y", 1]]), by: null, at: null }, null)],
   ]);
   const holds = new Map([
@@ -87,7 +110,16 @@ test("Lobby + Lounge: a section that holds a product but left it blank makes tha
   assert.equal(sheet.figures!.get("veg puff"), undefined, "Lounge holds VEG PUFF but did not count it: blank (it was 5, a false excess)");
   assert.equal(sheet.figures!.get("egg puff"), 3);
   // A product the Lounge does not hold stays the Lobby's figure.
-  const lobbyOnly = sheetOpening({ sections, shifts: ["MORNING"], sets, productNames, holds: new Map([["lobby", new Set(["veg puff", "egg puff"])], ["lounge", new Set(["egg puff"])]]) });
+  const lobbyOnly = sheetOpening({
+    sections,
+    shifts: ["MORNING"],
+    sets,
+    productNames,
+    holds: new Map([
+      ["lobby", new Set(["veg puff", "egg puff"])],
+      ["lounge", new Set(["egg puff"])],
+    ]),
+  });
   assert.equal(lobbyOnly.figures!.get("veg puff"), 5);
 });
 
@@ -107,7 +139,15 @@ test("a mode switch applies from its date on: earlier days keep the mode they ha
   ]);
   // A value saved before the history existed applies to every date; junk is dropped.
   assert.equal(modeOn(readModeHistory({ mode: "day" }), "2020-01-01"), "day");
-  assert.deepEqual(readModeHistory({ history: [{ mode: "x", from: "2026-01-01" }, { mode: "day", from: "bad" }] }), []);
+  assert.deepEqual(
+    readModeHistory({
+      history: [
+        { mode: "x", from: "2026-01-01" },
+        { mode: "day", from: "bad" },
+      ],
+    }),
+    [],
+  );
 });
 
 test("the download's Physical variance reads typed sums in K and N, like the sheet's own Variance", () => {

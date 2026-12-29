@@ -65,12 +65,7 @@ export async function getShiftUsage(): Promise<Record<string, { days: number; la
  * stock window has closed, or for a closing their shift doesn't fill (a Mid
  * shift: the evening closing). The admin can still make changes.
  */
-export async function assertStockOpen(
-  userId: string,
-  businessDate: string,
-  countShift?: "MORNING" | "EVENING",
-  now: Date = new Date(),
-): Promise<void> {
+export async function assertStockOpen(userId: string, businessDate: string, countShift?: "MORNING" | "EVENING", now: Date = new Date()): Promise<void> {
   const [mine, shifts] = await Promise.all([getMyShift(userId, businessDate), getWorkShifts()]);
   // Which closing a shift may fill holds in test mode too (only the time windows are lifted there).
   const refusal = countShift ? countShiftRefusal(mine && mine !== WEEK_OFF ? mine.worksAs : null, countShift) : null;

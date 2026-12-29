@@ -4,7 +4,21 @@ import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, or, type SQL, sql
 import { headers } from "next/headers";
 import { after } from "next/server";
 import { atomic, db, type Tx, withTransaction } from "@kg/db";
-import { type DataTables, appSettings, products, qrCategories, qrMenuItemProducts, qrMenuItems, qrMenuItemSections, qrMenuItemSizes, qrRateLimits, qrScreens, qrShows, sections, users } from "@kg/db/schema";
+import {
+  type DataTables,
+  appSettings,
+  products,
+  qrCategories,
+  qrMenuItemProducts,
+  qrMenuItems,
+  qrMenuItemSections,
+  qrMenuItemSizes,
+  qrRateLimits,
+  qrScreens,
+  qrShows,
+  sections,
+  users,
+} from "@kg/db/schema";
 import { UserError } from "@kg/core/action";
 import { type AuditAction, auditTable } from "@kg/core/audit";
 import { dataTables } from "@kg/core/test-mode";
@@ -17,11 +31,33 @@ import { QrInputError } from "./errors";
 import { isOrderStatus, OPEN_STATUSES, type OrderStatus, type PaidVia } from "./order-status";
 import { loadPaymentKeys } from "./payment-keys";
 import { cleanPhone } from "./phone";
-import { screenOrderLimit } from "./seats";
 import { itemLabel, type CartLine, type MenuPrice, type PricedLine, priceLines } from "./pricing";
 import { alertRefundDue, refundRow } from "./refunds";
-import { cleanRowSections, combinedStatus, isWorkflow, routeItem, type RowSection, servingSection, splitParts, type Workflow, handlerOf, requestedParts, unfinishedParts } from "./routing";
-import { cleanBlockedSeats, cleanSeatRows, deliveriesNow, deliveryChoices, type Delivery, isOrderable, normalizeSeat, type QrWindows, type SeatRow } from "./seats";
+import {
+  cleanRowSections,
+  combinedStatus,
+  isWorkflow,
+  routeItem,
+  type RowSection,
+  servingSection,
+  splitParts,
+  type Workflow,
+  handlerOf,
+  requestedParts,
+  unfinishedParts,
+} from "./routing";
+import {
+  cleanBlockedSeats,
+  cleanSeatRows,
+  deliveriesNow,
+  deliveryChoices,
+  type Delivery,
+  isOrderable,
+  normalizeSeat,
+  type QrWindows,
+  type SeatRow,
+  screenOrderLimit,
+} from "./seats";
 import { deliverySections } from "./section-people";
 import { QR_SETTING_KEY, type QrSetting } from "./settings";
 import { BOTH_TABLES } from "./test-pass";
@@ -45,7 +81,16 @@ export type GuestScreen = { id: string; name: string; seatRows: SeatRow[]; block
 export type GuestShow = { id: string; title: string; startsAt: Date; intervalAt: Date | null; endsAt: Date; deliveries: Delivery[] };
 export type GuestSize = { id: string; name: string; pricePaise: number };
 /** With sizes, `pricePaise` is the lowest of their prices. */
-export type GuestMenuItem = { id: string; name: string; description: string | null; pricePaise: number; isVeg: boolean; isAvailable: boolean; photoId: string | null; sizes: GuestSize[] };
+export type GuestMenuItem = {
+  id: string;
+  name: string;
+  description: string | null;
+  pricePaise: number;
+  isVeg: boolean;
+  isAvailable: boolean;
+  photoId: string | null;
+  sizes: GuestSize[];
+};
 export type GuestMenu = { id: string; name: string; items: GuestMenuItem[] }[];
 
 const TOKEN = /^[\w-]{10,40}$/;
@@ -53,7 +98,14 @@ const TOKEN = /^[\w-]{10,40}$/;
 export async function screenByToken(token: string): Promise<GuestScreen | null> {
   if (!TOKEN.test(token)) return null;
   const [row] = await db
-    .select({ id: qrScreens.id, name: qrScreens.name, seatRows: qrScreens.seatRows, blockedSeats: qrScreens.blockedSeats, rowSections: qrScreens.rowSections, serveSectionId: qrScreens.serveSectionId })
+    .select({
+      id: qrScreens.id,
+      name: qrScreens.name,
+      seatRows: qrScreens.seatRows,
+      blockedSeats: qrScreens.blockedSeats,
+      rowSections: qrScreens.rowSections,
+      serveSectionId: qrScreens.serveSectionId,
+    })
     .from(qrScreens)
     .where(and(eq(qrScreens.token, token), eq(qrScreens.isActive, true)));
   if (!row) return null;
@@ -64,7 +116,14 @@ export async function screenByToken(token: string): Promise<GuestScreen | null> 
 /** The screen's shows taking orders now, with the delivery choices each has right now. */
 export async function orderableShows(screenId: string, windows: QrWindows, enabled: readonly Delivery[], now = new Date()): Promise<GuestShow[]> {
   const rows = await db
-    .select({ id: qrShows.id, title: qrShows.title, startsAt: qrShows.startsAt, intervalAt: qrShows.intervalAt, endsAt: qrShows.endsAt, isCancelled: qrShows.isCancelled })
+    .select({
+      id: qrShows.id,
+      title: qrShows.title,
+      startsAt: qrShows.startsAt,
+      intervalAt: qrShows.intervalAt,
+      endsAt: qrShows.endsAt,
+      isCancelled: qrShows.isCancelled,
+    })
     .from(qrShows)
     .where(
       and(
@@ -77,17 +136,35 @@ export async function orderableShows(screenId: string, windows: QrWindows, enabl
     .orderBy(asc(qrShows.startsAt));
   return rows
     .filter((s) => isOrderable(s, now, windows))
-    .map((s) => ({ id: s.id, title: s.title, startsAt: s.startsAt, intervalAt: s.intervalAt, endsAt: s.endsAt, deliveries: deliveryChoices(s, now, windows, enabled) }))
+    .map((s) => ({
+      id: s.id,
+      title: s.title,
+      startsAt: s.startsAt,
+      intervalAt: s.intervalAt,
+      endsAt: s.endsAt,
+      deliveries: deliveryChoices(s, now, windows, enabled),
+    }))
     .filter((s) => s.deliveries.length > 0);
 }
 
 /** Quantities of each menu item ordered by QR on a business day (cancelled orders don't count). */
-export async function soldToday(t: DataTables, businessDate: string, itemIds?: string[], runner: Pick<Tx, "select"> | typeof db = db): Promise<Map<string, number>> {
+export async function soldToday(
+  t: DataTables,
+  businessDate: string,
+  itemIds?: string[],
+  runner: Pick<Tx, "select"> | typeof db = db,
+): Promise<Map<string, number>> {
   const rows = await (runner as typeof db)
     .select({ id: t.qrOrderItems.menuItemId, qty: sql<number>`sum(${t.qrOrderItems.quantity})::int` })
     .from(t.qrOrderItems)
     .innerJoin(t.qrOrders, eq(t.qrOrders.id, t.qrOrderItems.orderId))
-    .where(and(eq(t.qrOrders.businessDate, businessDate), ne(t.qrOrders.status, "cancelled"), itemIds?.length ? inArray(t.qrOrderItems.menuItemId, itemIds) : undefined))
+    .where(
+      and(
+        eq(t.qrOrders.businessDate, businessDate),
+        ne(t.qrOrders.status, "cancelled"),
+        itemIds?.length ? inArray(t.qrOrderItems.menuItemId, itemIds) : undefined,
+      ),
+    )
     .groupBy(t.qrOrderItems.menuItemId);
   return new Map(rows.map((r) => [r.id, r.qty]));
 }
@@ -102,7 +179,10 @@ async function heldNow(t: DataTables, itemIds: string[], device: string | null, 
     select l->>'itemId' as id, sum((l->>'quantity')::int)::int as qty
     from ${p}, jsonb_array_elements(${p.request}->'lines') l
     where ${p.status} = 'created' and ${p.createdAt} > now() - make_interval(mins => ${HOLD_MINUTES})
-      and l->>'itemId' in (${sql.join(itemIds.map((id) => sql`${id}`), sql`, `)})
+      and l->>'itemId' in (${sql.join(
+        itemIds.map((id) => sql`${id}`),
+        sql`, `,
+      )})
       and ${p.request}->>'device' is distinct from ${device}
     group by 1`);
   return new Map((rows as { id: string; qty: number }[]).map((r) => [r.id, Number(r.qty)]));
@@ -111,14 +191,21 @@ async function heldNow(t: DataTables, itemIds: string[], device: string | null, 
 export type DailyLimit = { itemId: string; name: string; limit: number };
 
 /** Throws when the lines want more of an item than is left of its daily limit. */
-export async function checkDailyLimits(t: DataTables, tx: Tx, limits: readonly DailyLimit[], lines: readonly { itemId: string; quantity: number }[], device: string | null): Promise<void> {
+export async function checkDailyLimits(
+  t: DataTables,
+  tx: Tx,
+  limits: readonly DailyLimit[],
+  lines: readonly { itemId: string; quantity: number }[],
+  device: string | null,
+): Promise<void> {
   const ids = limits.map((l) => l.itemId);
   const sold = await soldToday(t, getBusinessDate(), ids, tx);
   const held = await heldNow(t, ids, device, tx);
   for (const { itemId, name, limit } of limits) {
     const want = lines.reduce((n, l) => (l.itemId === itemId ? n + l.quantity : n), 0);
     const left = limit - (sold.get(itemId) ?? 0) - (held.get(itemId) ?? 0);
-    if (want > left) throw new UserError(left > 0 ? `Only ${left} ${name} left today. Change the quantity to continue.` : `${name} just sold out. Remove it to continue.`);
+    if (want > left)
+      throw new UserError(left > 0 ? `Only ${left} ${name} left today. Change the quantity to continue.` : `${name} just sold out. Remove it to continue.`);
   }
 }
 
@@ -164,7 +251,16 @@ export async function guestMenu(t: DataTables): Promise<GuestMenu> {
     let cat = menu.find((c) => c.id === r.categoryId);
     if (!cat) menu.push((cat = { id: r.categoryId, name: r.categoryName, items: [] }));
     const left = r.dailyLimit === null ? Infinity : r.dailyLimit - (sold.get(r.id) ?? 0);
-    cat.items.push({ id: r.id, name: r.name, description: r.description, pricePaise: r.pricePaise, isVeg: r.isVeg, isAvailable: r.isAvailable && left > 0, photoId: r.photoId, sizes: sizes.get(r.id) ?? [] });
+    cat.items.push({
+      id: r.id,
+      name: r.name,
+      description: r.description,
+      pricePaise: r.pricePaise,
+      isVeg: r.isVeg,
+      isAvailable: r.isAvailable && left > 0,
+      photoId: r.photoId,
+      sizes: sizes.get(r.id) ?? [],
+    });
   }
   return menu;
 }
@@ -208,7 +304,13 @@ async function clientIp(): Promise<string> {
 
 /** Now and then (about one checkout in 50), clears rate-limit rows whose window ended long ago, so the table stays small. */
 function tidyRateLimits() {
-  if (Math.random() < 0.02) after(() => db.delete(qrRateLimits).where(lt(qrRateLimits.windowStart, sql`now() - interval '1 hour'`)).then(() => undefined));
+  if (Math.random() < 0.02)
+    after(() =>
+      db
+        .delete(qrRateLimits)
+        .where(lt(qrRateLimits.windowStart, sql`now() - interval '1 hour'`))
+        .then(() => undefined),
+    );
 }
 
 /** Counts a hit in a fixed window; true while under the limit. */
@@ -289,25 +391,27 @@ export async function checkCheckout(input: PlaceInput, setting: QrSetting): Prom
     itemIds.length === 0
       ? []
       : db
-        .select({
-          id: qrMenuItems.id,
-          name: qrMenuItems.name,
-          pricePaise: qrMenuItems.pricePaise,
-          isAvailable: qrMenuItems.isAvailable,
-          isActive: qrMenuItems.isActive,
-          catActive: qrCategories.isActive,
-          dailyLimit: qrMenuItems.dailyLimit,
-        })
-        .from(qrMenuItems)
-        .innerJoin(qrCategories, eq(qrCategories.id, qrMenuItems.categoryId))
-        .where(inArray(qrMenuItems.id, itemIds)),
+          .select({
+            id: qrMenuItems.id,
+            name: qrMenuItems.name,
+            pricePaise: qrMenuItems.pricePaise,
+            isAvailable: qrMenuItems.isAvailable,
+            isActive: qrMenuItems.isActive,
+            catActive: qrCategories.isActive,
+            dailyLimit: qrMenuItems.dailyLimit,
+          })
+          .from(qrMenuItems)
+          .innerJoin(qrCategories, eq(qrCategories.id, qrMenuItems.categoryId))
+          .where(inArray(qrMenuItems.id, itemIds)),
     sizesOf(itemIds),
     itemIds.length === 0 ? [] : db.select().from(qrMenuItemSections).where(inArray(qrMenuItemSections.menuItemId, itemIds)),
     deliverySections(),
     stockUses(itemIds),
   ]);
   const menu = new Map<string, MenuPrice>(
-    menuRows.filter((m) => m.isActive && m.catActive).map((m) => [m.id, { name: m.name, pricePaise: m.pricePaise, isAvailable: m.isAvailable, sizes: sizes.get(m.id) }]),
+    menuRows
+      .filter((m) => m.isActive && m.catActive)
+      .map((m) => [m.id, { name: m.name, pricePaise: m.pricePaise, isAvailable: m.isAvailable, sizes: sizes.get(m.id) }]),
   );
   let priced: ReturnType<typeof priceLines>;
   try {
@@ -319,7 +423,13 @@ export async function checkCheckout(input: PlaceInput, setting: QrSetting): Prom
   const active = new Set(order);
   const serving = servingSection(screen, seat, active);
   const main = servingSection(screen, null, active);
-  const sectionFor = (itemId: string) => routeItem(makers.filter((m) => m.menuItemId === itemId).map((m) => m.sectionId), serving, main, order);
+  const sectionFor = (itemId: string) =>
+    routeItem(
+      makers.filter((m) => m.menuItemId === itemId).map((m) => m.sectionId),
+      serving,
+      main,
+      order,
+    );
   // Counted last, so only orders that can go through use up the limit.
   const device = input.device && DEVICE.test(input.device) ? input.device : null;
   const [phoneOk, networkOk, screenOk] = await Promise.all([
@@ -356,7 +466,13 @@ async function stockUses(itemIds: string[]): Promise<(itemId: string, sizeId: st
   if (itemIds.length === 0) return () => [];
   const [links, factors] = await Promise.all([
     db
-      .select({ itemId: qrMenuItemProducts.menuItemId, productId: products.id, name: products.productName, unit: products.unit, quantity: qrMenuItemProducts.quantity })
+      .select({
+        itemId: qrMenuItemProducts.menuItemId,
+        productId: products.id,
+        name: products.productName,
+        unit: products.unit,
+        quantity: qrMenuItemProducts.quantity,
+      })
       .from(qrMenuItemProducts)
       .innerJoin(products, eq(products.id, qrMenuItemProducts.productId))
       .where(inArray(qrMenuItemProducts.menuItemId, itemIds)),
@@ -364,13 +480,18 @@ async function stockUses(itemIds: string[]): Promise<(itemId: string, sizeId: st
   ]);
   const factorOf = new Map(factors.map((f) => [f.id, Number(f.factor)]));
   return (itemId, sizeId) =>
-    links.filter((l) => l.itemId === itemId).map(({ productId, name, unit, quantity }) => ({ productId, name, unit, quantity: Number(quantity) * (sizeId ? (factorOf.get(sizeId) ?? 1) : 1) }));
+    links
+      .filter((l) => l.itemId === itemId)
+      .map(({ productId, name, unit, quantity }) => ({ productId, name, unit, quantity: Number(quantity) * (sizeId ? (factorOf.get(sizeId) ?? 1) : 1) }));
 }
 
 export type Placed = { id: string; guestKey: string; number: number };
 
 export async function orderByKey(t: DataTables, idempotencyKey: string): Promise<Placed | undefined> {
-  const [row] = await db.select({ id: t.qrOrders.id, guestKey: t.qrOrders.guestKey, number: t.qrOrders.number }).from(t.qrOrders).where(eq(t.qrOrders.idempotencyKey, idempotencyKey));
+  const [row] = await db
+    .select({ id: t.qrOrders.id, guestKey: t.qrOrders.guestKey, number: t.qrOrders.number })
+    .from(t.qrOrders)
+    .where(eq(t.qrOrders.idempotencyKey, idempotencyKey));
   return row;
 }
 
@@ -403,7 +524,10 @@ export async function insertOrder(t: DataTables, c: Checked, payment: { id: stri
   if (existing) return existing;
   const day = getBusinessDate();
   const guestKey = randomBytes(16).toString("base64url");
-  const split = splitParts(c.lines.map((l) => ({ ...l, sectionId: l.sectionId === undefined ? l.prepSectionId : l.sectionId })), c.serveSectionId ?? null);
+  const split = splitParts(
+    c.lines.map((l) => ({ ...l, sectionId: l.sectionId === undefined ? l.prepSectionId : l.sectionId })),
+    c.serveSectionId ?? null,
+  );
   const orderId = randomUUID();
   const counters = t.qrOrderCounters;
   try {
@@ -414,7 +538,10 @@ export async function insertOrder(t: DataTables, c: Checked, payment: { id: stri
       // The payment's row is locked, so it becomes an order or money to give back, never both (refunds.ts locks it too).
       db.select({ id: t.qrOnlinePayments.id }).from(t.qrOnlinePayments).where(eq(t.qrOnlinePayments.id, payment.id)).for("update"),
       // Already put down as money to give back: this cast fails and nothing is saved.
-      db.select({ stop: sql<number>`(${TOO_LATE}::text || ${t.qrRefunds.id}::text)::int` }).from(t.qrRefunds).where(and(eq(t.qrRefunds.onlinePaymentId, payment.id), eq(t.qrRefunds.kind, "late"))),
+      db
+        .select({ stop: sql<number>`(${TOO_LATE}::text || ${t.qrRefunds.id}::text)::int` })
+        .from(t.qrRefunds)
+        .where(and(eq(t.qrRefunds.onlinePaymentId, payment.id), eq(t.qrRefunds.kind, "late"))),
       db
         .insert(counters)
         .values({ businessDate: day, last: 1 })
@@ -482,7 +609,11 @@ export async function insertOrder(t: DataTables, c: Checked, payment: { id: stri
       const [{ hideGuest }, names, { runs, now }] = await Promise.all([getQrSetting(), sectionNames(), recentRuns(t)]);
       // A section in Interval Mode or timer mode isn't told of each order: they come as one group.
       const grouped = (sectionId: string | null) => sectionId !== null && batchOf(runs, sectionId, createdAt, now) !== null;
-      const requested = requestedParts({ workflow: c.workflow, serveSectionId: c.serveSectionId ?? null, parts: split.parts.map((p) => ({ ...p, status: "placed" as const })) }).map((p) => p.partNo);
+      const requested = requestedParts({
+        workflow: c.workflow,
+        serveSectionId: c.serveSectionId ?? null,
+        parts: split.parts.map((p) => ({ ...p, status: "placed" as const })),
+      }).map((p) => p.partNo);
       const from = hideGuest && c.serveSectionId ? names[c.serveSectionId] : undefined;
       await Promise.all(
         split.parts
@@ -492,7 +623,10 @@ export async function insertOrder(t: DataTables, c: Checked, payment: { id: stri
               number: placed.number,
               where: from && requested.includes(p.partNo) ? `From ${from}` : where,
               sectionId: p.sectionId,
-              items: split.lines.filter((l) => l.partNo === p.partNo).map((l) => `${l.quantity}× ${itemLabel(l.name, l.sizeName)}`).join(", "),
+              items: split.lines
+                .filter((l) => l.partNo === p.partNo)
+                .map((l) => `${l.quantity}× ${itemLabel(l.name, l.sizeName)}`)
+                .join(", "),
             }),
           ),
       );
@@ -553,7 +687,9 @@ export type OrderView = {
 async function loadOrders(t: DataTables, where: SQL | undefined, order: "asc" | "desc", limit: number): Promise<OrderView[]> {
   const paidBy = sql<string | null>`(select ${users.fullName} from ${users} where ${users.id} = ${t.qrOrders.paidBy})`;
   const handedBy = sql<string | null>`(select ${users.fullName} from ${users} where ${users.id} = ${t.qrOrders.handedOverBy})`;
-  const paymentId = sql<string | null>`(select ${t.qrOnlinePayments.razorpayPaymentId} from ${t.qrOnlinePayments} where ${t.qrOnlinePayments.orderId} = ${t.qrOrders.id} limit 1)`;
+  const paymentId = sql<
+    string | null
+  >`(select ${t.qrOnlinePayments.razorpayPaymentId} from ${t.qrOnlinePayments} where ${t.qrOnlinePayments.orderId} = ${t.qrOrders.id} limit 1)`;
   const rows = await db
     .select({
       id: t.qrOrders.id,
@@ -593,18 +729,36 @@ async function loadOrders(t: DataTables, where: SQL | undefined, order: "asc" | 
   const [items, parts, events, refunds] = await Promise.all([
     db.select().from(t.qrOrderItems).where(inArray(t.qrOrderItems.orderId, ids)),
     db
-      .select({ orderId: t.qrOrderParts.orderId, partNo: t.qrOrderParts.partNo, sectionId: t.qrOrderParts.sectionId, status: t.qrOrderParts.status, printedAt: t.qrOrderParts.printedAt, pickedUpAt: t.qrOrderParts.pickedUpAt })
+      .select({
+        orderId: t.qrOrderParts.orderId,
+        partNo: t.qrOrderParts.partNo,
+        sectionId: t.qrOrderParts.sectionId,
+        status: t.qrOrderParts.status,
+        printedAt: t.qrOrderParts.printedAt,
+        pickedUpAt: t.qrOrderParts.pickedUpAt,
+      })
       .from(t.qrOrderParts)
       .where(inArray(t.qrOrderParts.orderId, ids))
       .orderBy(asc(t.qrOrderParts.partNo)),
     db
-      .select({ orderId: t.qrOrderEvents.orderId, partNo: t.qrOrderEvents.partNo, to: t.qrOrderEvents.toStatus, note: t.qrOrderEvents.note, at: t.qrOrderEvents.createdAt, by: users.fullName })
+      .select({
+        orderId: t.qrOrderEvents.orderId,
+        partNo: t.qrOrderEvents.partNo,
+        to: t.qrOrderEvents.toStatus,
+        note: t.qrOrderEvents.note,
+        at: t.qrOrderEvents.createdAt,
+        by: users.fullName,
+      })
       .from(t.qrOrderEvents)
       .leftJoin(users, eq(users.id, t.qrOrderEvents.userId))
       .where(inArray(t.qrOrderEvents.orderId, ids))
       .orderBy(asc(t.qrOrderEvents.createdAt), asc(t.qrOrderEvents.partNo)),
     db
-      .select({ orderId: t.qrRefunds.orderId, paise: sql<number>`sum(${t.qrRefunds.amountPaise})`.mapWith(Number), given: sql<boolean>`bool_and(${t.qrRefunds.givenAt} is not null)` })
+      .select({
+        orderId: t.qrRefunds.orderId,
+        paise: sql<number>`sum(${t.qrRefunds.amountPaise})`.mapWith(Number),
+        given: sql<boolean>`bool_and(${t.qrRefunds.givenAt} is not null)`,
+      })
       .from(t.qrRefunds)
       .where(and(inArray(t.qrRefunds.orderId, ids), eq(t.qrRefunds.kind, "cancelled")))
       .groupBy(t.qrRefunds.orderId),
@@ -621,8 +775,18 @@ async function loadOrders(t: DataTables, where: SQL | undefined, order: "asc" | 
     refund: refundOf.get(r.id) ?? null,
     items: items
       .filter((i) => i.orderId === r.id)
-      .map((i) => ({ id: i.id, name: itemLabel(i.name, i.sizeName), pricePaise: i.pricePaise, quantity: i.quantity, notes: i.notes, prepSectionId: i.prepSectionId, partNo: i.partNo })),
-    parts: parts.filter((p) => p.orderId === r.id).map((p) => ({ partNo: p.partNo, sectionId: p.sectionId, status: status(p.status), printedAt: p.printedAt, pickedUpAt: p.pickedUpAt })),
+      .map((i) => ({
+        id: i.id,
+        name: itemLabel(i.name, i.sizeName),
+        pricePaise: i.pricePaise,
+        quantity: i.quantity,
+        notes: i.notes,
+        prepSectionId: i.prepSectionId,
+        partNo: i.partNo,
+      })),
+    parts: parts
+      .filter((p) => p.orderId === r.id)
+      .map((p) => ({ partNo: p.partNo, sectionId: p.sectionId, status: status(p.status), printedAt: p.printedAt, pickedUpAt: p.pickedUpAt })),
     events: events.filter((e) => e.orderId === r.id).map((e) => ({ at: e.at, partNo: e.partNo, to: status(e.to), by: e.by, note: e.note })),
   }));
 }
@@ -665,8 +829,14 @@ export async function getDayOrders(businessDate: string): Promise<OrderView[]> {
 export async function qrBoardVersion(): Promise<string> {
   const t = await dataTables();
   const o = t.qrOrders;
-  const setting = db.select({ at: sql`${appSettings.updatedAt}::text` }).from(appSettings).where(eq(appSettings.key, QR_SETTING_KEY));
-  const refunds = db.select({ n: sql`count(*)` }).from(t.qrRefunds).where(isNull(t.qrRefunds.givenAt));
+  const setting = db
+    .select({ at: sql`${appSettings.updatedAt}::text` })
+    .from(appSettings)
+    .where(eq(appSettings.key, QR_SETTING_KEY));
+  const refunds = db
+    .select({ n: sql`count(*)` })
+    .from(t.qrRefunds)
+    .where(isNull(t.qrRefunds.givenAt));
   const [row] = await db
     .select({
       at: sql<string | null>`max(${o.updatedAt})::text`,
@@ -738,7 +908,13 @@ type Change = {
  * together both count. Fails when someone else changed the same thing first. Cancelling something
  * paid also records the cash to give back for it, and returns the amount.
  */
-export async function changeOrder(from: Pick<OrderView, "id" | "status" | "parts">, change: Change, userId: string, action: AuditAction, note?: string): Promise<{ refundPaise: number }> {
+export async function changeOrder(
+  from: Pick<OrderView, "id" | "status" | "parts">,
+  change: Change,
+  userId: string,
+  action: AuditAction,
+  note?: string,
+): Promise<{ refundPaise: number }> {
   const orderId = from.id;
   const [t, log] = await Promise.all([dataTables(), auditTable()]);
   const partNos = change.partNos ?? null;
@@ -747,21 +923,40 @@ export async function changeOrder(from: Pick<OrderView, "id" | "status" | "parts
     const now = new Date();
     const stale = () => new UserError("Someone else just updated this order. The page now shows it as it is.");
     const [cur] = await tx
-      .select({ number: t.qrOrders.number, status: t.qrOrders.status, paidAt: t.qrOrders.paidAt, seat: t.qrOrders.seat, workflow: t.qrOrders.workflow, serveSectionId: t.qrOrders.serveSectionId })
+      .select({
+        number: t.qrOrders.number,
+        status: t.qrOrders.status,
+        paidAt: t.qrOrders.paidAt,
+        seat: t.qrOrders.seat,
+        workflow: t.qrOrders.workflow,
+        serveSectionId: t.qrOrders.serveSectionId,
+      })
       .from(t.qrOrders)
       .where(eq(t.qrOrders.id, orderId))
       .for("update");
     if (!cur || cur.status === "cancelled") throw stale();
     const parts = await tx.select().from(t.qrOrderParts).where(eq(t.qrOrderParts.orderId, orderId));
     const moving = parts.filter((p) => partNos === null || partNos.includes(p.partNo));
-    if ((moving.length === 0 && !change.pickedUp) || (partNos !== null && moving.length !== partNos.length) || (change.to && moving.some((p) => p.status !== from.parts.find((x) => x.partNo === p.partNo)?.status))) throw stale();
+    if (
+      (moving.length === 0 && !change.pickedUp) ||
+      (partNos !== null && moving.length !== partNos.length) ||
+      (change.to && moving.some((p) => p.status !== from.parts.find((x) => x.partNo === p.partNo)?.status))
+    )
+      throw stale();
 
     const some = moving.length < parts.length;
     if (change.pickedUp) {
       const fetched = await tx
         .update(t.qrOrderParts)
         .set({ pickedUpAt: now, pickedUpBy: userId })
-        .where(and(eq(t.qrOrderParts.orderId, orderId), inArray(t.qrOrderParts.partNo, [...change.pickedUp.partNos]), eq(t.qrOrderParts.status, "ready"), isNull(t.qrOrderParts.pickedUpAt)))
+        .where(
+          and(
+            eq(t.qrOrderParts.orderId, orderId),
+            inArray(t.qrOrderParts.partNo, [...change.pickedUp.partNos]),
+            eq(t.qrOrderParts.status, "ready"),
+            isNull(t.qrOrderParts.pickedUpAt),
+          ),
+        )
         .returning({ partNo: t.qrOrderParts.partNo });
       if (fetched.length !== change.pickedUp.partNos.length) throw stale();
       await tx.insert(t.qrOrderEvents).values({ orderId, partNo: null, fromStatus: cur.status, toStatus: "ready", userId, note: change.pickedUp.note });
@@ -772,10 +967,22 @@ export async function changeOrder(from: Pick<OrderView, "id" | "status" | "parts
       await tx
         .update(t.qrOrderParts)
         .set({ status: to, ...(to === "ready" && { readyAt: now }), ...(to === "served" && { handedOverAt: now, handedOverBy: userId }) })
-        .where(and(eq(t.qrOrderParts.orderId, orderId), inArray(t.qrOrderParts.partNo, moving.map((p) => p.partNo))));
+        .where(
+          and(
+            eq(t.qrOrderParts.orderId, orderId),
+            inArray(
+              t.qrOrderParts.partNo,
+              moving.map((p) => p.partNo),
+            ),
+          ),
+        );
       status = combinedStatus(parts.map((p) => (moving.includes(p) ? to : (p.status as OrderStatus))));
       // Made by another section, but not fetched yet: not ready for the guest.
-      const toFetch = requestedParts({ workflow: isWorkflow(cur.workflow) ? cur.workflow : "parts", serveSectionId: cur.serveSectionId, parts: parts.map((p) => ({ ...p, status: p.status as OrderStatus })) }).some((p) => !p.pickedUpAt);
+      const toFetch = requestedParts({
+        workflow: isWorkflow(cur.workflow) ? cur.workflow : "parts",
+        serveSectionId: cur.serveSectionId,
+        parts: parts.map((p) => ({ ...p, status: p.status as OrderStatus })),
+      }).some((p) => !p.pickedUpAt);
       if (status === "ready" && pickupStep && !change.pickedUp && toFetch) status = "preparing";
       const moved = status !== cur.status;
       const events = [
@@ -799,11 +1006,26 @@ export async function changeOrder(from: Pick<OrderView, "id" | "status" | "parts
     let refundPaise = 0;
     if (change.to === "cancelled" && cur.paidAt) {
       const gone = moving.map((p) => p.partNo);
-      const items = await tx.select({ partNo: t.qrOrderItems.partNo, pricePaise: t.qrOrderItems.pricePaise, quantity: t.qrOrderItems.quantity }).from(t.qrOrderItems).where(eq(t.qrOrderItems.orderId, orderId));
+      const items = await tx
+        .select({ partNo: t.qrOrderItems.partNo, pricePaise: t.qrOrderItems.pricePaise, quantity: t.qrOrderItems.quantity })
+        .from(t.qrOrderItems)
+        .where(eq(t.qrOrderItems.orderId, orderId));
       refundPaise = items.filter((i) => gone.includes(i.partNo)).reduce((sum, i) => sum + i.pricePaise * i.quantity, 0);
-      const [payment] = await tx.select({ id: t.qrOnlinePayments.id, razorpayPaymentId: t.qrOnlinePayments.razorpayPaymentId }).from(t.qrOnlinePayments).where(eq(t.qrOnlinePayments.orderId, orderId));
+      const [payment] = await tx
+        .select({ id: t.qrOnlinePayments.id, razorpayPaymentId: t.qrOnlinePayments.razorpayPaymentId })
+        .from(t.qrOnlinePayments)
+        .where(eq(t.qrOnlinePayments.orderId, orderId));
       if (refundPaise > 0) {
-        await tx.insert(t.qrRefunds).values(refundRow("cancelled", { amountPaise: refundPaise, orderId, onlinePaymentId: payment?.id ?? null, razorpayPaymentId: payment?.razorpayPaymentId ?? null, reason: change.cancelReason ?? null, createdBy: userId }));
+        await tx.insert(t.qrRefunds).values(
+          refundRow("cancelled", {
+            amountPaise: refundPaise,
+            orderId,
+            onlinePaymentId: payment?.id ?? null,
+            razorpayPaymentId: payment?.razorpayPaymentId ?? null,
+            reason: change.cancelReason ?? null,
+            createdBy: userId,
+          }),
+        );
       }
     }
     await tx.insert(log).values({
@@ -829,7 +1051,10 @@ export async function changeOrder(from: Pick<OrderView, "id" | "status" | "parts
       number: cur.number,
       where: cur.seat ? `Seat ${cur.seat}` : "",
       // The last section is done: now it is the turn of the section that delivers the order.
-      ready: change.to === "ready" && waitedBefore && !waitsNow ? { sectionId: cur.serveSectionId, from: requestedParts({ ...shape, parts: parts.map((p) => as(p)) }).map((p) => p.sectionId!) } : null,
+      ready:
+        change.to === "ready" && waitedBefore && !waitsNow
+          ? { sectionId: cur.serveSectionId, from: requestedParts({ ...shape, parts: parts.map((p) => as(p)) }).map((p) => p.sectionId!) }
+          : null,
     };
   });
   const { ready, refundPaise } = done;
@@ -885,7 +1110,10 @@ export async function markTicketsPrinted(list: readonly { orderId: string; partN
   const t = await dataTables();
   const p = t.qrOrderParts;
   const which = or(...list.map((x) => and(eq(p.orderId, x.orderId), eq(p.partNo, x.partNo))));
-  await db.update(p).set({ printedAt: new Date(), printedBy: userId }).where(and(which, isNull(p.printedAt)));
+  await db
+    .update(p)
+    .set({ printedAt: new Date(), printedBy: userId })
+    .where(and(which, isNull(p.printedAt)));
 }
 
 /** The ticket didn't come out: it counts as not printed again. */

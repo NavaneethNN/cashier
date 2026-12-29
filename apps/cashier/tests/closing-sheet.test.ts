@@ -82,11 +82,7 @@ test("toneOf: red for shortage, white when balanced, green for excess", () => {
 });
 
 test("summarize counts tones and totals", () => {
-  const rows = applyAdjustments(
-    [row("A", 10, 8), row("B", 5, 7.5), row("C", 3, 3), row("D", 2, 1.5), row("E", null, 4)],
-    { c: 3 },
-    true,
-  );
+  const rows = applyAdjustments([row("A", 10, 8), row("B", 5, 7.5), row("C", 3, 3), row("D", 2, 1.5), row("E", null, 4)], { c: 3 }, true);
   const s = summarize(rows);
   assert.equal(s.short, 2);
   assert.equal(s.excess, 1);
@@ -255,7 +251,10 @@ test("readSnapshot with the product list puts rows in its order and keeps other 
   );
   // A product it does not hold reads as blank; one no longer on the list follows the list's products.
   const other = readSnapshot(stored, ["Popcorn", "Nachos"])!;
-  assert.deepEqual(other.rows.map((r) => r.name), ["Popcorn", "Nachos", "VEG PUFF"]);
+  assert.deepEqual(
+    other.rows.map((r) => r.name),
+    ["Popcorn", "Nachos", "VEG PUFF"],
+  );
   assert.equal(other.rows[1].physical, null);
   assert.equal(other.rows[2].physical, 8);
   assert.equal(readSnapshot({ ...stored, rows: [stored.rows[0], stored.rows[0]] }, ["Popcorn", "VEG PUFF"]), null);

@@ -121,15 +121,9 @@ export const getCountingSections = cache(async (userId: string, businessDate: st
   // A permanent Kitchen person with nothing on the roster for the day is in the Kitchen.
   const anyOnRoster = rows.some((r) => r.onRoster);
   const allowed = rosterOnly(businessDate)
-    ? new Set(
-        rows
-          .filter((r) => canCountOnRoster(r.onRoster || (!anyOnRoster && r.fixedMember && isPermanentSection(r.slug)), weekOff))
-          .map((r) => r.id),
-      )
+    ? new Set(rows.filter((r) => canCountOnRoster(r.onRoster || (!anyOnRoster && r.fixedMember && isPermanentSection(r.slug)), weekOff)).map((r) => r.id))
     : countableSectionIds(rows, weekOff);
-  return rows
-    .filter((r) => allowed.has(r.id) && r.countsStock)
-    .map(({ id, slug, name, countOrder }) => ({ id, slug, name, countOrder }));
+  return rows.filter((r) => allowed.has(r.id) && r.countsStock).map(({ id, slug, name, countOrder }) => ({ id, slug, name, countOrder }));
 });
 
 /** Clears a stale/revoked cookie and returns to the login page. */
@@ -185,8 +179,6 @@ export const assertPermission = (area: Area, level: Level = "EDIT") => assertTha
 export const assertSuper = () => assertThat((s) => s.access.isSuper, "Only a super admin can do this.");
 /** For actions: locks, unlocks, closes and reopens stock counts and sheets. */
 export const assertStockLocker = () => assertThat((s) => canLockStock(s.access), "Your role cannot lock or unlock the stock closing.");
-/** For actions of someone on the Duty Roster. */
-export const assertStaff = () => assertThat((s) => s.access.onRoster);
 /** For the cash settings: how declaring and locking work. */
 export const assertCashRules = () => assertThat((s) => canSetCashRules(s.access), "Changing cash settings needs Edit on Cash & Card too.");
 /** For answering something that is one's own (the caller checks whose it is): anyone signed in. */
@@ -201,9 +193,7 @@ export async function canEditSheet(session: Session, sheetId: string, businessDa
   const [row] = await db
     .select({ userId: staffDayTeams.userId })
     .from(staffDayTeams)
-    .where(
-      and(eq(staffDayTeams.userId, session.userId), eq(staffDayTeams.sectionId, sheetId), eq(staffDayTeams.businessDate, businessDate)),
-    )
+    .where(and(eq(staffDayTeams.userId, session.userId), eq(staffDayTeams.sectionId, sheetId), eq(staffDayTeams.businessDate, businessDate)))
     .limit(1);
   return Boolean(row);
 }

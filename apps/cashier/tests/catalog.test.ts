@@ -14,7 +14,10 @@ function seeded(): CatalogInput {
   );
   products.push({ name: "Water Bottle", isActive: false, categoryId: null as unknown as string, categoryOrder: null as unknown as number });
   const ticks = [
-    ...VISTA_PRODUCTS.filter((n) => !KITCHEN_ONLY_PRODUCTS.includes(n)).flatMap((name) => [{ name, slug: "gold" }, { name, slug: "lobby" }]),
+    ...VISTA_PRODUCTS.filter((n) => !KITCHEN_ONLY_PRODUCTS.includes(n)).flatMap((name) => [
+      { name, slug: "gold" },
+      { name, slug: "lobby" },
+    ]),
     ...KITCHEN_ONLY_PRODUCTS.map((name) => ({ name, slug: "kitchen" })),
     { name: "KOREAN CHEESE BUN", slug: "lobby" },
     { name: "MAAZA", slug: "gold" },
@@ -39,7 +42,10 @@ test("the default catalog is the paper sheets", () => {
 
 test("categories: the seeded catalog keeps every sheet and adds the three products where they are ticked", () => {
   const c = buildCatalog(seeded());
-  assert.deepEqual(c.groups.map((g) => g.title), ["Bakery Items", "MRP Items", "Packing Items", "HD"]);
+  assert.deepEqual(
+    c.groups.map((g) => g.title),
+    ["Bakery Items", "MRP Items", "Packing Items", "HD"],
+  );
   assert.equal(c.products.length, 51);
   // A product without a category is not a Stock Closing product.
   assert.ok(!c.products.includes("Water Bottle"));
@@ -48,7 +54,10 @@ test("categories: the seeded catalog keeps every sheet and adds the three produc
 
   const gold = names(c.sheets.gold);
   assert.equal(gold.length, 45);
-  assert.deepEqual(names(SHEET_GROUPS.gold), gold.filter((n) => n !== "MAAZA" && n !== "PULPY ORANGE"));
+  assert.deepEqual(
+    names(SHEET_GROUPS.gold),
+    gold.filter((n) => n !== "MAAZA" && n !== "PULPY ORANGE"),
+  );
   assert.ok(!gold.includes("KOREAN CHEESE BUN"));
   const lobby = names(c.sheets["lobby-lounge"]);
   assert.equal(lobby.length, 46);
@@ -57,7 +66,10 @@ test("categories: the seeded catalog keeps every sheet and adds the three produc
   const kitchen = names(c.sheets.kitchen);
   assert.deepEqual([...kitchen].sort(), names(SHEET_GROUPS.kitchen).sort());
   assert.deepEqual(kitchen.slice(5, 8), ["3 CP PLATE", "CHATPLATE", "PARATHA"]);
-  assert.deepEqual(c.sheets.kitchen.map((g) => g.title), ["Packing Items", "HD"]);
+  assert.deepEqual(
+    c.sheets.kitchen.map((g) => g.title),
+    ["Packing Items", "HD"],
+  );
   assert.equal(names(c.sheets.overall).length, 51);
 });
 
@@ -130,7 +142,13 @@ test("categories: a new product's count fills its row on the sheets and download
     key: "lobby-lounge",
     date: "2026-12-25",
     sections,
-    entries: [entry("l", [["MAAZA", 4], ["KOREAN CHEESE BUN", 2]]), entry("o", [["MAAZA", 1]])],
+    entries: [
+      entry("l", [
+        ["MAAZA", 4],
+        ["KOREAN CHEESE BUN", 2],
+      ]),
+      entry("o", [["MAAZA", 1]]),
+    ],
     productNames,
     catalog: c,
   });
@@ -146,7 +164,17 @@ test("categories: sheet rows follow the categories given, numbered in order", ()
     { title: "MRP Items", products: ["MAAZA"] },
     { title: "Bakery Items", products: ["VEG PUFF"] },
   ];
-  const blank = { inReport: false, physical: null, physicalOpening: null, staffReceipt: null, staffRejection: null, complimentary: null, returnToStore: null, note: null, changed: [] };
+  const blank = {
+    inReport: false,
+    physical: null,
+    physicalOpening: null,
+    staffReceipt: null,
+    staffRejection: null,
+    complimentary: null,
+    returnToStore: null,
+    note: null,
+    changed: [],
+  };
   const r = (name: string, group: string) => ({ name, group, slNo: 0, ...blank }) as unknown as Parameters<typeof sheetRows>[1][number];
   const rows = sheetRows(groups, [r("VEG PUFF", "Bakery Items"), r("MAAZA", "MRP Items"), r("SAMOSA", "Bakery Items")]);
   assert.deepEqual(

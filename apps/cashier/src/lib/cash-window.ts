@@ -21,19 +21,13 @@ export type CashWindow = {
   reopenedUntil: Date | null;
 };
 
-export function cashWindow(
-  businessDate: string,
-  entry: WorkShift | typeof WEEK_OFF | null,
-  reopenedUntil: Date | null,
-  now: Date = new Date(),
-): CashWindow {
+export function cashWindow(businessDate: string, entry: WorkShift | typeof WEEK_OFF | null, reopenedUntil: Date | null, now: Date = new Date()): CashWindow {
   const shift = entry && entry !== WEEK_OFF ? entry : null;
   const opensAt = shift ? shiftTimes(shift, businessDate).start : null;
   const normal = shift ? closesAt(shift, businessDate, "cash")! : businessDayEnd(businessDate);
   const reopened = reopenedUntil && reopenedUntil > now ? reopenedUntil : null;
   const close = reopened && reopened > normal ? reopened : normal;
-  const state =
-    entry === WEEK_OFF && !reopened ? "WEEK_OFF" : reopened ? "OPEN" : opensAt && now < opensAt ? "NOT_YET" : now >= close ? "CLOSED" : "OPEN";
+  const state = entry === WEEK_OFF && !reopened ? "WEEK_OFF" : reopened ? "OPEN" : opensAt && now < opensAt ? "NOT_YET" : now >= close ? "CLOSED" : "OPEN";
   return { businessDate, shift, state, opensAt, closesAt: close, reopenedUntil: reopened };
 }
 

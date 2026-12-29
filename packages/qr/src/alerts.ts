@@ -42,7 +42,10 @@ export async function getVapid(create = false): Promise<Vapid | null> {
   if (!create) return null;
   const keys = generateVapidKeys();
   const value = { publicKey: keys.publicKey, privateKeyEnc: seal(keys.privateKey) };
-  await db.insert(appSettings).values({ key: VAPID_KEY, value }).onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: new Date() } });
+  await db
+    .insert(appSettings)
+    .values({ key: VAPID_KEY, value })
+    .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: new Date() } });
   return { ...keys, subject: subject() };
 }
 
@@ -67,7 +70,12 @@ async function phones(): Promise<Target[]> {
     .from(qrPushSubscriptions)
     .innerJoin(users, eq(users.id, qrPushSubscriptions.userId))
     .innerJoin(roles, eq(roles.id, users.roleId))
-    .where(and(eq(users.isActive, true), or(eq(roles.isSuper, true), sql`coalesce(${users.accessChanges}->'permissions'->>'qr_orders', ${roles.permissions}->>'qr_orders') = 'EDIT'`)));
+    .where(
+      and(
+        eq(users.isActive, true),
+        or(eq(roles.isSuper, true), sql`coalesce(${users.accessChanges}->'permissions'->>'qr_orders', ${roles.permissions}->>'qr_orders') = 'EDIT'`),
+      ),
+    );
   return rows.map(({ isSuper, onRoster, permissions, changes, ...phone }) => {
     const sections = isSuper ? [] : personOrderSections(permissions, changes);
     return { ...phone, sections, office: isSuper || (!onRoster && sections.length === 0) };

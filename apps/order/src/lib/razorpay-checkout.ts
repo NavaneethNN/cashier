@@ -48,7 +48,7 @@ export async function payWithRazorpay(p: {
       name: p.payee,
       description: "Food order",
       prefill: p.name ? { name: p.name } : undefined,
-      
+
       handler: (r: CheckoutResponse) =>
         resolve({ razorpayOrderId: r.razorpay_order_id, razorpayPaymentId: r.razorpay_payment_id, signature: r.razorpay_signature }),
       modal: { ondismiss: () => resolve(null) },

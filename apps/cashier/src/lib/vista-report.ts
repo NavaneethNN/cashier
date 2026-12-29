@@ -37,7 +37,7 @@ import type { CellValue, Grid } from "./xls-read";
  * thousandths, so nothing is rounded.
  */
 
-export const MILLI = 1000;
+const MILLI = 1000;
 
 export type ReportItem = {
   name: string;
@@ -202,7 +202,10 @@ function parseGrid(grid: Grid): CostOfSalesReport | null {
     const joined = cells.join("  ");
     const from = /From:\s*(?:\w+,\s*)?(\d{1,2}-\d{1,2}-\d{4})/i.exec(joined);
     if (from && !reportDate) reportDate = ddmmyyyyToIso(from[1]);
-    const span = /From:\s*(?:\w+,\s*)?(\d{1,2}-\d{1,2}-\d{4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?)?)\s+(?:Until|To):\s*(?:\w+,\s*)?(\d{1,2}-\d{1,2}-\d{4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?)?)/i.exec(joined);
+    const span =
+      /From:\s*(?:\w+,\s*)?(\d{1,2}-\d{1,2}-\d{4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?)?)\s+(?:Until|To):\s*(?:\w+,\s*)?(\d{1,2}-\d{1,2}-\d{4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?)?)/i.exec(
+        joined,
+      );
     if (span && !reportPeriod) reportPeriod = `${span[1].trim()} – ${span[2].trim()}`;
     const loc = /Stock Location:\s*(.+?)(?:\s+Item Type:|$)/i.exec(joined);
     if (loc && !location) location = loc[1].trim();
@@ -220,8 +223,7 @@ function parseGrid(grid: Grid): CostOfSalesReport | null {
       .slice(0, firstItemRow)
       .map((row, r) => ({ r, cells: row.filter(filled) }))
       .filter(({ cells }) => cells.length === 1 && typeof cells[0] === "string" && !isNumber(cells[0]));
-    if (labelRows.length >= 2 && labelRows[1].r === labelRows[0].r + 1)
-      location = text(labelRows[0].cells[0]);
+    if (labelRows.length >= 2 && labelRows[1].r === labelRows[0].r + 1) location = text(labelRows[0].cells[0]);
   }
   return { sheetName: grid.name, location, reportDate, reportPeriod, printedAt, items };
 }
@@ -229,14 +231,9 @@ function parseGrid(grid: Grid): CostOfSalesReport | null {
 /** Finds the Cost of Sales report in the workbook's sheets. */
 export function parseCostOfSalesReport(grids: Grid[]): CostOfSalesReport {
   const found = grids.map(parseGrid).filter((r): r is CostOfSalesReport => r !== null);
-  if (found.length === 0)
-    throw new ReportError(
-      "No item figures were found. Upload Vista's “Cost of Sales Report - Detail” exported to Excel.",
-    );
+  if (found.length === 0) throw new ReportError("No item figures were found. Upload Vista's “Cost of Sales Report - Detail” exported to Excel.");
   if (found.length > 1)
-    throw new ReportError(
-      `More than one sheet has report figures (${found.map((f) => `“${f.sheetName}”`).join(", ")}). Upload one report per location.`,
-    );
+    throw new ReportError(`More than one sheet has report figures (${found.map((f) => `“${f.sheetName}”`).join(", ")}). Upload one report per location.`);
   return found[0];
 }
 
@@ -254,7 +251,7 @@ const STOCK_FIELDS = [
   "stocktake",
   "preMade",
 ] as const;
-export const isStockRecord = (item: ReportItem) => STOCK_FIELDS.some((f) => item[f] !== 0);
+const isStockRecord = (item: ReportItem) => STOCK_FIELDS.some((f) => item[f] !== 0);
 
 /** The guide's tolerance for its closing check: 0.02. */
 const TOLERANCE = 20;
@@ -281,11 +278,7 @@ export function matchReport(report: CostOfSalesReport, products: string[] = VIST
     }
     const stock = hits.filter(isStockRecord);
     if (stock.length > 1) {
-      conflicts.push(
-        `${name}: ${stock
-          .map((s) => `row ${s.row} (opening ${fmt(s.opening)}, closing ${fmt(s.closing)})`)
-          .join(" and ")}`,
-      );
+      conflicts.push(`${name}: ${stock.map((s) => `row ${s.row} (opening ${fmt(s.opening)}, closing ${fmt(s.closing)})`).join(" and ")}`);
       continue;
     }
     // The stock record; a name listed only with B–L all zero reads as zeros either way.
@@ -320,9 +313,7 @@ export function matchReport(report: CostOfSalesReport, products: string[] = VIST
     });
   }
   if (conflicts.length)
-    throw new ReportError(
-      `Two stock records in the report for the same product, so nothing was saved. Check them in Vista: ${conflicts.join("; ")}.`,
-    );
+    throw new ReportError(`Two stock records in the report for the same product, so nothing was saved. Check them in Vista: ${conflicts.join("; ")}.`);
   return out;
 }
 

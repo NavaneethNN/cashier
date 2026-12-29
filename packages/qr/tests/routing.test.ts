@@ -1,14 +1,37 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { OrderStatus } from "../src/order-status";
-import { checkRowSections, cleanHandledBy, cleanRowSections, combinedStatus, type OrderCard, orderCards, ownSections, personOrderSections, roleOrderSections, routeItem, servingSection, splitParts, handlerOf, requestState, unfinishedParts, type Workflow } from "../src/routing";
+import {
+  checkRowSections,
+  cleanHandledBy,
+  cleanRowSections,
+  combinedStatus,
+  type OrderCard,
+  orderCards,
+  ownSections,
+  personOrderSections,
+  roleOrderSections,
+  routeItem,
+  servingSection,
+  splitParts,
+  handlerOf,
+  requestState,
+  unfinishedParts,
+  type Workflow,
+} from "../src/routing";
 import { parseSeatLayout } from "../src/seats";
 
 const [GROUND, LOBBY, LOUNGE, KITCHEN] = ["ground", "lobby", "lounge", "kitchen"];
 const order = [GROUND, KITCHEN, LOBBY, LOUNGE];
 const active = new Set(order);
 // Screen 3: rows D to P go to the Lobby, Q to T to the Lounge, the rest to Ground Floor.
-const screen3 = { rowSections: [{ from: "D", to: "P", sectionId: LOBBY }, { from: "Q", to: "T", sectionId: LOUNGE }], serveSectionId: GROUND };
+const screen3 = {
+  rowSections: [
+    { from: "D", to: "P", sectionId: LOBBY },
+    { from: "Q", to: "T", sectionId: LOUNGE },
+  ],
+  serveSectionId: GROUND,
+};
 
 test("the guest's row decides the serving section", () => {
   const at = (seat: string | null) => servingSection(screen3, seat, active);
@@ -35,19 +58,54 @@ test("an item goes to the serving section when it makes it, else to one that doe
 
 test("row ranges are checked against the screen's rows", () => {
   const rows = parseSeatLayout("A-P:20");
-  assert.deepEqual(checkRowSections([{ from: "J", to: "P", sectionId: LOUNGE }, { from: "D", to: "H", sectionId: LOBBY }], rows).map((r) => r.from), ["D", "J"]);
+  assert.deepEqual(
+    checkRowSections(
+      [
+        { from: "J", to: "P", sectionId: LOUNGE },
+        { from: "D", to: "H", sectionId: LOBBY },
+      ],
+      rows,
+    ).map((r) => r.from),
+    ["D", "J"],
+  );
   assert.throws(() => checkRowSections([{ from: "D", to: "Q", sectionId: LOBBY }], rows), /no row Q/);
   assert.throws(() => checkRowSections([{ from: "H", to: "D", sectionId: LOBBY }], rows), /backwards/);
-  assert.throws(() => checkRowSections([{ from: "D", to: "H", sectionId: LOBBY }, { from: "H", to: "J", sectionId: LOUNGE }], rows), /two ranges/);
+  assert.throws(
+    () =>
+      checkRowSections(
+        [
+          { from: "D", to: "H", sectionId: LOBBY },
+          { from: "H", to: "J", sectionId: LOUNGE },
+        ],
+        rows,
+      ),
+    /two ranges/,
+  );
   assert.throws(() => checkRowSections([{ from: "D", to: "H", sectionId: "" }], rows), /pick the section/);
-  assert.deepEqual(cleanRowSections([{ from: "D", to: "H", sectionId: "x" }, { from: "d", to: "H", sectionId: "x" }, null, { from: "H", to: "D", sectionId: "x" }]), [{ from: "D", to: "H", sectionId: "x" }]);
+  assert.deepEqual(
+    cleanRowSections([{ from: "D", to: "H", sectionId: "x" }, { from: "d", to: "H", sectionId: "x" }, null, { from: "H", to: "D", sectionId: "x" }]),
+    [{ from: "D", to: "H", sectionId: "x" }],
+  );
   assert.deepEqual(cleanRowSections("x"), []);
 });
 
 test("an order is split into one part per section, the serving section first", () => {
-  const { lines, parts } = splitParts([{ n: 1, sectionId: KITCHEN }, { n: 2, sectionId: LOBBY }, { n: 3, sectionId: KITCHEN }], LOBBY);
-  assert.deepEqual(parts, [{ partNo: 1, sectionId: LOBBY }, { partNo: 2, sectionId: KITCHEN }]);
-  assert.deepEqual(lines.map((l) => l.partNo), [2, 1, 2]);
+  const { lines, parts } = splitParts(
+    [
+      { n: 1, sectionId: KITCHEN },
+      { n: 2, sectionId: LOBBY },
+      { n: 3, sectionId: KITCHEN },
+    ],
+    LOBBY,
+  );
+  assert.deepEqual(parts, [
+    { partNo: 1, sectionId: LOBBY },
+    { partNo: 2, sectionId: KITCHEN },
+  ]);
+  assert.deepEqual(
+    lines.map((l) => l.partNo),
+    [2, 1, 2],
+  );
   assert.deepEqual(splitParts([{ sectionId: null }], null).parts, [{ partNo: 1, sectionId: null }]);
 });
 
@@ -74,7 +132,8 @@ const made = (workflow: Workflow, statuses: OrderStatus[], sections = [LOBBY, KI
   parts: statuses.map((status, i) => ({ partNo: i + 1, sectionId: sections[i] ?? null, status })),
 });
 /** "whole|part : column : button : parts it moves". */
-const cards = (o: ReturnType<typeof made>, section: string | null) => orderCards([o], section).map((c: OrderCard<unknown>) => `${c.partNo ?? "whole"}:${c.stage}:${c.step}:${c.stepParts.join("+")}`);
+const cards = (o: ReturnType<typeof made>, section: string | null) =>
+  orderCards([o], section).map((c: OrderCard<unknown>) => `${c.partNo ?? "whole"}:${c.stage}:${c.step}:${c.stepParts.join("+")}`);
 
 test("one section: New, Preparing, Delivered", () => {
   const at = (s: OrderStatus) => cards(made("parts", [s]), LOBBY);
@@ -104,7 +163,11 @@ test("parts: another section marks its part done, then the serving section deliv
   assert.deepEqual(cards(both, null), ["whole:making:done:2"], "from the office");
   const kitchenDone = made("parts", ["preparing", "ready"]);
   assert.deepEqual(cards(kitchenDone, LOBBY), ["whole:making:pickup:2"], "the Lobby fetches it");
-  assert.deepEqual(orderCards([kitchenDone], LOBBY, false).map((c) => c.step), ["deliver"], "without the pick-up step");
+  assert.deepEqual(
+    orderCards([kitchenDone], LOBBY, false).map((c) => c.step),
+    ["deliver"],
+    "without the pick-up step",
+  );
   const fetched = made("parts", ["ready", "ready"]);
   const o = { ...fetched, parts: fetched.parts.map((p) => ({ ...p, pickedUpAt: p.partNo === 2 ? new Date() : null })) };
   assert.deepEqual(cards(o, LOBBY), ["whole:making:deliver:1+2"]);
@@ -168,6 +231,9 @@ test("whose orders someone gets: their role's sections, else where they are toda
 
 test("a person's own order sections win over their role's", () => {
   const ofRole = { qr_orders: "EDIT", qr_order_sections: ["gold"] };
-  assert.deepEqual([personOrderSections(ofRole, null), personOrderSections(ofRole, { orderSections: ["lobby"] }), personOrderSections(ofRole, { orderSections: [] })], [["gold"], ["lobby"], []]);
+  assert.deepEqual(
+    [personOrderSections(ofRole, null), personOrderSections(ofRole, { orderSections: ["lobby"] }), personOrderSections(ofRole, { orderSections: [] })],
+    [["gold"], ["lobby"], []],
+  );
   assert.deepEqual(personOrderSections(ofRole, { permissions: { cash: "READ" } }), ["gold"]);
 });

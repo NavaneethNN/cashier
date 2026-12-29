@@ -31,15 +31,17 @@ export function TestModePanel({ mode, summary }: { mode: TestMode; summary: { la
               </p>
             </div>
           </div>
-          <EditOnly><Button
-            size="lg"
-            variant={on ? "outline" : "default"}
-            disabled={toggle.pending}
-            onClick={() => setConfirm(on ? "off" : "on")}
-            data-testid="test-mode-toggle"
-          >
-            <Power /> {on ? "Turn off" : "Turn on"}
-          </Button></EditOnly>
+          <EditOnly>
+            <Button
+              size="lg"
+              variant={on ? "outline" : "default"}
+              disabled={toggle.pending}
+              onClick={() => setConfirm(on ? "off" : "on")}
+              data-testid="test-mode-toggle"
+            >
+              <Power /> {on ? "Turn off" : "Turn on"}
+            </Button>
+          </EditOnly>
         </div>
 
         <dl className="mt-4 grid gap-1.5 text-sm">
@@ -68,15 +70,17 @@ export function TestModePanel({ mode, summary }: { mode: TestMode; summary: { la
             </div>
           ))}
         </dl>
-        <EditOnly><Button
-          variant="outline"
-          className="mt-4 w-full text-destructive"
-          disabled={total === 0 || clear.pending}
-          onClick={() => setConfirm("clear")}
-          data-testid="test-data-clear"
-        >
-          <Trash2 /> Delete all test data
-        </Button></EditOnly>
+        <EditOnly>
+          <Button
+            variant="outline"
+            className="mt-4 w-full text-destructive"
+            disabled={total === 0 || clear.pending}
+            onClick={() => setConfirm("clear")}
+            data-testid="test-data-clear"
+          >
+            <Trash2 /> Delete all test data
+          </Button>
+        </EditOnly>
         <p className="mt-2 text-xs text-muted-foreground">Deletes only what was entered in test mode. Real records are never touched.</p>
       </section>
 

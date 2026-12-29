@@ -4,29 +4,9 @@ import { useSyncExternalStore, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Delete } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@kg/ui/button";
-import {
-  isExpression,
-  normalizeExpression,
-  parseQuantity,
-} from "@kg/core/quantity";
+import { isExpression, normalizeExpression, parseQuantity } from "@kg/core/quantity";
 
-export type KeypadKey =
-  | "0"
-  | "1"
-  | "2"
-  | "3"
-  | "4"
-  | "5"
-  | "6"
-  | "7"
-  | "8"
-  | "9"
-  | "."
-  | "+"
-  | "-"
-  | "back"
-  | "clear"
-  | "=";
+export type KeypadKey = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "." | "+" | "-" | "back" | "clear" | "=";
 
 const COARSE = "(pointer: coarse)";
 
@@ -123,8 +103,7 @@ const ROWS: {
 ];
 
 /** Keeps focus in the active input while a key is tapped. */
-const keepFocus = (e: React.PointerEvent | React.MouseEvent) =>
-  e.preventDefault();
+const keepFocus = (e: React.PointerEvent | React.MouseEvent) => e.preventDefault();
 
 export function Keypad({
   onKey,
@@ -139,11 +118,7 @@ export function Keypad({
   className?: string;
 }) {
   return (
-    <div
-      className={cn("grid grid-cols-4 gap-1.5", className)}
-      role="group"
-      aria-label="Number keypad"
-    >
+    <div className={cn("grid grid-cols-4 gap-1.5", className)} role="group" aria-label="Number keypad">
       {ROWS.flat().map(({ key, label, aria, tone }) => (
         <button
           key={key}
@@ -174,26 +149,10 @@ export function Keypad({
 }
 
 /** Shows "= 12" for sums, or the parse error, under a quantity field. */
-export function ExpressionHint({
-  value,
-  className,
-}: {
-  value: string;
-  className?: string;
-}) {
+export function ExpressionHint({ value, className }: { value: string; className?: string }) {
   if (!isExpression(value)) return null;
   const parsed = parseQuantity(value);
-  return (
-    <span
-      className={cn(
-        "tabular-nums",
-        parsed.ok ? "text-primary" : "text-muted-foreground",
-        className,
-      )}
-    >
-      {parsed.ok ? `= ${parsed.value}` : "…"}
-    </span>
-  );
+  return <span className={cn("tabular-nums", parsed.ok ? "text-primary" : "text-muted-foreground", className)}>{parsed.ok ? `= ${parsed.value}` : "…"}</span>;
 }
 
 /**
@@ -236,24 +195,10 @@ export function DockedKeypad({
         </div>
         <Keypad onKey={onKey} compact noDecimal={noDecimal} />
         <div className="grid grid-cols-3 gap-1.5">
-          <Button
-            type="button"
-            variant="outline"
-            className="h-12"
-            disabled={!canPrev}
-            onPointerDown={keepFocus}
-            onClick={onPrev}
-          >
+          <Button type="button" variant="outline" className="h-12" disabled={!canPrev} onPointerDown={keepFocus} onClick={onPrev}>
             <ChevronLeft /> Prev
           </Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="h-12"
-            disabled={!canNext}
-            onPointerDown={keepFocus}
-            onClick={onNext}
-          >
+          <Button type="button" variant="outline" className="h-12" disabled={!canNext} onPointerDown={keepFocus} onClick={onNext}>
             Next <ChevronRight />
           </Button>
           <Button type="button" className="h-12" onClick={onDone}>
@@ -274,8 +219,7 @@ export function revealAboveKeypad(el: Element | null | undefined, top = 76) {
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
       const dock = document.getElementById("docked-keypad");
-      const bottom =
-        (dock?.getBoundingClientRect().top ?? window.innerHeight) - 12;
+      const bottom = (dock?.getBoundingClientRect().top ?? window.innerHeight) - 12;
       const r = el.getBoundingClientRect();
       if (r.top >= top && r.bottom <= bottom) return;
       const target = Math.max(top, (top + bottom) / 2 - r.height / 2);

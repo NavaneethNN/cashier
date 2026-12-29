@@ -30,7 +30,12 @@ import { PrintersButton, TicketTools } from "./ticket-tools";
  */
 export async function OrdersBoard({ session, setting, back }: { session: Session; setting: QrSetting; back: string }) {
   const caps = qrCaps(session);
-  const [allOpen, names, { sections, section, all }, { runs, now }] = await Promise.all([getOpenOrders(), sectionNames(), sectionChoice(session), recentRuns()]);
+  const [allOpen, names, { sections, section, all }, { runs, now }] = await Promise.all([
+    getOpenOrders(),
+    sectionNames(),
+    sectionChoice(session),
+    recentRuns(),
+  ]);
   const noSection = !all && section === null;
   const open = noSection ? [] : allOpen.map(forFloor);
   const printed = await printedWindows(runs.map((r) => r.id));
@@ -111,7 +116,10 @@ export async function OrdersBoard({ session, setting, back }: { session: Session
     );
   }
   return (
-    <TicketTools jobs={ticketJobs(open, section, names, setting.hideGuest).map((j) => (batchedJob(j.orderId, j.createdAt, j.sectionKey) ? { ...j, batched: true } : j))} sections={sections}>
+    <TicketTools
+      jobs={ticketJobs(open, section, names, setting.hideGuest).map((j) => (batchedJob(j.orderId, j.createdAt, j.sectionKey) ? { ...j, batched: true } : j))}
+      sections={sections}
+    >
       <QrStaffFrame
         back={back}
         name={name}

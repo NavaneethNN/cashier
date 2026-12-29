@@ -49,8 +49,10 @@ export function isUsbPrintingSupported() {
 }
 
 export function describeUsbDevice(device: UsbDevice) {
-  return [device.manufacturerName, device.productName].filter(Boolean).join(" ") ||
-    `USB printer ${device.vendorId.toString(16).padStart(4, "0")}:${device.productId.toString(16).padStart(4, "0")}`;
+  return (
+    [device.manufacturerName, device.productName].filter(Boolean).join(" ") ||
+    `USB printer ${device.vendorId.toString(16).padStart(4, "0")}:${device.productId.toString(16).padStart(4, "0")}`
+  );
 }
 
 export function usbPrinterId(device: UsbDevice): UsbPrinterId {
@@ -104,13 +106,14 @@ async function outEndpoint(device: UsbDevice) {
   } catch (error) {
     throw new UsbPrinterError(
       `Could not open the printer (${error instanceof Error ? error.message : "unknown error"}). ` +
-      "On Windows the printer's own driver can keep the browser out: use Browser print instead, or switch the printer to the WinUSB driver.",
+        "On Windows the printer's own driver can keep the browser out: use Browser print instead, or switch the printer to the WinUSB driver.",
     );
   }
   const interfaces = device.configuration?.interfaces ?? [];
   // Prefer the printer-class interface; fall back to any interface with a bulk OUT endpoint.
-  const candidates = [...interfaces].sort((a, b) =>
-    Number(b.alternate.interfaceClass === PRINTER_CLASS) - Number(a.alternate.interfaceClass === PRINTER_CLASS));
+  const candidates = [...interfaces].sort(
+    (a, b) => Number(b.alternate.interfaceClass === PRINTER_CLASS) - Number(a.alternate.interfaceClass === PRINTER_CLASS),
+  );
   for (const candidate of candidates) {
     const endpoint = candidate.alternate.endpoints.find((e) => e.direction === "out" && e.type === "bulk");
     if (!endpoint) continue;
@@ -147,6 +150,9 @@ export function printBytes(device: UsbDevice, bytes: Uint8Array): Promise<void> 
       throw new UsbPrinterError("The printer stopped responding. Check that it is on, has paper and the cable is in.");
     }
   });
-  queues.set(device, job.catch(() => undefined));
+  queues.set(
+    device,
+    job.catch(() => undefined),
+  );
   return job;
 }

@@ -25,7 +25,10 @@ export function MadeInTable({ categories, items, sections }: { categories: QrCat
   const action = useAction(saveQrMadeIn);
   const [query, setQuery] = useState("");
   const active = useMemo(() => items.filter((i) => i.isActive), [items]);
-  const saved = useMemo<MadeIn>(() => Object.fromEntries(active.map((i) => [i.id, sections.filter((s) => i.sectionIds.includes(s.id)).map((s) => s.id)])), [active, sections]);
+  const saved = useMemo<MadeIn>(
+    () => Object.fromEntries(active.map((i) => [i.id, sections.filter((s) => i.sectionIds.includes(s.id)).map((s) => s.id)])),
+    [active, sections],
+  );
   // Unsaved choices belong to the saved ones they were made on, and are dropped once those change.
   const base = JSON.stringify(saved);
   const hasDraft = useHasDraft(canEdit ? DRAFT : null, base);
@@ -43,11 +46,14 @@ export function MadeInTable({ categories, items, sections }: { categories: QrCat
   }
   async function save() {
     const byId = new Map(active.map((i) => [i.id, i.sectionIds]));
-    if (await action.run({ changes: Object.entries(changes).map(([itemId, sectionIds]) => ({ itemId, was: byId.get(itemId) ?? [], sectionIds })) })) clearDraft(DRAFT);
+    if (await action.run({ changes: Object.entries(changes).map(([itemId, sectionIds]) => ({ itemId, was: byId.get(itemId) ?? [], sectionIds })) }))
+      clearDraft(DRAFT);
   }
 
   const q = query.trim().toLowerCase();
-  const groups = categories.map((c) => ({ ...c, items: active.filter((i) => i.categoryId === c.id && i.name.toLowerCase().includes(q)) })).filter((c) => c.items.length > 0);
+  const groups = categories
+    .map((c) => ({ ...c, items: active.filter((i) => i.categoryId === c.id && i.name.toLowerCase().includes(q)) }))
+    .filter((c) => c.items.length > 0);
   const choices = [{ id: null, name: "Every section" }, ...sections];
   const columns = { "--made-in": `minmax(9rem, 1.3fr) repeat(${choices.length}, minmax(0, 1fr))` } as CSSProperties;
 
@@ -63,7 +69,11 @@ export function MadeInTable({ categories, items, sections }: { categories: QrCat
         </div>
       </div>
 
-      {groups.length === 0 && <p className="rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">{active.length === 0 ? "No menu items yet." : "No matching items."}</p>}
+      {groups.length === 0 && (
+        <p className="rounded-2xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+          {active.length === 0 ? "No menu items yet." : "No matching items."}
+        </p>
+      )}
 
       {groups.map((c) => {
         const lists = c.items.map((i) => of(i.id));
@@ -80,10 +90,21 @@ export function MadeInTable({ categories, items, sections }: { categories: QrCat
         };
         return (
           <section key={c.id} className="overflow-hidden rounded-2xl border bg-card" style={columns} data-testid={`made-in-${c.name}`}>
-            <Row className="border-b bg-muted/40" title={<h2 className="font-semibold">{c.name}</h2>} note={c.items.length > 1 ? `Set all ${c.items.length} items` : undefined}>
+            <Row
+              className="border-b bg-muted/40"
+              title={<h2 className="font-semibold">{c.name}</h2>}
+              note={c.items.length > 1 ? `Set all ${c.items.length} items` : undefined}
+            >
               {c.items.length > 1 &&
                 choices.map((s) => (
-                  <Choice key={s.id ?? "every"} name={s.name} label={`${s.name} for all ${c.name}`} state={chosenBy(lists, s.id)} disabled={!canEdit || action.pending} onClick={() => setAll(s.id)} />
+                  <Choice
+                    key={s.id ?? "every"}
+                    name={s.name}
+                    label={`${s.name} for all ${c.name}`}
+                    state={chosenBy(lists, s.id)}
+                    disabled={!canEdit || action.pending}
+                    onClick={() => setAll(s.id)}
+                  />
                 ))}
             </Row>
             <ul className="divide-y">
@@ -91,7 +112,11 @@ export function MadeInTable({ categories, items, sections }: { categories: QrCat
                 const at = of(i.id);
                 return (
                   <li key={i.id}>
-                    <Row className={i.id in changes ? "bg-warning/10" : undefined} title={<span className="text-sm font-medium">{i.name}</span>} note={i.id in changes ? "Not saved yet" : undefined}>
+                    <Row
+                      className={i.id in changes ? "bg-warning/10" : undefined}
+                      title={<span className="text-sm font-medium">{i.name}</span>}
+                      note={i.id in changes ? "Not saved yet" : undefined}
+                    >
                       {choices.map((s) => (
                         <Choice
                           key={s.id ?? "every"}
@@ -112,7 +137,11 @@ export function MadeInTable({ categories, items, sections }: { categories: QrCat
       })}
 
       {canEdit && count > 0 && (
-        <div className="sticky bottom-[calc(var(--work-bar)+1rem)] z-20 flex items-center gap-2 rounded-2xl border bg-card p-3 shadow-lg sm:pl-5" role="status" data-testid="made-in-unsaved">
+        <div
+          className="sticky bottom-[calc(var(--work-bar)+1rem)] z-20 flex items-center gap-2 rounded-2xl border bg-card p-3 shadow-lg sm:pl-5"
+          role="status"
+          data-testid="made-in-unsaved"
+        >
           <p className="mr-auto text-sm font-medium">
             {count} {count === 1 ? "item" : "items"} changed
           </p>
@@ -150,7 +179,19 @@ function Row({ title, note, className, children }: { title: React.ReactNode; not
 }
 
 /** One section's button. `some`: only some of a category's items have it. */
-function Choice({ name, label, state, disabled, onClick }: { name: string; label: string; state: "all" | "some" | "none"; disabled: boolean; onClick: () => void }) {
+function Choice({
+  name,
+  label,
+  state,
+  disabled,
+  onClick,
+}: {
+  name: string;
+  label: string;
+  state: "all" | "some" | "none";
+  disabled: boolean;
+  onClick: () => void;
+}) {
   return (
     <button
       type="button"
@@ -161,7 +202,11 @@ function Choice({ name, label, state, disabled, onClick }: { name: string; label
       onClick={onClick}
       className={cn(
         "flex h-10 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2 text-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-default",
-        state === "all" ? "border-primary bg-primary font-medium text-primary-foreground" : state === "some" ? "border-primary/50 bg-primary/10 text-primary" : "bg-background text-muted-foreground enabled:hover:bg-muted",
+        state === "all"
+          ? "border-primary bg-primary font-medium text-primary-foreground"
+          : state === "some"
+            ? "border-primary/50 bg-primary/10 text-primary"
+            : "bg-background text-muted-foreground enabled:hover:bg-muted",
       )}
     >
       {state === "all" ? <Check className="size-4 shrink-0" aria-hidden /> : state === "some" ? <Minus className="size-4 shrink-0" aria-hidden /> : null}

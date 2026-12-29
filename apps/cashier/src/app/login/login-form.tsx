@@ -25,11 +25,7 @@ export function LoginForm() {
 
   return (
     <div className="space-y-3 sm:space-y-6">
-      {mode === "staff" ? (
-        <StaffLogin state={state} action={action} pending={pending} />
-      ) : (
-        <AdminLogin state={state} action={action} pending={pending} />
-      )}
+      {mode === "staff" ? <StaffLogin state={state} action={action} pending={pending} /> : <AdminLogin state={state} action={action} pending={pending} />}
       <div className="border-t pt-1 text-center sm:pt-3">
         <button
           type="button"
@@ -224,17 +220,7 @@ function StaffLogin({ state, action, pending }: FormProps) {
   );
 }
 
-function PadKey({
-  children,
-  onPress,
-  disabled,
-  label,
-}: {
-  children: React.ReactNode;
-  onPress: () => void;
-  disabled?: boolean;
-  label?: string;
-}) {
+function PadKey({ children, onPress, disabled, label }: { children: React.ReactNode; onPress: () => void; disabled?: boolean; label?: string }) {
   return (
     <button
       type="button"

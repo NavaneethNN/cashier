@@ -116,8 +116,7 @@ async function StaffHome() {
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">Hi, {session.fullName.split(" ")[0]}</h1>
           <p className="text-sm text-muted-foreground">
             {session.roleName}
-            {mySections.length > 0 && ` · ${mySections.join(" & ")}`} · Staff ID{" "}
-            <span className="font-mono">{session.username}</span>
+            {mySections.length > 0 && ` · ${mySections.join(" & ")}`} · Staff ID <span className="font-mono">{session.username}</span>
           </p>
           <p className="mt-2 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm" data-testid="my-shift">
             <CalendarClock className="size-4 text-primary" />
@@ -161,28 +160,28 @@ async function StaffHome() {
                 {changeText
                   ? changeText
                   : cash.waiting === "EDIT_PENDING"
-                  ? "Correction awaiting your approval"
-                  : cash.waiting === "LOCK_PENDING"
-                    ? "Lock awaiting your confirmation"
-                    : cash.lockedNotice
-                      ? `Locked · ${cash.lockedNotice === today ? "today" : formatDate(cash.lockedNotice)}`
-                      : cash.rejectedVoucher
-                      ? "Voucher rejected · correct it and send it again"
-                      : cashStatus
-                      ? cashDay.businessDate === today
-                        ? "Submitted"
-                        : `Submitted · ${formatDate(cashDay.businessDate)}`
-                      : nothingToDeclare(cashDay.state)
-                        ? cashDay.state === "NO_CASH_SECTION"
-                          ? "Not needed in your section today"
-                          : "Not needed · no billing in Vista"
-                        : cashDay.state === "WEEK_OFF"
-                        ? "Week off"
-                        : cashDay.state === "NOT_YET"
-                          ? `Opens ${formatClock(cashDay.shift!.startMinute)}`
-                          : cashDay.state === "CLOSED"
-                            ? `Closed ${formatTime(cashDay.closesAt)}`
-                            : `Due by ${formatTime(cashDay.closesAt)}`}
+                    ? "Correction awaiting your approval"
+                    : cash.waiting === "LOCK_PENDING"
+                      ? "Lock awaiting your confirmation"
+                      : cash.lockedNotice
+                        ? `Locked · ${cash.lockedNotice === today ? "today" : formatDate(cash.lockedNotice)}`
+                        : cash.rejectedVoucher
+                          ? "Voucher rejected · correct it and send it again"
+                          : cashStatus
+                            ? cashDay.businessDate === today
+                              ? "Submitted"
+                              : `Submitted · ${formatDate(cashDay.businessDate)}`
+                            : nothingToDeclare(cashDay.state)
+                              ? cashDay.state === "NO_CASH_SECTION"
+                                ? "Not needed in your section today"
+                                : "Not needed · no billing in Vista"
+                              : cashDay.state === "WEEK_OFF"
+                                ? "Week off"
+                                : cashDay.state === "NOT_YET"
+                                  ? `Opens ${formatClock(cashDay.shift!.startMinute)}`
+                                  : cashDay.state === "CLOSED"
+                                    ? `Closed ${formatTime(cashDay.closesAt)}`
+                                    : `Due by ${formatTime(cashDay.closesAt)}`}
               </p>
               {(cash.waiting || cash.lockedNotice || cashStatus || !nothingToDeclare(cashDay.state)) && (
                 <CashStatusBadge status={cash.waiting ?? (cash.lockedNotice ? "LOCKED" : cashStatus)} className="mt-1.5" />
@@ -202,13 +201,18 @@ async function StaffHome() {
           {onlyCash ? (
             <ul className="grid gap-2">
               {cashOnly.map((s) => {
-                const mates = (people.get(s.id) ?? []).filter((id) => id !== session.userId).map(mate).filter(Boolean);
+                const mates = (people.get(s.id) ?? [])
+                  .filter((id) => id !== session.userId)
+                  .map(mate)
+                  .filter(Boolean);
                 return (
                   <li key={s.id} className="flex items-start gap-3 rounded-2xl border bg-card p-4" data-testid={`cash-only-${s.slug}`}>
                     <Ticket className="mt-0.5 size-6 shrink-0 text-primary" />
                     <div className="min-w-0 flex-1">
                       <p className="text-lg font-semibold">{s.name}</p>
-                      <p className="text-sm text-muted-foreground">{showCash && s.declaresCash ? "No stock counting. Declare your cash & card above." : "No stock counting here."}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {showCash && s.declaresCash ? "No stock counting. Declare your cash & card above." : "No stock counting here."}
+                      </p>
                       <p className="mt-0.5 truncate text-sm text-muted-foreground">{mates.length ? `With ${mates.join(", ")}` : "Only you"}</p>
                     </div>
                   </li>
@@ -231,7 +235,10 @@ async function StaffHome() {
               )}
               {counting.map((s) => {
                 const entryOf = (shift: CountShift) => entries.find((e) => e.sectionId === s.id && e.shift === shift);
-                const mates = (people.get(s.id) ?? []).filter((id) => id !== session.userId).map(mate).filter(Boolean);
+                const mates = (people.get(s.id) ?? [])
+                  .filter((id) => id !== session.userId)
+                  .map(mate)
+                  .filter(Boolean);
                 return (
                   <li key={s.id} className="overflow-hidden rounded-2xl border bg-card">
                     <div className="px-4 pt-4 pb-3">
@@ -286,7 +293,11 @@ async function StaffHome() {
             <ul className="grid gap-2">
               {office.map((a) => (
                 <li key={a.key}>
-                  <Link href={a.href} className="flex items-center gap-3 rounded-2xl border bg-card p-4 transition-colors hover:bg-muted/50" data-testid={`office-${a.key}`}>
+                  <Link
+                    href={a.href}
+                    className="flex items-center gap-3 rounded-2xl border bg-card p-4 transition-colors hover:bg-muted/50"
+                    data-testid={`office-${a.key}`}
+                  >
                     <span className="min-w-0 flex-1">
                       <span className="block font-semibold">{a.label}</span>
                       <span className="block text-sm text-muted-foreground">

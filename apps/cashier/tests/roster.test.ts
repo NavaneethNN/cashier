@@ -38,7 +38,10 @@ test("roster sections: active only, Lobby, Lounge, Gold, Kitchen, then others", 
     { slug: "lounge", name: "Lounge" },
     { slug: "lobby", name: "Lobby" },
   ]);
-  assert.deepEqual(out.map((s) => s.slug), ["lobby", "lounge", "gold", "kitchen", "bar"]);
+  assert.deepEqual(
+    out.map((s) => s.slug),
+    ["lobby", "lounge", "gold", "kitchen", "bar"],
+  );
 });
 
 test("nobody is in two sections at once: a tap switches the section, tapping it again clears it", () => {
@@ -115,20 +118,44 @@ test("who's where puts each person in their section and shift", () => {
     { "1005": "E", "1010": "M", "1001": "M", "1002": "E", "1003": "M", "1004": WEEK_OFF },
   );
   const row = (id: string) => out.rows.find((r) => r.sectionId === id)!;
-  assert.deepEqual(row("lobby").byShift.M.map((p) => p.id), ["1001", "1010"]);
-  assert.deepEqual(row("gold").byShift.M.map((p) => p.id), ["1001"]);
-  assert.deepEqual(row("gold").byShift.E.map((p) => p.id), ["1005"]);
-  assert.deepEqual(row("lounge").byShift.E.map((p) => p.id), ["1002"]);
+  assert.deepEqual(
+    row("lobby").byShift.M.map((p) => p.id),
+    ["1001", "1010"],
+  );
+  assert.deepEqual(
+    row("gold").byShift.M.map((p) => p.id),
+    ["1001"],
+  );
+  assert.deepEqual(
+    row("gold").byShift.E.map((p) => p.id),
+    ["1005"],
+  );
+  assert.deepEqual(
+    row("lounge").byShift.E.map((p) => p.id),
+    ["1002"],
+  );
   assert.equal(row("gold").total, 2);
-  assert.deepEqual(out.noSection.map((p) => p.id), ["1003"]);
-  assert.deepEqual(out.weekOff.map((p) => p.id), ["1004"]);
-  assert.deepEqual(out.notSet.map((p) => p.id), ["1006"]);
+  assert.deepEqual(
+    out.noSection.map((p) => p.id),
+    ["1003"],
+  );
+  assert.deepEqual(
+    out.weekOff.map((p) => p.id),
+    ["1004"],
+  );
+  assert.deepEqual(
+    out.notSet.map((p) => p.id),
+    ["1006"],
+  );
   assert.deepEqual(out.shiftTotals, { M: 3, E: 2 });
 });
 
 test("a section without a shift yet is listed apart", () => {
   const out = whoWhere([person("1", "A")], ["kitchen"], [{ id: "M", name: "Morning", shortName: "M" }], { "1": ["kitchen"] }, {});
-  assert.deepEqual(out.rows[0].noShift.map((p) => p.id), ["1"]);
+  assert.deepEqual(
+    out.rows[0].noShift.map((p) => p.id),
+    ["1"],
+  );
   assert.equal(out.rows[0].total, 1);
 });
 

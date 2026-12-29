@@ -20,8 +20,6 @@ export function orderPlace(o: PlacedFields): { where: string; when: string | nul
   if (o.delivery === "collect") return { where: `${screen} · Collect at ${o.serveSectionName ? `${o.serveSectionName} counter` : "counter"}`, when: null };
   const where = `${screen} · Seat ${o.seat ?? "-"}`;
   if (o.delivery === "seat") return { where, when: "Deliver now" };
-  const at = o.intervalAt
-    ? new Date(o.intervalAt).toLocaleTimeString("en-IN", { timeZone: BUSINESS_TIMEZONE, hour: "numeric", minute: "2-digit" })
-    : "";
+  const at = o.intervalAt ? new Date(o.intervalAt).toLocaleTimeString("en-IN", { timeZone: BUSINESS_TIMEZONE, hour: "numeric", minute: "2-digit" }) : "";
   return { where, when: `At the interval${at ? ` (${at})` : ""}` };
 }

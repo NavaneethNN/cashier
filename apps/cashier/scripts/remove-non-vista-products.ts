@@ -23,58 +23,35 @@ async function main() {
       isActive: schema.products.isActive,
     })
     .from(schema.products);
-  const assigned = new Set(
-    (
-      await db
-        .selectDistinct({ id: schema.sectionProducts.productId })
-        .from(schema.sectionProducts)
-    ).map((r) => r.id),
-  );
-  const missing = VISTA_PRODUCTS.filter(
-    (n) => !all.some((p) => vistaKey(p.name) === vistaKey(n)),
-  );
+  const assigned = new Set((await db.selectDistinct({ id: schema.sectionProducts.productId }).from(schema.sectionProducts)).map((r) => r.id));
+  const missing = VISTA_PRODUCTS.filter((n) => !all.some((p) => vistaKey(p.name) === vistaKey(n)));
   if (missing.length) {
-    throw new Error(
-      `Vista products missing (run npm run db:seed:vista first): ${missing.join(", ")}`,
-    );
+    throw new Error(`Vista products missing (run npm run db:seed:vista first): ${missing.join(", ")}`);
   }
   // Non-sheet products still active or in a section (already handled ones are skipped).
-  const old = all.filter(
-    (p) => !onSheet.has(vistaKey(p.name)) && (p.isActive || assigned.has(p.id)),
-  );
+  const old = all.filter((p) => !onSheet.has(vistaKey(p.name)) && (p.isActive || assigned.has(p.id)));
   if (old.length === 0) {
     console.log("Only Vista products are present. Nothing to do.");
     return;
   }
   const ids = old.map((p) => p.id);
   const used = new Set(
-    (
-      await db
-        .selectDistinct({ id: schema.stockEntryItems.productId })
-        .from(schema.stockEntryItems)
-        .where(inArray(schema.stockEntryItems.productId, ids))
-    ).map((r) => r.id),
+    (await db.selectDistinct({ id: schema.stockEntryItems.productId }).from(schema.stockEntryItems).where(inArray(schema.stockEntryItems.productId, ids))).map(
+      (r) => r.id,
+    ),
   );
   const remove = old.filter((p) => !used.has(p.id));
   const deactivate = old.filter((p) => used.has(p.id));
-  console.log(
-    `Delete (never counted): ${remove.map((p) => p.name).join(", ") || "none"}`,
-  );
-  console.log(
-    `Make inactive (used in past counts, history kept): ${deactivate.map((p) => p.name).join(", ") || "none"}`,
-  );
+  console.log(`Delete (never counted): ${remove.map((p) => p.name).join(", ") || "none"}`);
+  console.log(`Make inactive (used in past counts, history kept): ${deactivate.map((p) => p.name).join(", ") || "none"}`);
   if (!apply) {
     console.log("Dry run. Pass --yes to apply.");
     return;
   }
 
   await db.batch([
-    db
-      .delete(schema.sectionProducts)
-      .where(inArray(schema.sectionProducts.productId, ids)),
-    db
-      .delete(schema.countDrafts)
-      .where(inArray(schema.countDrafts.productId, ids)),
+    db.delete(schema.sectionProducts).where(inArray(schema.sectionProducts.productId, ids)),
+    db.delete(schema.countDrafts).where(inArray(schema.countDrafts.productId, ids)),
     db.update(schema.sections).set({
       countOrder: sql`coalesce((SELECT array_agg(x ORDER BY i) FROM unnest(${schema.sections.countOrder}) WITH ORDINALITY AS t(x, i)
           WHERE NOT (x = ANY(${`{${ids.join(",")}}`}::uuid[]))), '{}'::uuid[])`,

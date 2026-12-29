@@ -29,10 +29,7 @@ const CHANGED = "The categories changed meanwhile (on another device). Reload th
 const serialize = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock(hashtext('product_categories'))`);
 
 async function categoryOf(tx: Tx, id: string) {
-  const [row] = await tx
-    .select({ id: productCategories.id, name: productCategories.name })
-    .from(productCategories)
-    .where(eq(productCategories.id, id));
+  const [row] = await tx.select({ id: productCategories.id, name: productCategories.name }).from(productCategories).where(eq(productCategories.id, id));
   if (!row) throw new UserError("This category no longer exists. Reload the page.");
   return row;
 }
@@ -79,7 +76,14 @@ export async function renameCategory(input: z.input<typeof renameInput>): Promis
       if (await nameTaken(tx, name, id)) throw new UserError("A category with this name already exists.", { name: "Name already in use" });
       await tx.update(productCategories).set({ name }).where(eq(productCategories.id, id));
       await audit(
-        { userId: session.userId, action: "CATEGORY_RENAMED", entityType: "product_category", entityId: id, oldValue: { name: current.name }, newValue: { name } },
+        {
+          userId: session.userId,
+          action: "CATEGORY_RENAMED",
+          entityType: "product_category",
+          entityId: id,
+          oldValue: { name: current.name },
+          newValue: { name },
+        },
         tx,
       );
       return true;
@@ -99,11 +103,12 @@ export async function deleteCategory(input: z.input<typeof deleteInput>): Promis
     const name = await withTransaction(async (tx) => {
       await serialize(tx);
       const current = await categoryOf(tx, id);
-      const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(products).where(eq(products.categoryId, id));
+      const [{ n }] = await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(products)
+        .where(eq(products.categoryId, id));
       if (n > 0)
-        throw new UserError(
-          `“${current.name}” still has ${n} product${n === 1 ? "" : "s"}. Move ${n === 1 ? "it" : "them"} to another category first.`,
-        );
+        throw new UserError(`“${current.name}” still has ${n} product${n === 1 ? "" : "s"}. Move ${n === 1 ? "it" : "them"} to another category first.`);
       await tx.delete(productCategories).where(eq(productCategories.id, id));
       await audit({ userId: session.userId, action: "CATEGORY_DELETED", entityType: "product_category", entityId: id, oldValue: { name: current.name } }, tx);
       return current.name;
@@ -127,7 +132,11 @@ export async function saveCategoryOrder(input: z.input<typeof orderInput>): Prom
         .from(productCategories)
         .orderBy(asc(productCategories.displayOrder), asc(productCategories.name));
       if (new Set(ids).size !== ids.length || ids.length !== all.length || all.some((c) => !ids.includes(c.id))) throw new UserError(CHANGED);
-      for (const [i, id] of ids.entries()) await tx.update(productCategories).set({ displayOrder: i + 1 }).where(eq(productCategories.id, id));
+      for (const [i, id] of ids.entries())
+        await tx
+          .update(productCategories)
+          .set({ displayOrder: i + 1 })
+          .where(eq(productCategories.id, id));
       const nameOf = new Map(all.map((c) => [c.id, c.name]));
       await audit(
         {
@@ -163,7 +172,11 @@ export async function saveCategoryProducts(input: z.input<typeof productsOrderIn
         .orderBy(asc(products.categoryOrder), asc(products.productName));
       if (new Set(productIds).size !== productIds.length || productIds.length !== inside.length || inside.some((p) => !productIds.includes(p.id)))
         throw new UserError(CHANGED);
-      for (const [i, id] of productIds.entries()) await tx.update(products).set({ categoryOrder: i + 1 }).where(eq(products.id, id));
+      for (const [i, id] of productIds.entries())
+        await tx
+          .update(products)
+          .set({ categoryOrder: i + 1 })
+          .where(eq(products.id, id));
       const nameOf = new Map(inside.map((p) => [p.id, p.name]));
       await audit(
         {
@@ -212,12 +225,23 @@ export async function setProductCategory(input: z.input<typeof setInput>): Promi
           .from(products)
           .where(eq(products.categoryId, target.id));
         for (const [i, p] of moving.entries())
-          await tx.update(products).set({ categoryId: target.id, categoryOrder: last + i + 1 }).where(eq(products.id, p.id));
+          await tx
+            .update(products)
+            .set({ categoryId: target.id, categoryOrder: last + i + 1 })
+            .where(eq(products.id, p.id));
       } else {
         await tx
           .update(products)
           .set({ categoryId: null, categoryOrder: null })
-          .where(and(inArray(products.id, moving.map((p) => p.id)), sql`${products.categoryId} is not null`));
+          .where(
+            and(
+              inArray(
+                products.id,
+                moving.map((p) => p.id),
+              ),
+              sql`${products.categoryId} is not null`,
+            ),
+          );
       }
       await audit(
         moving.map((p) => ({

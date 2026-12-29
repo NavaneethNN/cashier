@@ -19,7 +19,12 @@ type Card = OrderCard<OrderView>;
 
 export type KotMeta = { mode: BatchMode; section: string; from: string; to: string };
 
-export type KotItem = { quantity: number; name: string; notes: string | null; /** Made by another section (its name): the counter fetches it. */ madeIn: string | null };
+export type KotItem = {
+  quantity: number;
+  name: string;
+  notes: string | null;
+  /** Made by another section (its name): the counter fetches it. */ madeIn: string | null;
+};
 export type KotOrder = { number: number; target: string; screen: string; time: string; items: KotItem[]; notes: string | null };
 export type StaffKot = KotMeta & { kind: "staff"; orders: KotOrder[] };
 
@@ -88,7 +93,8 @@ export function kotLines(k: Kot, paper: PaperWidth, { ascii = true } = {}): Tick
   const clean = (text: string) => (ascii ? toPrinterText(text) : text).trim();
   const readable = (text: string) => /[\p{L}\p{N}]/u.test(text);
   const center = (text: string, bold = true): TicketLine[] => wrapText(text, width).map((t) => ({ text: t, center: true, bold }));
-  const plain = (text: string, indent: number, bold = false): TicketLine[] => wrapText(text, width, indent).map((t) => (bold ? { text: t, bold } : { text: t }));
+  const plain = (text: string, indent: number, bold = false): TicketLine[] =>
+    wrapText(text, width, indent).map((t) => (bold ? { text: t, bold } : { text: t }));
   const big = (text: string): TicketLine[] => wrapText(text, Math.floor(width / 2)).map((t) => ({ text: t, center: true, bold: true, large: true }));
   const rule: TicketLine = { text: "-".repeat(width) };
   const qty = (n: number) => `${n} x `.padStart(6);

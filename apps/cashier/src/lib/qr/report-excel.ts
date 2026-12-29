@@ -50,20 +50,55 @@ export async function buildQrSalesWorkbook(r: QrDayReport): Promise<Buffer> {
   summary.eachRow((row) => {
     if (["Sales", "Never paid", "Cash given back", "Cash still to give back"].includes(String(row.getCell(1).value))) row.getCell(2).numFmt = money;
   });
-  table(summary, "Payment", ["How", "Orders", "Amount"], r.payments.map((c) => [c.label, c.orders, rupees(c.paise)]), [3]);
-  table(summary, "Screens", ["Screen", "Orders", "Amount"], r.screens.map((c) => [c.label, c.orders, rupees(c.paise)]), [3]);
-  table(summary, "Delivery", ["How guests got it", "Orders", "Amount"], r.deliveries.map((c) => [c.label, c.orders, rupees(c.paise)]), [3]);
+  table(
+    summary,
+    "Payment",
+    ["How", "Orders", "Amount"],
+    r.payments.map((c) => [c.label, c.orders, rupees(c.paise)]),
+    [3],
+  );
+  table(
+    summary,
+    "Screens",
+    ["Screen", "Orders", "Amount"],
+    r.screens.map((c) => [c.label, c.orders, rupees(c.paise)]),
+    [3],
+  );
+  table(
+    summary,
+    "Delivery",
+    ["How guests got it", "Orders", "Amount"],
+    r.deliveries.map((c) => [c.label, c.orders, rupees(c.paise)]),
+    [3],
+  );
 
   const items = wb.addWorksheet("Items");
   items.columns = [{ width: 32 }, { width: 10 }, { width: 14 }];
   titleBlock(items, ["QR items sold", formatDate(r.businessDate)], 3);
-  table(items, "Menu items", ["Item", "Qty", "Amount"], r.items.map((i) => [i.name, i.quantity, rupees(i.paise)]), [3]);
+  table(
+    items,
+    "Menu items",
+    ["Item", "Qty", "Amount"],
+    r.items.map((i) => [i.name, i.quantity, rupees(i.paise)]),
+    [3],
+  );
 
   const prods = wb.addWorksheet("Stock products");
   prods.columns = [{ width: 36 }, { width: 12 }, { width: 12 }];
   titleBlock(prods, ["Stock products used by QR orders", formatDate(r.businessDate)], 3);
-  table(prods, "Products", ["Product", "Quantity", "Unit"], r.products.map((p) => [p.name, p.quantity, p.unit]));
-  if (r.unlinked.length) table(prods, "Items with no product linked", ["Item"], r.unlinked.map((n) => [n]));
+  table(
+    prods,
+    "Products",
+    ["Product", "Quantity", "Unit"],
+    r.products.map((p) => [p.name, p.quantity, p.unit]),
+  );
+  if (r.unlinked.length)
+    table(
+      prods,
+      "Items with no product linked",
+      ["Item"],
+      r.unlinked.map((n) => [n]),
+    );
 
   return Buffer.from(await wb.xlsx.writeBuffer());
 }

@@ -16,7 +16,11 @@ export async function QrOfficeNotice({ session }: { session: Session }) {
   ].filter(Boolean);
   if (parts.length === 0) return null;
   return (
-    <Link href="/admin/orders" className="flex items-center gap-3 rounded-2xl border border-amber-400 bg-amber-50 p-4 text-amber-900 hover:bg-amber-100" data-testid="qr-office-notice">
+    <Link
+      href="/admin/orders"
+      className="flex items-center gap-3 rounded-2xl border border-amber-400 bg-amber-50 p-4 text-amber-900 hover:bg-amber-100"
+      data-testid="qr-office-notice"
+    >
       <TriangleAlert className="size-5 shrink-0" aria-hidden />
       <span className="min-w-0 flex-1 font-medium">QR orders: {parts.join(", ")}</span>
       <ArrowRight className="size-4 shrink-0" aria-hidden />

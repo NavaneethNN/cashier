@@ -4,13 +4,7 @@ import { getSession } from "@/lib/auth/dal";
 import { isClosingLocked, kitchenHoldsLobbyReport, saveVistaUploadUnlessLocked } from "@/lib/data/closing";
 import { isIsoDate } from "@kg/core/dates";
 import { getVistaUploads } from "@/lib/data/vista";
-import {
-  continuityOf,
-  matchReport,
-  parseCostOfSalesReport,
-  ReportError,
-  type VistaUploadResult,
-} from "@/lib/vista-report";
+import { continuityOf, matchReport, parseCostOfSalesReport, ReportError, type VistaUploadResult } from "@/lib/vista-report";
 import { isVistaPeriod, periodInfo, previousShift } from "@/lib/vista-period";
 import { isUploadSheet, sheetTitle, wrongLocation } from "@/lib/vista-sheet";
 import { readSpreadsheet, SpreadsheetError } from "@/lib/xlsx-read";
@@ -19,11 +13,7 @@ import { isSameOrigin } from "@/lib/same-origin";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 
-const error = (message: string, status: number) =>
-  Response.json(
-    { error: message },
-    { status, headers: { "Cache-Control": "private, no-store" } },
-  );
+const error = (message: string, status: number) => Response.json({ error: message }, { status, headers: { "Cache-Control": "private, no-store" } });
 
 /**
  * POST /api/admin/vista/upload
@@ -51,15 +41,12 @@ export async function POST(request: NextRequest) {
   const sheet = form.get("sheet");
   const period = form.get("period");
   const file = form.get("file");
-  if (typeof date !== "string" || !isIsoDate(date))
-    return error("Choose a valid business date.", 400);
+  if (typeof date !== "string" || !isIsoDate(date)) return error("Choose a valid business date.", 400);
   if (!isUploadSheet(sheet)) return error("Unknown sheet.", 400);
   if (!isVistaPeriod(period)) return error("Choose morning, evening or full day.", 400);
-  if (!(file instanceof File) || file.size === 0)
-    return error("Choose the Vista report file to upload.", 400);
+  if (!(file instanceof File) || file.size === 0) return error("Choose the Vista report file to upload.", 400);
   if (file.size > MAX_BYTES) return error("The file is larger than 10 MB.", 400);
-  if (!/\.(xls|xlsx|xlsm)$/i.test(file.name))
-    return error("Upload the Vista report as an Excel file (.xls or .xlsx).", 400);
+  if (!/\.(xls|xlsx|xlsm)$/i.test(file.name)) return error("Upload the Vista report as an Excel file (.xls or .xlsx).", 400);
 
   const key = sheet;
   const location = sheetTitle(key);
@@ -75,14 +62,9 @@ export async function POST(request: NextRequest) {
   if (kitchenHolds) return error(kitchenMessage, 409);
 
   try {
-    const report = parseCostOfSalesReport(
-      await readSpreadsheet(new Uint8Array(await file.arrayBuffer())),
-    );
+    const report = parseCostOfSalesReport(await readSpreadsheet(new Uint8Array(await file.arrayBuffer())));
     if (wrongLocation(key, report.location))
-      return error(
-        `This report is for stock location “${report.location}”, not ${location}. Upload it in the right place.`,
-        400,
-      );
+      return error(`This report is for stock location “${report.location}”, not ${location}. Upload it in the right place.`, 400);
     if (report.reportDate && report.reportDate !== date)
       return error(
         `This report is for ${report.reportDate.split("-").reverse().join("-")}, not the chosen date. Choose that date or export the report for this one.`,
@@ -91,10 +73,7 @@ export async function POST(request: NextRequest) {
     // Matched against every Stock Closing product (each product with a category).
     const match = matchReport(report, (await getCatalog()).products);
     if (match.notInReport.length === match.rows.length)
-      return error(
-        "None of the Stock Closing Sheet products is in this report. Check that it is the Cost of Sales Report for the right location.",
-        400,
-      );
+      return error("None of the Stock Closing Sheet products is in this report. Check that it is the Cost of Sales Report for the right location.", 400);
     // Does this report follow on from the previous shift's? (Warnings only.)
     const prev = previousShift(date, period);
     const prevRows = (await getVistaUploads(prev.date)).get(`${prev.period}:${key}`)?.rows ?? null;

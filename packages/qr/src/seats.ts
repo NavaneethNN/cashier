@@ -28,7 +28,11 @@ export function screenOrderLimit(seatRows: readonly SeatRow[]): number {
 /** "A-E:25, F:20" -> rows A..E with 25 seats and F with 20. One letter per row, up to 60 seats. */
 export function parseSeatLayout(input: string): SeatRow[] {
   const rows: SeatRow[] = [];
-  for (const part of input.toUpperCase().split(/[,\n]/).map((p) => p.trim()).filter(Boolean)) {
+  for (const part of input
+    .toUpperCase()
+    .split(/[,\n]/)
+    .map((p) => p.trim())
+    .filter(Boolean)) {
     const m = /^([A-Z])(?:\s*-\s*([A-Z]))?\s*:\s*(\d{1,2})$/.exec(part);
     if (!m) throw new QrInputError(`"${part}" isn't a row. Write rows like A-E:25 or F:20.`);
     const from = m[1]!;
@@ -64,10 +68,7 @@ export function formatSeatLayout(rows: readonly SeatRow[]): string {
 /** Stored JSON rows, with anything malformed dropped. */
 export function cleanSeatRows(raw: unknown): SeatRow[] {
   if (!Array.isArray(raw)) return [];
-  return raw.filter(
-    (r): r is SeatRow =>
-      typeof r?.row === "string" && /^[A-Z]$/.test(r.row) && Number.isInteger(r?.seats) && r.seats >= 1 && r.seats <= 60,
-  );
+  return raw.filter((r): r is SeatRow => typeof r?.row === "string" && /^[A-Z]$/.test(r.row) && Number.isInteger(r?.seats) && r.seats >= 1 && r.seats <= 60);
 }
 
 /** "f12" -> "F12" if that seat exists in the layout, else null. */
@@ -89,7 +90,11 @@ export function cleanBlockedSeats(raw: unknown, rows: readonly SeatRow[]): strin
 /** "F12, G3-G5" -> F12, G3, G4, G5, in row then seat order. Empty: none. */
 export function parseBlockedSeats(input: string, rows: readonly SeatRow[]): string[] {
   const seats: string[] = [];
-  for (const part of input.toUpperCase().split(/[,\n]/).map((p) => p.trim()).filter(Boolean)) {
+  for (const part of input
+    .toUpperCase()
+    .split(/[,\n]/)
+    .map((p) => p.trim())
+    .filter(Boolean)) {
     const m = /^([A-Z])\s*(\d{1,2})(?:\s*-\s*([A-Z])?\s*(\d{1,2}))?$/.exec(part);
     if (!m || (m[3] && m[3] !== m[1])) throw new QrInputError(`"${part}" isn't a seat. Write seats like F12 or G3-G5.`);
     const from = Number(m[2]);
@@ -107,7 +112,7 @@ export function parseBlockedSeats(input: string, rows: readonly SeatRow[]): stri
 /** The reverse of parseBlockedSeats: "F12, G3-G5". */
 export function formatBlockedSeats(seats: readonly string[]): string {
   const parts: string[] = [];
-  for (let i = 0; i < seats.length; ) {
+  for (let i = 0; i < seats.length;) {
     const row = seats[i]![0];
     const first = Number(seats[i]!.slice(1));
     let n = 1;
@@ -158,12 +163,7 @@ export function isOrderable(show: ShowTimes, now = new Date(), w: QrWindows = DE
  * Delivery choices a guest has right now for this show, limited to the ones turned on in
  * Settings (`enabled`; the pilot starts with interval and collect).
  */
-export function deliveryChoices(
-  show: ShowTimes,
-  now = new Date(),
-  w: QrWindows = DEFAULT_WINDOWS,
-  enabled: readonly Delivery[] = DELIVERIES,
-): Delivery[] {
+export function deliveryChoices(show: ShowTimes, now = new Date(), w: QrWindows = DEFAULT_WINDOWS, enabled: readonly Delivery[] = DELIVERIES): Delivery[] {
   if (!isOrderable(show, now, w)) return [];
   const choices: Delivery[] = [];
   if (enabled.includes("seat")) choices.push("seat");

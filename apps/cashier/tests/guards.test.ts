@@ -50,9 +50,16 @@ test("every server action checks who is asking", () => {
       if (OPEN_ACTIONS.has(name)) continue;
       const body = a.split("\n}\n")[0];
       // `step` (qr-orders) starts with assertChangesOrders for the two actions that call it.
-      assert.match(body, /await assert(Permission|Super|StockLocker|SheetEditor|CashRules|Session|PinAccount|Counter|ChangesOrders|OrderOffice)\(|return step\(|await getSession\(\)/, `${f}: ${name} has no permission check`);
+      assert.match(
+        body,
+        /await assert(Permission|Super|StockLocker|SheetEditor|CashRules|Session|PinAccount|Counter|ChangesOrders|OrderOffice)\(|return step\(|await getSession\(\)/,
+        `${f}: ${name} has no permission check`,
+      );
     }
   }
   assert.ok(count > 100);
-  assert.match(read("actions/qr-orders.ts"), /async function step\([^\n]*\n\s*return runAction\(async \(\) => \{\n\s*const \{[^}]*\} = await assertChangesOrders\(\);/);
+  assert.match(
+    read("actions/qr-orders.ts"),
+    /async function step\([^\n]*\n\s*return runAction\(async \(\) => \{\n\s*const \{[^}]*\} = await assertChangesOrders\(\);/,
+  );
 });

@@ -35,7 +35,15 @@ test("a role tied to sections, off the roster, moves between Orders and its offi
 
 test("the tab of the page shown is marked", () => {
   const at = (path: string) => activeTab(tabs(all), path);
-  assert.deepEqual(["/staff", "/staff/orders", "/staff/lobby", "/staff/lobby/receipts", "/staff/practice", "/admin/closing", "/admin"].map(at), ["home", "orders", "count", "count", "count", "office", "office"]);
+  assert.deepEqual(["/staff", "/staff/orders", "/staff/lobby", "/staff/lobby/receipts", "/staff/practice", "/admin/closing", "/admin"].map(at), [
+    "home",
+    "orders",
+    "count",
+    "count",
+    "count",
+    "office",
+    "office",
+  ]);
   assert.equal(at("/staff/cash"), null, "no tab for it");
   assert.equal(activeTab(tabs(role({ permissions: { qr_orders: "EDIT", closing: "READ" }, orderSections: ["lobby"] })), "/admin"), "home");
   assert.deepEqual(["/login", "/", "/no-access", "/staff", "/admin/closing"].map(hasWorkBar), [false, false, false, true, true]);

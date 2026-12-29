@@ -43,24 +43,24 @@ export async function planVistaCash(summary: ShiftSummary, date: string, fileNam
       : s.id === uploaderId
         ? "own"
         : !s.isActive
-        ? "inactive"
-        : c.cash < 0 || c.card < 0
-          ? "negative"
-          : d?.status === "LOCKED"
-            ? same
-              ? "locked"
-              : "locked-differs"
-            : d && d.status !== "SUBMITTED"
+          ? "inactive"
+          : c.cash < 0 || c.card < 0
+            ? "negative"
+            : d?.status === "LOCKED"
               ? same
-                ? "unchanged"
-                : "pending"
-              : !d && !testMode && roster[s.id] === WEEK_OFF
-                ? "week-off"
-                : !row && c.cash === 0 && c.card === 0
-                  ? "nothing"
-                  : same
-                    ? "unchanged"
-                    : "fill";
+                ? "locked"
+                : "locked-differs"
+              : d && d.status !== "SUBMITTED"
+                ? same
+                  ? "unchanged"
+                  : "pending"
+                : !d && !testMode && roster[s.id] === WEEK_OFF
+                  ? "week-off"
+                  : !row && c.cash === 0 && c.card === 0
+                    ? "nothing"
+                    : same
+                      ? "unchanged"
+                      : "fill";
     return {
       vistaId: c.vistaId,
       vistaName: c.name,
@@ -97,7 +97,13 @@ export async function applyVistaCash(plan: VistaCashPlan, adminId: string): Prom
   const { cashDeclarations, cashReconciliations, cashVistaReports } = await dataTables();
   const lines = plan.lines.map((l) => ({ ...l }));
   const applied = await withTransaction(async (tx) => {
-    const saved = { fileName: plan.fileName.slice(0, 255), period: plan.period.slice(0, 120), lines: reportLines(plan), uploadedBy: adminId, uploadedAt: new Date() };
+    const saved = {
+      fileName: plan.fileName.slice(0, 255),
+      period: plan.period.slice(0, 120),
+      lines: reportLines(plan),
+      uploadedBy: adminId,
+      uploadedAt: new Date(),
+    };
     await tx
       .insert(cashVistaReports)
       .values({ businessDate: plan.date, ...saved })
@@ -137,13 +143,15 @@ export async function applyVistaCash(plan: VistaCashPlan, adminId: string): Prom
           .set({ expectedCashPaise: l.cash, expectedCardPaise: l.card, enteredBy: adminId, updatedAt: now })
           .where(and(eq(cashReconciliations.userId, userId), eq(cashReconciliations.businessDate, plan.date)));
       else
-        await tx.insert(cashReconciliations).values({
-          userId,
-          businessDate: plan.date,
-          expectedCashPaise: l.cash,
-          expectedCardPaise: l.card,
-          enteredBy: adminId,
-        })
+        await tx
+          .insert(cashReconciliations)
+          .values({
+            userId,
+            businessDate: plan.date,
+            expectedCashPaise: l.cash,
+            expectedCardPaise: l.card,
+            enteredBy: adminId,
+          })
           // Another admin may have saved this person's first figures a moment ago: last save wins.
           .onConflictDoUpdate({
             target: [cashReconciliations.userId, cashReconciliations.businessDate],

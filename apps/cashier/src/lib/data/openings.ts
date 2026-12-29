@@ -27,15 +27,7 @@ import {
   SHIFT_PRODUCTS_KEY,
   type StockPlan,
 } from "@/lib/operation-mode";
-import {
-  carriedFrom,
-  combineCarried,
-  type OpeningSet,
-  readOpeningFigures,
-  sectionOpening,
-  type SheetOpening,
-  sheetOpening,
-} from "@/lib/physical-opening";
+import { carriedFrom, combineCarried, type OpeningSet, readOpeningFigures, sectionOpening, type SheetOpening, sheetOpening } from "@/lib/physical-opening";
 import type { VistaPeriod } from "@/lib/vista-period";
 import { vistaKey } from "@/lib/vista-products";
 import { catalogKeys } from "@/lib/catalog";
@@ -43,7 +35,7 @@ import { getCatalog } from "@/lib/data/catalog";
 import type { UploadSheet } from "@/lib/vista-sheet";
 
 /** The sections of each location's sheet (as the Stock Closing adds them). */
-export const OPENING_LOCATIONS: { key: UploadSheet; slugs: string[] }[] = [
+const OPENING_LOCATIONS: { key: UploadSheet; slugs: string[] }[] = [
   { key: "gold", slugs: ["gold"] },
   { key: "lobby-lounge", slugs: ["lobby", "lounge"] },
   { key: "kitchen", slugs: ["kitchen"] },
@@ -151,7 +143,12 @@ async function openingSets(date: string, shifts: CountShift[], plan: StockPlan, 
     parts: modes.map((mode) => {
       const src = openingSource(mode, date, shift);
       const label = `${SHIFT_LABEL[src.shift]} closing, ${ddmmyyyy(src.date)}`;
-      return { mode, fromDate: src.date, fromShift: src.shift, label: modes.length > 1 ? `${label} (${mode === "shift" ? "common" : "separate"} products)` : label };
+      return {
+        mode,
+        fromDate: src.date,
+        fromShift: src.shift,
+        label: modes.length > 1 ? `${label} (${mode === "shift" ? "common" : "separate"} products)` : label,
+      };
     }),
   }));
   const from = sources.flatMap((s) => s.parts).reduce((a, p) => (p.fromDate < a ? p.fromDate : a), date);
@@ -218,7 +215,7 @@ export async function getPeriodOpenings(date: string, period: VistaPeriod, plan:
 }
 
 /** A section and shift's opening is fixed once a closing sheet that uses it is locked. */
-export async function lockedOpeningSheets(date: string, plan: StockPlan): Promise<Set<string>> {
+async function lockedOpeningSheets(date: string, plan: StockPlan): Promise<Set<string>> {
   const { closingSheets } = await dataTables();
   const rows = await db
     .select({ sheet: closingSheets.sheet, period: closingSheets.period })

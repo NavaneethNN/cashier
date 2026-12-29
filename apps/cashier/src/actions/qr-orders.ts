@@ -64,7 +64,8 @@ async function step(input: z.input<typeof stepSchema>, to: "preparing" | "ready"
     if (parts.length !== partNos.length) throw new UserError("This order changed. Reload the page.");
     const problem = parts.map((p) => checkTransition(p.status, to, caps)).find((x) => x !== null);
     if (problem) throw new UserError(problem);
-    const own = (c: Card) => (to === "preparing" ? c.step === "accept" : c.step === "done" || c.step === "call") && v.partNos.every((n) => c.stepParts.includes(n));
+    const own = (c: Card) =>
+      (to === "preparing" ? c.step === "accept" : c.step === "done" || c.step === "call") && v.partNos.every((n) => c.stepParts.includes(n));
     if (sections !== null && !cards.some(own)) throw new UserError("That is another section's part of the order.");
     await changeOrder(order, { to, partNos }, session.userId, "QR_ORDER_STATUS");
     return done(message(order));
@@ -98,7 +99,11 @@ export async function pickUpQrOrder(input: { id: string }): Promise<ActionResult
 
 /** A section's part is made, or an order to collect is ready at the counter. */
 export async function finishQrOrder(input: { id: string; partNos: number[] }): Promise<ActionResult> {
-  return step(input, "ready", (o) => (o.delivery === "collect" && unfinishedParts(o).length === 0 ? `Order ${o.number}: the guest is told to collect it.` : `Order ${o.number}: ready to pick up.`));
+  return step(input, "ready", (o) =>
+    o.delivery === "collect" && unfinishedParts(o).length === 0
+      ? `Order ${o.number}: the guest is told to collect it.`
+      : `Order ${o.number}: ready to pick up.`,
+  );
 }
 
 const isSplit = (o: OrderView) => o.workflow === "separate" && o.parts.length > 1;
@@ -120,7 +125,8 @@ export async function deliverQrOrder(input: { id: string; partNo?: number | null
       throw new UserError(`${name ?? "Another section"} isn't done with its part of this order yet.`);
     }
     const [toFetch] = (await getQrSetting()).pickupStep ? requestedParts(order).filter((p) => !p.pickedUpAt) : [];
-    if (toFetch) throw new UserError(`Pick up the items from ${(await sectionNames())[toFetch.sectionId!] ?? "the other section"} first, then tap Order ready.`);
+    if (toFetch)
+      throw new UserError(`Pick up the items from ${(await sectionNames())[toFetch.sectionId!] ?? "the other section"} first, then tap Order ready.`);
     await changeOrder(order, { to: "served", partNos: part ? [part.partNo] : null }, session.userId, "QR_ORDER_HANDED_OVER");
     const more = part && order.parts.some((p) => p !== part && OPEN_STATUSES.includes(p.status));
     return done(more ? `Your part of order ${order.number} is delivered.` : `Order ${order.number} delivered.`);
@@ -135,7 +141,10 @@ export async function deliverQrOrder(input: { id: string; partNo?: number | null
 export async function cancelQrOrder(input: { id: string; partNo?: number | null; reason: string }): Promise<ActionResult> {
   return runAction(async () => {
     const { session, caps, sections } = await assertChangesOrders();
-    const v = parsed(z.object({ id: uuidSchema, partNo: partSchema.nullable().optional(), reason: z.string().trim().min(3, "Say why").max(200, "At most 200 characters") }), input);
+    const v = parsed(
+      z.object({ id: uuidSchema, partNo: partSchema.nullable().optional(), reason: z.string().trim().min(3, "Say why").max(200, "At most 200 characters") }),
+      input,
+    );
     const { order, cards } = await orderFor(v.id, sections);
     const problem = checkTransition(order.status, "cancelled", caps);
     if (problem) throw new UserError(problem);
@@ -144,7 +153,13 @@ export async function cancelQrOrder(input: { id: string; partNo?: number | null;
     if (!hasGuest(cards, partNo)) throw new UserError(OTHER_SECTION);
     const parts = order.parts.filter((p) => OPEN_STATUSES.includes(p.status) && (partNo === null || p.partNo === partNo));
     if (parts.length === 0) throw new UserError("This part is already delivered or cancelled. Reload the page.");
-    const { refundPaise } = await changeOrder(order, { to: "cancelled", partNos: parts.map((p) => p.partNo), cancelReason: v.reason }, session.userId, "QR_ORDER_CANCELLED", v.reason);
+    const { refundPaise } = await changeOrder(
+      order,
+      { to: "cancelled", partNos: parts.map((p) => p.partNo), cancelReason: v.reason },
+      session.userId,
+      "QR_ORDER_CANCELLED",
+      v.reason,
+    );
     const what = parts.length < order.parts.length ? `Part of order ${order.number}` : `Order ${order.number}`;
     return done(`${what} cancelled.${refundPaise ? ` The guest must get ${formatRupees(refundPaise)} back in cash. The office is told.` : ""}`);
   });
@@ -240,24 +255,51 @@ export async function saveQrOptions(input: QrOptionsInput): Promise<ActionResult
     const current = await getQrSetting();
     if (!current.enabled) throw new UserError("Turn QR ordering on first.");
     const deliveries = DELIVERIES.filter((d) => v.deliveries.includes(d));
-    if (v.guestsCanOrder && deliveriesNow(deliveries, v.useShows).length === 0) throw new UserError("Pick at least one way guests get their order.", { deliveries: "Pick at least one" });
+    if (v.guestsCanOrder && deliveriesNow(deliveries, v.useShows).length === 0)
+      throw new UserError("Pick at least one way guests get their order.", { deliveries: "Pick at least one" });
     if (v.guestsCanOrder && !current.onlinePayments) {
-      throw new UserError("Guests pay online when they order. Ask a super admin to turn on online payment in Payments first.", { guestsCanOrder: "Online payment is off" });
+      throw new UserError("Guests pay online when they order. Ask a super admin to turn on online payment in Payments first.", {
+        guestsCanOrder: "Online payment is off",
+      });
     }
     const noDeliveries = cleanSectionIds(v.noDeliveries);
     const handledBy = cleanHandledBy(v.handledBy, noDeliveries);
-    if (Object.keys(handledBy).length !== Object.keys(v.handledBy).length) throw new UserError("A section that takes orders for another one must have its own orders.");
+    if (Object.keys(handledBy).length !== Object.keys(v.handledBy).length)
+      throw new UserError("A section that takes orders for another one must have its own orders.");
     const active = new Set((await activeSections()).map((s) => s.id));
-    if ([...Object.entries(handledBy).flat(), ...noDeliveries.filter((id) => !current.noDeliveries.includes(id))].some((id) => !active.has(id))) throw new UserError("One of those sections isn't in use any more. Reload the page.");
+    if ([...Object.entries(handledBy).flat(), ...noDeliveries.filter((id) => !current.noDeliveries.includes(id))].some((id) => !active.has(id)))
+      throw new UserError("One of those sections isn't in use any more. Reload the page.");
     const stopping = noDeliveries.filter((id) => !current.noDeliveries.includes(id));
     if (stopping.length > 0) {
       const needed = await deliveryNeeds(stopping, noDeliveries);
       if (needed) throw new UserError(needed);
-      const open = (await getOpenOrders()).find((o) => [o.serveSectionId, ...o.parts.map((p) => p.sectionId)].some((id) => id !== null && stopping.includes(id)));
+      const open = (await getOpenOrders()).find((o) =>
+        [o.serveSectionId, ...o.parts.map((p) => p.sectionId)].some((id) => id !== null && stopping.includes(id)),
+      );
       if (open) throw new UserError(`Finish order #${open.number} first: a section you set to No deliveries is still working on it.`);
     }
-    const before = { guestsCanOrder: current.guestsCanOrder, useShows: current.useShows, workflow: current.workflow, handledBy: current.handledBy, noDeliveries: current.noDeliveries, pickupStep: current.pickupStep, hideGuest: current.hideGuest, deliveries: current.deliveries, windows: current.windows };
-    const after = { guestsCanOrder: v.guestsCanOrder, useShows: v.useShows, workflow: v.workflow, handledBy, noDeliveries, pickupStep: v.pickupStep, hideGuest: v.hideGuest, deliveries, windows: v.windows };
+    const before = {
+      guestsCanOrder: current.guestsCanOrder,
+      useShows: current.useShows,
+      workflow: current.workflow,
+      handledBy: current.handledBy,
+      noDeliveries: current.noDeliveries,
+      pickupStep: current.pickupStep,
+      hideGuest: current.hideGuest,
+      deliveries: current.deliveries,
+      windows: current.windows,
+    };
+    const after = {
+      guestsCanOrder: v.guestsCanOrder,
+      useShows: v.useShows,
+      workflow: v.workflow,
+      handledBy,
+      noDeliveries,
+      pickupStep: v.pickupStep,
+      hideGuest: v.hideGuest,
+      deliveries,
+      windows: v.windows,
+    };
     await atomic([...qrSettingWrite(current, after, session, "QR_OPTIONS_SET", { oldValue: before, newValue: after })]);
     // Orders that were only waiting for the pick-up to be confirmed are ready now.
     if (current.pickupStep && !v.pickupStep) await finishPickups(session.userId);

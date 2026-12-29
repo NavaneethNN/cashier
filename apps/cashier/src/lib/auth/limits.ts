@@ -63,4 +63,3 @@ export function pinSetupBuckets(ip: string, username: string): Bucket[] {
 export function staffLookupBuckets(ip: string): Bucket[] {
   return [{ key: `lookup-ip:${ip}`, limit: 100 }];
 }
-

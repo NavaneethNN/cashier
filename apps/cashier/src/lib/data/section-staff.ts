@@ -23,9 +23,7 @@ export async function getFixedTeams(sections: SectionRef[]): Promise<FixedTeam[]
     .orderBy(asc(users.fullName));
   return fixed.map((section) => ({
     section,
-    members: rows
-      .filter((r) => r.sectionId === section.id)
-      .map(({ id, code, fullName, role }) => ({ id, code, fullName, role: role as StaffMember["role"] })),
+    members: rows.filter((r) => r.sectionId === section.id).map(({ id, code, fullName, role }) => ({ id, code, fullName, role: role as StaffMember["role"] })),
   }));
 }
 

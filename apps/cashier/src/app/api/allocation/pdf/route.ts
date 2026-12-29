@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
     tls,
     shifts,
   });
-  const fileName = `${formatDate(date)} - ${(sections.find((s) => s.id === allocation.data.grid.sectionId)?.name ?? "Duty")} Duty Allocation.pdf`;
+  const fileName = `${formatDate(date)} - ${sections.find((s) => s.id === allocation.data.grid.sectionId)?.name ?? "Duty"} Duty Allocation.pdf`;
   return new Response(new Blob([bytes as BlobPart], { type: "application/pdf" }), {
     headers: {
       "Content-Disposition": `attachment; filename="${fileName.replace(/[^\w .&-]/g, "")}"`,

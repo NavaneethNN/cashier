@@ -8,7 +8,6 @@ import type { VistaReportView } from "./vista-cash";
 import { formatDate, formatDateTime } from "@kg/core/dates";
 import { BORDER, FONT, headerRow, styleDataRow, titleBlock } from "./excel";
 
-
 const MONEY = "#,##,##0.00;-#,##,##0.00";
 /** Paise → rupees for a cell (display only; all maths was done in integer paise). */
 const rs = (paise: number | null | undefined) => (paise === null || paise === undefined ? null : paise / 100);
@@ -117,13 +116,7 @@ export async function buildCashWorkbook(
         rs(res?.cashDiff),
         rs(res?.cardDiff),
         rs(res?.overall),
-        !r
-          ? "No staff has this Vista user number as Staff ID"
-          : !d
-            ? "Not submitted"
-            : res
-              ? res.summary
-              : "Vista figures not entered",
+        !r ? "No staff has this Vista user number as Staff ID" : !d ? "Not submitted" : res ? res.summary : "Vista figures not entered",
       ]);
       styleDataRow(row, i % 2 === 1, money);
       for (const c of money) row.getCell(c).numFmt = MONEY;
@@ -177,7 +170,17 @@ export async function buildCashWorkbook(
   }
 
   const notes = wb.addWorksheet("Notes & coins");
-  const noteLabels = ["Staff", ...NOTES.map((d) => `${noteLabel(d)} (count)`), "Coins", "Change cash", "Vouchers", "Cash total", "Card", "Change cash to", "Vouchers to check"];
+  const noteLabels = [
+    "Staff",
+    ...NOTES.map((d) => `${noteLabel(d)} (count)`),
+    "Coins",
+    "Change cash",
+    "Vouchers",
+    "Cash total",
+    "Card",
+    "Change cash to",
+    "Vouchers to check",
+  ];
   notes.columns = [26, ...NOTES.map(() => 12), 13, 13, 13, 15, 15, 22, 15].map((width) => ({ width }));
   titleBlock(notes, ["Notes and coins declared", `Business date: ${formatDate(date)}`], noteLabels.length);
   headerRow(notes, noteLabels);
@@ -241,7 +244,23 @@ export async function buildCashHistoryWorkbook({
 
   // People
   const ws = wb.addWorksheet("People", { pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
-  const labels = ["S.No", "Name", "Staff ID", "Role", "Declared days", "Locked days", "Short days", "Shortage", "Excess days", "Excess", "Cash net", "Card net", "Overall", "Not locked", "Not declared"];
+  const labels = [
+    "S.No",
+    "Name",
+    "Staff ID",
+    "Role",
+    "Declared days",
+    "Locked days",
+    "Short days",
+    "Shortage",
+    "Excess days",
+    "Excess",
+    "Cash net",
+    "Card net",
+    "Overall",
+    "Not locked",
+    "Not declared",
+  ];
   ws.columns = [7, 26, 10, 14, 10, 10, 10, 14, 10, 14, 14, 14, 14, 11, 11].map((width) => ({ width }));
   titleBlock(ws, title("people"), labels.length);
   const header = headerRow(ws, labels);
@@ -252,7 +271,19 @@ export async function buildCashHistoryWorkbook({
   const rows = [...byPerson]
     .map(([id, s]) => ({ p: name.get(id), s }))
     .sort((a, b) => a.s.net - b.s.net || (a.p?.fullName ?? "").localeCompare(b.p?.fullName ?? ""));
-  const line = (s: HistorySummary) => [s.declared, s.locked, s.shortDays, rs(s.shortage), s.excessDays, rs(s.excess), rs(s.cashNet), rs(s.cardNet), s.locked ? rs(s.net) : null, s.waiting, s.notDeclared];
+  const line = (s: HistorySummary) => [
+    s.declared,
+    s.locked,
+    s.shortDays,
+    rs(s.shortage),
+    s.excessDays,
+    rs(s.excess),
+    rs(s.cashNet),
+    rs(s.cardNet),
+    s.locked ? rs(s.net) : null,
+    s.waiting,
+    s.notDeclared,
+  ];
   rows.forEach(({ p, s }, i) => {
     const row = ws.addRow([i + 1, p?.fullName ?? "", p?.username ?? "", p?.roleName ?? "", ...line(s)]);
     styleDataRow(row, i % 2 === 1, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
@@ -280,7 +311,20 @@ export async function buildCashHistoryWorkbook({
 
   // Days
   const dws = wb.addWorksheet("Days", { pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
-  const dLabels = ["Date", "Name", "Staff ID", "Status", "Declared cash", "Declared card", "Vista cash", "Vista card", "Cash diff", "Card diff", "Overall", "Counted"];
+  const dLabels = [
+    "Date",
+    "Name",
+    "Staff ID",
+    "Status",
+    "Declared cash",
+    "Declared card",
+    "Vista cash",
+    "Vista card",
+    "Cash diff",
+    "Card diff",
+    "Overall",
+    "Counted",
+  ];
   dws.columns = [12, 26, 10, 20, 15, 15, 15, 15, 14, 14, 14, 10].map((width) => ({ width }));
   titleBlock(dws, title("days"), dLabels.length);
   const dHeader = headerRow(dws, dLabels);

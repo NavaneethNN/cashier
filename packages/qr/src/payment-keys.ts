@@ -27,9 +27,22 @@ export async function loadPaymentKeys(): Promise<{ keyId: string; keySecret: str
 }
 
 /** What Admin → Payments shows: never the secrets. */
-export async function getPaymentSetup(): Promise<{ keyId: string; mode: "test" | "live"; updatedAt: Date; byName: string | null; readable: boolean; webhook: boolean } | null> {
+export async function getPaymentSetup(): Promise<{
+  keyId: string;
+  mode: "test" | "live";
+  updatedAt: Date;
+  byName: string | null;
+  readable: boolean;
+  webhook: boolean;
+} | null> {
   const [row] = await db
-    .select({ keyId: qrPaymentSettings.keyId, updatedAt: qrPaymentSettings.updatedAt, byName: users.fullName, enc: qrPaymentSettings.keySecretEnc, webhookEnc: qrPaymentSettings.webhookSecretEnc })
+    .select({
+      keyId: qrPaymentSettings.keyId,
+      updatedAt: qrPaymentSettings.updatedAt,
+      byName: users.fullName,
+      enc: qrPaymentSettings.keySecretEnc,
+      webhookEnc: qrPaymentSettings.webhookSecretEnc,
+    })
     .from(qrPaymentSettings)
     .leftJoin(users, eq(users.id, qrPaymentSettings.updatedBy))
     .where(eq(qrPaymentSettings.id, 1));

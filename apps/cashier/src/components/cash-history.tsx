@@ -128,7 +128,7 @@ function Stat({ label, testId, children }: { label: string; testId: string; chil
 }
 
 /** "₹30 short" / "₹30 excess" / "balanced" in a sentence. */
-export function signed(diff: number): string {
+function signed(diff: number): string {
   if (diff === 0) return "balanced";
   return `${formatRupees(Math.abs(diff))} ${diff < 0 ? "short" : "excess"}`;
 }

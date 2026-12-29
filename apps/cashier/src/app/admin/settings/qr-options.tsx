@@ -79,7 +79,13 @@ export function QrOptionsForm({ setting, sections }: { setting: QrSetting; secti
         // Input restored from the device stays on screen until the saved options arrive.
         setEdits({ base, form });
         const w = form.windows;
-        if (!(await action.run({ ...form, windows: { opensMin: minutes(w.opensMin), closesMin: minutes(w.closesMin), intervalCutoffMin: minutes(w.intervalCutoffMin) } }))) return;
+        if (
+          !(await action.run({
+            ...form,
+            windows: { opensMin: minutes(w.opensMin), closesMin: minutes(w.closesMin), intervalCutoffMin: minutes(w.intervalCutoffMin) },
+          }))
+        )
+          return;
         clearDraft(QR_OPTIONS_DRAFT);
         router.refresh();
       }}
@@ -96,7 +102,15 @@ export function QrOptionsForm({ setting, sections }: { setting: QrSetting; secti
               : "Scanning a screen's QR code shows that ordering isn't open"
           }
           meta={e.guestsCanOrder && <span className="block text-xs text-destructive">{e.guestsCanOrder}</span>}
-          control={<Switch checked={form.guestsCanOrder} disabled={!canEdit} aria-label="Guests can order" data-testid="qr-guests-can-order" onCheckedChange={(on) => set({ guestsCanOrder: on })} />}
+          control={
+            <Switch
+              checked={form.guestsCanOrder}
+              disabled={!canEdit}
+              aria-label="Guests can order"
+              data-testid="qr-guests-can-order"
+              onCheckedChange={(on) => set({ guestsCanOrder: on })}
+            />
+          }
         />
         <fieldset className="grid gap-1 p-4 text-sm sm:px-5">
           <legend className="float-left mb-1 font-medium">How guests get their order</legend>
@@ -118,14 +132,30 @@ export function QrOptionsForm({ setting, sections }: { setting: QrSetting; secti
           </div>
           {e.deliveries && <p className="text-xs text-destructive">{e.deliveries}</p>}
         </fieldset>
-        <SettingRow title="Pay online" description={setting.onlinePayments ? "Guests pay with UPI or card; the order is placed once it is paid" : "Guests can't order until a super admin turns this on in Payments. It is the only way to pay"} control={<Badge variant={setting.onlinePayments ? "default" : "secondary"}>{setting.onlinePayments ? "On" : "Off"}</Badge>} />
+        <SettingRow
+          title="Pay online"
+          description={
+            setting.onlinePayments
+              ? "Guests pay with UPI or card; the order is placed once it is paid"
+              : "Guests can't order until a super admin turns this on in Payments. It is the only way to pay"
+          }
+          control={<Badge variant={setting.onlinePayments ? "default" : "secondary"}>{setting.onlinePayments ? "On" : "Off"}</Badge>}
+        />
       </SettingGroup>
 
       <SettingGroup title="Orders from several sections" description="What happens when an order has items made in different sections." testId="qr-workflow">
         <div role="radiogroup" aria-label="Orders from several sections" className="divide-y">
           {WORKFLOWS.map((w) => (
             <label key={w} className="flex cursor-pointer items-start gap-3 p-4 text-sm has-checked:bg-primary/5 has-[:disabled]:cursor-default sm:px-5">
-              <input type="radio" name="qr-workflow" className="mt-0.5 size-4 shrink-0 accent-primary" disabled={!canEdit} checked={form.workflow === w} onChange={() => set({ workflow: w })} data-testid={`qr-workflow-${w}`} />
+              <input
+                type="radio"
+                name="qr-workflow"
+                className="mt-0.5 size-4 shrink-0 accent-primary"
+                disabled={!canEdit}
+                checked={form.workflow === w}
+                onChange={() => set({ workflow: w })}
+                data-testid={`qr-workflow-${w}`}
+              />
               <span>
                 <span className="block font-medium">{WORKFLOW_LABEL[w].title}</span>
                 <span className="mt-0.5 block text-muted-foreground">{WORKFLOW_LABEL[w].text}</span>
@@ -138,21 +168,49 @@ export function QrOptionsForm({ setting, sections }: { setting: QrSetting; secti
             <SettingRow
               label
               title="Confirm the pick-up"
-              description={form.pickupStep ? "The serving section taps Order ready after picking up the other section's items, then Delivered" : "Once the other section is ready, the serving section taps Delivered straight away"}
-              control={<Switch checked={form.pickupStep} disabled={!canEdit} aria-label="Confirm the pick-up" data-testid="qr-pickup-step" onCheckedChange={(on) => set({ pickupStep: on })} />}
+              description={
+                form.pickupStep
+                  ? "The serving section taps Order ready after picking up the other section's items, then Delivered"
+                  : "Once the other section is ready, the serving section taps Delivered straight away"
+              }
+              control={
+                <Switch
+                  checked={form.pickupStep}
+                  disabled={!canEdit}
+                  aria-label="Confirm the pick-up"
+                  data-testid="qr-pickup-step"
+                  onCheckedChange={(on) => set({ pickupStep: on })}
+                />
+              }
             />
             <SettingRow
               label
               title="Hide the guest from the other section"
-              description={form.hideGuest ? "It sees its items marked From Ground Floor (the serving section), without the guest's name, seat or payment" : "It also sees the guest's name and seat"}
-              control={<Switch checked={form.hideGuest} disabled={!canEdit} aria-label="Hide the guest from the other section" data-testid="qr-hide-guest" onCheckedChange={(on) => set({ hideGuest: on })} />}
+              description={
+                form.hideGuest
+                  ? "It sees its items marked From Ground Floor (the serving section), without the guest's name, seat or payment"
+                  : "It also sees the guest's name and seat"
+              }
+              control={
+                <Switch
+                  checked={form.hideGuest}
+                  disabled={!canEdit}
+                  aria-label="Hide the guest from the other section"
+                  data-testid="qr-hide-guest"
+                  onCheckedChange={(on) => set({ hideGuest: on })}
+                />
+              }
             />
           </>
         )}
         <SettingNote>A change of who delivers applies to new orders. Orders already placed go on as they were.</SettingNote>
       </SettingGroup>
 
-      <SettingGroup title="Who takes each section's orders" description="A section inside another one can work through it: with the Kitchen set to Lobby, kitchen items go to the Lobby's Orders screen. One that never handles QR orders, like the Box Office, is set to No deliveries." testId="qr-handled-by">
+      <SettingGroup
+        title="Who takes each section's orders"
+        description="A section inside another one can work through it: with the Kitchen set to Lobby, kitchen items go to the Lobby's Orders screen. One that never handles QR orders, like the Box Office, is set to No deliveries."
+        testId="qr-handled-by"
+      >
         {sections.map((s) => (
           <SettingRow
             key={s.id}
@@ -187,8 +245,18 @@ export function QrOptionsForm({ setting, sections }: { setting: QrSetting; secti
         <SettingRow
           label
           title="Use show times"
-          description={form.useShows ? "Guests order for a show. Type each day's shows in Admin → Screens" : "No shows to type in: guests can order at any time"}
-          control={<Switch checked={form.useShows} disabled={!canEdit} aria-label="Use show times" data-testid="qr-use-shows" onCheckedChange={(on) => set({ useShows: on })} />}
+          description={
+            form.useShows ? "Guests order for a show. Type each day's shows in Admin → Screens" : "No shows to type in: guests can order at any time"
+          }
+          control={
+            <Switch
+              checked={form.useShows}
+              disabled={!canEdit}
+              aria-label="Use show times"
+              data-testid="qr-use-shows"
+              onCheckedChange={(on) => set({ useShows: on })}
+            />
+          }
         />
         {form.useShows && (
           <div className="grid items-start gap-4 p-4 sm:grid-cols-3 sm:px-5">
@@ -199,14 +267,22 @@ export function QrOptionsForm({ setting, sections }: { setting: QrSetting; secti
               <Input value={form.windows.closesMin} inputMode="numeric" disabled={!canEdit} onChange={(ev) => setWindow("closesMin", ev.target.value)} />
             </Field>
             <Field label="Interval orders close" hint="Minutes before the interval" error={e["windows.intervalCutoffMin"]}>
-              <Input value={form.windows.intervalCutoffMin} inputMode="numeric" disabled={!canEdit} onChange={(ev) => setWindow("intervalCutoffMin", ev.target.value)} />
+              <Input
+                value={form.windows.intervalCutoffMin}
+                inputMode="numeric"
+                disabled={!canEdit}
+                onChange={(ev) => setWindow("intervalCutoffMin", ev.target.value)}
+              />
             </Field>
           </div>
         )}
       </SettingGroup>
 
       {canEdit && changed && (
-        <div className="sticky bottom-[calc(var(--work-bar)+1rem)] z-20 flex items-center gap-2 rounded-2xl border bg-card p-3 shadow-lg sm:pl-5" data-testid="qr-options-unsaved">
+        <div
+          className="sticky bottom-[calc(var(--work-bar)+1rem)] z-20 flex items-center gap-2 rounded-2xl border bg-card p-3 shadow-lg sm:pl-5"
+          data-testid="qr-options-unsaved"
+        >
           <p className="mr-auto text-sm font-medium">Unsaved changes</p>
           <Button
             type="button"

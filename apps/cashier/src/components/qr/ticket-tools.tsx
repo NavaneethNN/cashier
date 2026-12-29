@@ -88,7 +88,9 @@ export function TicketTools({ jobs, sections, children }: { jobs: TicketJob[]; s
         <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">{setup && <PrinterSetup printer={printer} sections={sections} />}</DialogContent>
       </Dialog>
       <Dialog open={picked.length > 0} onOpenChange={(o) => !o && setShown(null)}>
-        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-md">{picked.length > 0 && <TicketWindow jobs={picked} printer={printer} onClose={() => setShown(null)} />}</DialogContent>
+        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-md">
+          {picked.length > 0 && <TicketWindow jobs={picked} printer={printer} onClose={() => setShown(null)} />}
+        </DialogContent>
       </Dialog>
       <TicketPrintArea job={printer.job} />
     </Tickets.Provider>
@@ -204,7 +206,11 @@ function TicketWindow({ jobs, printer, onClose }: { jobs: TicketJob[]; printer: 
         const paper = target?.paper ?? "80mm";
         return (
           <section key={jobKey(j)} className="grid gap-2">
-            <NativeSelect aria-label={`Printer for ${j.ticket.section ?? "this ticket"}`} value={target?.id ?? ""} onChange={(e) => setChosen((c) => ({ ...c, [jobKey(j)]: e.target.value }))}>
+            <NativeSelect
+              aria-label={`Printer for ${j.ticket.section ?? "this ticket"}`}
+              value={target?.id ?? ""}
+              onChange={(e) => setChosen((c) => ({ ...c, [jobKey(j)]: e.target.value }))}
+            >
               {printer.printers.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}

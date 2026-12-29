@@ -68,7 +68,11 @@ const fixDraftKey = (declarationId: string) => `cash-fix:${declarationId}`;
 /** `approval`: Settings → staff OK before locking (on: Lock sends a request; off: Lock locks now and tells the staff member). */
 export function CashBoard(props: { date: string; rows: AdminCashRow[]; approval: boolean; report: boolean }) {
   // Rendered again after hydration, with this device's unsaved Vista figures.
-  const hydrated = useSyncExternalStore(subscribeNoop, () => true, () => false);
+  const hydrated = useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false,
+  );
   return <CashBoardInner key={hydrated ? "client" : "server"} restore={hydrated} {...props} />;
 }
 
@@ -182,7 +186,11 @@ function CashBoardInner({
 
   // Save the figures restored from a previous visit (as if just typed).
   useEffect(() => {
-    for (const userId of Object.keys(initialSaveState)) timers.current.set(userId, setTimeout(() => void flush(userId), 0));
+    for (const userId of Object.keys(initialSaveState))
+      timers.current.set(
+        userId,
+        setTimeout(() => void flush(userId), 0),
+      );
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for what was restored on load
   }, []);
 
@@ -668,7 +676,8 @@ function NotSubmitted({ row, date }: { row: AdminCashRow; date: string }) {
           {when}
         </span>
       )}
-      {canReopen && (w.state === "CLOSED" || w.reopenedUntil) &&
+      {canReopen &&
+        (w.state === "CLOSED" || w.reopenedUntil) &&
         (choosing ? (
           <span className="flex flex-wrap items-center gap-1" role="group" aria-label={`Reopen for ${row.fullName}`}>
             <span className="text-xs text-muted-foreground">Let them declare for</span>
@@ -783,8 +792,7 @@ function Details({
           {d.notice && (
             <p className="flex items-center gap-2 text-muted-foreground" data-testid={`lock-notice-${slug}`}>
               <BellRing className="size-4 shrink-0" />
-              Locked without {row.fullName}&apos;s OK.{" "}
-              {d.notice.seenAt ? `They saw it ${formatDateTime(d.notice.seenAt)}.` : "They have not seen it yet."}
+              Locked without {row.fullName}&apos;s OK. {d.notice.seenAt ? `They saw it ${formatDateTime(d.notice.seenAt)}.` : "They have not seen it yet."}
             </p>
           )}
         </div>
@@ -792,29 +800,27 @@ function Details({
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
           <span className="flex items-center gap-2 font-medium text-warning">
             <Send className="size-4" />
-            {d.pending.kind === "EDIT"
-              ? `Awaiting ${row.fullName}'s approval`
-              : `Awaiting ${row.fullName}'s confirmation`}
+            {d.pending.kind === "EDIT" ? `Awaiting ${row.fullName}'s approval` : `Awaiting ${row.fullName}'s confirmation`}
           </span>
           {canEdit && !row.own && (
-          <span className="flex flex-wrap gap-2">
-            {!approval && d.pending.kind === "LOCK" && savedVista && (
-              <Button size="sm" onClick={() => setConfirmLock(true)} data-testid={`lock-now-${slug}`}>
-                <Lock /> Lock now
+            <span className="flex flex-wrap gap-2">
+              {!approval && d.pending.kind === "LOCK" && savedVista && (
+                <Button size="sm" onClick={() => setConfirmLock(true)} data-testid={`lock-now-${slug}`}>
+                  <Lock /> Lock now
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={cancel.pending}
+                data-testid={`cancel-request-${slug}`}
+                onClick={async () => {
+                  if (await cancel.run({ requestId: d.pending!.id })) router.refresh();
+                }}
+              >
+                {cancel.pending ? <Loader2 className="animate-spin" /> : <Undo2 />} Withdraw request
               </Button>
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={cancel.pending}
-              data-testid={`cancel-request-${slug}`}
-              onClick={async () => {
-                if (await cancel.run({ requestId: d.pending!.id })) router.refresh();
-              }}
-            >
-              {cancel.pending ? <Loader2 className="animate-spin" /> : <Undo2 />} Withdraw request
-            </Button>
-          </span>
+            </span>
           )}
         </div>
       ) : null}
@@ -855,7 +861,8 @@ function Details({
         <p className="text-sm text-muted-foreground" data-testid={`own-cash-note-${slug}`}>
           This is your own cash, so someone else with Cash & Card access enters its Vista figures, corrects it and locks it.
         </p>
-      ) : d.status === "SUBMITTED" &&
+      ) : (
+        d.status === "SUBMITTED" &&
         (editing ? (
           <Correction row={row} vistaCash={row.recon?.expectedCash ?? null} vistaCard={row.recon?.expectedCard ?? null} onClose={() => onEditing(false)} />
         ) : (
@@ -873,18 +880,15 @@ function Details({
               <Lock /> Lock
             </Button>
           </div>
-        ))}
+        ))
+      )}
 
       {savedVista && (
         <ConfirmDialog
           open={confirmLock}
           onOpenChange={setConfirmLock}
           title={`Lock ${row.fullName}'s cash for ${date.split("-").reverse().join("-")}?`}
-          description={
-            approval
-              ? `Locks when ${row.fullName} confirms. This cannot be undone.`
-              : "This cannot be undone."
-          }
+          description={approval ? `Locks when ${row.fullName} confirms. This cannot be undone.` : "This cannot be undone."}
           confirmLabel={approval ? "Send lock request" : "Lock now"}
           pending={lock.pending}
           onConfirm={sendLock}
@@ -899,17 +903,7 @@ function Details({
 }
 
 /** The admin corrects the figures; the staff member is asked to approve them (with the resulting shortage). */
-function Correction({
-  row,
-  vistaCash,
-  vistaCard,
-  onClose,
-}: {
-  row: AdminCashRow;
-  vistaCash: number | null;
-  vistaCard: number | null;
-  onClose: () => void;
-}) {
+function Correction({ row, vistaCash, vistaCard, onClose }: { row: AdminCashRow; vistaCash: number | null; vistaCard: number | null; onClose: () => void }) {
   const router = useRouter();
   const d = row.declaration!;
   const draftKey = fixDraftKey(d.id);
@@ -924,8 +918,7 @@ function Correction({
   const parsed = typed.ok
     ? { ok: true as const, figures: { ...typed.figures, cash: typed.figures.cash + d.change + d.voucher, change: d.change, voucher: d.voucher } }
     : typed;
-  const changed =
-    parsed.ok && (parsed.figures.card !== d.card || Object.entries(parsed.figures.counts).some(([k, n]) => (d.counts[Number(k)] ?? 0) !== n));
+  const changed = parsed.ok && (parsed.figures.card !== d.card || Object.entries(parsed.figures.counts).some(([k, n]) => (d.counts[Number(k)] ?? 0) !== n));
   const both = vistaCash !== null && vistaCard !== null;
   const result = parsed.ok && both ? reconcile(parsed.figures, { cash: vistaCash, card: vistaCard }) : null;
   const stale = d.version !== version;
@@ -948,7 +941,10 @@ function Correction({
   }
 
   return (
-    <div className={cn("space-y-3 rounded-xl border-2 border-primary/30 bg-card p-3", keypad && DOCKED_KEYPAD_SPACE)} data-testid={`correction-${row.username}`}>
+    <div
+      className={cn("space-y-3 rounded-xl border-2 border-primary/30 bg-card p-3", keypad && DOCKED_KEYPAD_SPACE)}
+      data-testid={`correction-${row.username}`}
+    >
       <h3 className="font-medium">Correct {row.fullName}&apos;s figures</h3>
       {stale && (
         <p className="rounded-lg bg-destructive/10 p-2 text-sm text-destructive">
@@ -1038,11 +1034,7 @@ function LockAll({ date, ready, approval, onDone }: { date: string; ready: Admin
         open={open}
         onOpenChange={setOpen}
         title={approval ? `Send lock requests for ${date.split("-").reverse().join("-")}?` : `Lock everyone ready for ${date.split("-").reverse().join("-")}?`}
-        description={
-          approval
-            ? "Each record locks when its owner confirms. This cannot be undone."
-            : "This cannot be undone."
-        }
+        description={approval ? "Each record locks when its owner confirms. This cannot be undone." : "This cannot be undone."}
         confirmLabel={approval ? `Send ${ready.length} lock request${ready.length === 1 ? "" : "s"}` : `Lock ${ready.length} now`}
         pending={action.pending}
         onConfirm={async () => {

@@ -79,7 +79,11 @@ export async function renderRosterPdf(range: RosterRange, opts: { title?: string
   const sectionById = new Map(range.sections.map((s) => [s.id, s]));
   const shiftById = new Map(range.shifts.map((s) => [s.id, s]));
   const shared = sharedNames(range.staff);
-  const groups = planGroups(range.staff, range.sections.map((s) => s.id), range.cells);
+  const groups = planGroups(
+    range.staff,
+    range.sections.map((s) => s.id),
+    range.cells,
+  );
   const first = range.dates[0];
   const last = range.dates.at(-1)!;
   const rangeText = first === last ? longDate(first) : `${longDate(first)}  to  ${longDate(last)}`;
@@ -97,7 +101,10 @@ export async function renderRosterPdf(range: RosterRange, opts: { title?: string
 
   const nameW = 150;
   const idW = 46;
-  const blocks = chunk(range.dates.map((d, i) => ({ d, i })), DAYS_PER_PAGE);
+  const blocks = chunk(
+    range.dates.map((d, i) => ({ d, i })),
+    DAYS_PER_PAGE,
+  );
   const pages: PDFPage[] = [];
 
   for (const block of blocks) {

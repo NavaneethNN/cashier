@@ -47,9 +47,7 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
           <LoginForm />
         </div>
 
-        <footer className="mt-auto pt-2 text-center text-xs text-muted-foreground sm:mt-6 sm:pt-0">
-          Authorised personnel only · © KG Cinemas
-        </footer>
+        <footer className="mt-auto pt-2 text-center text-xs text-muted-foreground sm:mt-6 sm:pt-0">Authorised personnel only · © KG Cinemas</footer>
       </div>
     </main>
   );

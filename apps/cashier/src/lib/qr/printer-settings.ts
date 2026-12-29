@@ -30,7 +30,13 @@ export type PrinterSettings = {
 };
 
 export const PRINTER_SETTINGS_KEY = "kgc:qr-printers";
-export const DEFAULT_PRINTER_SETTINGS: PrinterSettings = { browser: { paper: "80mm", page: "roll" }, usb: [], main: BROWSER_PRINTER, sections: {}, autoPrint: false };
+export const DEFAULT_PRINTER_SETTINGS: PrinterSettings = {
+  browser: { paper: "80mm", page: "roll" },
+  usb: [],
+  main: BROWSER_PRINTER,
+  sections: {},
+  autoPrint: false,
+};
 
 /** A USB printer's identity as a stable string. Two of a model without serial numbers share one. */
 export const usbPrinterKey = (p: { vendorId: number; productId: number; serialNumber?: string }) => `${p.vendorId}:${p.productId}:${p.serialNumber ?? ""}`;
