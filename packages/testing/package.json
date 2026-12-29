@@ -1,0 +1,25 @@
+{
+  "name": "@kg/testing",
+  "version": "0.1.0",
+  "private": true,
+  "exports": {
+    "./register": "./src/register.mjs",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@kg/db": "*",
+    "drizzle-orm": "^0.45.4",
+    "jose": "^6.3.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@kg/config": "*",
+    "@types/node": "^24",
+    "@types/pg": "^8.23.1",
+    "typescript": "^5"
+  }
+}
