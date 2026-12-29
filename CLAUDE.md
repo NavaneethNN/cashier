@@ -11,7 +11,8 @@ Read README.md first: it describes every feature, the data model and the busines
   read a staff session or use the staff's order functions (`tests/boundary.test.ts` checks this).
 - `packages/db` (schema, client, migrations), `packages/core` (money, quantity, dates, actions, audit,
   test mode), `packages/qr` (QR order rules, orders, Razorpay), `packages/ui` (shared components, theme,
-  live-update hooks), `packages/config` (env loading, security headers, tsconfig).
+  live-update hooks), `packages/config` (env loading, security headers, tsconfig),
+  `packages/testing` (runs server actions against a real database in `tests-db/`; tests only).
 - Import shared code as `@kg/<package>/<file>`; `@/…` is the app's own `src/`. Packages never import
   from an app. Add a dependency with `npm install <name> -w @kg/<workspace>`.
 - Env files stay at the repository root and serve both apps. A new variable must also be listed in
@@ -24,6 +25,7 @@ npm run typecheck   # every workspace (one: npm run typecheck -- --filter=@kg/or
 npm run lint
 npm run format      # Prettier; CI fails when a file isn't formatted
 npm test            # unit tests in each workspace's tests/ (pure modules only)
+npm run test:db     # cash, closing and payments on a throwaway local PostgreSQL (needs Docker); one file: -- cash
 npm run build
 ```
 
