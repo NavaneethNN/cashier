@@ -27,15 +27,7 @@ import {
   SHIFT_PRODUCTS_KEY,
   type StockPlan,
 } from "@/lib/operation-mode";
-import {
-  carriedFrom,
-  combineCarried,
-  type OpeningSet,
-  readOpeningFigures,
-  sectionOpening,
-  type SheetOpening,
-  sheetOpening,
-} from "@/lib/physical-opening";
+import { carriedFrom, combineCarried, type OpeningSet, readOpeningFigures, sectionOpening, type SheetOpening, sheetOpening } from "@/lib/physical-opening";
 import type { VistaPeriod } from "@/lib/vista-period";
 import { vistaKey } from "@/lib/vista-products";
 import { catalogKeys } from "@/lib/catalog";
@@ -151,7 +143,12 @@ async function openingSets(date: string, shifts: CountShift[], plan: StockPlan, 
     parts: modes.map((mode) => {
       const src = openingSource(mode, date, shift);
       const label = `${SHIFT_LABEL[src.shift]} closing, ${ddmmyyyy(src.date)}`;
-      return { mode, fromDate: src.date, fromShift: src.shift, label: modes.length > 1 ? `${label} (${mode === "shift" ? "common" : "separate"} products)` : label };
+      return {
+        mode,
+        fromDate: src.date,
+        fromShift: src.shift,
+        label: modes.length > 1 ? `${label} (${mode === "shift" ? "common" : "separate"} products)` : label,
+      };
     }),
   }));
   const from = sources.flatMap((s) => s.parts).reduce((a, p) => (p.fromDate < a ? p.fromDate : a), date);

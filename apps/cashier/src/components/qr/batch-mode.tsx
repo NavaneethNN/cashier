@@ -68,11 +68,15 @@ export function BatchModeButton({ sectionId, sectionName }: { sectionId: string;
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Group orders for {sectionName}</DialogTitle>
-            <DialogDescription>New orders stop ringing and printing one by one. They are grouped, and each group prints as one staff KOT and one group KOT for the kitchen.</DialogDescription>
+            <DialogDescription>
+              New orders stop ringing and printing one by one. They are grouped, and each group prints as one staff KOT and one group KOT for the kitchen.
+            </DialogDescription>
           </DialogHeader>
           <section className="grid gap-2 rounded-lg border p-3">
             <h3 className="font-semibold">Interval Mode</h3>
-            <p className="text-sm text-muted-foreground">One group for the interval crowd. It turns off by itself after {INTERVAL_MINUTES} minutes, or when you turn it off.</p>
+            <p className="text-sm text-muted-foreground">
+              One group for the interval crowd. It turns off by itself after {INTERVAL_MINUTES} minutes, or when you turn it off.
+            </p>
             <Button size="lg" disabled={action.pending} onClick={() => start("interval")} data-testid="qr-batch-interval">
               <Layers /> Start Interval Mode
             </Button>
@@ -88,7 +92,10 @@ export function BatchModeButton({ sectionId, sectionName }: { sectionId: string;
                   role="radio"
                   aria-checked={minutes === m}
                   onClick={() => setMinutes(m)}
-                  className={cn("min-h-12 rounded-lg border-2 text-lg font-bold tabular-nums", minutes === m ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted")}
+                  className={cn(
+                    "min-h-12 rounded-lg border-2 text-lg font-bold tabular-nums",
+                    minutes === m ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted",
+                  )}
                   data-testid={`qr-batch-minutes-${m}`}
                 >
                   {m} min
@@ -117,8 +124,14 @@ export function BatchModeBar({ on, canChange, showSection }: { on: ModeOn; canCh
   const interval = on.mode === "interval";
   const where = showSection ? `${on.sectionName}: ` : "";
   return (
-    <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border-2 border-indigo-500 bg-indigo-50 p-3 text-indigo-950" data-testid="qr-batch-on">
-      <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-white">{interval ? <Layers className="size-6" aria-hidden /> : <Timer className="size-6" aria-hidden />}</span>
+    <div
+      role="status"
+      className="flex flex-wrap items-center gap-3 rounded-lg border-2 border-indigo-500 bg-indigo-50 p-3 text-indigo-950"
+      data-testid="qr-batch-on"
+    >
+      <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-white">
+        {interval ? <Layers className="size-6" aria-hidden /> : <Timer className="size-6" aria-hidden />}
+      </span>
       <div className="min-w-0 flex-1">
         <p className="text-lg font-bold">
           {where}
@@ -134,7 +147,14 @@ export function BatchModeBar({ on, canChange, showSection }: { on: ModeOn; canCh
         </span>
       )}
       {canChange && (
-        <Button size="lg" variant="outline" className="border-indigo-500 bg-white" disabled={action.pending} onClick={() => action.run({ sectionId: on.sectionId })} data-testid="qr-batch-off">
+        <Button
+          size="lg"
+          variant="outline"
+          className="border-indigo-500 bg-white"
+          disabled={action.pending}
+          onClick={() => action.run({ sectionId: on.sectionId })}
+          data-testid="qr-batch-off"
+        >
           <Power /> Turn off
         </Button>
       )}

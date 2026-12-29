@@ -8,12 +8,7 @@ import { clearFailures, credentialChangeBuckets, recordFailure, retryAfterSecond
  * account (5 wrong tries per 15 minutes, 20 per day), so a device left signed in can't be
  * used to try every PIN and learn it.
  */
-export async function checkCurrentSecret(
-  userId: string,
-  secret: string,
-  hash: string | null | undefined,
-  what: "PIN" | "password",
-): Promise<void> {
+export async function checkCurrentSecret(userId: string, secret: string, hash: string | null | undefined, what: "PIN" | "password"): Promise<void> {
   const buckets = credentialChangeBuckets(userId);
   const wait = await retryAfterSeconds(buckets);
   if (wait > 0) {

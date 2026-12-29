@@ -66,7 +66,9 @@ export async function getQrMenuItems(): Promise<QrMenuItem[]> {
     displayOrder: i.displayOrder,
     photoId: i.photoId,
     sectionIds: makers.filter((m) => m.menuItemId === i.id).map((m) => m.sectionId),
-    sizes: sizes.filter((z) => z.menuItemId === i.id).map((z) => ({ id: z.id, name: z.name, pricePaise: z.pricePaise, stockFactor: toNumber(z.stockFactor) ?? 1 })),
+    sizes: sizes
+      .filter((z) => z.menuItemId === i.id)
+      .map((z) => ({ id: z.id, name: z.name, pricePaise: z.pricePaise, stockFactor: toNumber(z.stockFactor) ?? 1 })),
     dailyLimit: i.dailyLimit,
     products: links
       .filter((l) => l.menuItemId === i.id)

@@ -247,7 +247,9 @@ export function OpeningWorkspace({
       </StickyBar>
 
       {cards.length === 0 ? (
-        <p hidden={!figures} className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No sections to show.</p>
+        <p hidden={!figures} className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+          No sections to show.
+        </p>
       ) : (
         <div hidden={!figures} className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">
           <div className="min-w-0">
@@ -279,7 +281,10 @@ export function OpeningWorkspace({
                             <button
                               type="button"
                               onClick={() => open(s, c.sectionId)}
-                              className={cn("flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted", active && "bg-muted font-medium")}
+                              className={cn(
+                                "flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted",
+                                active && "bg-muted font-medium",
+                              )}
                             >
                               <span>{c.section}</span>
                               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -383,7 +388,12 @@ function OpeningSheet({
   );
 
   return (
-    <section hidden={hidden} data-scroll-frame className="overflow-hidden rounded-xl border bg-card shadow-xs" data-testid={`opening-${card.section.toLowerCase()}-${card.shift.toLowerCase()}`}>
+    <section
+      hidden={hidden}
+      data-scroll-frame
+      className="overflow-hidden rounded-xl border bg-card shadow-xs"
+      data-testid={`opening-${card.section.toLowerCase()}-${card.shift.toLowerCase()}`}
+    >
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 border-b px-4 py-3">
         <div className="min-w-0">
           <h2 className="text-base font-semibold">
@@ -403,7 +413,12 @@ function OpeningSheet({
                 aria-label={`Find a product in ${card.section}`}
               />
               {query && (
-                <button type="button" aria-label="Clear search" onClick={() => setQuery("")} className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground">
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setQuery("")}
+                  className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground"
+                >
                   <X className="size-4" />
                 </button>
               )}
@@ -460,8 +475,8 @@ function OpeningSheet({
             <p className="flex items-start gap-1.5 border-b bg-amber-50 px-4 py-2 text-xs text-amber-900" data-testid="opening-pending-note">
               <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
               <span>
-                Saving now keeps the products still waiting for the {card.pending.join(" and ")} as you leave them (blank: not counted). To carry
-                them forward, save after it is submitted.
+                Saving now keeps the products still waiting for the {card.pending.join(" and ")} as you leave them (blank: not counted). To carry them forward,
+                save after it is submitted.
               </span>
             </p>
           )}
@@ -495,7 +510,11 @@ function OpeningSheet({
                             {[
                               p.unit.trim() ? <span key="unit">{p.unit}</span> : null,
                               p.split ? (
-                                <span key="split" className={p.split === "separate" ? "font-medium text-amber-700" : undefined} data-testid={`opening-split-${p.name}`}>
+                                <span
+                                  key="split"
+                                  className={p.split === "separate" ? "font-medium text-amber-700" : undefined}
+                                  data-testid={`opening-split-${p.name}`}
+                                >
                                   {p.split === "common" ? "Common" : "Separate per shift"}
                                 </span>
                               ) : null,

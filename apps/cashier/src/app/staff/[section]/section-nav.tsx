@@ -10,8 +10,7 @@ const TASKS: { key: SectionTask; label: string; path: string; icon: typeof Clipb
   { key: "receipts", label: "Receipt & Rejection", path: "/receipts", icon: PackagePlus },
 ];
 
-const href = (slug: string, task: SectionTask, shift: CountShift) =>
-  `/staff/${slug}${TASKS.find((t) => t.key === task)!.path}?shift=${shiftParam(shift)}`;
+const href = (slug: string, task: SectionTask, shift: CountShift) => `/staff/${slug}${TASKS.find((t) => t.key === task)!.path}?shift=${shiftParam(shift)}`;
 
 /**
  * The two jobs at a section, kept apart: the closing count, and the receipts and
@@ -43,9 +42,7 @@ export function SectionNav({
               data-testid={`task-${t.key}`}
               className={cn(
                 "flex h-12 items-center justify-center gap-2 rounded-xl border text-sm font-semibold transition-colors",
-                current
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "bg-card text-foreground hover:bg-muted",
+                current ? "border-primary bg-primary text-primary-foreground" : "bg-card text-foreground hover:bg-muted",
               )}
             >
               <Icon className="size-4" /> {t.label}
@@ -53,10 +50,7 @@ export function SectionNav({
           );
         })}
       </nav>
-      <nav
-        aria-label="Shift"
-        className={cn("grid gap-1 rounded-xl border bg-muted/40 p-1", choices.length > 1 ? "grid-cols-2" : "grid-cols-1")}
-      >
+      <nav aria-label="Shift" className={cn("grid gap-1 rounded-xl border bg-muted/40 p-1", choices.length > 1 ? "grid-cols-2" : "grid-cols-1")}>
         {choices.map((s) => (
           <Link
             key={s}

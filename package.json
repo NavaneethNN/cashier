@@ -13,6 +13,8 @@
     "dev:order": "turbo run dev --filter=@kg/order",
     "build": "turbo run build",
     "lint": "turbo run lint",
+    "format": "prettier --write \"**/*.{ts,tsx,js,mjs,css}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,css}\"",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "db:generate": "npm run db:generate -w @kg/db --",
@@ -29,8 +31,9 @@
   "devDependencies": {
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
-    "typescript": "^5",
-    "turbo": "^2.11.17"
+    "prettier": "3.10.3",
+    "turbo": "^2.11.17",
+    "typescript": "^5"
   },
   "overrides": {
     "exceljs": {

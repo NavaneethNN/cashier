@@ -1,24 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import {
-  closestCenter,
-  DndContext,
-  KeyboardSensor,
-  PointerSensor,
-  TouchSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from "@dnd-kit/core";
+import { closestCenter, DndContext, KeyboardSensor, PointerSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { restrictToVerticalAxis } from "@/lib/dnd-modifiers";
-import {
-  arrayMove,
-  SortableContext,
-  sortableKeyboardCoordinates,
-  useSortable,
-  verticalListSortingStrategy,
-} from "@dnd-kit/sortable";
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { ArrowDown, ArrowUp, GripVertical, ListPlus, Loader2, PackageOpen, Save, Undo2, X } from "lucide-react";
 import { cn } from "cn";
@@ -85,11 +70,7 @@ export function SectionOrderList({ section, items, allProducts, onShowHide }: Pr
               <Button variant="ghost" size="lg" onClick={() => setOrder(items)} disabled={save.pending}>
                 <Undo2 /> Discard
               </Button>
-              <Button
-                size="lg"
-                disabled={save.pending}
-                onClick={() => save.run({ sectionId: section.id, productIds: order.map((i) => i.productId) })}
-              >
+              <Button size="lg" disabled={save.pending} onClick={() => save.run({ sectionId: section.id, productIds: order.map((i) => i.productId) })}>
                 {save.pending ? <Loader2 className="animate-spin" /> : <Save />} Save order
               </Button>
             </>
@@ -117,13 +98,7 @@ export function SectionOrderList({ section, items, allProducts, onShowHide }: Pr
           </EditOnly>
         </div>
       ) : (
-        <DndContext
-          id={`dnd-${section.id}`}
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          modifiers={[restrictToVerticalAxis]}
-          onDragEnd={onDragEnd}
-        >
+        <DndContext id={`dnd-${section.id}`} sensors={sensors} collisionDetection={closestCenter} modifiers={[restrictToVerticalAxis]} onDragEnd={onDragEnd}>
           <SortableContext items={order.map((i) => i.productId)} strategy={verticalListSortingStrategy}>
             <ol className="divide-y">
               {order.map((item, index) => (
@@ -188,41 +163,38 @@ function SortableRow({
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={cn(
-        "flex items-center gap-2 bg-card px-2 py-2 sm:px-3",
-        isDragging && "relative z-10 rounded-lg shadow-lg ring-1 ring-primary/50",
-      )}
+      className={cn("flex items-center gap-2 bg-card px-2 py-2 sm:px-3", isDragging && "relative z-10 rounded-lg shadow-lg ring-1 ring-primary/50")}
     >
-      <EditOnly><button
-        ref={setActivatorNodeRef}
-        type="button"
-        className="grid size-9 shrink-0 cursor-grab touch-none place-items-center rounded-md text-muted-foreground hover:bg-muted active:cursor-grabbing"
-        aria-label={`Drag to reorder ${item.productName}`}
-        {...attributes}
-        {...listeners}
-      >
-        <GripVertical className="size-4" />
-      </button></EditOnly>
+      <EditOnly>
+        <button
+          ref={setActivatorNodeRef}
+          type="button"
+          className="grid size-9 shrink-0 cursor-grab touch-none place-items-center rounded-md text-muted-foreground hover:bg-muted active:cursor-grabbing"
+          aria-label={`Drag to reorder ${item.productName}`}
+          {...attributes}
+          {...listeners}
+        >
+          <GripVertical className="size-4" />
+        </button>
+      </EditOnly>
       <span className="w-7 shrink-0 text-right text-sm text-muted-foreground tabular-nums">{index + 1}</span>
       <div className="min-w-0 flex-1">
-        <p className={cn("truncate font-medium", !item.productActive && "text-muted-foreground line-through")}>
-          {item.productName}
-        </p>
-        <p className="text-xs text-muted-foreground">
-          {[item.unit, !item.productActive && "inactive (hidden from staff)"].filter(Boolean).join(" · ")}
-        </p>
+        <p className={cn("truncate font-medium", !item.productActive && "text-muted-foreground line-through")}>{item.productName}</p>
+        <p className="text-xs text-muted-foreground">{[item.unit, !item.productActive && "inactive (hidden from staff)"].filter(Boolean).join(" · ")}</p>
       </div>
-      <EditOnly><div className="flex shrink-0 items-center">
-        <Button variant="ghost" size="icon-lg" disabled={index === 0} onClick={() => onMove(index, -1)} aria-label={`Move ${item.productName} up`}>
-          <ArrowUp />
-        </Button>
-        <Button variant="ghost" size="icon-lg" disabled={last} onClick={() => onMove(index, 1)} aria-label={`Move ${item.productName} down`}>
-          <ArrowDown />
-        </Button>
-        <Button variant="ghost" size="icon-lg" onClick={onRemove} aria-label={`Remove ${item.productName} from section`}>
-          <X className="text-destructive" />
-        </Button>
-      </div></EditOnly>
+      <EditOnly>
+        <div className="flex shrink-0 items-center">
+          <Button variant="ghost" size="icon-lg" disabled={index === 0} onClick={() => onMove(index, -1)} aria-label={`Move ${item.productName} up`}>
+            <ArrowUp />
+          </Button>
+          <Button variant="ghost" size="icon-lg" disabled={last} onClick={() => onMove(index, 1)} aria-label={`Move ${item.productName} down`}>
+            <ArrowDown />
+          </Button>
+          <Button variant="ghost" size="icon-lg" onClick={onRemove} aria-label={`Remove ${item.productName} from section`}>
+            <X className="text-destructive" />
+          </Button>
+        </div>
+      </EditOnly>
     </li>
   );
 }

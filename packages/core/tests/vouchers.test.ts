@@ -57,7 +57,15 @@ test("too many vouchers, or not a list, is refused", () => {
 });
 
 test("live totals add the vouchers typed so far", () => {
-  const t = liveTotals({ notes: { "10000": "1" }, coins: "", card: "", vouchers: [{ amount: "50", photoId: "" }, { amount: "x", photoId: "" }] });
+  const t = liveTotals({
+    notes: { "10000": "1" },
+    coins: "",
+    card: "",
+    vouchers: [
+      { amount: "50", photoId: "" },
+      { amount: "x", photoId: "" },
+    ],
+  });
   assert.equal(t.voucher, 5000);
   assert.equal(t.cash, 15000);
 });
@@ -107,16 +115,28 @@ test("with voucher photos off, a voucher needs a description and no photo", () =
   );
   assert.ok(r.ok);
   if (!r.ok) return;
-  assert.deepEqual(r.figures.vouchers, [
-    { amount: 25000, photoId: null, description: "Staff meal" },
-    { amount: 5000, photoId: null, description: "Complimentary popcorn" },
-  ], "spaces tidied; a photo sent anyway is not kept");
+  assert.deepEqual(
+    r.figures.vouchers,
+    [
+      { amount: 25000, photoId: null, description: "Staff meal" },
+      { amount: 5000, photoId: null, description: "Complimentary popcorn" },
+    ],
+    "spaces tidied; a photo sent anyway is not kept",
+  );
   assert.equal(r.figures.cash, 10000 + 30000);
 });
 
 test("with voucher photos off, a missing or too long description is refused; no photo is asked for", () => {
   const r = parseDeclaration(
-    { notes: {}, coins: "", card: "", vouchers: [{ amount: "10", photoId: "", description: "   " }, { amount: "10", photoId: "", description: "x".repeat(121) }] },
+    {
+      notes: {},
+      coins: "",
+      card: "",
+      vouchers: [
+        { amount: "10", photoId: "", description: "   " },
+        { amount: "10", photoId: "", description: "x".repeat(121) },
+      ],
+    },
     { voucherPhoto: false },
   );
   assert.ok(!r.ok);

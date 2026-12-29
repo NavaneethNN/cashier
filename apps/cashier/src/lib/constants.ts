@@ -27,9 +27,7 @@ export const DAY_STATUS_LABEL: Record<DayStatus, string> = {
   CLOSED: "Fully Completed",
 };
 
-export function dayStatus(
-  entry: { status: Exclude<DayStatus, "CLOSED">; closedAt: Date | null } | null | undefined,
-): DayStatus {
+export function dayStatus(entry: { status: Exclude<DayStatus, "CLOSED">; closedAt: Date | null } | null | undefined): DayStatus {
   if (!entry) return "PENDING";
   if (entry.closedAt) return "CLOSED";
   return entry.status;

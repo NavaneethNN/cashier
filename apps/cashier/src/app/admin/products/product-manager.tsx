@@ -59,14 +59,19 @@ export function ProductManager({ sections, products, assignments, units, board, 
             {unsavedTicks && <span className="size-2 rounded-full bg-warning" aria-label="unsaved changes" />}
             <span className="rounded-full bg-muted px-1.5 text-[11px] tabular-nums">{products.length}</span>
           </TabsTrigger>
-          {categories !== "none" && <TabsTrigger value="categories" className="px-3">
-            Categories
-            {uncategorised > 0 && (
-              <span className="rounded-full bg-warning/15 px-1.5 text-[11px] text-warning tabular-nums" aria-label={`${uncategorised} products with no category`}>
-                {uncategorised}
-              </span>
-            )}
-          </TabsTrigger>}
+          {categories !== "none" && (
+            <TabsTrigger value="categories" className="px-3">
+              Categories
+              {uncategorised > 0 && (
+                <span
+                  className="rounded-full bg-warning/15 px-1.5 text-[11px] text-warning tabular-nums"
+                  aria-label={`${uncategorised} products with no category`}
+                >
+                  {uncategorised}
+                </span>
+              )}
+            </TabsTrigger>
+          )}
         </TabsList>
         <EditOnly>
           <Button size="lg" onClick={() => setCreating(true)}>

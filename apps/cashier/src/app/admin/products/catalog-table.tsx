@@ -11,13 +11,7 @@ import { Input } from "@kg/ui/input";
 import { Switch } from "@kg/ui/switch";
 import { useAction } from "@/hooks/use-action";
 import { clearDraft, loadDraft, saveDraft } from "@/lib/drafts";
-import {
-  type AssignmentEdits,
-  pairKey,
-  pendingEdits,
-  shownPairs,
-  toChanges,
-} from "@/lib/section-assignments";
+import { type AssignmentEdits, pairKey, pendingEdits, shownPairs, toChanges } from "@/lib/section-assignments";
 import { ProductFormDialog } from "./product-dialogs";
 import type { ProductRow, SectionInfo } from "./types";
 
@@ -33,7 +27,11 @@ export function CatalogTable(props: Props) {
   // The search lives here so it survives the remount below.
   const [query, setQuery] = useState("");
   // Rendered again after hydration, with this device's unsaved ticks.
-  const hydrated = useSyncExternalStore(subscribeNoop, () => true, () => false);
+  const hydrated = useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false,
+  );
   return <CatalogTableInner key={hydrated ? "client" : "server"} restore={hydrated} query={query} setQuery={setQuery} {...props} />;
 }
 
@@ -105,7 +103,13 @@ function CatalogTableInner({ products, sections, units, restore, query, setQuery
                   shownCount={products.filter((p) => isShown(s.id, p.id)).length}
                   visibleShown={listedActive.filter((p) => isShown(s.id, p.id)).length}
                   visibleCount={listedActive.length}
-                  onSetAll={(shown) => setShown(s.id, listedActive.map((p) => p.id), shown)}
+                  onSetAll={(shown) =>
+                    setShown(
+                      s.id,
+                      listedActive.map((p) => p.id),
+                      shown,
+                    )
+                  }
                 />
               ))}
               <th className="px-3 py-2.5 text-left font-medium">Active</th>

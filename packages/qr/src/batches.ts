@@ -182,7 +182,15 @@ export function groupBySection<C>(
 }
 
 /** Stored values as a run (null if they don't make one). */
-export function cleanRun(row: { id: string; sectionId: string; mode: string; minutes: number; startedAt: Date; endsAt: Date; stoppedAt: Date | null }): BatchRun | null {
+export function cleanRun(row: {
+  id: string;
+  sectionId: string;
+  mode: string;
+  minutes: number;
+  startedAt: Date;
+  endsAt: Date;
+  stoppedAt: Date | null;
+}): BatchRun | null {
   if (!isBatchMode(row.mode) || !Number.isInteger(row.minutes) || row.minutes < 1) return null;
   return { id: row.id, sectionId: row.sectionId, mode: row.mode, minutes: row.minutes, startedAt: row.startedAt, endsAt: row.endsAt, stoppedAt: row.stoppedAt };
 }

@@ -64,7 +64,11 @@ async function Settings({ searchParams }: Pick<PageProps<"/admin/settings">, "se
 
   const stock = (
     <>
-      <SettingGroup title="Stock operation" description="How the physical opening carries forward, and which shift the Prev. shift difference comes from." testId="operation-mode-setting">
+      <SettingGroup
+        title="Stock operation"
+        description="How the physical opening carries forward, and which shift the Prev. shift difference comes from."
+        testId="operation-mode-setting"
+      >
         <OperationModePicker mode={operation.mode} />
         <SettingNote>
           <p>A change applies from today&apos;s business date; earlier days keep the operation they had.</p>
@@ -88,8 +92,16 @@ async function Settings({ searchParams }: Pick<PageProps<"/admin/settings">, "se
   const cash = (
     <SettingGroup title="Cash & card" description="How staff declare their cash and how records are locked." testId="cash-lock-setting">
       <CashLockApprovalSwitch locked={!cashRules} enabled={approval.enabled} changed={<Changed at={approval.since} by={approval.byName} />} />
-      <ChangeCashSwitch locked={!cashRules} enabled={changeCash.enabled} changed={<Changed at={changeCash.since} by={changeCash.byName} testId="change-cash-changed" />} />
-      <VoucherPhotoSwitch locked={!cashRules} enabled={voucherPhoto.enabled} changed={<Changed at={voucherPhoto.since} by={voucherPhoto.byName} testId="voucher-photo-changed" />} />
+      <ChangeCashSwitch
+        locked={!cashRules}
+        enabled={changeCash.enabled}
+        changed={<Changed at={changeCash.since} by={changeCash.byName} testId="change-cash-changed" />}
+      />
+      <VoucherPhotoSwitch
+        locked={!cashRules}
+        enabled={voucherPhoto.enabled}
+        changed={<Changed at={voucherPhoto.since} by={voucherPhoto.byName} testId="voucher-photo-changed" />}
+      />
       {!cashRules && <SettingNote>Changing these needs Edit on both Settings and Cash &amp; Card.</SettingNote>}
     </SettingGroup>
   );

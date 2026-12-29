@@ -255,9 +255,7 @@ export async function getClosingPeriod(date: string, period: VistaPeriod, opts: 
       notClosed: loc.sheet.notClosed,
       staffNames: snapshot ? snapshot.staffNames : loc.sheet.staffNames,
       sections: p.sections.filter((s) => LOCATION_SLUGS[loc.key].includes(s.slug)),
-      upload: loc.upload
-        ? { fileName: loc.upload.fileName, uploadedAt: loc.upload.uploadedAt, uploadedBy: loc.upload.uploadedBy }
-        : null,
+      upload: loc.upload ? { fileName: loc.upload.fileName, uploadedAt: loc.upload.uploadedAt, uploadedBy: loc.upload.uploadedBy } : null,
       vistaIn: snapshot ? true : loc.vistaIn,
       missingReport: snapshot ? null : loc.missingReport,
       lobbyKitchen: loc.key === "kitchen" && snapshot ? (snapshot.fromLobby ?? []) : loc.lobbyKitchen,
@@ -323,14 +321,7 @@ export async function isClosingLocked(date: string, period: VistaPeriod, sheet: 
   const [row] = await db
     .select({ id: closingSheets.id })
     .from(closingSheets)
-    .where(
-      and(
-        eq(closingSheets.businessDate, date),
-        eq(closingSheets.period, period),
-        eq(closingSheets.sheet, sheet),
-        isNotNull(closingSheets.lockedAt),
-      ),
-    );
+    .where(and(eq(closingSheets.businessDate, date), eq(closingSheets.period, period), eq(closingSheets.sheet, sheet), isNotNull(closingSheets.lockedAt)));
   return Boolean(row);
 }
 
@@ -343,14 +334,7 @@ export async function kitchenHoldsLobbyReport(date: string, period: VistaPeriod)
   const [row] = await db
     .select({ snapshot: closingSheets.snapshot })
     .from(closingSheets)
-    .where(
-      and(
-        eq(closingSheets.businessDate, date),
-        eq(closingSheets.period, period),
-        eq(closingSheets.sheet, "kitchen"),
-        isNotNull(closingSheets.lockedAt),
-      ),
-    );
+    .where(and(eq(closingSheets.businessDate, date), eq(closingSheets.period, period), eq(closingSheets.sheet, "kitchen"), isNotNull(closingSheets.lockedAt)));
   const snapshot = row ? readSnapshot(row.snapshot, []) : null;
   // A locked sheet whose snapshot cannot be read is treated as holding the report.
   return row ? (snapshot ? (snapshot.fromLobby ?? []).length > 0 : true) : false;

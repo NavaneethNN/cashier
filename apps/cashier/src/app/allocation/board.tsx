@@ -166,26 +166,26 @@ export function Board(props: Props) {
 
   return (
     <ShiftNames value={props.shiftNames}>
-    <main className="mx-auto w-full max-w-7xl flex-1 space-y-4 px-4 py-4 pb-40 lg:pb-10">
-      <DateBar {...props} hasData={data !== null} />
-      {data === null ? (
-        <StartCard
-          date={date}
-          previous={previous}
-          onStart={(how) => {
-            const active = new Set(members.map((s) => s.id));
-            if (how === "auto") {
-              setAutoOnStart(true);
-              // Yesterday's layout (slots, shifts, sizes, duties), without names; the rules then fill it.
-              start(complete(previous ? withActiveOnly(previous.data, active, false) : defaultAllocation(sections, sheet.kind), sheet, sections));
-            } else if (how === "default" || !previous) start(complete(defaultAllocation(sections, sheet.kind), sheet, sections));
-            else start(complete(withActiveOnly(previous.data, active, how === "copy"), sheet, sections));
-          }}
-        />
-      ) : (
-        <Editor {...props} data={data} setData={setData} autoOnStart={autoOnStart} />
-      )}
-    </main>
+      <main className="mx-auto w-full max-w-7xl flex-1 space-y-4 px-4 py-4 pb-40 lg:pb-10">
+        <DateBar {...props} hasData={data !== null} />
+        {data === null ? (
+          <StartCard
+            date={date}
+            previous={previous}
+            onStart={(how) => {
+              const active = new Set(members.map((s) => s.id));
+              if (how === "auto") {
+                setAutoOnStart(true);
+                // Yesterday's layout (slots, shifts, sizes, duties), without names; the rules then fill it.
+                start(complete(previous ? withActiveOnly(previous.data, active, false) : defaultAllocation(sections, sheet.kind), sheet, sections));
+              } else if (how === "default" || !previous) start(complete(defaultAllocation(sections, sheet.kind), sheet, sections));
+              else start(complete(withActiveOnly(previous.data, active, how === "copy"), sheet, sections));
+            }}
+          />
+        ) : (
+          <Editor {...props} data={data} setData={setData} autoOnStart={autoOnStart} />
+        )}
+      </main>
     </ShiftNames>
   );
 }
@@ -256,12 +256,7 @@ function DateBar({ today, date, minDate, maxDate, hasData, sheet, tabs }: Props 
         />
       </div>
       {hasData && (
-        <Button
-          size="lg"
-          variant="outline"
-          render={<a href={`/api/allocation/pdf?date=${date}&team=${sheet.slug}`} download />}
-          nativeButton={false}
-        >
+        <Button size="lg" variant="outline" render={<a href={`/api/allocation/pdf?date=${date}&team=${sheet.slug}`} download />} nativeButton={false}>
           <Download /> PDF
         </Button>
       )}
@@ -269,15 +264,7 @@ function DateBar({ today, date, minDate, maxDate, hasData, sheet, tabs }: Props 
   );
 }
 
-function StartCard({
-  date,
-  previous,
-  onStart,
-}: {
-  date: string;
-  previous: Props["previous"];
-  onStart: (how: "auto" | "copy" | "layout" | "default") => void;
-}) {
+function StartCard({ date, previous, onStart }: { date: string; previous: Props["previous"]; onStart: (how: "auto" | "copy" | "layout" | "default") => void }) {
   return (
     <section className="mx-auto max-w-xl space-y-4 rounded-2xl border bg-card p-5 text-center">
       <LayoutTemplate className="mx-auto size-10 text-primary" />
@@ -472,7 +459,14 @@ function Editor({
   const ctx: ZoneCtx = { data, people, shifts, selected, editLayout, locked, onTap: onZoneTap, onRemove: (z, u) => update(removeFromZone(data, z, u)) };
 
   return (
-    <DndContext id={dndId} sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
+    <DndContext
+      id={dndId}
+      sensors={sensors}
+      collisionDetection={collision}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      onDragCancel={() => setDragging(null)}
+    >
       <div className="flex flex-wrap items-center gap-2">
         <SaveStatus state={save} updatedBy={initial?.updatedByName ?? null} />
         <Button onClick={() => setAutoOpen(true)} className="ml-auto" disabled={editLayout}>
@@ -566,9 +560,7 @@ function Editor({
         </div>
       </div>
 
-      <DragOverlay dropAnimation={null}>
-        {dragging && <Chip person={people.get(dragging.userId)} lifted />}
-      </DragOverlay>
+      <DragOverlay dropAnimation={null}>{dragging && <Chip person={people.get(dragging.userId)} lifted />}</DragOverlay>
 
       <AutoDialog
         open={autoOpen}
@@ -654,7 +646,8 @@ function SaveStatus({ state, updatedBy }: { state: SaveState; updatedBy: string 
 /** The person's shift tag (e.g. M / Mid / E), or a warning when the admin has not set a shift. */
 function ShiftTag({ userId, shift, inverted = false }: { userId: string; shift: Shift | undefined; inverted?: boolean }) {
   const named = use(ShiftNames)[userId];
-  if (!shift) return <span className={cn("rounded px-1 text-[10px] font-bold", inverted ? "bg-white/25" : "bg-destructive/20 text-destructive")}>No shift</span>;
+  if (!shift)
+    return <span className={cn("rounded px-1 text-[10px] font-bold", inverted ? "bg-white/25" : "bg-destructive/20 text-destructive")}>No shift</span>;
   const info = shiftInfo(shift);
   return (
     <span
@@ -701,7 +694,14 @@ function DraggableChip({ id, data, children, disabled = false }: { id: string; d
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id, data, disabled });
   // The wrapper only carries the drag listeners; the button inside stays the one focusable control.
   return (
-    <span ref={setNodeRef} {...attributes} role={undefined} tabIndex={undefined} {...listeners} className={cn("max-w-full touch-manipulation", isDragging && "opacity-30")}>
+    <span
+      ref={setNodeRef}
+      {...attributes}
+      role={undefined}
+      tabIndex={undefined}
+      {...listeners}
+      className={cn("max-w-full touch-manipulation", isDragging && "opacity-30")}
+    >
       {children}
     </span>
   );
@@ -729,7 +729,9 @@ function Pool({
   const [onlyFree, setOnlyFree] = useState(false);
   const free = staff.filter((s) => !placed.get(s.id) && !leave.has(s.id)).length;
   const q = query.trim().toLowerCase();
-  const shown = staff.filter((s) => (!q || s.fullName.toLowerCase().includes(q) || s.code.includes(q)) && (!onlyFree || (!placed.get(s.id) && !leave.has(s.id))));
+  const shown = staff.filter(
+    (s) => (!q || s.fullName.toLowerCase().includes(q) || s.code.includes(q)) && (!onlyFree || (!placed.get(s.id) && !leave.has(s.id))),
+  );
 
   return (
     <aside
@@ -782,13 +784,9 @@ function Pool({
                     )}
                     <ShiftTag userId={s.id} shift={shifts[s.id]} inverted={selected === s.id} />
                     {leave.has(s.id) && (
-                      <span className={cn("rounded px-1 text-[10px] font-bold", selected === s.id ? "bg-white/25" : "bg-warning/20 text-warning")}>
-                        Off
-                      </span>
+                      <span className={cn("rounded px-1 text-[10px] font-bold", selected === s.id ? "bg-white/25" : "bg-warning/20 text-warning")}>Off</span>
                     )}
-                    {n > 0 && (
-                      <span className={cn("rounded-full px-1.5 text-[10px] tabular-nums", selected === s.id ? "bg-white/25" : "bg-muted")}>{n}</span>
-                    )}
+                    {n > 0 && <span className={cn("rounded-full px-1.5 text-[10px] tabular-nums", selected === s.id ? "bg-white/25" : "bg-muted")}>{n}</span>}
                   </button>
                 </DraggableChip>
               </li>
@@ -849,7 +847,11 @@ function ZoneArea({ zone, ctx, className, compact = false }: { zone: ZoneId; ctx
     >
       {ids.map((id) => (
         <DraggableChip key={id} id={`${zone}|${id}`} data={{ userId: id, from: zone }} disabled={locked}>
-          <Chip person={ctx.people.get(id)} shift={zone.startsWith("cell:") ? ctx.shifts[id] : undefined} onRemove={ctx.editLayout || locked ? undefined : () => ctx.onRemove(zone, id)} />
+          <Chip
+            person={ctx.people.get(id)}
+            shift={zone.startsWith("cell:") ? ctx.shifts[id] : undefined}
+            onRemove={ctx.editLayout || locked ? undefined : () => ctx.onRemove(zone, id)}
+          />
         </DraggableChip>
       ))}
       {ids.length === 0 && (
@@ -906,7 +908,11 @@ function RowShifts({ row, edit, onChange }: { row: GridRow; edit: boolean; onCha
     return (
       <span className="mt-1 flex flex-wrap gap-1">
         {SHIFTS.filter((s) => on.includes(s.id)).map((s) => (
-          <span key={s.id} title={`${s.label}-type shifts: ${s.note}`} className="rounded bg-background/60 px-1.5 text-[10px] font-medium text-muted-foreground">
+          <span
+            key={s.id}
+            title={`${s.label}-type shifts: ${s.note}`}
+            className="rounded bg-background/60 px-1.5 text-[10px] font-medium text-muted-foreground"
+          >
             {s.label}
           </span>
         ))}
@@ -999,7 +1005,10 @@ function GridEditor({
                 {roles.map((role, i) => {
                   const cell = row.cells[role.id];
                   const zone: ZoneId = `cell:${row.id}:${role.id}`;
-                  const want = rowSize(row, roles.map((r) => r.id))[role.id];
+                  const want = rowSize(
+                    row,
+                    roles.map((r) => r.id),
+                  )[role.id];
                   return (
                     <td key={role.id} className={cn("border-l border-background p-1 align-top", ROLE_TONES[i % ROLE_TONES.length].cell)}>
                       {cell === null || cell === undefined ? (
@@ -1024,7 +1033,18 @@ function GridEditor({
                                 aria-label={`People needed: ${row.label}, ${role.label}`}
                                 className="h-7 rounded-md border bg-background px-1 text-xs"
                                 value={want ?? 0}
-                                onChange={(e) => setRow(row.id, { size: { ...rowSize(row, roles.map((r) => r.id)), ...row.size, [role.id]: Number(e.target.value) } as Record<string, number> })}
+                                onChange={(e) =>
+                                  setRow(row.id, {
+                                    size: {
+                                      ...rowSize(
+                                        row,
+                                        roles.map((r) => r.id),
+                                      ),
+                                      ...row.size,
+                                      [role.id]: Number(e.target.value),
+                                    } as Record<string, number>,
+                                  })
+                                }
                               >
                                 {Array.from({ length: MAX_SIZE + 1 }, (_, n) => (
                                   <option key={n} value={n}>
@@ -1307,9 +1327,7 @@ type AutoProps = {
 function AutoDialog(props: AutoProps) {
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent className="max-h-[92dvh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl">
-        {props.open && <AutoForm {...props} />}
-      </DialogContent>
+      <DialogContent className="max-h-[92dvh] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl">{props.open && <AutoForm {...props} />}</DialogContent>
     </Dialog>
   );
 }
@@ -1371,9 +1389,7 @@ function AutoForm({ date, data, previous, history, other, members, shared, shift
 
   const available = staff.filter((s) => marks.get(s.id) === "yes");
   const leave = staff.filter((s) => marks.get(s.id) === "no").map((s) => s.id);
-  const areas: Areas = Object.fromEntries(
-    [...options, awayOption].map((o) => [o.key, available.filter((s) => area.get(s.id) === o.key).map((s) => s.id)]),
-  );
+  const areas: Areas = Object.fromEntries([...options, awayOption].map((o) => [o.key, available.filter((s) => area.get(s.id) === o.key).map((s) => s.id)]));
   const common = {
     kind: sheet.kind,
     current: data,
@@ -1408,7 +1424,8 @@ function AutoForm({ date, data, previous, history, other, members, shared, shift
     const tlsHere = available.filter((s) => s.role === "TL" && area.get(s.id) !== AWAY).length;
     if (l.length !== 2) warnings.push(`Rule: the Lounge has 2 people (now ${l.length}).`);
     if (tlsHere >= 2 && l.filter(tl).length !== 1) warnings.push(`Rule: with two TLs, one TL is in the Lounge (now ${l.filter(tl).length}).`);
-    for (const id of l) if (previous && (previous.data.teams[lounge.key] ?? []).includes(id)) warnings.push(`Rule: ${fullName(id)} was in the Lounge yesterday.`);
+    for (const id of l)
+      if (previous && (previous.data.teams[lounge.key] ?? []).includes(id)) warnings.push(`Rule: ${fullName(id)} was in the Lounge yesterday.`);
   }
 
   const setMark = (id: string, mark: Mark) => setMarks((prev) => new Map(prev).set(id, mark));
@@ -1420,7 +1437,10 @@ function AutoForm({ date, data, previous, history, other, members, shared, shift
       available: available.map((s) => s.id),
       leave,
       teams: Object.fromEntries(Object.entries(data.teams).map(([k, v]) => [k, strip(v)])),
-      grid: { ...data.grid, rows: data.grid.rows.map((r) => ({ ...r, cells: Object.fromEntries(Object.entries(r.cells).map(([k, v]) => [k, v === null ? null : strip(v)])) })) },
+      grid: {
+        ...data.grid,
+        rows: data.grid.rows.map((r) => ({ ...r, cells: Object.fromEntries(Object.entries(r.cells).map(([k, v]) => [k, v === null ? null : strip(v)])) })),
+      },
       duties: data.duties.map((d) => ({ ...d, userIds: strip(d.userIds) })),
       posts: (data.posts ?? []).map((p) => ({ ...p, userIds: strip(p.userIds) })),
     });
@@ -1445,7 +1465,11 @@ function AutoForm({ date, data, previous, history, other, members, shared, shift
               <Check /> Mark the rest available
             </Button>
           </div>
-          {staff.length === 0 && <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">No one is in the {sheet.name} team on this day yet. The admin sets teams on the daily roster.</p>}
+          {staff.length === 0 && (
+            <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
+              No one is in the {sheet.name} team on this day yet. The admin sets teams on the daily roster.
+            </p>
+          )}
           <ul className="divide-y rounded-xl border">
             {staff.map((s) => {
               const m = marks.get(s.id);
@@ -1471,7 +1495,10 @@ function AutoForm({ date, data, previous, history, other, members, shared, shift
                       role="radio"
                       aria-checked={m === "no"}
                       onClick={() => setMark(s.id, "no")}
-                      className={cn("h-9 rounded-lg border px-3 text-sm", m === "no" ? "border-destructive bg-destructive/15 text-destructive" : "text-muted-foreground")}
+                      className={cn(
+                        "h-9 rounded-lg border px-3 text-sm",
+                        m === "no" ? "border-destructive bg-destructive/15 text-destructive" : "text-muted-foreground",
+                      )}
                     >
                       Not available
                     </button>
@@ -1558,7 +1585,11 @@ function AutoForm({ date, data, previous, history, other, members, shared, shift
         </ul>
         {staff.some((s) => marks.get(s.id) === "no") && (
           <p className="mt-2 text-xs text-muted-foreground">
-            Not available: {staff.filter((s) => marks.get(s.id) === "no").map((s) => s.fullName).join(", ")}
+            Not available:{" "}
+            {staff
+              .filter((s) => marks.get(s.id) === "no")
+              .map((s) => s.fullName)
+              .join(", ")}
           </p>
         )}
         {warnings.length > 0 && (

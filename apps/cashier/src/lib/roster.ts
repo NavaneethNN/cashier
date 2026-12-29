@@ -26,7 +26,12 @@ const SECTION_TONES: Record<string, { chip: string; on: string; dot: string; sof
   lounge: { chip: "text-violet-700", on: "border-violet-500 bg-violet-500 text-white", dot: "bg-violet-500", soft: "border-violet-200 bg-violet-50" },
   gold: { chip: "text-amber-700", on: "border-amber-500 bg-amber-500 text-white", dot: "bg-amber-500", soft: "border-amber-200 bg-amber-50" },
   kitchen: { chip: "text-emerald-700", on: "border-emerald-600 bg-emerald-600 text-white", dot: "bg-emerald-600", soft: "border-emerald-200 bg-emerald-50" },
-  "box-office": { chip: "text-fuchsia-700", on: "border-fuchsia-600 bg-fuchsia-600 text-white", dot: "bg-fuchsia-600", soft: "border-fuchsia-200 bg-fuchsia-50" },
+  "box-office": {
+    chip: "text-fuchsia-700",
+    on: "border-fuchsia-600 bg-fuchsia-600 text-white",
+    dot: "bg-fuchsia-600",
+    soft: "border-fuchsia-200 bg-fuchsia-50",
+  },
 };
 const GREY = { chip: "text-slate-700", on: "border-slate-600 bg-slate-600 text-white", dot: "bg-slate-500", soft: "border-slate-200 bg-slate-50" };
 export const sectionTone = (slug: string) => SECTION_TONES[slug] ?? GREY;

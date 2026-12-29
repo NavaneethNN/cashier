@@ -30,7 +30,11 @@ export function WaitTime({ since, calm = false }: { since: Date; calm?: boolean 
     <span
       className={cn(
         "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-sm font-semibold whitespace-nowrap tabular-nums",
-        calm || minutes < 5 ? "bg-muted text-muted-foreground" : minutes < 10 ? "border-amber-300 bg-amber-50 text-amber-800" : "border-red-300 bg-red-50 text-red-700",
+        calm || minutes < 5
+          ? "bg-muted text-muted-foreground"
+          : minutes < 10
+            ? "border-amber-300 bg-amber-50 text-amber-800"
+            : "border-red-300 bg-red-50 text-red-700",
       )}
       data-testid="qr-wait"
     >

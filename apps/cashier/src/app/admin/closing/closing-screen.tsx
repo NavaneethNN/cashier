@@ -29,13 +29,7 @@ const SHEET_TABS: { key: SheetTab; label: string }[] = [
  * The Stock Closing screen (Admin → Stock Closing). What can be changed, and whether sheets
  * can be locked, comes from the PermitProvider around it; every action checks again on the server.
  */
-export async function ClosingScreen({
-  searchParams: sp,
-  access,
-}: {
-  access: Access;
-  searchParams: Record<string, string | string[] | undefined>;
-}) {
+export async function ClosingScreen({ searchParams: sp, access }: { access: Access; searchParams: Record<string, string | string[] | undefined> }) {
   const tabs = SHEET_TABS;
   const basePath = "/admin/closing";
   const openingHref = "/admin/opening";
@@ -48,8 +42,7 @@ export async function ClosingScreen({
   // The version first, then the data: a change made meanwhile is in the data and makes the next live check refresh once more, never the other way round.
   const version = await closingPageVersion(date, period);
   const data = await getClosingPeriod(date, period);
-  const href = (p: Partial<{ date: string; period: VistaPeriod; sheet: SheetTab }>) =>
-    `${basePath}${toQuery({ date, period, sheet, ...p })}`;
+  const href = (p: Partial<{ date: string; period: VistaPeriod; sheet: SheetTab }>) => `${basePath}${toQuery({ date, period, sheet, ...p })}`;
 
   const view: SheetViewData | null =
     sheet === "counts"
@@ -78,13 +71,16 @@ export async function ClosingScreen({
             downloadHref: `/api/admin/vista${toQuery({ date, period })}`,
             openingHref: `${openingHref}${toQuery({ date, shift: period === "evening" ? "evening" : "morning" })}`,
           }
-        : sheetView(data.locations.find((l) => l.key === sheet)!, {
-            date,
-            period,
-            periodTitle: data.period.title,
-            previous: data.previous.parts.map(({ label, products }) => ({ label, products })),
-            openingHref: `${openingHref}${toQuery({ date, shift: period === "evening" ? "evening" : "morning" })}`,
-          });
+        : sheetView(
+            data.locations.find((l) => l.key === sheet)!,
+            {
+              date,
+              period,
+              periodTitle: data.period.title,
+              previous: data.previous.parts.map(({ label, products }) => ({ label, products })),
+              openingHref: `${openingHref}${toQuery({ date, shift: period === "evening" ? "evening" : "morning" })}`,
+            },
+          );
 
   return (
     <div className="space-y-4">
@@ -128,9 +124,7 @@ export async function ClosingScreen({
                 active ? "bg-card shadow-sm ring-1 ring-border" : "text-muted-foreground hover:bg-card/60",
               )}
             >
-              <span className={cn("truncate text-sm font-medium", active && "text-foreground")}>
-                {p.key === "day" ? "Full day" : p.title}
-              </span>
+              <span className={cn("truncate text-sm font-medium", active && "text-foreground")}>{p.key === "day" ? "Full day" : p.title}</span>
             </Link>
           );
         })}
@@ -163,11 +157,7 @@ export async function ClosingScreen({
         })}
       </nav>
 
-      {view ? (
-        <ClosingSheetView key={`${date}:${period}:${sheet}`} data={view} />
-      ) : (
-        <StaffCounts date={date} shifts={periodInfo(period).movementShifts} />
-      )}
+      {view ? <ClosingSheetView key={`${date}:${period}:${sheet}`} data={view} /> : <StaffCounts date={date} shifts={periodInfo(period).movementShifts} />}
     </div>
   );
 }
@@ -192,16 +182,20 @@ function sheetView(
     notClosed: loc.notClosed,
     staffNames: loc.staffNames,
     sections: loc.sections,
-    upload: loc.upload
-      ? { fileName: loc.upload.fileName, at: formatDateTime(loc.upload.uploadedAt), by: loc.upload.uploadedBy }
-      : null,
+    upload: loc.upload ? { fileName: loc.upload.fileName, at: formatDateTime(loc.upload.uploadedAt), by: loc.upload.uploadedBy } : null,
     vistaIn: loc.vistaIn,
     missingReport: loc.missingReport,
     vistaNote: vistaNote(loc),
     lock: loc.lock ? { at: formatDateTime(loc.lock.at), by: loc.lock.by } : null,
     receiptDiffs: loc.receiptDiffs,
     receiptsEntered: loc.receiptsEntered,
-    opening: loc.opening ? { missing: loc.opening.missing, entered: loc.opening.parts.filter((p) => p.kind === "entered").length, carried: loc.opening.parts.filter((p) => p.kind === "carried").length } : null,
+    opening: loc.opening
+      ? {
+          missing: loc.opening.missing,
+          entered: loc.opening.parts.filter((p) => p.kind === "entered").length,
+          carried: loc.opening.parts.filter((p) => p.kind === "carried").length,
+        }
+      : null,
     downloadHref: `/api/admin/vista${toQuery({ date: base.date, period: base.period, sheet: loc.key })}`,
   };
 }

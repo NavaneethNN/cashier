@@ -40,10 +40,22 @@ export function RazorpayKeysForm({ hasKeys }: { hasKeys: boolean }) {
       }}
     >
       <Field label="Key ID" hint="Razorpay → Account & Settings → API Keys" error={e.keyId}>
-        <Input value={form.keyId} onChange={(ev) => setForm({ ...form, keyId: ev.target.value })} placeholder="rzp_live_…" autoComplete="off" data-testid="razorpay-key-id" />
+        <Input
+          value={form.keyId}
+          onChange={(ev) => setForm({ ...form, keyId: ev.target.value })}
+          placeholder="rzp_live_…"
+          autoComplete="off"
+          data-testid="razorpay-key-id"
+        />
       </Field>
       <Field label="Key secret" hint="Stored encrypted. It can't be shown again." error={e.keySecret}>
-        <Input type="password" value={form.keySecret} onChange={(ev) => setForm({ ...form, keySecret: ev.target.value })} autoComplete="new-password" data-testid="razorpay-key-secret" />
+        <Input
+          type="password"
+          value={form.keySecret}
+          onChange={(ev) => setForm({ ...form, keySecret: ev.target.value })}
+          autoComplete="new-password"
+          data-testid="razorpay-key-secret"
+        />
       </Field>
       <div className="flex gap-2">
         <Button type="submit" disabled={action.pending || !form.keyId || !form.keySecret} data-testid="razorpay-save">
@@ -211,7 +223,8 @@ export function SettlementCheck({ today }: { today: string }) {
       {result && (
         <div className="space-y-2 rounded-xl border p-3 text-sm" data-testid="settlement-result">
           <p>
-            <span className="font-medium">{result.matched} payments match</span> · {formatRupees(result.matchedPaise)} · Razorpay fees {formatRupees(result.feesPaise + result.taxPaise)}
+            <span className="font-medium">{result.matched} payments match</span> · {formatRupees(result.matchedPaise)} · Razorpay fees{" "}
+            {formatRupees(result.feesPaise + result.taxPaise)}
             {result.refunds > 0 && ` · ${result.refunds} refunds made in Razorpay (${formatRupees(result.refundsPaise)})`}
           </p>
           {result.amountMismatch.length > 0 && (
@@ -237,10 +250,13 @@ export function SettlementCheck({ today }: { today: string }) {
           )}
           {result.notInApp.length > 0 && (
             <p className="text-muted-foreground">
-              {result.notInApp.length} payments in the report aren&apos;t QR orders of this day ({formatRupees(result.notInApp.reduce((s, m) => s + m.amountPaise, 0))}).
+              {result.notInApp.length} payments in the report aren&apos;t QR orders of this day (
+              {formatRupees(result.notInApp.reduce((s, m) => s + m.amountPaise, 0))}).
             </p>
           )}
-          {result.matched === 0 && result.notSettled.length === 0 && result.amountMismatch.length === 0 && <p className="text-muted-foreground">No online payments on this day.</p>}
+          {result.matched === 0 && result.notSettled.length === 0 && result.amountMismatch.length === 0 && (
+            <p className="text-muted-foreground">No online payments on this day.</p>
+          )}
         </div>
       )}
     </div>

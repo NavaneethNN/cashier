@@ -4,13 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ExcelJS from "exceljs";
 import { VISTA_PRODUCTS } from "../src/lib/vista-products";
-import {
-  continuityOf,
-  matchReport,
-  parseCostOfSalesReport,
-  quantityMilli,
-  ReportError,
-} from "../src/lib/vista-report";
+import { continuityOf, matchReport, parseCostOfSalesReport, quantityMilli, ReportError } from "../src/lib/vista-report";
 import { readXls, type CellValue, type Grid } from "../src/lib/xls-read";
 import { readSpreadsheet, SpreadsheetError } from "../src/lib/xlsx-read";
 
@@ -87,8 +81,7 @@ function sampleXls(): Uint8Array {
   const label = (r: number, c: number, s: string) => rec(0x0204, [...u16(r), ...u16(c), 0, 0, ...u16(s.length), 0, ...latin(s)]);
   const number = (r: number, c: number, n: number) => rec(0x0203, [...u16(r), ...u16(c), 0, 0, ...f64(n)]);
   const rk = (r: number, c: number, v: number) => rec(0x027e, [...u16(r), ...u16(c), 0, 0, ...u32(v)]);
-  const mulrk = (r: number, c: number, vs: number[]) =>
-    rec(0x00bd, [...u16(r), ...u16(c), ...vs.flatMap((v) => [0, 0, ...u32(v)]), ...u16(c + vs.length - 1)]);
+  const mulrk = (r: number, c: number, vs: number[]) => rec(0x00bd, [...u16(r), ...u16(c), ...vs.flatMap((v) => [0, 0, ...u32(v)]), ...u16(c + vs.length - 1)]);
   const formulaStr = (r: number, c: number, s: string) => [
     ...rec(0x0006, [...u16(r), ...u16(c), 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0]),
     ...rec(0x0207, [...u16(s.length), 0, ...latin(s)]),
@@ -128,7 +121,18 @@ test("xls reader: the synthetic report parses", async () => {
   assert.equal(report.items.length, 1);
   const m = matchReport(report);
   const row = m.rows.find((r) => r.name === "COFFEE CUP 250 ML")!;
-  assert.deepEqual(row, { name: "COFFEE CUP 250 ML", inReport: true, opening: 37, received: 80, receipt: 0, transfers: 80, adjustments: 0, sales: 24, wastage: 0, vistaClosing: 93 });
+  assert.deepEqual(row, {
+    name: "COFFEE CUP 250 ML",
+    inReport: true,
+    opening: 37,
+    received: 80,
+    receipt: 0,
+    transfers: 80,
+    adjustments: 0,
+    sales: 24,
+    wastage: 0,
+    vistaClosing: 93,
+  });
   assert.deepEqual(m.mismatched, []);
 });
 
@@ -161,10 +165,23 @@ const item = (name: string, q: Partial<Record<"A" | "B" | "C" | "D" | "E" | "F" 
   const g = q.G ?? "0.00";
   return [
     name,
-    q.A ?? "0.00", q.B ?? "0.00", q.C ?? "0.00", q.D ?? "0.00", q.E ?? "0.00", q.F ?? "0.00",
-    g, g, q.I ?? "0.00", q.J ?? "0.00", q.K ?? "0.00",
+    q.A ?? "0.00",
+    q.B ?? "0.00",
+    q.C ?? "0.00",
+    q.D ?? "0.00",
+    q.E ?? "0.00",
+    q.F ?? "0.00",
+    g,
+    g,
+    q.I ?? "0.00",
+    q.J ?? "0.00",
+    q.K ?? "0.00",
     q.L ?? "0.00",
-    ...Array(11).fill("1.00"), "0.00", "0.00", "0.00", 0,
+    ...Array(11).fill("1.00"),
+    "0.00",
+    "0.00",
+    "0.00",
+    0,
   ];
 };
 const grid = (rows: CellValue[][]): Grid => ({ name: "Sheet1", rows });
@@ -188,16 +205,20 @@ test("report: items only (no group, subtotal, TOTAL or notes rows), location, pr
   assert.equal(report.location, "LOBBY");
   assert.equal(report.printedAt, "09-12-2026 19:05:28");
   assert.equal(report.reportDate, null);
-  assert.deepEqual(report.items.map((i) => i.name), ["MONSTER", "ZERO COKE TIN", "ICE CUP"]);
+  assert.deepEqual(
+    report.items.map((i) => i.name),
+    ["MONSTER", "ZERO COKE TIN", "ICE CUP"],
+  );
 
   const m = matchReport(report);
   assert.equal(m.rows.length, VISTA_PRODUCTS.length);
-  assert.deepEqual(m.rows.map((r) => r.name), VISTA_PRODUCTS, "sheet order, sheet names");
-  const zero = m.rows.find((r) => r.name === "ZERO COKE TIN")!;
   assert.deepEqual(
-    [zero.opening, zero.received, zero.sales, zero.wastage, zero.vistaClosing],
-    [29, 0, 9, 0, 20],
+    m.rows.map((r) => r.name),
+    VISTA_PRODUCTS,
+    "sheet order, sheet names",
   );
+  const zero = m.rows.find((r) => r.name === "ZERO COKE TIN")!;
+  assert.deepEqual([zero.opening, zero.received, zero.sales, zero.wastage, zero.vistaClosing], [29, 0, 9, 0, 20]);
   const ice = m.rows.find((r) => r.name === "ICE CUP")!;
   assert.deepEqual([ice.sales, ice.wastage, ice.vistaClosing], [2, 1, 41], "sales = usage − wastage");
   assert.equal(m.notInReport.length, VISTA_PRODUCTS.length - 3);
@@ -244,15 +265,12 @@ test("report: a name listed twice takes the stock record; the closing check is v
 
 test("report: two stock records for one name stop the upload and show both", () => {
   const report = parseCostOfSalesReport([
-    grid([
-      ["LOBBY"],
-      ["MRP"],
-      item("MONSTER", { A: "47.00", E: "45.00", G: "2.00" }),
-      ["LOUNGE"],
-      item("MONSTER", { A: "3.00", E: "3.00" }),
-    ]),
+    grid([["LOBBY"], ["MRP"], item("MONSTER", { A: "47.00", E: "45.00", G: "2.00" }), ["LOUNGE"], item("MONSTER", { A: "3.00", E: "3.00" })]),
   ]);
-  assert.throws(() => matchReport(report), (e: Error) => e instanceof ReportError && /MONSTER: row 3 \(opening 47, closing 45\) and row 5 \(opening 3, closing 3\)/.test(e.message));
+  assert.throws(
+    () => matchReport(report),
+    (e: Error) => e instanceof ReportError && /MONSTER: row 3 \(opening 47, closing 45\) and row 5 \(opening 3, closing 3\)/.test(e.message),
+  );
 });
 
 test("report: wastage is (I), sales = usage − wastage; flags per the guide", () => {
@@ -306,26 +324,60 @@ test("report from an .xlsx export reads the same", async () => {
 const SAMPLE = join(__dirname, "../../..", "Vista_excel_sheet_input.xls");
 // The closing guide's acceptance table: [product, opening, received, sales, wastage, vista closing]; null = not in report.
 const GUIDE: [string, ...(number | null)[]][] = [
-  ["VEG PUFF", 0, 10, 1, 0, 9], ["EGG PUFF", 0, 10, 5, 0, 5], ["SAMOSA", null], ["LOUNGE VEGPUFF", 0, 20, 19, 0, 1],
-  ["PANEER PUFF", 0, 15, 1, 0, 14], ["BROWINE", 56, -10, 0, 0, 46], ["COCONATA DRINK", 87, 0, 0, 0, 87],
-  ["MONSTER ULTRA", 65, 0, 3, 0, 62], ["MONSTER", 47, 0, 2, 0, 45], ["ZERO COKE TIN", 29, 0, 9, 0, 20],
-  ["TENDER COCUNUT", 80, 0, 0, 0, 80], ["THUMS UP TIN", 71, 0, 0, 0, 71], ["ZERO-1 PANNER ROSE", null],
-  ["ZERO-1 LEMON ROSE", null], ["ZERO-1 JEERA ROSE", null], ["SARAKKU MIX", 44, 0, 0, 0, 44], ["BANANA CHIP", 42, 0, 0, 0, 42],
-  ["PEANUT KADLEAI", 48, 0, 0, 0, 48], ["VEDICA BISLERI", 235, 0, 11, 0, 224], ["MILKSHAKE CUP", null],
-  ["COFFEE CUP 250 ML", 37, 80, 24, 0, 93], ["PRINTED FRIES PLATE", null], ["MOCKTAIL CUP", null], ["PIZZA BOX", null],
-  ["PRINTED BURGER & S/W BOX", -5, 0, 0, 0, -5], ["MINI LOUNGE POPCORN", 37, 0, 22, 0, 15], ["PRINTED BOAT BOX", 74, 50, 29, 0, 95],
-  ["3 CP PLATE", null], ["NEW SMALL POPCORN BOX", 79, 0, 13, 0, 66], ["NEW LARGE POPCORN BOX", 87, 0, 2, 0, 85],
-  ["NEW REGULAR POPCORN BOX", 110, 0, 21, 0, 89], ["COFFEE 150", 98, 0, 2, 0, 96], ["CHATPLATE", null], ["900ML CUP", 25, 0, 0, 0, 25],
-  ["450ML COKE CUP", 10, 50, 5, 0, 55], ["650ML COKE CUP", 56, 0, 5, 0, 51], ["300ML COKE CUP", 149, 100, 57, 0, 192],
-  ["ICE CUP", 44, 0, 3, 0, 41], ["SWIGGY CONTAINER 500 ML", null], ["SWIGGY 750 ML CONTAINER", null], ["SWIGGY 100 ML CONTAINER", null],
-  ["SWIGGY 350 ML PET BOTTEL", null], ["MEDIUM COVER", 28, 0, 6, 0, 22],
+  ["VEG PUFF", 0, 10, 1, 0, 9],
+  ["EGG PUFF", 0, 10, 5, 0, 5],
+  ["SAMOSA", null],
+  ["LOUNGE VEGPUFF", 0, 20, 19, 0, 1],
+  ["PANEER PUFF", 0, 15, 1, 0, 14],
+  ["BROWINE", 56, -10, 0, 0, 46],
+  ["COCONATA DRINK", 87, 0, 0, 0, 87],
+  ["MONSTER ULTRA", 65, 0, 3, 0, 62],
+  ["MONSTER", 47, 0, 2, 0, 45],
+  ["ZERO COKE TIN", 29, 0, 9, 0, 20],
+  ["TENDER COCUNUT", 80, 0, 0, 0, 80],
+  ["THUMS UP TIN", 71, 0, 0, 0, 71],
+  ["ZERO-1 PANNER ROSE", null],
+  ["ZERO-1 LEMON ROSE", null],
+  ["ZERO-1 JEERA ROSE", null],
+  ["SARAKKU MIX", 44, 0, 0, 0, 44],
+  ["BANANA CHIP", 42, 0, 0, 0, 42],
+  ["PEANUT KADLEAI", 48, 0, 0, 0, 48],
+  ["VEDICA BISLERI", 235, 0, 11, 0, 224],
+  ["MILKSHAKE CUP", null],
+  ["COFFEE CUP 250 ML", 37, 80, 24, 0, 93],
+  ["PRINTED FRIES PLATE", null],
+  ["MOCKTAIL CUP", null],
+  ["PIZZA BOX", null],
+  ["PRINTED BURGER & S/W BOX", -5, 0, 0, 0, -5],
+  ["MINI LOUNGE POPCORN", 37, 0, 22, 0, 15],
+  ["PRINTED BOAT BOX", 74, 50, 29, 0, 95],
+  ["3 CP PLATE", null],
+  ["NEW SMALL POPCORN BOX", 79, 0, 13, 0, 66],
+  ["NEW LARGE POPCORN BOX", 87, 0, 2, 0, 85],
+  ["NEW REGULAR POPCORN BOX", 110, 0, 21, 0, 89],
+  ["COFFEE 150", 98, 0, 2, 0, 96],
+  ["CHATPLATE", null],
+  ["900ML CUP", 25, 0, 0, 0, 25],
+  ["450ML COKE CUP", 10, 50, 5, 0, 55],
+  ["650ML COKE CUP", 56, 0, 5, 0, 51],
+  ["300ML COKE CUP", 149, 100, 57, 0, 192],
+  ["ICE CUP", 44, 0, 3, 0, 41],
+  ["SWIGGY CONTAINER 500 ML", null],
+  ["SWIGGY 750 ML CONTAINER", null],
+  ["SWIGGY 100 ML CONTAINER", null],
+  ["SWIGGY 350 ML PET BOTTEL", null],
+  ["MEDIUM COVER", 28, 0, 6, 0, 22],
 ];
 
 test("the closing guide's acceptance test on the sample export (local only)", { skip: !existsSync(SAMPLE) }, async () => {
   const report = parseCostOfSalesReport(await readSpreadsheet(new Uint8Array(readFileSync(SAMPLE))));
   assert.equal(report.location, "LOBBY");
   const m = matchReport(report);
-  assert.deepEqual(m.rows.map((r) => r.name), GUIDE.map((g) => g[0]), "template rows 4–46 in order");
+  assert.deepEqual(
+    m.rows.map((r) => r.name),
+    GUIDE.map((g) => g[0]),
+    "template rows 4–46 in order",
+  );
   for (const [name, ...want] of GUIDE) {
     const r = m.rows.find((x) => x.name === name)!;
     const got = want[0] === null ? [r.inReport] : [r.opening, r.received, r.sales, r.wastage, r.vistaClosing];

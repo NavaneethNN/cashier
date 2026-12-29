@@ -1,13 +1,13 @@
-import { Badge } from "@kg/ui/badge"
-import type { AuditRow } from "@/lib/data/audit"
-import { formatRupees } from "@kg/core/cash"
-import { formatDateTime } from "@kg/core/dates"
-import { AREAS, LEGACY_ROLE_LABEL } from "@/lib/permissions"
+import { Badge } from "@kg/ui/badge";
+import type { AuditRow } from "@/lib/data/audit";
+import { formatRupees } from "@kg/core/cash";
+import { formatDateTime } from "@kg/core/dates";
+import { AREAS, LEGACY_ROLE_LABEL } from "@/lib/permissions";
 
 /** Roles are kept by name; older entries hold the fixed roles there were before. */
-const roleLabel = (role: unknown) => LEGACY_ROLE_LABEL[String(role)] ?? String(role ?? "")
+const roleLabel = (role: unknown) => LEGACY_ROLE_LABEL[String(role)] ?? String(role ?? "");
 
-type RoleValue = Record<string, unknown> & { permissions?: Record<string, string> }
+type RoleValue = Record<string, unknown> & { permissions?: Record<string, string> };
 const SWITCHES = {
   onRoster: "on the roster",
   countsStock: "counts stock",
@@ -15,8 +15,8 @@ const SWITCHES = {
   teamLeader: "team leader",
   locksStock: "locks stock closing",
   cancelsOrders: "cancels QR orders",
-}
-const levelName = (level: string | undefined) => (level === "EDIT" ? "Edit" : level === "READ" ? "Read only" : "No access")
+};
+const levelName = (level: string | undefined) => (level === "EDIT" ? "Edit" : level === "READ" ? "Read only" : "No access");
 
 /** The sections making a QR item; none picked is all of them. */
 const madeIn = (names: unknown) => (Array.isArray(names) && names.length ? names.join(", ") : "Every section");
@@ -28,11 +28,11 @@ const productNames = (v: { product?: string; products?: string[] }) => v.product
 function roleChanges(o: RoleValue, n: RoleValue): string {
   const parts = AREAS.filter((a) => o.permissions?.[a.key] !== n.permissions?.[a.key]).map(
     (a) => `${a.label}: ${levelName(o.permissions?.[a.key])} → ${levelName(n.permissions?.[a.key])}`,
-  )
-  for (const [key, label] of Object.entries(SWITCHES)) if (Boolean(o[key]) !== Boolean(n[key])) parts.push(`${label} ${n[key] ? "on" : "off"}`)
-  const orders = (v: RoleValue) => (Array.isArray(v.orderSections) ? v.orderSections.join(", ") : "not tied to a section")
-  if (orders(o) !== orders(n)) parts.push(`QR orders: ${orders(o)} → ${orders(n)}`)
-  return parts.join(" · ")
+  );
+  for (const [key, label] of Object.entries(SWITCHES)) if (Boolean(o[key]) !== Boolean(n[key])) parts.push(`${label} ${n[key] ? "on" : "off"}`);
+  const orders = (v: RoleValue) => (Array.isArray(v.orderSections) ? v.orderSections.join(", ") : "not tied to a section");
+  if (orders(o) !== orders(n)) parts.push(`QR orders: ${orders(o)} → ${orders(n)}`);
+  return parts.join(" · ");
 }
 
 const LABELS: Record<string, string> = {
@@ -163,187 +163,202 @@ const LABELS: Record<string, string> = {
   ROLE_CREATED: "Role created",
   ROLE_UPDATED: "Role changed",
   ROLE_DELETED: "Role deleted",
-}
+};
 
-const rupees = (paise: unknown) => (typeof paise === "number" ? formatRupees(paise) : "—")
-const qty = (v: unknown) => (v === null ? "blank" : typeof v === "number" ? v.toLocaleString("en-IN", { maximumFractionDigits: 3 }) : String(v ?? "—"))
-const day = (iso: unknown) => String(iso ?? "").split("-").reverse().join("-")
+const rupees = (paise: unknown) => (typeof paise === "number" ? formatRupees(paise) : "—");
+const qty = (v: unknown) => (v === null ? "blank" : typeof v === "number" ? v.toLocaleString("en-IN", { maximumFractionDigits: 3 }) : String(v ?? "—"));
+const day = (iso: unknown) =>
+  String(iso ?? "")
+    .split("-")
+    .reverse()
+    .join("-");
 
 export function auditLabel(action: string): string {
-  return LABELS[action] ?? action
+  return LABELS[action] ?? action;
 }
 
 const sectionSwitch = (before: unknown, after: unknown, label: string) =>
-  typeof after === "boolean" && before !== after ? ` · ${label} ${after ? "on" : "off"}` : ""
+  typeof after === "boolean" && before !== after ? ` · ${label} ${after ? "on" : "off"}` : "";
 
-type Json = Record<string, unknown> | null
+type Json = Record<string, unknown> | null;
 
 /** A one-line human summary of an audit event. */
 function summarize(row: AuditRow): string {
-  const n = (row.newValue ?? {}) as Json & Record<string, unknown>
-  const o = (row.oldValue ?? {}) as Json & Record<string, unknown>
+  const n = (row.newValue ?? {}) as Json & Record<string, unknown>;
+  const o = (row.oldValue ?? {}) as Json & Record<string, unknown>;
   switch (row.action) {
     case "PRODUCT_CREATED":
-      return withUnit(n)
+      return withUnit(n);
     case "PRODUCT_UPDATED":
-      return `${withUnit(o)} → ${withUnit(n)}`
+      return `${withUnit(o)} → ${withUnit(n)}`;
     case "PRODUCT_ACTIVATED":
     case "PRODUCT_DEACTIVATED":
-      return String(n.product ?? "")
+      return String(n.product ?? "");
     case "PRODUCT_ASSIGNED":
-      return `${productNames(n)} → ${n.section}${n.position && n.position !== "end" ? ` (position ${n.position})` : ""}`
+      return `${productNames(n)} → ${n.section}${n.position && n.position !== "end" ? ` (position ${n.position})` : ""}`;
     case "PRODUCT_UNASSIGNED":
-      return `${productNames(o)} removed from ${o.section}`
+      return `${productNames(o)} removed from ${o.section}`;
     case "CATEGORY_CREATED":
     case "CATEGORY_DELETED":
-      return String(n.name ?? o.name ?? "")
+      return String(n.name ?? o.name ?? "");
     case "CATEGORY_RENAMED":
-      return `${o.name} → ${n.name}`
+      return `${o.name} → ${n.name}`;
     case "CATEGORIES_REORDERED":
-      return ((n.order as string[] | undefined) ?? []).join(", ")
+      return ((n.order as string[] | undefined) ?? []).join(", ");
     case "CATEGORY_PRODUCTS_REORDERED":
-      return `${n.category}: ${(n.order as string[] | undefined)?.slice(0, 5).join(", ")}${((n.order as string[]) ?? []).length > 5 ? "…" : ""}`
+      return `${n.category}: ${(n.order as string[] | undefined)?.slice(0, 5).join(", ")}${((n.order as string[]) ?? []).length > 5 ? "…" : ""}`;
     case "PRODUCT_CATEGORY_SET":
-      return `${n.product}: ${o.category ?? "No category"} → ${n.category ?? "No category"}`
+      return `${n.product}: ${o.category ?? "No category"} → ${n.category ?? "No category"}`;
     case "PRODUCTS_REORDERED":
-      return `${n.section}: ${(n.order as string[] | undefined)?.slice(0, 5).join(", ")}${((n.order as string[]) ?? []).length > 5 ? "…" : ""}`
+      return `${n.section}: ${(n.order as string[] | undefined)?.slice(0, 5).join(", ")}${((n.order as string[]) ?? []).length > 5 ? "…" : ""}`;
     case "OPENING_SUBMITTED":
     case "CLOSING_SUBMITTED":
-      return `${n.section} · by ${n.staffName} · ${(n.items as unknown[] | undefined)?.length ?? 0} products`
+      return `${n.section} · by ${n.staffName} · ${(n.items as unknown[] | undefined)?.length ?? 0} products`;
     case "STOCK_CORRECTED":
-      return `${n.section} · ${(n.items as unknown[] | undefined)?.length ?? 0} item(s) changed · “${n.reason}”`
+      return `${n.section} · ${(n.items as unknown[] | undefined)?.length ?? 0} item(s) changed · “${n.reason}”`;
     case "STOCK_EDITED":
-      return `${n.section} · by ${n.staffName} · ${(n.items as unknown[] | undefined)?.length ?? 0} item(s) changed`
+      return `${n.section} · by ${n.staffName} · ${(n.items as unknown[] | undefined)?.length ?? 0} item(s) changed`;
     case "STOCK_CLOSED":
     case "STOCK_REOPENED":
-      return `${n.section} · ${String(n.businessDate ?? "").split("-").reverse().join("-")}`
+      return `${n.section} · ${String(n.businessDate ?? "")
+        .split("-")
+        .reverse()
+        .join("-")}`;
     case "COUNT_ORDER_CHANGED":
-      return `${n.section} · ${n.reset ? "reset to admin order" : "custom order set by staff"}`
+      return `${n.section} · ${n.reset ? "reset to admin order" : "custom order set by staff"}`;
     case "SECTION_UPDATED":
-      return `${o.name} → ${n.name}${o.isActive !== n.isActive ? (n.isActive ? " (activated)" : " (deactivated)") : ""}${sectionSwitch(o.countsStock, n.countsStock, "counts stock")}${sectionSwitch(o.declaresCash, n.declaresCash, "declares cash")}`
+      return `${o.name} → ${n.name}${o.isActive !== n.isActive ? (n.isActive ? " (activated)" : " (deactivated)") : ""}${sectionSwitch(o.countsStock, n.countsStock, "counts stock")}${sectionSwitch(o.declaresCash, n.declaresCash, "declares cash")}`;
     case "ROLE_CREATED":
-      return [n.name, roleChanges({}, n)].filter(Boolean).join(" · ")
+      return [n.name, roleChanges({}, n)].filter(Boolean).join(" · ");
     case "ROLE_UPDATED":
-      return [o.name === n.name ? n.name : `${o.name} → ${n.name}`, roleChanges(o, n)].filter(Boolean).join(" · ")
+      return [o.name === n.name ? n.name : `${o.name} → ${n.name}`, roleChanges(o, n)].filter(Boolean).join(" · ");
     case "ROLE_DELETED":
-      return String(o.name ?? "")
+      return String(o.name ?? "");
     case "PASSWORD_RESET":
     case "ACCOUNT_ACTIVATED":
     case "ACCOUNT_DEACTIVATED":
     case "PIN_RESET":
-      return [n.fullName, n.username && `(${n.username})`].filter(Boolean).join(" ")
+      return [n.fullName, n.username && `(${n.username})`].filter(Boolean).join(" ");
     case "STAFF_CREATED":
-      return `${n.fullName} (${n.username}) · ${roleLabel(n.role)}`
+      return `${n.fullName} (${n.username}) · ${roleLabel(n.role)}`;
     case "STAFF_UPDATED":
-      return `${o.fullName} (${roleLabel(o.role)}) → ${n.fullName} (${roleLabel(n.role)})`
+      return `${o.fullName} (${roleLabel(o.role)}) → ${n.fullName} (${roleLabel(n.role)})`;
     case "STAFF_PERMISSIONS":
-      return [`${n.fullName} (${roleLabel(n.role)})`, roleChanges(o, n), n.followsRole && "follows the role again"].filter(Boolean).join(" · ")
+      return [`${n.fullName} (${roleLabel(n.role)})`, roleChanges(o, n), n.followsRole && "follows the role again"].filter(Boolean).join(" · ");
     case "ALLOCATION_UPDATED":
     case "SHIFTS_UPDATED":
-      return [`For ${String(n.businessDate ?? "").split("-").reverse().join("-")}`, n.sheet].filter(Boolean).join(" · ")
+      return [
+        `For ${String(n.businessDate ?? "")
+          .split("-")
+          .reverse()
+          .join("-")}`,
+        n.sheet,
+      ]
+        .filter(Boolean)
+        .join(" · ");
     case "RECEIPTS_SAVED":
-      return `${n.section} · ${day(n.businessDate)} · ${(n.changes as unknown[] | undefined)?.length ?? 0} product(s)`
+      return `${n.section} · ${day(n.businessDate)} · ${(n.changes as unknown[] | undefined)?.length ?? 0} product(s)`;
     case "CASH_SUBMITTED":
-      return `${n.staff} · ${day(n.businessDate)} · cash ${rupees(n.cash)}, card ${rupees(n.card)}${n.voucher ? ` · incl. ${rupees(n.voucher)} vouchers` : ""}`
+      return `${n.staff} · ${day(n.businessDate)} · cash ${rupees(n.cash)}, card ${rupees(n.card)}${n.voucher ? ` · incl. ${rupees(n.voucher)} vouchers` : ""}`;
     case "CASH_VISTA_SAVED":
-      return `${n.staff} · ${day(n.businessDate)} · Vista cash ${rupees(o.vistaCash)} → ${rupees(n.vistaCash)}, card ${rupees(o.vistaCard)} → ${rupees(n.vistaCard)}${n.source ? ` · from ${n.source}` : ""}`
+      return `${n.staff} · ${day(n.businessDate)} · Vista cash ${rupees(o.vistaCash)} → ${rupees(n.vistaCash)}, card ${rupees(o.vistaCard)} → ${rupees(n.vistaCard)}${n.source ? ` · from ${n.source}` : ""}`;
     case "CASH_VISTA_UPLOADED":
-      return `${day(n.businessDate)} · ${n.file} · ${n.filled} filled${(n.noStaff as unknown[] | undefined)?.length ? ` · no Staff ID for ${(n.noStaff as string[]).join(", ")}` : ""}`
+      return `${day(n.businessDate)} · ${n.file} · ${n.filled} filled${(n.noStaff as unknown[] | undefined)?.length ? ` · no Staff ID for ${(n.noStaff as string[]).join(", ")}` : ""}`;
     case "CASH_EDIT_REQUESTED":
     case "CASH_EDIT_APPROVED":
-      return `${n.staff} · ${day(n.businessDate)} · cash ${rupees(o.cash)} → ${rupees(n.cash)}, card ${rupees(o.card)} → ${rupees(n.card)}`
+      return `${n.staff} · ${day(n.businessDate)} · cash ${rupees(o.cash)} → ${rupees(n.cash)}, card ${rupees(o.card)} → ${rupees(n.card)}`;
     case "CASH_LOCK_REQUESTED":
     case "CASH_LOCKED":
-      return `${n.staff} · ${day(n.businessDate)} · ${n.summary}`
+      return `${n.staff} · ${day(n.businessDate)} · ${n.summary}`;
     case "CASH_LOCKED_BY_ADMIN":
-      return `${n.staff} · ${day(n.businessDate)} · ${n.summary} · without staff OK, staff told`
+      return `${n.staff} · ${day(n.businessDate)} · ${n.summary} · without staff OK, staff told`;
     case "CASH_LOCK_SETTING":
-      return `Staff OK before locking: ${n.enabled ? "on" : "off"}`
+      return `Staff OK before locking: ${n.enabled ? "on" : "off"}`;
     case "CHANGE_CASH_SETTING":
-      return `Change cash: ${n.enabled ? "on" : "off"}`
+      return `Change cash: ${n.enabled ? "on" : "off"}`;
     case "VOUCHER_PHOTO_SETTING":
-      return `Voucher photo: ${n.enabled ? "on" : "off"}`
+      return `Voucher photo: ${n.enabled ? "on" : "off"}`;
     case "CASH_REOPENED":
-      return `${n.staff} · ${day(n.businessDate)} · open for ${n.for}`
+      return `${n.staff} · ${day(n.businessDate)} · open for ${n.for}`;
     case "CHANGE_CASH_SENT":
     case "CHANGE_CASH_ACCEPTED":
     case "CHANGE_CASH_REJECTED":
     case "CHANGE_CASH_RETURNED":
     case "CHANGE_CASH_CONFIRMED":
     case "CHANGE_CASH_SENT_BACK":
-      return [`${n.staff} → ${n.to}`, day(n.businessDate), rupees(n.amount), n.note ? `“${n.note}”` : "", n.after ?? ""].filter(Boolean).join(" · ")
+      return [`${n.staff} → ${n.to}`, day(n.businessDate), rupees(n.amount), n.note ? `“${n.note}”` : "", n.after ?? ""].filter(Boolean).join(" · ");
     case "CHANGE_CASH_PUT_BACK":
-      return `${n.staff} · ${day(n.businessDate)} · ${rupees(o.change)} put back in their notes`
+      return `${n.staff} · ${day(n.businessDate)} · ${rupees(o.change)} put back in their notes`;
     case "VOUCHER_VERIFIED":
-      return `${n.staff} · ${day(n.businessDate)} · ${rupees(n.amount)}`
+      return `${n.staff} · ${day(n.businessDate)} · ${rupees(n.amount)}`;
     case "VOUCHER_REJECTED":
-      return `${n.staff} · ${day(n.businessDate)} · ${rupees(n.amount)} · “${n.note}” · cash ${rupees(o.cash)} → ${rupees(n.cash)}`
+      return `${n.staff} · ${day(n.businessDate)} · ${rupees(n.amount)} · “${n.note}” · cash ${rupees(o.cash)} → ${rupees(n.cash)}`;
     case "VOUCHER_RESENT":
-      return `${n.staff} · ${day(n.businessDate)} · ${rupees(n.amount)} · cash ${rupees(o.cash)} → ${rupees(n.cash)}`
+      return `${n.staff} · ${day(n.businessDate)} · ${rupees(n.amount)} · cash ${rupees(o.cash)} → ${rupees(n.cash)}`;
     case "SHIFT_CREATED":
     case "SHIFT_ARCHIVED":
     case "SHIFT_RESTORED":
-      return `${n.name} · ${n.hours}`
+      return `${n.name} · ${n.hours}`;
     case "SHIFT_DELETED":
-      return `${o.name} · ${o.hours}`
+      return `${o.name} · ${o.hours}`;
     case "SHIFT_UPDATED":
-      return o.summary === n.summary ? `${n.name}` : `${o.summary} → ${n.summary}`
+      return o.summary === n.summary ? `${n.name}` : `${o.summary} → ${n.summary}`;
     case "SECTION_STAFF_UPDATED": {
-      const list = (v: unknown) => (Array.isArray(v) && v.length ? v.join(", ") : "")
-      const changes = [list(n.added) && `added ${list(n.added)}`, list(n.removed) && `removed ${list(n.removed)}`].filter(Boolean)
-      return `${n.section} · ${changes.join(" · ") || "no change"}`
+      const list = (v: unknown) => (Array.isArray(v) && v.length ? v.join(", ") : "");
+      const changes = [list(n.added) && `added ${list(n.added)}`, list(n.removed) && `removed ${list(n.removed)}`].filter(Boolean);
+      return `${n.section} · ${changes.join(" · ") || "no change"}`;
     }
     case "CLOSING_CARRY":
-      return `${n.sheet} · ${n.period} · ${day(n.businessDate)} · ${n.carry ? "taken off the variance" : "not taken off"}`
+      return `${n.sheet} · ${n.period} · ${day(n.businessDate)} · ${n.carry ? "taken off the variance" : "not taken off"}`;
     case "QR_ITEM_MADE_IN":
-      return `${n.name}: ${madeIn(o.sections)} → ${madeIn(n.sections)}`
+      return `${n.name}: ${madeIn(o.sections)} → ${madeIn(n.sections)}`;
     case "QR_REFUND_DUE":
-      return `${rupees(n.amountPaise)} · ${n.why ?? ""}`
+      return `${rupees(n.amountPaise)} · ${n.why ?? ""}`;
     case "QR_REFUND_GIVEN":
-      return `${rupees(n.amountPaise)}${n.note ? ` · “${n.note}”` : ""}`
+      return `${rupees(n.amountPaise)}${n.note ? ` · “${n.note}”` : ""}`;
     case "TEST_DATA_CLEARED":
-      return `${o.rows ?? 0} test record(s) deleted`
+      return `${o.rows ?? 0} test record(s) deleted`;
     case "CLOSING_ADJUSTED": {
       // Physical closing (older rows only have this), or the staff Receipt / Rejection.
-      const field = "receipt" in n ? "receipt" : "rejection" in n ? "rejection" : "physical"
-      const what = field === "physical" ? "" : ` ${field} (staff)`
-      return `${n.sheet} · ${n.period} · ${day(n.businessDate)} · ${n.product}${what}: ${qty(o[field])} → ${qty(n[field])}`
+      const field = "receipt" in n ? "receipt" : "rejection" in n ? "rejection" : "physical";
+      const what = field === "physical" ? "" : ` ${field} (staff)`;
+      return `${n.sheet} · ${n.period} · ${day(n.businessDate)} · ${n.product}${what}: ${qty(o[field])} → ${qty(n[field])}`;
     }
     case "CLOSING_LOCKED":
-      return `${n.sheet} · ${n.period} · ${day(n.businessDate)} · ${n.short ?? 0} short, ${n.excess ?? 0} excess, ${n.adjusted ?? 0} adjusted`
+      return `${n.sheet} · ${n.period} · ${day(n.businessDate)} · ${n.short ?? 0} short, ${n.excess ?? 0} excess, ${n.adjusted ?? 0} adjusted`;
     case "CLOSING_UNLOCKED":
-      return `${n.sheet} · ${n.period} · ${day(n.businessDate)}`
+      return `${n.sheet} · ${n.period} · ${day(n.businessDate)}`;
     case "VISTA_UPLOADED":
-      return `${n.sheet} · ${n.period} · ${day(n.businessDate)} · ${n.fileName}`
+      return `${n.sheet} · ${n.period} · ${day(n.businessDate)} · ${n.fileName}`;
     case "OPENING_SAVED":
-      return `${n.section} · ${n.shift} · ${day(n.businessDate)} · ${n.products ?? 0} product(s)${n.changed ? `, ${n.changed} changed` : ""}`
+      return `${n.section} · ${n.shift} · ${day(n.businessDate)} · ${n.products ?? 0} product(s)${n.changed ? `, ${n.changed} changed` : ""}`;
     case "OPENING_CLEARED":
-      return `${n.section} · ${n.shift} · ${day(n.businessDate)} · back to the carried-forward figures`
+      return `${n.section} · ${n.shift} · ${day(n.businessDate)} · back to the carried-forward figures`;
     case "OPERATION_MODE_SET":
-      return String(n.label ?? n.mode ?? "")
+      return String(n.label ?? n.mode ?? "");
     case "SHIFT_PRODUCTS_SET":
       return `From ${day(n.from)} · ${n.common ?? 0} common, ${n.separate ?? 0} separate${
         Array.isArray(n.nowCommon) && n.nowCommon.length ? ` · now common: ${n.nowCommon.join(", ")}` : ""
-      }${Array.isArray(n.nowSeparate) && n.nowSeparate.length ? ` · now separate: ${n.nowSeparate.join(", ")}` : ""}`
+      }${Array.isArray(n.nowSeparate) && n.nowSeparate.length ? ` · now separate: ${n.nowSeparate.join(", ")}` : ""}`;
     case "EVENING_OPENED_EARLY":
-      return `${day(n.businessDate)}${Array.isArray(n.pending) && n.pending.length ? ` · morning closing pending: ${n.pending.join(", ")}` : ""}`
+      return `${day(n.businessDate)}${Array.isArray(n.pending) && n.pending.length ? ` · morning closing pending: ${n.pending.join(", ")}` : ""}`;
     case "EVENING_OPEN_UNDONE":
-      return `${day(o.businessDate)} · opened by ${o.byName ?? "—"}`
+      return `${day(o.businessDate)} · opened by ${o.byName ?? "—"}`;
     case "CASH_REQUEST_CANCELLED":
-      return `${n.staff} · ${day(n.businessDate)} · ${n.kind === "EDIT" ? "correction" : "lock"} request withdrawn`
+      return `${n.staff} · ${day(n.businessDate)} · ${n.kind === "EDIT" ? "correction" : "lock"} request withdrawn`;
     default:
-      return ""
+      return "";
   }
 }
 
 export function AuditList({ rows, empty = "No entries." }: { rows: AuditRow[]; empty?: string }) {
   if (rows.length === 0) {
-    return <p className="rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">{empty}</p>
+    return <p className="rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">{empty}</p>;
   }
   return (
     <ol className="divide-y rounded-2xl border bg-card">
       {rows.map((row) => {
-        const hasDetail = row.oldValue !== null || row.newValue !== null
+        const hasDetail = row.oldValue !== null || row.newValue !== null;
         return (
           <li key={row.id} className="px-4 py-3 text-sm">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -376,12 +391,12 @@ export function AuditList({ rows, empty = "No entries." }: { rows: AuditRow[]; e
               </details>
             )}
           </li>
-        )
+        );
       })}
     </ol>
-  )
+  );
 }
 
 function withUnit(v: Record<string, unknown>): string {
-  return v.unit ? `${v.productName} (${v.unit})` : String(v.productName)
+  return v.unit ? `${v.productName} (${v.unit})` : String(v.productName);
 }

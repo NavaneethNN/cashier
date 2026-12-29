@@ -104,9 +104,10 @@ export async function correctStockEntry(input: CorrectionInput): Promise<ActionR
       }
 
       // A name is needed for an opening count; without one it may be left empty.
-      const openingName = withOpening || (input.openingStaffName ?? "").trim()
-        ? staffNameSchema.safeParse(input.openingStaffName ?? "")
-        : ({ success: true, data: null } as const);
+      const openingName =
+        withOpening || (input.openingStaffName ?? "").trim()
+          ? staffNameSchema.safeParse(input.openingStaffName ?? "")
+          : ({ success: true, data: null } as const);
       if (!openingName.success) errors.openingStaffName = fieldErrorsOf(openingName.error).form;
       let closingName: string | null = null;
       if (entry.status === "COMPLETED" || completing) {
@@ -116,7 +117,7 @@ export async function correctStockEntry(input: CorrectionInput): Promise<ActionR
       }
       if (Object.keys(errors).length) throw new UserError(errors.form ?? "Please correct the highlighted fields.", errors);
 
-      const snapshot = (n: { item: typeof items[number] }, o: number | null, a: number, c: number | null): Snapshot => ({
+      const snapshot = (n: { item: (typeof items)[number] }, o: number | null, a: number, c: number | null): Snapshot => ({
         product: n.item.productName,
         opening: o,
         adjustment: a,
@@ -129,8 +130,7 @@ export async function correctStockEntry(input: CorrectionInput): Promise<ActionR
           !sameQuantity(n.closing, toNumber(n.item.closingQuantity)),
       );
       const openingStaff = withOpening ? openingName.data : null;
-      const namesChanged =
-        openingStaff !== entry.openingStaffName || (closingName !== null && closingName !== entry.closingStaffName);
+      const namesChanged = openingStaff !== entry.openingStaffName || (closingName !== null && closingName !== entry.closingStaffName);
 
       if (changed.length === 0 && !namesChanged) throw new UserError("Nothing changed.");
 
@@ -141,10 +141,22 @@ export async function correctStockEntry(input: CorrectionInput): Promise<ActionR
           UPDATE ${stockEntryItems} AS i
           SET opening_quantity = v.o, adjustment_quantity = v.a, closing_quantity = v.c, updated_at = now()
           FROM unnest(
-            ${pgArray(changed.map((n) => n.item.id), "uuid")},
-            ${pgArray(changed.map((n) => q(n.opening)), "numeric")},
-            ${pgArray(changed.map((n) => q(n.adjustment)), "numeric")},
-            ${pgArray(changed.map((n) => q(n.closing)), "numeric")}
+            ${pgArray(
+              changed.map((n) => n.item.id),
+              "uuid",
+            )},
+            ${pgArray(
+              changed.map((n) => q(n.opening)),
+              "numeric",
+            )},
+            ${pgArray(
+              changed.map((n) => q(n.adjustment)),
+              "numeric",
+            )},
+            ${pgArray(
+              changed.map((n) => q(n.closing)),
+              "numeric",
+            )}
           ) AS v(id, o, a, c)
           WHERE i.id = v.id AND i.stock_entry_id = ${entry.id}
         `);
@@ -195,7 +207,9 @@ export async function correctStockEntry(input: CorrectionInput): Promise<ActionR
     refresh();
     return {
       ok: true,
-      message: locked.length ? `Correction saved and logged. The locked ${locked.join(" and ")} closing keeps its figures: unlock it and lock it again to take this in.` : "Correction saved and logged.",
+      message: locked.length
+        ? `Correction saved and logged. The locked ${locked.join(" and ")} closing keeps its figures: unlock it and lock it again to take this in.`
+        : "Correction saved and logged.",
     };
   });
 }
@@ -262,7 +276,8 @@ export async function reopenStockEntry(entryId: string): Promise<ActionResult> {
     if (!entry) throw new UserError("This stock record no longer exists.");
     // Staff never change a count whose sheet is locked; the office can still correct it.
     const locked = await lockedSheetsWith(entry.date, entry.slug, entry.shift);
-    if (locked.length > 0) throw new UserError(`The ${locked.join(" and ")} closing is locked. Unlock it to let staff edit this count, or correct the count yourself.`);
+    if (locked.length > 0)
+      throw new UserError(`The ${locked.join(" and ")} closing is locked. Unlock it to let staff edit this count, or correct the count yourself.`);
     const { rows } = await db.execute<Changed>(sql`
       WITH changed AS (
         UPDATE ${stockEntries} SET closed_at = NULL, closed_by = NULL, updated_at = now()

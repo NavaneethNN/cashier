@@ -43,24 +43,17 @@ const subscribeNoop = () => () => {};
 
 export function ReceiptsForm(props: Props) {
   // Rendered again after hydration, with this device's unsaved changes.
-  const hydrated = useSyncExternalStore(subscribeNoop, () => true, () => false);
+  const hydrated = useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false,
+  );
   return <ReceiptsFormInner key={hydrated ? "client" : "server"} restore={hydrated} {...props} />;
 }
 
-function ReceiptsFormInner({
-  sectionId,
-  sectionSlug,
-  businessDate,
-  shift,
-  locked,
-  rows,
-  restore,
-}: Props & { restore: boolean }) {
+function ReceiptsFormInner({ sectionId, sectionSlug, businessDate, shift, locked, rows, restore }: Props & { restore: boolean }) {
   const router = useRouter();
-  const saved = useMemo<Values>(
-    () => Object.fromEntries(rows.map((r) => [r.productId, { receipt: text(r.receipt), rejection: text(r.rejection) }])),
-    [rows],
-  );
+  const saved = useMemo<Values>(() => Object.fromEntries(rows.map((r) => [r.productId, { receipt: text(r.receipt), rejection: text(r.rejection) }])), [rows]);
   const draftKey = `kgc:receipts:${sectionSlug}:${businessDate}:${shift}`;
   const [values, setValues] = useState<Values>(() => {
     if (!restore) return saved;
@@ -78,22 +71,14 @@ function ReceiptsFormInner({
     const p = parseOptionalQuantity(now);
     return !p.ok || p.value !== before;
   };
-  const changed = rows.filter(
-    (r) =>
-      differs(values[r.productId]?.receipt ?? "", r.receipt) ||
-      differs(values[r.productId]?.rejection ?? "", r.rejection),
-  );
+  const changed = rows.filter((r) => differs(values[r.productId]?.receipt ?? "", r.receipt) || differs(values[r.productId]?.rejection ?? "", r.rejection));
 
   useEffect(() => {
     // Only the hydrated form touches this device's draft (the first, server-rendered one would wipe it).
     if (!restore) return;
     try {
       if (changed.length === 0) localStorage.removeItem(draftKey);
-      else
-        localStorage.setItem(
-          draftKey,
-          JSON.stringify(Object.fromEntries(changed.map((r) => [r.productId, values[r.productId]]))),
-        );
+      else localStorage.setItem(draftKey, JSON.stringify(Object.fromEntries(changed.map((r) => [r.productId, values[r.productId]]))));
     } catch {}
     if (changed.length === 0) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -101,8 +86,7 @@ function ReceiptsFormInner({
     return () => window.removeEventListener("beforeunload", warn);
   }, [changed, draftKey, values, restore]);
 
-  const set = (productId: string, field: Field, v: string) =>
-    setValues((prev) => ({ ...prev, [productId]: { ...prev[productId], [field]: v } }));
+  const set = (productId: string, field: Field, v: string) => setValues((prev) => ({ ...prev, [productId]: { ...prev[productId], [field]: v } }));
 
   const q = query.trim().toLowerCase();
   const shown = q ? rows.filter((r) => r.productName.toLowerCase().includes(q)) : rows;
@@ -141,13 +125,7 @@ function ReceiptsFormInner({
       {rows.length > 8 && (
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Find a product"
-            className="h-11 pl-9"
-            aria-label="Find a product"
-          />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a product" className="h-11 pl-9" aria-label="Find a product" />
           {query && (
             <button
               type="button"
@@ -213,28 +191,16 @@ function ReceiptsFormInner({
             </li>
           );
         })}
-        {shown.length === 0 && (
-          <li className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-            No product matches “{query}”.
-          </li>
-        )}
+        {shown.length === 0 && <li className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">No product matches “{query}”.</li>}
       </ul>
 
       {!locked && (
         <div className="fixed inset-x-0 bottom-(--work-bar) z-30 border-t bg-card/95 backdrop-blur supports-backdrop-filter:bg-card/85">
           <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
             <p className="text-sm text-muted-foreground" aria-live="polite">
-              {changed.length === 0
-                ? "All saved"
-                : `${changed.length} product${changed.length === 1 ? "" : "s"} not saved`}
+              {changed.length === 0 ? "All saved" : `${changed.length} product${changed.length === 1 ? "" : "s"} not saved`}
             </p>
-            <Button
-              size="lg"
-              className="h-12 min-w-36 text-base"
-              disabled={changed.length === 0 || action.pending}
-              onClick={save}
-              data-testid="receipts-save"
-            >
+            <Button size="lg" className="h-12 min-w-36 text-base" disabled={changed.length === 0 || action.pending} onClick={save} data-testid="receipts-save">
               {action.pending ? <Loader2 className="animate-spin" /> : <Save />} Save
             </Button>
           </div>

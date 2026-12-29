@@ -53,7 +53,10 @@ test("shift summary: period, cash and card = Credit Card + PAYTMEDCWL, exact pai
   // The Vista number repeated in the name is dropped.
   assert.equal(r.cashiers.find((c) => c.vistaId === "6067")!.name, "PRATHI G");
   // Web terminals (negative numbers) are left out.
-  assert.equal(r.cashiers.some((c) => Number(c.vistaId) < 0), false);
+  assert.equal(
+    r.cashiers.some((c) => Number(c.vistaId) < 0),
+    false,
+  );
 });
 
 test("shift summary: aggregator and voucher users hold no money; a zero-cash user does", () => {
@@ -66,7 +69,10 @@ test("shift summary: aggregator and voucher users hold no money; a zero-cash use
 test("shift summary: a user's rows must add up to their total", () => {
   const g = report();
   g[0].rows[11] = ["Total : ", 5085.01];
-  assert.throws(() => parseShiftSummary(g), (e) => e instanceof ShiftSummaryError && /SANDHIYA/.test(e.message));
+  assert.throws(
+    () => parseShiftSummary(g),
+    (e) => e instanceof ShiftSummaryError && /SANDHIYA/.test(e.message),
+  );
 });
 
 test("shift summary: each payment type must match the Total section", () => {
@@ -75,7 +81,10 @@ test("shift summary: each payment type must match the Total section", () => {
   const i = g[0].rows.findIndex((r) => r[0] === "SANDHIYA SANDHIYA (6060)");
   g[0].rows[i] = ["SANDHIYA SANDHIYA (6060)", "PAYTMEDCWL", 2571];
   g[0].rows[i + 3] = ["Total : ", 5086];
-  assert.throws(() => parseShiftSummary(g), (e) => e instanceof ShiftSummaryError && /PAYTMEDCWL/.test(e.message));
+  assert.throws(
+    () => parseShiftSummary(g),
+    (e) => e instanceof ShiftSummaryError && /PAYTMEDCWL/.test(e.message),
+  );
 });
 
 test("shift summary: the same user in two blocks is added together", () => {
@@ -93,7 +102,10 @@ test("shift summary: other reports and unreadable periods are refused", () => {
   assert.throws(() => parseShiftSummary([{ name: "x", rows: [["Cost of Sales Report - Detail"]] }]), /not Vista's Cashier Shift Summary/);
   assert.throws(() => parseShiftSummary(report({ period: "yesterday till today" })), /could not be read/);
   const g = report();
-  g[0].rows = g[0].rows.slice(0, g[0].rows.findIndex((r) => r[0] === "Total" && r[1] === "txtUserName"));
+  g[0].rows = g[0].rows.slice(
+    0,
+    g[0].rows.findIndex((r) => r[0] === "Total" && r[1] === "txtUserName"),
+  );
   assert.throws(() => parseShiftSummary(g), /Total section is missing/);
 });
 

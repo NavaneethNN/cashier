@@ -4,12 +4,7 @@ import { atomic, db } from "@kg/db";
 import { dataTables } from "@kg/core/test-mode";
 import { type DataTables, products, sectionProducts } from "@kg/db/schema";
 import { pgArray } from "@/lib/sql-arrays";
-import type {
-  LiveEntry,
-  LiveRow,
-  LiveSnapshot,
-  LiveStage,
-} from "@/lib/live-types";
+import type { LiveEntry, LiveRow, LiveSnapshot, LiveStage } from "@/lib/live-types";
 import type { CountShift } from "@/lib/count-shift";
 
 /** How long a "someone is counting this product" claim lasts without a heartbeat. */
@@ -65,15 +60,11 @@ export async function getLiveState(
   const row = rows[0];
   return {
     now: new Date(row.now).toISOString(),
-    entry: row.entry
-      ? { ...row.entry, version: new Date(row.entry.version).toISOString() }
-      : null,
+    entry: row.entry ? { ...row.entry, version: new Date(row.entry.version).toISOString() } : null,
     rows: row.rows.map((r) => ({
       ...r,
       quantity: r.quantity === null ? null : Number(r.quantity),
-      claimedUntil: r.claimedUntil
-        ? new Date(r.claimedUntil).toISOString()
-        : null,
+      claimedUntil: r.claimedUntil ? new Date(r.claimedUntil).toISOString() : null,
       updatedAt: new Date(r.updatedAt).toISOString(),
     })),
   };
@@ -120,9 +111,7 @@ export type LiveWrite = {
 };
 
 /** Applies counts and claim changes in one round trip (one transaction). */
-export async function writeLive(
-  w: LiveWrite,
-): Promise<{ conflict: LiveRow | null }> {
+export async function writeLive(w: LiveWrite): Promise<{ conflict: LiveRow | null }> {
   const tables = await dataTables();
   const { countDrafts } = tables;
   const { sectionId, businessDate, shift, stage, staffName, device } = w;
@@ -188,10 +177,7 @@ export async function writeLive(
   }
 
   if (statements.length === 0) return { conflict: null };
-  const results: unknown[] =
-    statements.length === 1
-      ? [await statements[0]]
-      : await atomic(statements as Parameters<typeof atomic>[0]);
+  const results: unknown[] = statements.length === 1 ? [await statements[0]] : await atomic(statements as Parameters<typeof atomic>[0]);
   if (!w.claim) return { conflict: null };
 
   const last = results[results.length - 1] as { rows?: unknown[] } | unknown[];
@@ -202,12 +188,7 @@ export async function writeLive(
         updatedAt: string | Date;
       })
     | undefined;
-  if (
-    !row ||
-    row.claimDevice === device ||
-    !row.claimedUntil ||
-    new Date(row.claimedUntil) <= new Date()
-  ) {
+  if (!row || row.claimDevice === device || !row.claimedUntil || new Date(row.claimedUntil) <= new Date()) {
     return { conflict: null };
   }
   return {

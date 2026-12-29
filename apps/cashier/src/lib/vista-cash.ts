@@ -60,8 +60,7 @@ export type ShiftSummary = {
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
-const notThisReport = () =>
-  new ShiftSummaryError("This is not Vista's Cashier Shift Summary. Export the Cashier Shift Summary report to Excel and upload it.");
+const notThisReport = () => new ShiftSummaryError("This is not Vista's Cashier Shift Summary. Export the Cashier Shift Summary report to Excel and upload it.");
 
 /** An amount cell, exactly, in paise. */
 function paiseOf(v: CellValue, where: string): number {
@@ -130,7 +129,11 @@ export function parseShiftSummary(grids: Grid[]): ShiftSummary {
       const m = USER.exec(c0) ?? (/^\(all\)$/i.test(c0) ? [c0, "All", "0"] : null);
       if (!m) throw new ShiftSummaryError(`${line}: “${c0}” is not a user with a Vista user number.`);
       const vistaId = m[2];
-      const name = m[1].replace(new RegExp(`\\s+${vistaId}$`), "").replace(/\s+/g, " ").trim() || (block as Block).name;
+      const name =
+        m[1]
+          .replace(new RegExp(`\\s+${vistaId}$`), "")
+          .replace(/\s+/g, " ")
+          .trim() || (block as Block).name;
       user = { vistaId, name, lines: [], total: 0 };
       (block as Block).users.push(user);
     }
@@ -148,7 +151,8 @@ export function parseShiftSummary(grids: Grid[]): ShiftSummary {
 
   // Every payment type across all users must equal the Total section's figure.
   const byType = new Map<string, number>();
-  for (const b of userBlocks) for (const u of b.users) for (const l of u.lines) byType.set(l.type.toLowerCase(), (byType.get(l.type.toLowerCase()) ?? 0) + l.amount);
+  for (const b of userBlocks)
+    for (const u of b.users) for (const l of u.lines) byType.set(l.type.toLowerCase(), (byType.get(l.type.toLowerCase()) ?? 0) + l.amount);
   const grand = totalBlock.users[0];
   const grandTypes = new Map(grand.lines.map((l) => [l.type.toLowerCase(), l]));
   for (const [type, sum] of byType) {
@@ -283,8 +287,7 @@ export const reportLines = (plan: Pick<VistaCashPlan, "lines">): VistaReportLine
   }));
 
 /** Staff who must declare for a saved report (matched to a staff account and took money). */
-export const mustDeclare = (lines: VistaReportLine[]) =>
-  new Set(lines.filter((l) => l.userId !== null && tookMoney(l)).map((l) => l.userId!));
+export const mustDeclare = (lines: VistaReportLine[]) => new Set(lines.filter((l) => l.userId !== null && tookMoney(l)).map((l) => l.userId!));
 
 /** Read a report's lines back from JSON, ignoring anything malformed. */
 export function linesOf(raw: unknown): VistaReportLine[] {

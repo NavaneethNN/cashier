@@ -35,8 +35,7 @@ export async function saveMovements(input: MovementInput): Promise<ActionResult>
     const { session, section } = await assertCounter(input?.sectionId);
     if (!input || typeof input.values !== "object" || input.values === null) throw new UserError("Invalid submission.");
     if (!isCountShift(input.shift)) throw new UserError("Invalid shift. Please reload the page.");
-    if (input.businessDate !== getBusinessDate())
-      throw new UserError("The business date has changed since this page was opened. Please reload the page.");
+    if (input.businessDate !== getBusinessDate()) throw new UserError("The business date has changed since this page was opened. Please reload the page.");
     const { businessDate, shift } = input;
     await assertStockOpen(session.userId, businessDate, shift);
 
@@ -46,19 +45,11 @@ export async function saveMovements(input: MovementInput): Promise<ActionResult>
       db
         .select({ closedAt: stockEntries.closedAt })
         .from(stockEntries)
-        .where(
-          and(
-            eq(stockEntries.sectionId, section.id),
-            eq(stockEntries.businessDate, businessDate),
-            eq(stockEntries.shift, shift),
-          ),
-        ),
+        .where(and(eq(stockEntries.sectionId, section.id), eq(stockEntries.businessDate, businessDate), eq(stockEntries.shift, shift))),
     ]);
-    if (entry?.closedAt)
-      throw new UserError(`${SHIFT_LABEL[shift]} stock is closed by the administrator. Ask them to reopen it to make changes.`);
+    if (entry?.closedAt) throw new UserError(`${SHIFT_LABEL[shift]} stock is closed by the administrator. Ask them to reopen it to make changes.`);
     const known = new Map(products.map((p) => [p.productId, p]));
-    if (Object.keys(input.values).some((id) => !known.has(id)))
-      throw new UserError("The product list was changed by Admin. Please reload the page.");
+    if (Object.keys(input.values).some((id) => !known.has(id))) throw new UserError("The product list was changed by Admin. Please reload the page.");
 
     const errors: FieldErrors = {};
     const before = new Map(existing.map((m) => [m.productId, m]));
@@ -93,8 +84,7 @@ export async function saveMovements(input: MovementInput): Promise<ActionResult>
           WHERE ${stockEntries.sectionId} = ${section.id} AND ${stockEntries.businessDate} = ${businessDate} AND ${stockEntries.shift} = ${shift}
           FOR SHARE`,
     );
-    const closedMeanwhile = () =>
-      new UserError(`${SHIFT_LABEL[shift]} stock was just closed by the administrator. Ask them to reopen it to make changes.`);
+    const closedMeanwhile = () => new UserError(`${SHIFT_LABEL[shift]} stock was just closed by the administrator. Ask them to reopen it to make changes.`);
     try {
       await atomic([
         stillOpen,

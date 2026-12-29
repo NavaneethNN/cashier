@@ -55,13 +55,7 @@ function placeInSection(sectionId: string, productId: string, position?: number 
   const shift = db
     .update(sectionProducts)
     .set({ displayOrder: sql`${sectionProducts.displayOrder} + 1` })
-    .where(
-      and(
-        eq(sectionProducts.sectionId, sectionId),
-        eq(sectionProducts.isActive, true),
-        sql`${sectionProducts.displayOrder} >= ${position}`,
-      ),
-    );
+    .where(and(eq(sectionProducts.sectionId, sectionId), eq(sectionProducts.isActive, true), sql`${sectionProducts.displayOrder} >= ${position}`));
   return [shift, insert];
 }
 
@@ -83,7 +77,9 @@ export async function createProduct(input: z.input<typeof createSchema>): Promis
     const names = await sectionNames(sectionIds);
     const id = randomUUID();
     const category = data.categoryId
-      ? (await db.select({ id: productCategories.id, name: productCategories.name }).from(productCategories).where(eq(productCategories.id, data.categoryId)))[0]
+      ? (
+          await db.select({ id: productCategories.id, name: productCategories.name }).from(productCategories).where(eq(productCategories.id, data.categoryId))
+        )[0]
       : null;
     if (data.categoryId && !category) throw new UserError("That category no longer exists. Reload the page.");
 
@@ -109,15 +105,13 @@ export async function createProduct(input: z.input<typeof createSchema>): Promis
           entityId: id,
           newValue: { productName: data.productName, unit: data.unit, isActive: data.isActive, ...(category ? { category: category.name } : {}) },
         },
-        ...sectionIds.map(
-          (sid): AuditEvent => ({
-            userId: session.userId,
-            action: "PRODUCT_ASSIGNED",
-            entityType: "section_products",
-            entityId: id,
-            newValue: { product: data.productName, section: names.get(sid), position: data.position ?? "end" },
-          }),
-        ),
+        ...sectionIds.map((sid): AuditEvent => ({
+          userId: session.userId,
+          action: "PRODUCT_ASSIGNED",
+          entityType: "section_products",
+          entityId: id,
+          newValue: { product: data.productName, section: names.get(sid), position: data.position ?? "end" },
+        })),
       ]),
     ]);
 
@@ -132,10 +126,7 @@ export async function updateProduct(input: z.input<typeof updateSchema>): Promis
   return runAction(async () => {
     const session = await assertPermission("products");
     const data = parse(updateSchema, input);
-    const [current] = await db
-      .select({ productName: products.productName, unit: products.unit })
-      .from(products)
-      .where(eq(products.id, data.id));
+    const [current] = await db.select({ productName: products.productName, unit: products.unit }).from(products).where(eq(products.id, data.id));
     if (!current) throw new UserError("Product not found.");
     if (current.productName === data.productName && current.unit === data.unit) throw new UserError("Nothing changed.");
 
@@ -247,13 +238,7 @@ export async function saveSectionAssignments(input: z.input<typeof assignmentsSc
       db
         .select({ sectionId: sectionProducts.sectionId, productId: sectionProducts.productId })
         .from(sectionProducts)
-        .where(
-          and(
-            eq(sectionProducts.isActive, true),
-            inArray(sectionProducts.sectionId, sectionIds),
-            inArray(sectionProducts.productId, productIds),
-          ),
-        ),
+        .where(and(eq(sectionProducts.isActive, true), inArray(sectionProducts.sectionId, sectionIds), inArray(sectionProducts.productId, productIds))),
     ]);
     if (found.length !== productIds.length) throw new UserError("One or more products no longer exist. Reload and try again.");
 
@@ -303,7 +288,8 @@ export async function unassignProduct(input: z.input<typeof unassignSchema>): Pr
     const data = parse(unassignSchema, input);
     const row = await withTransaction(async (tx) => {
       const [row] = await unassignStatement(tx, data.sectionId, data.productId);
-      if (row) await audit({ userId: session.userId, action: "PRODUCT_UNASSIGNED", entityType: "section_products", entityId: data.productId, oldValue: row }, tx);
+      if (row)
+        await audit({ userId: session.userId, action: "PRODUCT_UNASSIGNED", entityType: "section_products", entityId: data.productId, oldValue: row }, tx);
       return row;
     });
     if (!row) throw new UserError("This product is not assigned to the section.");
@@ -341,7 +327,10 @@ export async function saveSectionOrder(input: z.input<typeof orderSchema>): Prom
       db.execute(sql`
         UPDATE ${sectionProducts} AS sp
         SET display_order = v.ord, updated_at = now()
-        FROM unnest(${pgArray(data.productIds, "uuid")}, ${pgArray(data.productIds.map((_, i) => String(i + 1)), "int")}) AS v(pid, ord)
+        FROM unnest(${pgArray(data.productIds, "uuid")}, ${pgArray(
+          data.productIds.map((_, i) => String(i + 1)),
+          "int",
+        )}) AS v(pid, ord)
         WHERE sp.section_id = ${data.sectionId} AND sp.product_id = v.pid AND sp.is_active
       `),
       auditStatement({

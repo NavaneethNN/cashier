@@ -10,7 +10,19 @@ import { cn } from "cn";
  * the sticky bar. Whatever else sits in its card (the closest `data-scroll-frame`), such as a
  * title or a save bar, stays in view too; `reserve` is the gap kept around the card.
  */
-export function ScrollPanel({ children, className, reserve = 32, min = 280, testId }: { children: ReactNode; className?: string; reserve?: number; min?: number; testId?: string }) {
+export function ScrollPanel({
+  children,
+  className,
+  reserve = 32,
+  min = 280,
+  testId,
+}: {
+  children: ReactNode;
+  className?: string;
+  reserve?: number;
+  min?: number;
+  testId?: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [maxHeight, setMaxHeight] = useState<number | undefined>(undefined);
   useEffect(() => {

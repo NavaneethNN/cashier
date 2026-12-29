@@ -68,7 +68,13 @@ export function RefundsDue({ due, given, canGive }: { due: RefundView[]; given: 
       )}
       {given.length > 0 && (
         <div className={cn(due.length > 0 && "border-t")}>
-          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-11 w-full items-center justify-between gap-2 px-4 text-left text-sm font-medium" data-testid="qr-refunds-given">
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            className="flex min-h-11 w-full items-center justify-between gap-2 px-4 text-left text-sm font-medium"
+            data-testid="qr-refunds-given"
+          >
             Given back in the last 7 days ({given.length}) <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} aria-hidden />
           </button>
           {open && (

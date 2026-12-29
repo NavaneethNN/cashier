@@ -39,20 +39,32 @@ async function QrMenu({ searchParams }: Pick<PageProps<"/admin/qr-menu">, "searc
   const [categories, items, products, sections] = await Promise.all([getQrCategories(), getQrMenuItems(), getLinkableProducts(), getSections()]);
   const madeIn = (await searchParams).tab === "made-in";
   // One without deliveries stays only while an item is still ticked for it, so it can be unticked.
-  const makers = sections.filter((s) => s.isActive && (!setting.noDeliveries.includes(s.id) || items.some((i) => i.sectionIds.includes(s.id)))).map((s) => ({ id: s.id, name: s.name }));
+  const makers = sections
+    .filter((s) => s.isActive && (!setting.noDeliveries.includes(s.id) || items.some((i) => i.sectionIds.includes(s.id))))
+    .map((s) => ({ id: s.id, name: s.name }));
   return (
     <PermitProvider access={session.access} area="qr_menu">
       <nav className="flex gap-1" aria-label="QR menu views">
         {TABS.map((t) => {
           const on = (t.tab === "made-in") === madeIn;
           return (
-            <Link key={t.label} href={t.href} aria-current={on ? "page" : undefined} className={cn("rounded-lg px-4 py-2 text-sm font-medium", on ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted")} data-testid={`qr-menu-tab-${t.tab ?? "items"}`}>
+            <Link
+              key={t.label}
+              href={t.href}
+              aria-current={on ? "page" : undefined}
+              className={cn("rounded-lg px-4 py-2 text-sm font-medium", on ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted")}
+              data-testid={`qr-menu-tab-${t.tab ?? "items"}`}
+            >
               {t.label}
             </Link>
           );
         })}
       </nav>
-      {madeIn ? <MadeInTable categories={categories} items={items} sections={makers} /> : <QrMenuManager categories={categories} items={items} products={products} sections={makers} />}
+      {madeIn ? (
+        <MadeInTable categories={categories} items={items} sections={makers} />
+      ) : (
+        <QrMenuManager categories={categories} items={items} products={products} sections={makers} />
+      )}
     </PermitProvider>
   );
 }

@@ -10,15 +10,7 @@ import { appSettings, roles, users } from "@kg/db/schema";
 import { type ActionResult, runAction, UserError } from "@kg/core/action";
 import { auditInto, auditStatement, auditTable, dataAudit } from "@kg/core/audit";
 import { assertCashRules, assertPermission, assertSession } from "@/lib/auth/dal";
-import {
-  cashTotal,
-  DENOMINATIONS,
-  formatRupees,
-  fullCounts,
-  parseDeclaration,
-  parseOptionalAmount,
-  reconcile,
-} from "@kg/core/cash";
+import { cashTotal, DENOMINATIONS, formatRupees, fullCounts, parseDeclaration, parseOptionalAmount, reconcile } from "@kg/core/cash";
 import { getRoster } from "@/lib/data/allocation";
 import { billedInVista, CASH_LOCK_APPROVAL_KEY, getCashDay, getCashLockApproval, getVoucherPhotoSetting } from "@/lib/data/cash";
 import { getMyShift } from "@/lib/data/shifts";
@@ -37,7 +29,10 @@ const declarationSchema = z.object({
   card: text,
   change: text.optional(),
   changeTo: z.string().max(40).optional(),
-  vouchers: z.array(z.object({ amount: text, photoId: z.string().max(40), description: text.optional() })).max(MAX_VOUCHERS * 2).optional(),
+  vouchers: z
+    .array(z.object({ amount: text, photoId: z.string().max(40), description: text.optional() }))
+    .max(MAX_VOUCHERS * 2)
+    .optional(),
 });
 const versionSchema = z.number().int().positive();
 
@@ -148,8 +143,7 @@ async function changeReceiver(giverId: string, businessDate: string, worksAs: Sh
     throw new UserError("Only Morning and Mid shift staff hand over change cash. Leave Change cash empty.", { change: "Not for your shift" });
   if (!changeTo) throw new UserError("Choose who you are giving the change cash to.", { changeTo: "Choose a person" });
   const receiver = (await getChangeReceivers(giverId, businessDate)).find((r) => r.id === changeTo);
-  if (!receiver)
-    throw new UserError("That person can't take change cash today. Choose someone from the list.", { changeTo: "Choose again" });
+  if (!receiver) throw new UserError("That person can't take change cash today. Choose someone from the list.", { changeTo: "Choose again" });
   return receiver;
 }
 
@@ -198,18 +192,15 @@ export async function submitCash(input: { businessDate: string; figures: unknown
       throw new UserError("Change cash is turned off. Leave Change cash empty and count it with your cash.", { change: "Change cash is off" });
     const changeTo = f.change > 0 ? parsed(declarationSchema, input?.figures).changeTo : undefined;
     const day = await getCashDay(session);
-    if (input?.businessDate !== day.businessDate)
-      throw new UserError("The business date has changed since this page was opened. Please reload the page.");
+    if (input?.businessDate !== day.businessDate) throw new UserError("The business date has changed since this page was opened. Please reload the page.");
     const shift = day.shift?.name ?? "";
     if (day.state === "WEEK_OFF")
       throw new UserError("You are on week off today, so you cannot declare cash and card. Ask the admin to change your shift if you worked.");
     if (day.state === "NOT_IN_VISTA")
       throw new UserError("You are not in Vista's shift summary for this day, so there is no cash and card to declare. If you did bill, tell the admin.");
     if (day.state === "NOT_IN_ROLE") throw new UserError("Your role does not declare cash and card. If you did bill, tell the admin.");
-    if (day.state === "NO_CASH_SECTION")
-      throw new UserError("Your section today does not declare cash and card. If you did bill, tell the admin.");
-    if (day.state === "NOT_YET")
-      throw new UserError(`Cash declaration opens when your ${shift} shift starts, at ${formatClock(day.shift!.startMinute)}.`);
+    if (day.state === "NO_CASH_SECTION") throw new UserError("Your section today does not declare cash and card. If you did bill, tell the admin.");
+    if (day.state === "NOT_YET") throw new UserError(`Cash declaration opens when your ${shift} shift starts, at ${formatClock(day.shift!.startMinute)}.`);
     if (day.state === "CLOSED")
       throw new UserError(`Cash declaration for your ${shift} shift closed at ${formatTime(day.closesAt)}. Ask the admin to reopen it.`);
     const receiver = f.change > 0 ? await changeReceiver(session.userId, input.businessDate, day.shift?.worksAs ?? null, changeTo) : null;
@@ -434,21 +425,24 @@ export async function saveVistaFigures(input: unknown): Promise<ActionResult<{ c
       });
     const weekOff = !(await isTestMode()) && (await getRoster(v.businessDate))[v.userId] === WEEK_OFF;
     const saved = await withTransaction(async (tx) => {
-      const [person] = await tx.select({ fullName: users.fullName, declaresCash }).from(users).innerJoin(roles, eq(roles.id, users.roleId)).where(eq(users.id, v.userId));
+      const [person] = await tx
+        .select({ fullName: users.fullName, declaresCash })
+        .from(users)
+        .innerJoin(roles, eq(roles.id, users.roleId))
+        .where(eq(users.id, v.userId));
       const [d] = await tx
         .select({ id: cashDeclarations.id, status: cashDeclarations.status })
         .from(cashDeclarations)
         .where(and(eq(cashDeclarations.userId, v.userId), eq(cashDeclarations.businessDate, v.businessDate)))
         .for("update");
       // Someone whose role doesn't declare cash: only a day they billed in Vista, or a record they already made.
-      if (!person || (!person.declaresCash && !d && !(await billedInVista(v.userId, v.businessDate)))) throw new UserError("This person does not declare cash and card.");
+      if (!person || (!person.declaresCash && !d && !(await billedInVista(v.userId, v.businessDate))))
+        throw new UserError("This person does not declare cash and card.");
       // Week off: no declaration is possible, so no Vista figures either (a record made before the roster changed can still be finished).
       if (!d && weekOff) throw new UserError("This person is on week off that day and does not declare cash and card.");
       if (d && d.status !== "SUBMITTED")
         throw new UserError(
-          d.status === "LOCKED"
-            ? "This record is locked; its Vista figures can no longer change."
-            : "A request is pending for this person. Cancel it first.",
+          d.status === "LOCKED" ? "This record is locked; its Vista figures can no longer change." : "A request is pending for this person. Cancel it first.",
         );
       const r = await lockRecon(tx, v.userId, v.businessDate);
       const old = { cash: r?.expectedCashPaise ?? null, card: r?.expectedCardPaise ?? null };
@@ -460,13 +454,15 @@ export async function saveVistaFigures(input: unknown): Promise<ActionResult<{ c
           .set({ expectedCashPaise: cash.value, expectedCardPaise: card.value, enteredBy: session.userId, updatedAt: now })
           .where(and(eq(cashReconciliations.userId, v.userId), eq(cashReconciliations.businessDate, v.businessDate)));
       else
-        await tx.insert(cashReconciliations).values({
-          userId: v.userId,
-          businessDate: v.businessDate,
-          expectedCashPaise: cash.value,
-          expectedCardPaise: card.value,
-          enteredBy: session.userId,
-        })
+        await tx
+          .insert(cashReconciliations)
+          .values({
+            userId: v.userId,
+            businessDate: v.businessDate,
+            expectedCashPaise: cash.value,
+            expectedCardPaise: card.value,
+            enteredBy: session.userId,
+          })
           // Another admin may have saved this person's first figures a moment ago: last save wins.
           .onConflictDoUpdate({
             target: [cashReconciliations.userId, cashReconciliations.businessDate],
@@ -677,7 +673,10 @@ async function lockNow(tx: Tx, adminId: string, item: LockItem, { skipLocked = f
       updatedAt: now,
     })
     .where(and(eq(cashReconciliations.userId, d.userId), eq(cashReconciliations.businessDate, d.businessDate)));
-  await tx.update(cashDeclarations).set({ status: "LOCKED", version: d.version + 1, updatedAt: now }).where(eq(cashDeclarations.id, d.id));
+  await tx
+    .update(cashDeclarations)
+    .set({ status: "LOCKED", version: d.version + 1, updatedAt: now })
+    .where(eq(cashDeclarations.id, d.id));
   await tx.insert(cashLockNotices).values({ declarationId: d.id, userId: d.userId, lockedBy: adminId, createdAt: now });
   await dataAudit(
     {
@@ -716,9 +715,7 @@ export async function requestCashLock(input: unknown): Promise<ActionResult> {
     const session = await assertPermission("cash");
     const v = parsed(lockOneSchema, input);
     await assertApproval(v.approval);
-    const name = await withTransaction((tx) =>
-      v.approval ? sendLock(tx, session.userId, v) : lockNow(tx, session.userId, v),
-    );
+    const name = await withTransaction((tx) => (v.approval ? sendLock(tx, session.userId, v) : lockNow(tx, session.userId, v)));
     refresh();
     return {
       ok: true,
@@ -772,9 +769,7 @@ export async function setCashLockApproval(input: { enabled: boolean }): Promise<
     refresh();
     return {
       ok: true,
-      message: enabled
-        ? "Staff confirmation before locking: on"
-        : "Staff confirmation before locking: off",
+      message: enabled ? "Staff confirmation before locking: on" : "Staff confirmation before locking: off",
     };
   });
 }
@@ -848,7 +843,8 @@ export async function reopenCash(input: unknown): Promise<ActionResult> {
         .where(and(eq(cashDeclarations.userId, v.userId), eq(cashDeclarations.businessDate, v.businessDate))),
       getMyShift(v.userId, v.businessDate),
     ]);
-    if (!person || (!person.declaresCash && !(await billedInVista(v.userId, v.businessDate)))) throw new UserError("This person does not declare cash and card.");
+    if (!person || (!person.declaresCash && !(await billedInVista(v.userId, v.businessDate))))
+      throw new UserError("This person does not declare cash and card.");
     if (declared) throw new UserError(`${person.fullName} has already declared for this day.`);
     if (entry === WEEK_OFF) throw new UserError(`${person.fullName} is on week off that day. Change the roster first.`);
     const until = new Date(Date.now() + v.minutes * 60_000);

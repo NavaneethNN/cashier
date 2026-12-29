@@ -112,7 +112,9 @@ function SidebarLinks({ sections, isActive }: LinksProps) {
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     "flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm transition-colors",
-                    active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
+                    active
+                      ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                      : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
                   )}
                 >
                   <NavIcon icon={MENU_ICON[icon]} className={cn("size-4", active && "text-primary")} />

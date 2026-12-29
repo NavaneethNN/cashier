@@ -15,7 +15,10 @@ export function RequestChip({ part, section, className }: { part: OrderPart; sec
   const state = requestState(part);
   const { icon: Icon, tone } = LOOK[state];
   return (
-    <span className={cn("flex w-fit items-center gap-1.5 rounded-md border px-2 py-0.5 text-sm font-semibold", tone, className)} data-testid={`qr-request-${state}`}>
+    <span
+      className={cn("flex w-fit items-center gap-1.5 rounded-md border px-2 py-0.5 text-sm font-semibold", tone, className)}
+      data-testid={`qr-request-${state}`}
+    >
       <Icon className="size-4 shrink-0" aria-hidden /> {requestText(state, section)}
     </span>
   );

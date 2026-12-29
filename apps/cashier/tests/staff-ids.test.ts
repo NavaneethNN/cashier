@@ -15,16 +15,25 @@ test("staff ids: after 9999 they start again from 1001, skipping taken ones", ()
   assert.deepEqual(nextStaffIds(["9998", "1001"], 3), ["9999", "1002", "1003"]);
   const all = Array.from({ length: 8999 }, (_, i) => String(1001 + i));
   assert.deepEqual(nextStaffIds(all, 2), []);
-  assert.deepEqual(nextStaffIds(all.filter((id) => id !== "5000"), 2), ["5000"]);
+  assert.deepEqual(
+    nextStaffIds(
+      all.filter((id) => id !== "5000"),
+      2,
+    ),
+    ["5000"],
+  );
 });
 
 test("staff ids: taken and repeated IDs in a new list are flagged by row", () => {
   const clashes = staffIdClashes(["1005", "1006", "1005", "1002", "1006"], new Set(["1002"]));
-  assert.deepEqual([...clashes], [
-    [2, "Used twice in this list"],
-    [3, "Already in use"],
-    [4, "Used twice in this list"],
-  ]);
+  assert.deepEqual(
+    [...clashes],
+    [
+      [2, "Used twice in this list"],
+      [3, "Already in use"],
+      [4, "Used twice in this list"],
+    ],
+  );
   assert.equal(staffIdClashes(["1005", "1006"], new Set()).size, 0);
 });
 

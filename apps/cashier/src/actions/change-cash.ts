@@ -38,7 +38,10 @@ async function lockHandover(tx: Tx, id: string) {
   const { cashHandovers } = await dataTables();
   const [h] = await tx.select().from(cashHandovers).where(eq(cashHandovers.id, id)).for("update");
   if (!h) throw new UserError("This change cash no longer exists. Reload the page.");
-  const people = await tx.select({ id: users.id, fullName: users.fullName }).from(users).where(inArray(users.id, [h.fromUserId, h.toUserId]));
+  const people = await tx
+    .select({ id: users.id, fullName: users.fullName })
+    .from(users)
+    .where(inArray(users.id, [h.fromUserId, h.toUserId]));
   const name = (id: string) => people.find((p) => p.id === id)?.fullName ?? "";
   return { ...h, fromName: name(h.fromUserId), toName: name(h.toUserId) };
 }
@@ -105,7 +108,8 @@ export async function returnChangeCash(input: unknown): Promise<ActionResult> {
     const session = await assertSession();
     const v = parsed(returnSchema, input);
     const amount = parseAmount(v.returned);
-    if (!amount.ok || amount.value === 0) throw new UserError("Enter the change cash you are returning.", { returned: amount.ok ? "Enter the amount" : amount.error });
+    if (!amount.ok || amount.value === 0)
+      throw new UserError("Enter the change cash you are returning.", { returned: amount.ok ? "Enter the amount" : amount.error });
     const h = await withTransaction(async (tx) => {
       const h = await lockHandover(tx, v.id);
       if (h.toUserId !== session.userId) throw new UserError("This change cash was not given to you.");
@@ -119,10 +123,7 @@ export async function returnChangeCash(input: unknown): Promise<ActionResult> {
         throw new UserError(`You accepted ${formatRupees(h.amountPaise)}. Return exactly that amount.`, {
           returned: `Must be ${formatRupees(h.amountPaise)}`,
         });
-      await tx
-        .update(cashHandovers)
-        .set({ status: "RETURNED", returnedPaise: amount.value, returnedAt: new Date() })
-        .where(eq(cashHandovers.id, h.id));
+      await tx.update(cashHandovers).set({ status: "RETURNED", returnedPaise: amount.value, returnedAt: new Date() }).where(eq(cashHandovers.id, h.id));
       await dataAudit(
         {
           userId: session.userId,
@@ -229,9 +230,7 @@ export async function putBackChangeCash(input: unknown): Promise<ActionResult> {
       if (d.version !== v.version || d.changeOutPaise === 0) throw new UserError(GONE);
       if (d.status !== "SUBMITTED")
         throw new UserError(
-          d.status === "LOCKED"
-            ? "Your cash is locked. Send the change cash to someone else."
-            : "Respond to the pending request on your cash first.",
+          d.status === "LOCKED" ? "Your cash is locked. Send the change cash to someone else." : "Respond to the pending request on your cash first.",
         );
       const handovers = await tx.select({ status: cashHandovers.status }).from(cashHandovers).where(eq(cashHandovers.declarationId, d.id));
       if (handovers.some((x) => x.status !== "REJECTED")) throw new UserError(GONE);
@@ -244,9 +243,7 @@ export async function putBackChangeCash(input: unknown): Promise<ActionResult> {
       const before = Object.fromEntries(lines.map((l) => [l.denomination, l.count]));
       const after = Object.fromEntries(DENOMINATIONS.map((x) => [x, (before[x] ?? 0) + (added[x] ?? 0)]));
       await tx.delete(cashDeclarationDenominations).where(eq(cashDeclarationDenominations.declarationId, d.id));
-      await tx
-        .insert(cashDeclarationDenominations)
-        .values(DENOMINATIONS.map((x) => ({ declarationId: d.id, denominationPaise: x, count: after[x] })));
+      await tx.insert(cashDeclarationDenominations).values(DENOMINATIONS.map((x) => ({ declarationId: d.id, denominationPaise: x, count: after[x] })));
       await tx
         .update(cashDeclarations)
         .set({ changeOutPaise: 0, version: d.version + 1, updatedAt: new Date() })
@@ -338,7 +335,6 @@ export async function reviewChangeCash(input: unknown): Promise<ActionResult> {
     };
   });
 }
-
 
 /* ------------------------------------------------------------------ */
 /* Admin → Settings                                                    */

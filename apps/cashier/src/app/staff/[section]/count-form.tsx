@@ -1,36 +1,17 @@
 "use client";
 
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AlertTriangle, ListOrdered, Loader2, Send, Sheet } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 import { submitClosing, submitOpening } from "@/actions/stock";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import {
-  applyKey,
-  DOCKED_KEYPAD_SPACE,
-  DockedKeypad,
-  ExpressionHint,
-  revealAboveKeypad,
-  useCoarsePointer,
-  type KeypadKey,
-} from "@/components/keypad";
+import { applyKey, DOCKED_KEYPAD_SPACE, DockedKeypad, ExpressionHint, revealAboveKeypad, useCoarsePointer, type KeypadKey } from "@/components/keypad";
 import { Button } from "@kg/ui/button";
 import { Input } from "@kg/ui/input";
 import { useAction } from "@/hooks/use-action";
 import { applyCountOrder } from "@/lib/count-order";
-import {
-  available,
-  formatQuantity,
-  parseQuantity,
-  stockReduction,
-} from "@kg/core/quantity";
+import { available, formatQuantity, parseQuantity, stockReduction } from "@kg/core/quantity";
 import { AutoCount, type AutoView } from "./auto-count";
 import type { CountShift } from "@/lib/count-shift";
 import { useLive } from "./live-provider";
@@ -72,10 +53,7 @@ type Draft = { cursor?: string | null; view?: AutoView | null };
 const STYLE_KEY = "kgc:count-style:v2";
 const subscribeNoop = () => () => {};
 
-function without(
-  errors: Record<string, string>,
-  key: string,
-): Record<string, string> {
+function without(errors: Record<string, string>, key: string): Record<string, string> {
   if (!(key in errors)) return errors;
   const next = { ...errors };
   delete next[key];
@@ -83,11 +61,7 @@ function without(
 }
 
 /** Validation shared by both modes; `null` means the value is acceptable. */
-function rowError(
-  mode: CountMode,
-  row: CountRow,
-  value: string,
-): string | null {
+function rowError(mode: CountMode, row: CountRow, value: string): string | null {
   // Blank is allowed: products this section does not have are left uncounted.
   if (value.trim() === "") return null;
   const p = parseQuantity(value);
@@ -109,25 +83,10 @@ export function CountForm(props: Props) {
     () => true,
     () => false,
   );
-  return (
-    <CountFormInner
-      key={hydrated ? "client" : "server"}
-      restore={hydrated}
-      {...props}
-    />
-  );
+  return <CountFormInner key={hydrated ? "client" : "server"} restore={hydrated} {...props} />;
 }
 
-function CountFormInner({
-  mode,
-  sectionId,
-  sectionSlug,
-  businessDate,
-  shift,
-  rows,
-  countOrder,
-  restore,
-}: Props & { restore: boolean }) {
+function CountFormInner({ mode, sectionId, sectionSlug, businessDate, shift, rows, countOrder, restore }: Props & { restore: boolean }) {
   const live = useLive();
   const practice = usePractice();
   const values = live.values;
@@ -135,9 +94,7 @@ function CountFormInner({
   const [draft, setDraft] = useState<Draft>(() => {
     if (restore) {
       try {
-        const saved = JSON.parse(
-          localStorage.getItem(draftKey) ?? "null",
-        ) as Draft | null;
+        const saved = JSON.parse(localStorage.getItem(draftKey) ?? "null") as Draft | null;
         if (saved && typeof saved === "object") return saved;
       } catch {
         /* ignore corrupt drafts */
@@ -157,20 +114,11 @@ function CountFormInner({
   const [confirming, setConfirming] = useState(false);
   const [ordering, setOrdering] = useState(false);
   const action = useAction(
-    practice
-      ? mode === "opening"
-        ? practice.submitOpening
-        : practice.submitClosing
-      : mode === "opening"
-        ? submitOpening
-        : submitClosing,
+    practice ? (mode === "opening" ? practice.submitOpening : practice.submitClosing) : mode === "opening" ? submitOpening : submitClosing,
   );
   const errors = { ...action.fieldErrors, ...clientErrors };
 
-  const autoRows = useMemo(
-    () => applyCountOrder(rows, countOrder),
-    [rows, countOrder],
-  );
+  const autoRows = useMemo(() => applyCountOrder(rows, countOrder), [rows, countOrder]);
 
   useEffect(() => {
     // The first (server-matching) render must not overwrite the saved draft before it is read.
@@ -189,9 +137,7 @@ function CountFormInner({
     } catch {}
   }
 
-  const entered = rows.filter(
-    (r) => (values[r.productId] ?? "").trim() !== "",
-  ).length;
+  const entered = rows.filter((r) => (values[r.productId] ?? "").trim() !== "").length;
   const percent = rows.length ? Math.round((entered / rows.length) * 100) : 0;
 
   function setValue(productId: string, value: string) {
@@ -251,11 +197,7 @@ function CountFormInner({
     <section className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h2 className="text-lg font-semibold">{title}</h2>
-        <div
-          className="grid w-full grid-cols-2 rounded-xl border bg-muted/40 p-1 sm:w-auto"
-          role="radiogroup"
-          aria-label="Counting mode"
-        >
+        <div className="grid w-full grid-cols-2 rounded-xl border bg-muted/40 p-1 sm:w-auto" role="radiogroup" aria-label="Counting mode">
           {(
             [
               ["manual", "Manual", Sheet],
@@ -270,9 +212,7 @@ function CountFormInner({
               onClick={() => chooseStyle(value)}
               className={cn(
                 "flex h-10 items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-medium transition-colors",
-                style === value
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground",
+                style === value ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
               )}
             >
               <Icon className="size-4" /> {label}
@@ -280,7 +220,6 @@ function CountFormInner({
           ))}
         </div>
       </div>
-
 
       {style === "auto" ? (
         <AutoCount
@@ -291,9 +230,7 @@ function CountFormInner({
           errorOf={(row, value) => rowError(mode, row, value)}
           serverErrors={action.fieldErrors}
           cursor={draft.cursor ?? autoRows[0]?.productId ?? null}
-          setCursor={(productId) =>
-            setDraft((d) => ({ ...d, cursor: productId }))
-          }
+          setCursor={(productId) => setDraft((d) => ({ ...d, cursor: productId }))}
           open={draft.view ?? null}
           setOpen={(view) => setDraft((d) => ({ ...d, view }))}
           isCustomOrder={countOrder.length > 0}
@@ -317,24 +254,14 @@ function CountFormInner({
       {style === "auto" && entered > 0 && (
         <p className="text-center text-xs text-muted-foreground">
           Prefer a list? Switch to{" "}
-          <button
-            type="button"
-            className="underline"
-            onClick={() => chooseStyle("manual")}
-          >
+          <button type="button" className="underline" onClick={() => chooseStyle("manual")}>
             Manual
           </button>{" "}
           — your counts are kept.
         </p>
       )}
 
-      <OrderDialog
-        sectionId={sectionId}
-        open={ordering}
-        onOpenChange={setOrdering}
-        items={autoRows}
-        isCustom={countOrder.length > 0}
-      />
+      <OrderDialog sectionId={sectionId} open={ordering} onOpenChange={setOrdering} items={autoRows} isCustom={countOrder.length > 0} />
 
       <ConfirmDialog
         open={confirming}
@@ -350,14 +277,10 @@ function CountFormInner({
             {entered} of {rows.length}
           </dd>
           {entered < rows.length && (
-            <dd className="col-span-2 text-xs text-muted-foreground">
-              {rows.length - entered} left blank: recorded as not counted (not 0).
-            </dd>
+            <dd className="col-span-2 text-xs text-muted-foreground">{rows.length - entered} left blank: recorded as not counted (not 0).</dd>
           )}
           <dt className="text-muted-foreground">Business date</dt>
-          <dd className="text-right font-medium">
-            {businessDate.split("-").reverse().join("-")}
-          </dd>
+          <dd className="text-right font-medium">{businessDate.split("-").reverse().join("-")}</dd>
         </dl>
       </ConfirmDialog>
     </section>
@@ -428,65 +351,38 @@ function ManualSheet({
             <tr>
               <th className="w-8 py-2 pl-2 text-right font-medium">#</th>
               <th className="px-2 py-2 text-left font-medium">Product</th>
-              {withOpening && (
-                <th className="px-2 py-2 text-right font-medium">Open</th>
-              )}
-              <th className="w-32 px-2 py-2 text-right font-medium">
-                {mode === "opening" ? "Opening" : "Closing"}
-              </th>
-              {withOpening && (
-                <th className="w-14 py-2 pr-3 text-right font-medium">Sale</th>
-              )}
+              {withOpening && <th className="px-2 py-2 text-right font-medium">Open</th>}
+              <th className="w-32 px-2 py-2 text-right font-medium">{mode === "opening" ? "Opening" : "Closing"}</th>
+              {withOpening && <th className="w-14 py-2 pr-3 text-right font-medium">Sale</th>}
             </tr>
           </thead>
           <tbody className="divide-y">
             {rows.map((row, index) => {
               const value = values[row.productId] ?? "";
-              const error =
-                value.trim() === ""
-                  ? errors[row.productId]
-                  : (rowError(mode, row, value) ?? errors[row.productId]);
+              const error = value.trim() === "" ? errors[row.productId] : (rowError(mode, row, value) ?? errors[row.productId]);
               const p = parseQuantity(value);
               const max = available(row.opening ?? 0, row.adjustment ?? 0);
-              const reduction =
-                withOpening && row.opening != null && p.ok
-                  ? stockReduction(row.opening, p.value, row.adjustment ?? 0)
-                  : null;
+              const reduction = withOpening && row.opening != null && p.ok ? stockReduction(row.opening, p.value, row.adjustment ?? 0) : null;
               return (
-                <tr
-                  key={row.productId}
-                  className={cn(active === index && "bg-primary/5")}
-                >
+                <tr key={row.productId} className={cn(active === index && "bg-primary/5")}>
                   <td className="py-1.5 pl-2 text-right align-top text-xs text-muted-foreground tabular-nums">
                     <span className="inline-block pt-2.5">{index + 1}</span>
                   </td>
                   <td className="px-2 py-1.5 align-top">
-                    <label
-                      htmlFor={`q-${row.productId}`}
-                      className="block pt-1.5"
-                    >
-                      <span className="block leading-snug font-medium">
-                        {row.productName}
-                      </span>
-                      <span className="block text-xs text-muted-foreground">
-                        {row.unit}
-                      </span>
+                    <label htmlFor={`q-${row.productId}`} className="block pt-1.5">
+                      <span className="block leading-snug font-medium">{row.productName}</span>
+                      <span className="block text-xs text-muted-foreground">{row.unit}</span>
                       <WhoCounted productId={row.productId} />
                     </label>
                     {error && (
-                      <span
-                        id={`e-${row.productId}`}
-                        className="mt-0.5 flex items-center gap-1 text-xs text-destructive"
-                      >
+                      <span id={`e-${row.productId}`} className="mt-0.5 flex items-center gap-1 text-xs text-destructive">
                         <AlertTriangle className="size-3.5 shrink-0" /> {error}
                       </span>
                     )}
                   </td>
                   {withOpening && (
                     <td className="px-2 py-1.5 text-right align-top tabular-nums">
-                      <span className="inline-block pt-2.5">
-                        {row.opening == null ? "—" : formatQuantity(max)}
-                      </span>
+                      <span className="inline-block pt-2.5">{row.opening == null ? "—" : formatQuantity(max)}</span>
                     </td>
                   )}
                   <td className="px-2 py-1.5 align-top">
@@ -503,9 +399,7 @@ function ManualSheet({
                       value={value}
                       placeholder="0"
                       aria-invalid={Boolean(error)}
-                      aria-describedby={
-                        error ? `e-${row.productId}` : undefined
-                      }
+                      aria-describedby={error ? `e-${row.productId}` : undefined}
                       className="h-11 text-right text-base font-semibold tabular-nums"
                       onFocus={() => {
                         setActive(index);
@@ -515,17 +409,11 @@ function ManualSheet({
                         live.setFocus(null);
                         live.commit();
                       }}
-                      onChange={(e) =>
-                        setValue(
-                          row.productId,
-                          e.target.value.replace(/[^0-9.+\-− ]/g, ""),
-                        )
-                      }
+                      onChange={(e) => setValue(row.productId, e.target.value.replace(/[^0-9.+\-− ]/g, ""))}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === "ArrowDown") {
                           e.preventDefault();
-                          if (e.key === "Enter" && e.shiftKey)
-                            focusRow(index - 1);
+                          if (e.key === "Enter" && e.shiftKey) focusRow(index - 1);
                           else if (index + 1 < rows.length) focusRow(index + 1);
                           else e.currentTarget.blur();
                         } else if (e.key === "ArrowUp") {
@@ -542,14 +430,10 @@ function ManualSheet({
                     <td
                       className={cn(
                         "py-1.5 pr-3 text-right align-top font-semibold tabular-nums",
-                        reduction === null
-                          ? "text-muted-foreground"
-                          : "text-primary",
+                        reduction === null ? "text-muted-foreground" : "text-primary",
                       )}
                     >
-                      <span className="inline-block pt-2.5">
-                        {reduction === null ? "—" : formatQuantity(reduction)}
-                      </span>
+                      <span className="inline-block pt-2.5">{reduction === null ? "—" : formatQuantity(reduction)}</span>
                     </td>
                   )}
                 </tr>
@@ -563,10 +447,7 @@ function ManualSheet({
         <DockedKeypad
           title={
             <>
-              <span className="text-muted-foreground tabular-nums">
-                {active + 1}.
-              </span>{" "}
-              {rows[active].productName}
+              <span className="text-muted-foreground tabular-nums">{active + 1}.</span> {rows[active].productName}
             </>
           }
           value={values[rows[active].productId] ?? ""}
@@ -583,13 +464,7 @@ function ManualSheet({
           }}
         />
       ) : (
-        <SubmitBar
-          entered={entered}
-          total={rows.length}
-          percent={percent}
-          pending={pending}
-          onSubmit={onSubmit}
-        />
+        <SubmitBar entered={entered} total={rows.length} percent={percent} pending={pending} onSubmit={onSubmit} />
       )}
     </div>
   );
@@ -618,25 +493,11 @@ function SubmitBar({
             </span>
             <span>{percent}%</span>
           </div>
-          <div
-            className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted"
-            role="progressbar"
-            aria-valuenow={percent}
-            aria-valuemin={0}
-            aria-valuemax={100}
-          >
-            <div
-              className="h-full rounded-full bg-primary transition-[width]"
-              style={{ width: `${percent}%` }}
-            />
+          <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+            <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${percent}%` }} />
           </div>
         </div>
-        <Button
-          size="lg"
-          className="h-12 px-5 text-base"
-          disabled={pending}
-          onClick={onSubmit}
-        >
+        <Button size="lg" className="h-12 px-5 text-base" disabled={pending} onClick={onSubmit}>
           {pending ? <Loader2 className="animate-spin" /> : <Send />}
           Submit
         </Button>
@@ -646,32 +507,16 @@ function SubmitBar({
 }
 
 /** "by Asha" / "Ravi is counting…" under a product, from the live shared state. */
-export function WhoCounted({
-  productId,
-  className,
-}: {
-  productId: string;
-  className?: string;
-}) {
+export function WhoCounted({ productId, className }: { productId: string; className?: string }) {
   const { meta } = useLive();
   const { countedBy, claimedBy } = meta(productId);
   if (claimedBy) {
     return (
-      <span
-        className={cn(
-          "mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-warning",
-          className,
-        )}
-      >
-        <span className="size-1.5 animate-pulse rounded-full bg-warning" />{" "}
-        {claimedBy} is counting…
+      <span className={cn("mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-warning", className)}>
+        <span className="size-1.5 animate-pulse rounded-full bg-warning" /> {claimedBy} is counting…
       </span>
     );
   }
   if (!countedBy) return null;
-  return (
-    <span className={cn("block text-xs text-muted-foreground", className)}>
-      by {countedBy}
-    </span>
-  );
+  return <span className={cn("block text-xs text-muted-foreground", className)}>by {countedBy}</span>;
 }

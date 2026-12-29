@@ -20,14 +20,9 @@ import { toQuery } from "@/lib/search-params";
  * for staff) and the counts as Excel.
  */
 export async function StaffCounts({ date, shifts }: { date: string; shifts: CountShift[] }) {
-  const [sections, summaries, movements] = await Promise.all([
-    getStockSections(),
-    getEntrySummaries(date, date),
-    getMovementsForDate(date),
-  ]);
+  const [sections, summaries, movements] = await Promise.all([getStockSections(), getEntrySummaries(date, date), getMovementsForDate(date)]);
   const entryOf = (sectionId: string, shift: CountShift) => summaries.find((s) => s.sectionId === sectionId && s.shift === shift);
-  const receiptsOf = (sectionId: string, shift: CountShift) =>
-    movements.filter((m) => m.sectionId === sectionId && m.shift === shift);
+  const receiptsOf = (sectionId: string, shift: CountShift) => movements.filter((m) => m.sectionId === sectionId && m.shift === shift);
 
   return (
     <section className="space-y-3" data-testid="staff-counts">

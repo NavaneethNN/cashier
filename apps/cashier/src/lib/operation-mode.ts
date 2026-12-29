@@ -60,7 +60,10 @@ export function readModeHistory(value: unknown): ModeChange[] {
   const v = (value ?? {}) as { mode?: unknown; history?: unknown };
   if (Array.isArray(v.history))
     return v.history
-      .filter((c): c is ModeChange => !!c && isOperationMode((c as ModeChange).mode) && typeof (c as ModeChange).from === "string" && /^\d{4}-\d{2}-\d{2}$/.test((c as ModeChange).from))
+      .filter(
+        (c): c is ModeChange =>
+          !!c && isOperationMode((c as ModeChange).mode) && typeof (c as ModeChange).from === "string" && /^\d{4}-\d{2}-\d{2}$/.test((c as ModeChange).from),
+      )
       .sort((a, b) => a.from.localeCompare(b.from));
   return isOperationMode(v.mode) ? [{ mode: v.mode, from: "0001-01-01" }] : [];
 }
@@ -168,7 +171,10 @@ export function readCommonHistory(value: unknown, knownKeys: readonly string[] |
   return v.history
     .filter(
       (c): c is CommonChange =>
-        !!c && Array.isArray((c as CommonChange).common) && typeof (c as CommonChange).from === "string" && /^\d{4}-\d{2}-\d{2}$/.test((c as CommonChange).from),
+        !!c &&
+        Array.isArray((c as CommonChange).common) &&
+        typeof (c as CommonChange).from === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test((c as CommonChange).from),
     )
     .map((c) => ({ from: c.from, common: c.common.filter((k): k is string => typeof k === "string" && (!known || known.has(k))) }))
     .sort((a, b) => a.from.localeCompare(b.from));

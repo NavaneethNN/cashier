@@ -54,11 +54,7 @@ export async function getDayAllocations(businessDate: string): Promise<StoredAll
 }
 
 /** A team's earlier sheets, newest first (yesterday's for the rotation rules, older ones for fairness). */
-export async function getRecentAllocations(
-  businessDate: string,
-  sheetId: string,
-  limit = 14,
-): Promise<{ businessDate: string; data: AllocationData }[]> {
+export async function getRecentAllocations(businessDate: string, sheetId: string, limit = 14): Promise<{ businessDate: string; data: AllocationData }[]> {
   const rows = await db
     .select({ businessDate: dutyAllocations.businessDate, data: dutyAllocations.data })
     .from(dutyAllocations)

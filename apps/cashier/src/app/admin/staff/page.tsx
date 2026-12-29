@@ -17,9 +17,7 @@ export const metadata: Metadata = { title: "Staff" };
 export default function StaffAdminPage() {
   return (
     <>
-      <PageHeader
-        title="Staff"
-      />
+      <PageHeader title="Staff" />
       <Suspense fallback={<TableSkeleton rows={8} />}>
         <Staff />
       </Suspense>

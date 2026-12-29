@@ -6,19 +6,7 @@
 
 export type GridCell = { row: number; col: number };
 export type GridBounds = { rows: number; firstCol: number; lastCol: number; page: number };
-export type GridMove =
-  | "up"
-  | "down"
-  | "left"
-  | "right"
-  | "rowStart"
-  | "rowEnd"
-  | "top"
-  | "bottom"
-  | "first"
-  | "last"
-  | "pageUp"
-  | "pageDown";
+export type GridMove = "up" | "down" | "left" | "right" | "rowStart" | "rowEnd" | "top" | "bottom" | "first" | "last" | "pageUp" | "pageDown";
 
 /** How the cell being edited was opened: by typing over it (Enter mode) or with F2 / a second click (Edit mode). */
 export type EditMode = "enter" | "edit";

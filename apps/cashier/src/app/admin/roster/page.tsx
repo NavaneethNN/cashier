@@ -21,9 +21,7 @@ export const metadata: Metadata = { title: "Duty roster" };
 export default function RosterPage({ searchParams }: PageProps<"/admin/roster">) {
   return (
     <>
-      <PageHeader
-        title="Duty Roster"
-      />
+      <PageHeader title="Duty Roster" />
       <Suspense fallback={<TableSkeleton rows={6} columns={6} />}>
         <Roster searchParams={searchParams} />
       </Suspense>

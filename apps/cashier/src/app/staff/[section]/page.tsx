@@ -32,10 +32,7 @@ export default function StaffPage({ params, searchParams }: PageProps<"/staff/[s
   );
 }
 
-async function StaffDashboard({
-  params,
-  searchParams,
-}: Pick<PageProps<"/staff/[section]">, "params" | "searchParams">) {
+async function StaffDashboard({ params, searchParams }: Pick<PageProps<"/staff/[section]">, "params" | "searchParams">) {
   const { section: slug } = await params;
   // Opening is optional: closing is counted by default; `?count=opening` counts the opening first.
   const query = await searchParams;
@@ -75,14 +72,7 @@ async function StaffDashboard({
 
   const status = dayStatus(entry);
   // The stage being counted together right now (if any).
-  const stage =
-    status === "PENDING" && products.length > 0
-      ? wantsOpening
-        ? "OPENING"
-        : "CLOSING"
-      : status === "OPENING_COMPLETED"
-        ? "CLOSING"
-        : null;
+  const stage = status === "PENDING" && products.length > 0 ? (wantsOpening ? "OPENING" : "CLOSING") : status === "OPENING_COMPLETED" ? "CLOSING" : null;
   const hasOpening = Boolean(entry?.openingSubmittedAt);
   const live = await getLiveState(section.id, businessDate, shift, stage, null);
   const closingDone = status === "COMPLETED" || status === "CLOSED";
@@ -131,14 +121,9 @@ async function StaffDashboard({
                 <p className="text-xs font-medium tracking-widest text-primary uppercase">
                   {section.name} · {SHIFT_LABEL[shift]} closing
                 </p>
-                <h1 className="mt-1 text-2xl font-semibold tracking-tight">
-                  {formatDateLong(businessDate)}
-                </h1>
+                <h1 className="mt-1 text-2xl font-semibold tracking-tight">{formatDateLong(businessDate)}</h1>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Signed in as{" "}
-                  <span className="font-medium text-foreground">
-                    {session.fullName}
-                  </span>
+                  Signed in as <span className="font-medium text-foreground">{session.fullName}</span>
                 </p>
               </div>
               <StatusBadge status={status} />
@@ -178,7 +163,6 @@ async function StaffDashboard({
             <LivePeople />
           </section>
 
-
           {status === "PENDING" &&
             (products.length === 0 ? (
               <EmptyProducts />
@@ -203,14 +187,7 @@ async function StaffDashboard({
             ))}
 
           {status === "OPENING_COMPLETED" && editProps && (
-            <EditableCounts
-              {...editProps}
-              sectionId={section.id}
-              withClosing={false}
-              withOpening
-              prompt="Opening stock submitted"
-              buttonLabel="Edit opening"
-            >
+            <EditableCounts {...editProps} sectionId={section.id} withClosing={false} withOpening prompt="Opening stock submitted" buttonLabel="Edit opening">
               <CountForm
                 mode="closing"
                 sectionId={section.id}
@@ -280,23 +257,11 @@ function StaffHeader() {
 }
 
 /** Opening is optional: closing is counted by default, with a link to count the opening first. */
-function StageSwitch({
-  slug,
-  shift,
-  opening,
-}: {
-  slug: string;
-  shift: CountShift;
-  opening: boolean;
-}) {
+function StageSwitch({ slug, shift, opening }: { slug: string; shift: CountShift; opening: boolean }) {
   const base = `/staff/${slug}?shift=${shiftParam(shift)}`;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/40 px-3 py-2.5 text-sm">
-      <span className="text-muted-foreground">
-        {opening
-          ? "Opening count"
-          : "Closing count"}
-      </span>
+      <span className="text-muted-foreground">{opening ? "Opening count" : "Closing count"}</span>
       <Link
         href={opening ? base : `${base}&count=opening`}
         className="inline-flex items-center gap-1 font-medium text-primary hover:underline"

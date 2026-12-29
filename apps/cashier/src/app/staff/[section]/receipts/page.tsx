@@ -25,10 +25,7 @@ export default function ReceiptsPage({ params, searchParams }: PageProps<"/staff
   );
 }
 
-async function Receipts({
-  params,
-  searchParams,
-}: Pick<PageProps<"/staff/[section]/receipts">, "params" | "searchParams">) {
+async function Receipts({ params, searchParams }: Pick<PageProps<"/staff/[section]/receipts">, "params" | "searchParams">) {
   const { section: slug } = await params;
   const query = await searchParams;
   const { session, section } = await requireCounter(slug);
@@ -80,18 +77,14 @@ async function Receipts({
             </div>
           </dl>
           <p className="mt-3 text-sm text-muted-foreground" data-testid="receipts-last">
-            {last
-              ? `Last saved by ${last.by} · ${formatTime(last.at)}`
-              : "Nothing entered"}
+            {last ? `Last saved by ${last.by} · ${formatTime(last.at)}` : "Nothing entered"}
           </p>
         </section>
 
         {locked ? (
           <div className="flex items-center gap-3 rounded-2xl border border-success/30 bg-success/10 p-4 text-success">
             <Lock className="size-6 shrink-0" />
-            <p className="font-medium">
-              {SHIFT_LABEL[shift]} stock is closed by the administrator. Receipts and rejections are locked.
-            </p>
+            <p className="font-medium">{SHIFT_LABEL[shift]} stock is closed by the administrator. Receipts and rejections are locked.</p>
           </div>
         ) : null}
 

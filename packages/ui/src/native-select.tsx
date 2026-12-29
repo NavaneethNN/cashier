@@ -1,6 +1,6 @@
-import * as React from "react"
-import { ChevronDownIcon } from "lucide-react"
-import { cn } from "cn"
+import * as React from "react";
+import { ChevronDownIcon } from "lucide-react";
+import { cn } from "cn";
 
 /** A styled native <select>: accessible, mobile-friendly, works in plain GET forms. */
 function NativeSelect({ className, children, ...props }: React.ComponentProps<"select">) {
@@ -15,7 +15,7 @@ function NativeSelect({ className, children, ...props }: React.ComponentProps<"s
       </select>
       <ChevronDownIcon className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
     </div>
-  )
+  );
 }
 
-export { NativeSelect }
+export { NativeSelect };

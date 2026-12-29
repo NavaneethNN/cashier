@@ -148,4 +148,3 @@ export async function printQrBatch(input: z.input<typeof printSchema>): Promise<
     return { ok: true, data: { print: true, staff: staffKot(inKot, meta, names), group: groupKot(inKot, meta), accepted, skipped } };
   });
 }
-

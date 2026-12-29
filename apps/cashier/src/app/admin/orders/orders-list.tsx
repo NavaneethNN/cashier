@@ -22,7 +22,8 @@ import { Input } from "@kg/ui/input";
 type Group = "new" | "preparing" | "delivered" | "cancelled";
 type Filter = "active" | Group | "all";
 
-const groupOf = (o: OrderView): Group => (o.status === "placed" ? "new" : o.status === "served" ? "delivered" : o.status === "cancelled" ? "cancelled" : "preparing");
+const groupOf = (o: OrderView): Group =>
+  o.status === "placed" ? "new" : o.status === "served" ? "delivered" : o.status === "cancelled" ? "cancelled" : "preparing";
 
 const FILTERS: { value: Filter; label: string; dot: string }[] = [
   { value: "active", label: "Active queue", dot: "bg-primary" },
@@ -34,19 +35,39 @@ const FILTERS: { value: Filter; label: string; dot: string }[] = [
 ];
 
 const TONE: Record<Group, { label: string; card: string; badge: string; dot: string }> = {
-  new: { label: "New order", card: "border-primary/60 ring-1 ring-primary/30", badge: "border-primary/40 bg-primary/10 text-primary", dot: "animate-pulse bg-primary" },
+  new: {
+    label: "New order",
+    card: "border-primary/60 ring-1 ring-primary/30",
+    badge: "border-primary/40 bg-primary/10 text-primary",
+    dot: "animate-pulse bg-primary",
+  },
   preparing: { label: "Preparing", card: "border-sky-500/50", badge: "border-sky-500/40 bg-sky-500/15 text-sky-700", dot: "animate-pulse bg-sky-500" },
   delivered: { label: "Delivered", card: "border-emerald-500/30", badge: "border-emerald-500/40 bg-emerald-500/15 text-emerald-700", dot: "bg-emerald-600" },
   cancelled: { label: "Cancelled", card: "opacity-75", badge: "border-rose-500/40 bg-rose-500/15 text-rose-700", dot: "bg-rose-500" },
 };
 
 /** The office's orders, after Srimurugan's Food Orders page: filters with counts, search, one wide row per order. */
-export function OrdersList({ day, orders, caps, sections, today, pickupStep }: { day: string; orders: OrderView[]; caps: QrCapabilities; sections: Record<string, string>; today: boolean; pickupStep: boolean }) {
+export function OrdersList({
+  day,
+  orders,
+  caps,
+  sections,
+  today,
+  pickupStep,
+}: {
+  day: string;
+  orders: OrderView[];
+  caps: QrCapabilities;
+  sections: Record<string, string>;
+  today: boolean;
+  pickupStep: boolean;
+}) {
   const [filter, setFilter] = useState<Filter>(today ? "active" : "all");
   const [search, setSearch] = useState("");
   const inFilter = (o: OrderView, f: Filter) => f === "all" || (f === "active" ? groupOf(o) === "new" || groupOf(o) === "preparing" : groupOf(o) === f);
   const term = search.trim().toLowerCase().replace(/^#/, "");
-  const matches = (o: OrderView) => [String(o.number), o.seat ?? "", o.screenName, o.guestName, o.guestPhone ?? "", ...o.items.map((i) => i.name)].some((v) => v.toLowerCase().includes(term));
+  const matches = (o: OrderView) =>
+    [String(o.number), o.seat ?? "", o.screenName, o.guestName, o.guestPhone ?? "", ...o.items.map((i) => i.name)].some((v) => v.toLowerCase().includes(term));
   // Open orders oldest first, as they are to be made; finished ones newest first.
   const oldestFirst = filter === "active" || filter === "new" || filter === "preparing";
   const time = (o: OrderView) => new Date(o.createdAt).getTime();
@@ -63,20 +84,37 @@ export function OrdersList({ day, orders, caps, sections, today, pickupStep }: {
                 type="button"
                 aria-pressed={on}
                 onClick={() => setFilter(f.value)}
-                className={cn("flex min-h-10 shrink-0 items-center gap-2 rounded-md border px-3 text-sm font-semibold", on ? "border-primary bg-primary text-primary-foreground" : "bg-muted/40 text-muted-foreground hover:text-foreground")}
+                className={cn(
+                  "flex min-h-10 shrink-0 items-center gap-2 rounded-md border px-3 text-sm font-semibold",
+                  on ? "border-primary bg-primary text-primary-foreground" : "bg-muted/40 text-muted-foreground hover:text-foreground",
+                )}
                 data-testid={`qr-filter-${f.value}`}
               >
                 <span className={cn("size-1.5 rounded-full", on ? "bg-white" : f.dot)} aria-hidden /> {f.label}
-                <span className={cn("rounded-full px-2 text-xs font-bold tabular-nums", on ? "bg-white/20" : "bg-card")}>{orders.filter((o) => inFilter(o, f.value)).length}</span>
+                <span className={cn("rounded-full px-2 text-xs font-bold tabular-nums", on ? "bg-white/20" : "bg-card")}>
+                  {orders.filter((o) => inFilter(o, f.value)).length}
+                </span>
               </button>
             );
           })}
         </div>
         <div className="relative shrink-0 2xl:w-72">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-primary" aria-hidden />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search seat, #number or guest" aria-label="Search orders" className="h-10 pr-10 pl-9" data-testid="qr-orders-search" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search seat, #number or guest"
+            aria-label="Search orders"
+            className="h-10 pr-10 pl-9"
+            data-testid="qr-orders-search"
+          />
           {search && (
-            <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="absolute top-0 right-0 flex size-10 items-center justify-center text-muted-foreground">
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              aria-label="Clear search"
+              className="absolute top-0 right-0 flex size-10 items-center justify-center text-muted-foreground"
+            >
               <X className="size-4" />
             </button>
           )}
@@ -89,7 +127,13 @@ export function OrdersList({ day, orders, caps, sections, today, pickupStep }: {
             <ShoppingBag className="size-8" aria-hidden />
           </span>
           <p className="mt-4 font-bold">{term ? "No matching orders" : "No orders in this view"}</p>
-          <p className="mt-1 max-w-sm text-sm text-muted-foreground">{term ? "Try the order number, seat or guest name." : today ? "Orders show here by themselves when guests place them." : "Pick another status or day."}</p>
+          <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+            {term
+              ? "Try the order number, seat or guest name."
+              : today
+                ? "Orders show here by themselves when guests place them."
+                : "Pick another status or day."}
+          </p>
         </div>
       ) : (
         <ul className="grid gap-4" data-testid="qr-orders-list">
@@ -102,7 +146,19 @@ export function OrdersList({ day, orders, caps, sections, today, pickupStep }: {
   );
 }
 
-function OrderRow({ order: o, early, caps, sections, pickupStep }: { order: OrderView; early: boolean; caps: QrCapabilities; sections: Record<string, string>; pickupStep: boolean }) {
+function OrderRow({
+  order: o,
+  early,
+  caps,
+  sections,
+  pickupStep,
+}: {
+  order: OrderView;
+  early: boolean;
+  caps: QrCapabilities;
+  sections: Record<string, string>;
+  pickupStep: boolean;
+}) {
   const [cancelling, setCancelling] = useState(false);
   const [logs, setLogs] = useState(false);
   const tickets = useTickets();
@@ -123,15 +179,23 @@ function OrderRow({ order: o, early, caps, sections, pickupStep }: { order: Orde
         <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <span className="font-mono text-sm font-bold text-primary">#{o.number}</span>
-            <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-sm font-semibold", tone.badge)} data-testid="qr-order-status">
+            <span
+              className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-sm font-semibold", tone.badge)}
+              data-testid="qr-order-status"
+            >
               <span className={cn("size-1.5 rounded-full", tone.dot)} aria-hidden /> {tone.label}
             </span>
-            {early && <span className="rounded-full border border-amber-400 bg-amber-50 px-2.5 py-0.5 text-sm font-semibold text-amber-900">From {formatDate(o.businessDate)}</span>}
+            {early && (
+              <span className="rounded-full border border-amber-400 bg-amber-50 px-2.5 py-0.5 text-sm font-semibold text-amber-900">
+                From {formatDate(o.businessDate)}
+              </span>
+            )}
             <Elapsed at={o.createdAt} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="flex items-center gap-2 rounded-md border border-primary/40 bg-primary/10 px-3 py-1.5 text-sm font-bold text-primary">
-              {o.delivery === "collect" ? <Store className="size-4 shrink-0" aria-hidden /> : <Armchair className="size-4 shrink-0" aria-hidden />} {place.where}
+              {o.delivery === "collect" ? <Store className="size-4 shrink-0" aria-hidden /> : <Armchair className="size-4 shrink-0" aria-hidden />}{" "}
+              {place.where}
             </span>
             {o.delivery === "interval" && <span className="text-xs font-semibold text-amber-800">{place.when}</span>}
             <span className="text-xs text-muted-foreground">
@@ -147,10 +211,18 @@ function OrderRow({ order: o, early, caps, sections, pickupStep }: { order: Orde
                 <Clock className="size-3.5" aria-hidden /> Awaiting staff acceptance
               </span>
             ) : null}
-            {group === "delivered" && delivered && <Who tone="border-emerald-500/40 bg-emerald-500/10 text-emerald-700" text="Delivered by" by={delivered.by} at={delivered.at} />}
+            {group === "delivered" && delivered && (
+              <Who tone="border-emerald-500/40 bg-emerald-500/10 text-emerald-700" text="Delivered by" by={delivered.by} at={delivered.at} />
+            )}
             {cancelled && <Who tone="border-rose-500/40 bg-rose-500/10 text-rose-700" text="Cancelled by" by={cancelled.by} at={cancelled.at} />}
             {o.refund && (
-              <span className={cn("rounded-lg border px-2.5 py-1 text-xs font-medium", o.refund.given ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700" : "border-amber-400 bg-amber-50 text-amber-900")} data-testid="qr-order-refund">
+              <span
+                className={cn(
+                  "rounded-lg border px-2.5 py-1 text-xs font-medium",
+                  o.refund.given ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700" : "border-amber-400 bg-amber-50 text-amber-900",
+                )}
+                data-testid="qr-order-refund"
+              >
                 {o.refund.given ? `${formatRupees(o.refund.paise)} given back in cash` : `Give back ${formatRupees(o.refund.paise)} in cash`}
               </span>
             )}
@@ -167,12 +239,28 @@ function OrderRow({ order: o, early, caps, sections, pickupStep }: { order: Orde
           <div className="flex flex-wrap items-center gap-2 lg:max-w-xl lg:justify-end">
             {caps.changes && open && orderCards([o], null, pickupStep).map((c) => <RowStep key={c.partNo ?? 0} card={c} sections={sections} />)}
             {tickets && (
-              <Button variant="outline" size="lg" onClick={() => tickets.open(o.id, o.parts.map((p) => p.partNo))} data-testid={`qr-order-${o.number}-ticket`}>
+              <Button
+                variant="outline"
+                size="lg"
+                onClick={() =>
+                  tickets.open(
+                    o.id,
+                    o.parts.map((p) => p.partNo),
+                  )
+                }
+                data-testid={`qr-order-${o.number}-ticket`}
+              >
                 <Printer /> Print KOT
               </Button>
             )}
             {caps.cancels && open && (
-              <Button variant="outline" size="lg" className="border-rose-500/30 bg-rose-500/10 text-rose-700 hover:bg-rose-500/20 hover:text-rose-700" onClick={() => setCancelling(true)} data-testid={`qr-order-${o.number}-cancel`}>
+              <Button
+                variant="outline"
+                size="lg"
+                className="border-rose-500/30 bg-rose-500/10 text-rose-700 hover:bg-rose-500/20 hover:text-rose-700"
+                onClick={() => setCancelling(true)}
+                data-testid={`qr-order-${o.number}-cancel`}
+              >
                 <X /> Cancel
               </Button>
             )}
@@ -202,7 +290,8 @@ function OrderRow({ order: o, early, caps, sections, pickupStep }: { order: Orde
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-xs text-muted-foreground">
         {o.razorpayPaymentId ? (
           <span className="flex min-w-0 items-center gap-1.5">
-            <CreditCard className="size-3.5 shrink-0 text-primary" aria-hidden /> Payment ID: <code className="truncate rounded bg-muted px-1.5 py-0.5 text-primary">{o.razorpayPaymentId}</code>
+            <CreditCard className="size-3.5 shrink-0 text-primary" aria-hidden /> Payment ID:{" "}
+            <code className="truncate rounded bg-muted px-1.5 py-0.5 text-primary">{o.razorpayPaymentId}</code>
           </span>
         ) : (
           <span />
@@ -227,8 +316,15 @@ function RowStep({ card: c, sections }: { card: OrderCard<OrderView>; sections: 
   const o = c.order;
   if (c.step === null || c.step === "wait") return null;
   const step = c.step;
-  const nameOf = (nos: readonly number[]) => [...new Set(o.parts.filter((p) => nos.includes(p.partNo)).map((p) => (p.sectionId && sections[p.sectionId]) || "Section"))].join(", ");
-  const label = { accept: "Start Prep", done: `${nameOf(c.stepParts)} ready`, pickup: "Picked up, order ready", call: "Ready to collect", deliver: o.delivery === "collect" ? "Mark Collected" : "Mark Delivered" }[step];
+  const nameOf = (nos: readonly number[]) =>
+    [...new Set(o.parts.filter((p) => nos.includes(p.partNo)).map((p) => (p.sectionId && sections[p.sectionId]) || "Section"))].join(", ");
+  const label = {
+    accept: "Start Prep",
+    done: `${nameOf(c.stepParts)} ready`,
+    pickup: "Picked up, order ready",
+    call: "Ready to collect",
+    deliver: o.delivery === "collect" ? "Mark Collected" : "Mark Delivered",
+  }[step];
   const run = () => {
     if (step === "accept") return accept.run({ id: o.id, partNos: c.stepParts });
     if (step === "pickup") return pickUp.run({ id: o.id });
@@ -236,7 +332,13 @@ function RowStep({ card: c, sections }: { card: OrderCard<OrderView>; sections: 
     return deliver.run({ id: o.id, partNo: c.partNo });
   };
   return (
-    <Button size="lg" disabled={pending} onClick={run} className={cn("font-bold", (step === "deliver" || step === "call" || step === "pickup") && "bg-emerald-600 text-white hover:bg-emerald-700")} data-testid={`qr-order-${o.number}${c.partNo === null ? "" : `-part-${c.partNo}`}-${step}`}>
+    <Button
+      size="lg"
+      disabled={pending}
+      onClick={run}
+      className={cn("font-bold", (step === "deliver" || step === "call" || step === "pickup") && "bg-emerald-600 text-white hover:bg-emerald-700")}
+      data-testid={`qr-order-${o.number}${c.partNo === null ? "" : `-part-${c.partNo}`}-${step}`}
+    >
       {step === "accept" ? <Clock /> : <Check />} {pending ? "Saving…" : `${c.partNo !== null ? `${nameOf([c.partNo])}: ` : ""}${label}`}
     </Button>
   );
@@ -260,7 +362,13 @@ function Elapsed({ at }: { at: Date }) {
   return <span className="text-xs font-medium text-muted-foreground tabular-nums">{ago ? `${ago} (${formatTime(at)})` : formatTime(at)}</span>;
 }
 
-const LOG_TONE: Record<TimelineEntry["kind"], string> = { placed: "text-primary", accepted: "text-sky-700", done: "text-sky-700", delivered: "text-emerald-700", cancelled: "text-rose-700" };
+const LOG_TONE: Record<TimelineEntry["kind"], string> = {
+  placed: "text-primary",
+  accepted: "text-sky-700",
+  done: "text-sky-700",
+  delivered: "text-emerald-700",
+  cancelled: "text-rose-700",
+};
 
 function Log({ events }: { events: TimelineEntry[] }) {
   return (

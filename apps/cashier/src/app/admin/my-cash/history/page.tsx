@@ -11,10 +11,7 @@ export const metadata: Metadata = { title: "My cash history" };
 export default function MyCashHistoryPage({ searchParams }: PageProps<"/admin/my-cash/history">) {
   return (
     <>
-      <PageHeader
-        title="My cash history"
-        description="Your declared cash and card, and the shortage or excess once each day is locked."
-      />
+      <PageHeader title="My cash history" description="Your declared cash and card, and the shortage or excess once each day is locked." />
       <div className="mx-auto w-full max-w-3xl space-y-5">
         <Suspense fallback={<OwnHistorySkeleton />}>
           <History searchParams={searchParams} />

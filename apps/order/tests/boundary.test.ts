@@ -15,7 +15,12 @@ test("the ordering app never reads a staff session or imports the cashier app", 
 });
 
 test("it never uses the staff's order functions", () => {
-  for (const f of files) assert.doesNotMatch(read(f), /\b(changeOrder|giveRefund|getRefundsDue|getOpenOrders|getLeftOpen|getDayOrders|getOnlinePayments|getOrder|getPaymentSetup|makeTestPass)\b/, f);
+  for (const f of files)
+    assert.doesNotMatch(
+      read(f),
+      /\b(changeOrder|giveRefund|getRefundsDue|getOpenOrders|getLeftOpen|getDayOrders|getOnlinePayments|getOrder|getPaymentSetup|makeTestPass)\b/,
+      f,
+    );
 });
 
 test("the only POST route is the Razorpay webhook, which checks its signature", () => {

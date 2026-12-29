@@ -41,7 +41,13 @@ export async function CashScreen({ session, historyHref }: { session: Session; h
   const declaredOn = (iso: string) => days.find((d) => d.businessDate === iso) ?? null;
   // Change cash: the form offers it to Morning / Mid shifts (any staff member in test mode) who have not declared yet.
   // Someone not on the roster never hands it over, and nobody does while change cash is off (Settings).
-  const giving = changeCash.enabled && session.access.onRoster && session.access.declaresCash && !current && window.state === "OPEN" && (test || canGiveChange(window.shift?.worksAs));
+  const giving =
+    changeCash.enabled &&
+    session.access.onRoster &&
+    session.access.declaresCash &&
+    !current &&
+    window.state === "OPEN" &&
+    (test || canGiveChange(window.shift?.worksAs));
   const changeItems = await changeCashItems(session.userId, handovers, declaredOn, changeCash.enabled);
   const holding = handovers.received
     .filter((h) => h.businessDate === date && (h.status === "PENDING" || h.status === "ACCEPTED"))
@@ -249,15 +255,7 @@ function MonthStrip({ summary: s, today, historyHref }: { summary: HistorySummar
 }
 
 /** One day: declared cash and card, status, and once locked the Vista figures and the result (read-only). */
-function DayCard({
-  day,
-  today = false,
-  handovers,
-}: {
-  day: StaffCashDay;
-  today?: boolean;
-  handovers: { given: HandoverView[]; received: HandoverView[] };
-}) {
+function DayCard({ day, today = false, handovers }: { day: StaffCashDay; today?: boolean; handovers: { given: HandoverView[]; received: HandoverView[] } }) {
   const locked = day.status === "LOCKED" && day.locked;
   // The latest handover of this declaration's change cash, and change cash received that day.
   const gave = handovers.given.find((h) => h.declarationId === day.id) ?? null;

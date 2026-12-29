@@ -135,16 +135,31 @@
 }
 /* Wrong PIN feedback on the sign-in keypad. */
 @keyframes shake {
-  0%, 100% { transform: translateX(0); }
-  20%, 60% { transform: translateX(-6px); }
-  40%, 80% { transform: translateX(6px); }
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20%,
+  60% {
+    transform: translateX(-6px);
+  }
+  40%,
+  80% {
+    transform: translateX(6px);
+  }
 }
 /* Loading placeholders: a light sweep across the skeleton blocks. */
 @keyframes skeleton-shimmer {
-  100% { transform: translateX(100%); }
+  100% {
+    transform: translateX(100%);
+  }
 }
 /* Stock Closing: a figure that just changed from outside the sheet (a staff count came in) lights up and fades. */
 @keyframes live-flash {
-  from { background-color: rgb(252 211 77 / 0.7); }
-  to { background-color: rgb(252 211 77 / 0); }
+  from {
+    background-color: rgb(252 211 77 / 0.7);
+  }
+  to {
+    background-color: rgb(252 211 77 / 0);
+  }
 }

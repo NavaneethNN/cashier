@@ -40,7 +40,7 @@ const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 export function longDate(iso: string): string {
   const d = new Date(`${iso}T00:00:00Z`);
   const n = d.getUTCDate();
-  const suffix = n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
+  const suffix = n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
   return `${DAYS[d.getUTCDay()]}, ${n}${suffix} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
@@ -102,7 +102,11 @@ export async function renderAllocationPdf(opts: {
   const page = doc.addPage([W, H]);
 
   const sectionName = (id: string | null) => sections.find((s) => s.id === id)?.name ?? "";
-  const list = (ids: string[]) => ids.map((id) => names.get(id)).filter(Boolean).join(", ");
+  const list = (ids: string[]) =>
+    ids
+      .map((id) => names.get(id))
+      .filter(Boolean)
+      .join(", ");
   const gridName = sectionName(data.grid.sectionId) || "Duty";
   const title = `${gridName.toUpperCase()} DUTY ALLOCATION`;
   doc.setTitle(`${title} – ${longDate(businessDate)}`);
@@ -119,7 +123,10 @@ export async function renderAllocationPdf(opts: {
   const used = sortShifts([...new Map([...onSheet].flatMap((id) => (shifts[id] ? [[shifts[id].id, shifts[id]] as const] : []))).values()]);
   const shiftLine = used
     .map((sh) => {
-      const who = [...onSheet].filter((id) => shifts[id]?.id === sh.id).map((id) => names.get(id)).filter(Boolean);
+      const who = [...onSheet]
+        .filter((id) => shifts[id]?.id === sh.id)
+        .map((id) => names.get(id))
+        .filter(Boolean);
       return who.length ? `${sh.name} (${shiftHours(sh)}): ${who.join(", ")}` : null;
     })
     .filter(Boolean)
@@ -129,7 +136,13 @@ export async function renderAllocationPdf(opts: {
   // Section teams other than the table's section: "LOUNGE: Sarvesh, Lavanya".
   const teamLines = sections
     .filter((s) => s.id !== data.grid.sectionId && (data.teams[s.id]?.length ?? 0) > 0)
-    .map((s) => `${s.name.toUpperCase()}: ${data.teams[s.id].map((id) => names.get(id) && `${names.get(id)}${tls.has(id) ? " (TL)" : ""}`).filter(Boolean).join(", ")}`);
+    .map(
+      (s) =>
+        `${s.name.toUpperCase()}: ${data.teams[s.id]
+          .map((id) => names.get(id) && `${names.get(id)}${tls.has(id) ? " (TL)" : ""}`)
+          .filter(Boolean)
+          .join(", ")}`,
+    );
   // Places without counting: "BOX OFFICE: Banu".
   for (const p of data.posts ?? []) if (p.userIds.length) teamLines.unshift(`${p.label.toUpperCase()}: ${list(p.userIds)}`);
   const teamSize = teamLines.length > 2 ? 17 : 24;
@@ -139,9 +152,7 @@ export async function renderAllocationPdf(opts: {
   // Table.
   const { roles, rows } = data.grid;
   const footer = [
-    ...(data.grid.sectionId && data.teams[data.grid.sectionId]?.length
-      ? [`Also in ${gridName}: ${list(data.teams[data.grid.sectionId])}`]
-      : []),
+    ...(data.grid.sectionId && data.teams[data.grid.sectionId]?.length ? [`Also in ${gridName}: ${list(data.teams[data.grid.sectionId])}`] : []),
     ...data.duties.filter((d) => d.userIds.length).map((d) => `${d.label} - ${list(d.userIds)}`),
   ];
 
@@ -195,7 +206,9 @@ export async function renderAllocationPdf(opts: {
       const lines = rowLines[r];
       page.drawRectangle({ x: x0, y: rowTop - h, width: labelW, height: h, color: SLATE_TINT });
       const block = (n: number) => rowTop - (h - n * lineH) / 2 - fontSize * 0.95;
-      lines.label.forEach((t, li) => page.drawText(t, { x: x0 + pad, y: block(lines.label.length) - li * lineH, size: fontSize, font: fonts.bold, color: BLACK }));
+      lines.label.forEach((t, li) =>
+        page.drawText(t, { x: x0 + pad, y: block(lines.label.length) - li * lineH, size: fontSize, font: fonts.bold, color: BLACK }),
+      );
       roles.forEach((_, c) => {
         const x = x0 + labelW + c * roleW;
         page.drawRectangle({ x, y: rowTop - h, width: roleW, height: h, color: TONES[c % TONES.length].cell });

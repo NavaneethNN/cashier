@@ -76,12 +76,10 @@ function mapEntry(row: EntryRow): Entry {
 /** A section's count for one business date and shift, with items in counted order. */
 export async function getEntry(sectionId: string, businessDate: string, shift: CountShift): Promise<Entry | null> {
   const { stockEntries, stockEntryItems } = await dataTables();
-  const row = await (await entryQuery()).findFirst({
-    where: and(
-      eq(stockEntries.sectionId, sectionId),
-      eq(stockEntries.businessDate, businessDate),
-      eq(stockEntries.shift, shift),
-    ),
+  const row = await (
+    await entryQuery()
+  ).findFirst({
+    where: and(eq(stockEntries.sectionId, sectionId), eq(stockEntries.businessDate, businessDate), eq(stockEntries.shift, shift)),
     with: { items: { orderBy: itemOrder(stockEntryItems) } },
   });
   return row ? mapEntry(row) : null;
@@ -89,7 +87,9 @@ export async function getEntry(sectionId: string, businessDate: string, shift: C
 
 export async function getEntryById(id: string): Promise<Entry | null> {
   const { stockEntries, stockEntryItems } = await dataTables();
-  const row = await (await entryQuery()).findFirst({
+  const row = await (
+    await entryQuery()
+  ).findFirst({
     where: eq(stockEntries.id, id),
     with: { items: { orderBy: itemOrder(stockEntryItems) } },
   });
@@ -99,11 +99,10 @@ export async function getEntryById(id: string): Promise<Entry | null> {
 /** Full entries (with items) for a date range, optionally limited to some sections. */
 export async function getEntriesWithItems(from: string, to: string, sectionIds?: string[]): Promise<Entry[]> {
   const { stockEntries, stockEntryItems } = await dataTables();
-  const rows = await (await entryQuery()).findMany({
-    where: and(
-      between(stockEntries.businessDate, from, to),
-      sectionIds ? inArray(stockEntries.sectionId, sectionIds) : undefined,
-    ),
+  const rows = await (
+    await entryQuery()
+  ).findMany({
+    where: and(between(stockEntries.businessDate, from, to), sectionIds ? inArray(stockEntries.sectionId, sectionIds) : undefined),
     with: { items: { orderBy: itemOrder(stockEntryItems) } },
     orderBy: [asc(stockEntries.businessDate), asc(stockEntries.shift)],
   });
@@ -145,12 +144,7 @@ export async function getEntrySummaries(from: string, to: string, sectionId?: st
     })
     .from(stockEntries)
     .leftJoin(stockEntryItems, eq(stockEntryItems.stockEntryId, stockEntries.id))
-    .where(
-      and(
-        between(stockEntries.businessDate, from, to),
-        sectionId ? eq(stockEntries.sectionId, sectionId) : undefined,
-      ),
-    )
+    .where(and(between(stockEntries.businessDate, from, to), sectionId ? eq(stockEntries.sectionId, sectionId) : undefined))
     .groupBy(stockEntries.id)
     .orderBy(desc(stockEntries.businessDate));
   return rows.map((r) => ({ ...r, shift: r.shift as CountShift }));
@@ -167,11 +161,7 @@ export type ActivityRow = {
 };
 
 /** Every opening/closing submission in a range, newest first, as a flat activity feed. */
-export async function getStaffActivity(
-  from: string,
-  to: string,
-  opts: { sectionId?: string; staffName?: string } = {},
-): Promise<ActivityRow[]> {
+export async function getStaffActivity(from: string, to: string, opts: { sectionId?: string; staffName?: string } = {}): Promise<ActivityRow[]> {
   const { stockEntries } = await dataTables();
   const name = opts.staffName ? `%${opts.staffName.replace(/[%_\\]/g, "\\$&")}%` : null;
   const rows = await db

@@ -3,9 +3,7 @@ import { unstable_rethrow } from "next/navigation";
 
 export type FieldErrors = Record<string, string>;
 
-export type ActionResult<T = void> =
-  | { ok: true; message?: string; data?: T }
-  | { ok: false; error: string; fieldErrors?: FieldErrors };
+export type ActionResult<T = void> = { ok: true; message?: string; data?: T } | { ok: false; error: string; fieldErrors?: FieldErrors };
 
 /** An expected, user-facing failure (validation, business rule). */
 export class UserError extends Error {
@@ -45,9 +43,7 @@ const CONSTRAINT_MESSAGES: Record<string, UserError> = {
   cash_declarations_user_date_unique: new UserError("Today's cash is already submitted. Reload the page."),
   work_shifts_name_unique: new UserError("A shift with this name already exists.", { name: "Name already in use" }),
   cash_requests_one_pending: new UserError("A request is already waiting for this person. Reload the page."),
-  stock_entry_items_closing_le_available: new UserError(
-    "A closing quantity is higher than the available stock. Reload the page and check the values.",
-  ),
+  stock_entry_items_closing_le_available: new UserError("A closing quantity is higher than the available stock. Reload the page and check the values."),
 };
 
 function pgError(error: unknown): { code?: string; constraint?: string } {

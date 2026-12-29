@@ -33,7 +33,11 @@ export async function GET(request: NextRequest) {
   const sections = section ? [section] : allSections;
 
   const [entries, movements] = await Promise.all([
-    getEntriesWithItems(from, to, sections.map((s) => s.id)),
+    getEntriesWithItems(
+      from,
+      to,
+      sections.map((s) => s.id),
+    ),
     getMovementsBetween(from, to),
   ]);
   const buffer = await buildClosingWorkbook({ from, to, sections, entries, movements });

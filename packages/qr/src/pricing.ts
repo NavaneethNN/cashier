@@ -41,10 +41,7 @@ export const lineKey = (l: { itemId: string; sizeId?: string | null }) => (l.siz
 /** "Popcorn (Large)". */
 export const itemLabel = (name: string, sizeName: string | null | undefined) => (sizeName ? `${name} (${sizeName})` : name);
 
-export function priceLines(
-  lines: readonly CartLine[],
-  menu: ReadonlyMap<string, MenuPrice>,
-): { lines: PricedLine[]; subtotalPaise: number } {
+export function priceLines(lines: readonly CartLine[], menu: ReadonlyMap<string, MenuPrice>): { lines: PricedLine[]; subtotalPaise: number } {
   if (lines.length === 0) throw new QrInputError("Your order is empty.");
   if (lines.length > MAX_LINES) throw new QrInputError(`An order can have at most ${MAX_LINES} items.`);
   const seen = new Set<string>();
@@ -62,7 +59,15 @@ export function priceLines(
       throw new QrInputError(`Quantity must be between 1 and ${MAX_QUANTITY}.`);
     }
     const notes = line.notes?.trim().slice(0, MAX_NOTES) || null;
-    return { itemId: line.itemId, sizeId: size?.id ?? null, sizeName: size?.name ?? null, name: item.name, pricePaise: size?.pricePaise ?? item.pricePaise, quantity: line.quantity, notes };
+    return {
+      itemId: line.itemId,
+      sizeId: size?.id ?? null,
+      sizeName: size?.name ?? null,
+      name: item.name,
+      pricePaise: size?.pricePaise ?? item.pricePaise,
+      quantity: line.quantity,
+      notes,
+    };
   });
   const subtotalPaise = priced.reduce((sum, l) => sum + l.pricePaise * l.quantity, 0);
   return { lines: priced, subtotalPaise };

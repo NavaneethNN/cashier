@@ -41,7 +41,16 @@ test("live sheets cover the previous shifts of every operation (Prev. shift diff
   }
 });
 
-const row = (name: string, f: Partial<{ staff: number | null; enteredReceipt: number | null; enteredRejection: number | null; physicalOpening: number | null; physical: number | null }> = {}) => ({
+const row = (
+  name: string,
+  f: Partial<{
+    staff: number | null;
+    enteredReceipt: number | null;
+    enteredRejection: number | null;
+    physicalOpening: number | null;
+    physical: number | null;
+  }> = {},
+) => ({
   name,
   staff: null,
   enteredReceipt: null,
@@ -68,7 +77,10 @@ test("live changes: staff counts, Receipt, Rejection and the physical opening, b
     ],
   );
   // A count taken back out (an entry reopened and cleared) is a change too.
-  assert.deepEqual([...liveChanges(after, before)].map(([n]) => n), ["VEG PUFF", "EGG PUFF", "SAMOSA"]);
+  assert.deepEqual(
+    [...liveChanges(after, before)].map(([n]) => n),
+    ["VEG PUFF", "EGG PUFF", "SAMOSA"],
+  );
 });
 
 test("live changes: not the sheet's own changes, not rounding noise, not new products", () => {

@@ -2,9 +2,7 @@
 
 import { createContext, useContext } from "react";
 
-type Result =
-  | { ok: true; message?: string }
-  | { ok: false; error: string; fieldErrors?: Record<string, string> };
+type Result = { ok: true; message?: string } | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 /**
  * Practice mode: when provided, the counting screens submit, edit and save the
@@ -12,17 +10,9 @@ type Result =
  * so a practice count is never stored or shown to the admin.
  */
 export type PracticeApi = {
-  submitOpening: (input: {
-    quantities: Record<string, string>;
-  }) => Promise<Result>;
-  submitClosing: (input: {
-    quantities: Record<string, string>;
-  }) => Promise<Result>;
-  edit: (input: {
-    version: string;
-    opening: Record<string, string>;
-    closing?: Record<string, string>;
-  }) => Promise<Result>;
+  submitOpening: (input: { quantities: Record<string, string> }) => Promise<Result>;
+  submitClosing: (input: { quantities: Record<string, string> }) => Promise<Result>;
+  edit: (input: { version: string; opening: Record<string, string>; closing?: Record<string, string> }) => Promise<Result>;
   saveOrder: (sectionId: string, productIds: string[]) => Promise<Result>;
 };
 

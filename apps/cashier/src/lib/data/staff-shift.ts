@@ -8,11 +8,7 @@ import { getMyShift } from "./shifts";
  * roster shift may fill it, else the one their shift counts. `choices` are the
  * closings they may pick (a Mid shift: the morning closing only).
  */
-export async function staffShift(
-  param: unknown,
-  userId: string,
-  businessDate: string,
-): Promise<{ shift: CountShift; choices: CountShift[] }> {
+export async function staffShift(param: unknown, userId: string, businessDate: string): Promise<{ shift: CountShift; choices: CountShift[] }> {
   const mine = await getMyShift(userId, businessDate);
   const worksAs = mine && mine !== WEEK_OFF ? mine.worksAs : null;
   const choices = allowedCountShifts(worksAs);

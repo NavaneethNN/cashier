@@ -48,7 +48,10 @@ export function securityHeaders(options: HeaderOptions = {}): { key: string; val
     { key: "X-Content-Type-Options", value: "nosniff" },
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
     // The camera is used only by the voucher photo screen on this site.
-    { key: "Permissions-Policy", value: `camera=(self), microphone=(), geolocation=(), payment=${options.razorpay ? `(self "${RAZORPAY}")` : "()"}, usb=${options.usb ? "(self)" : "()"}` },
+    {
+      key: "Permissions-Policy",
+      value: `camera=(self), microphone=(), geolocation=(), payment=${options.razorpay ? `(self "${RAZORPAY}")` : "()"}, usb=${options.usb ? "(self)" : "()"}`,
+    },
     { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
     { key: "Cross-Origin-Opener-Policy", value: options.razorpay ? "same-origin-allow-popups" : "same-origin" },
     { key: "Cross-Origin-Resource-Policy", value: "same-origin" },

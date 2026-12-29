@@ -18,7 +18,11 @@ export async function QrStaffCard({ session }: { session: Session }) {
   const name = sections.find((s) => s.id === section)?.name;
   const text = none ? NO_SECTION_TODAY : `${name ? `${name}: ` : ""}${fresh + making === 0 ? "no open QR orders" : `${fresh} new, ${making} preparing`}`;
   return (
-    <Link href="/staff/orders" className="flex items-center gap-3 rounded-2xl border bg-card p-4 transition-colors hover:bg-muted/50" data-testid="qr-orders-link">
+    <Link
+      href="/staff/orders"
+      className="flex items-center gap-3 rounded-2xl border bg-card p-4 transition-colors hover:bg-muted/50"
+      data-testid="qr-orders-link"
+    >
       <ReceiptText className="size-5 text-primary" aria-hidden />
       <span className="min-w-0 flex-1">
         <span className="block font-medium">Orders</span>

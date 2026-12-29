@@ -11,7 +11,13 @@ export function TicketPaper({ lines, paper, className }: { lines: TicketLine[]; 
       {lines.map((l, i) => (
         <div
           key={i}
-          style={{ textAlign: l.center ? "center" : "left", fontWeight: l.bold ? 700 : 400, whiteSpace: "pre-wrap", overflowWrap: "anywhere", ...(l.large && { fontSize: "2em", lineHeight: 1.15 }) }}
+          style={{
+            textAlign: l.center ? "center" : "left",
+            fontWeight: l.bold ? 700 : 400,
+            whiteSpace: "pre-wrap",
+            overflowWrap: "anywhere",
+            ...(l.large && { fontSize: "2em", lineHeight: 1.15 }),
+          }}
         >
           {l.text || " "}
         </div>

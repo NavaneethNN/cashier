@@ -43,11 +43,19 @@ function CancelForm({ order: o, partNo, onClose }: { order: OrderView; partNo: n
       </DialogHeader>
       {paise > 0 && (
         <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-900" data-testid="qr-cancel-refund">
-          The guest already paid. They must get {formatRupees(paise)} back in cash; the app doesn&apos;t send it. The office is told and records when it is given.
+          The guest already paid. They must get {formatRupees(paise)} back in cash; the app doesn&apos;t send it. The office is told and records when it is
+          given.
         </p>
       )}
       <Field label="Reason" error={cancel.fieldErrors.reason}>
-        <Textarea value={reason} maxLength={200} rows={2} onChange={(e) => setReason(e.target.value)} placeholder="Item not available" data-testid="qr-cancel-reason" />
+        <Textarea
+          value={reason}
+          maxLength={200}
+          rows={2}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="Item not available"
+          data-testid="qr-cancel-reason"
+        />
       </Field>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>

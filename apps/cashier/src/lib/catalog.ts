@@ -67,16 +67,23 @@ export type CatalogInput = {
   ticks: { name: string; slug: string }[];
 };
 
-const byOrderThenName = <T>(order: (t: T) => number | null, name: (t: T) => string) => (a: T, b: T) => {
-  const x = order(a);
-  const y = order(b);
-  if (x !== y) return x === null ? 1 : y === null ? -1 : x - y;
-  return name(a).localeCompare(name(b));
-};
+const byOrderThenName =
+  <T>(order: (t: T) => number | null, name: (t: T) => string) =>
+  (a: T, b: T) => {
+    const x = order(a);
+    const y = order(b);
+    if (x !== y) return x === null ? 1 : y === null ? -1 : x - y;
+    return name(a).localeCompare(name(b));
+  };
 
 /** The catalog from the categories, the products and their section ticks. */
 export function buildCatalog(input: CatalogInput): Catalog {
-  const categories = [...input.categories].sort(byOrderThenName((c) => c.displayOrder, (c) => c.name));
+  const categories = [...input.categories].sort(
+    byOrderThenName(
+      (c) => c.displayOrder,
+      (c) => c.name,
+    ),
+  );
   const ticked = new Map<string, Set<string>>();
   for (const t of input.ticks) ticked.set(vistaKey(t.name), (ticked.get(vistaKey(t.name)) ?? new Set()).add(t.slug));
   const seen = new Set<string>();
@@ -84,7 +91,12 @@ export function buildCatalog(input: CatalogInput): Catalog {
     title: c.name,
     products: input.products
       .filter((p) => p.categoryId === c.id)
-      .sort(byOrderThenName((p) => p.categoryOrder, (p) => p.name))
+      .sort(
+        byOrderThenName(
+          (p) => p.categoryOrder,
+          (p) => p.name,
+        ),
+      )
       // One row per product name (names are unique, ignoring case and spaces).
       .filter((p) => !seen.has(vistaKey(p.name)) && Boolean(seen.add(vistaKey(p.name)))),
   }));
@@ -122,8 +134,7 @@ export function withProducts(catalog: Catalog, extra: { name: string; group: str
 }
 
 /** A product's category on the catalog (its group title), or "". */
-export const groupOf = (catalog: Catalog, name: string) =>
-  catalog.groups.find((g) => g.products.some((p) => vistaKey(p) === vistaKey(name)))?.title ?? "";
+export const groupOf = (catalog: Catalog, name: string) => catalog.groups.find((g) => g.products.some((p) => vistaKey(p) === vistaKey(name)))?.title ?? "";
 
 /** Every Stock Closing product of the catalog, by vistaKey, in order. */
 export const catalogKeys = (catalog: Catalog): string[] => catalog.products.map(vistaKey);

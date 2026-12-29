@@ -64,11 +64,7 @@ async function Cash({ searchParams }: Pick<PageProps<"/admin/cash">, "searchPara
           <Link href="/admin/cash/history" className={buttonVariants({ size: "lg", variant: "outline" })} data-testid="cash-history-link">
             <History /> History
           </Link>
-          <a
-            href={`/api/admin/cash/export${toQuery({ date })}`}
-            className={buttonVariants({ size: "lg", variant: "outline" })}
-            data-testid="cash-export"
-          >
+          <a href={`/api/admin/cash/export${toQuery({ date })}`} className={buttonVariants({ size: "lg", variant: "outline" })} data-testid="cash-export">
             <Download /> Download Excel
           </a>
         </div>

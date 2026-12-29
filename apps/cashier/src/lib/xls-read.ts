@@ -24,13 +24,9 @@ const CFB_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 const ENDOFCHAIN = 0xfffffffe;
 const FREESECT = 0xffffffff;
 
-export const isCompoundFile = (b: Uint8Array) =>
-  b.length >= 512 && CFB_MAGIC.every((v, i) => b[i] === v);
+export const isCompoundFile = (b: Uint8Array) => b.length >= 512 && CFB_MAGIC.every((v, i) => b[i] === v);
 
-const bad = () =>
-  new SpreadsheetError(
-    "This .xls file could not be read. Export the report from Vista again, or open it in Excel and save it as .xlsx.",
-  );
+const bad = () => new SpreadsheetError("This .xls file could not be read. Export the report from Vista again, or open it in Excel and save it as .xlsx.");
 
 /** The streams of an OLE compound file, by (case-insensitive) name. */
 function readCompoundFile(b: Uint8Array): Map<string, Uint8Array> {
@@ -115,8 +111,7 @@ function readCompoundFile(b: Uint8Array): Map<string, Uint8Array> {
     const type = dir[off + 0x42];
     if (type === 0) continue;
     let name = "";
-    for (let i = 0; i + 2 < nameLen && i < 64; i += 2)
-      name += String.fromCharCode(ddv.getUint16(off + i, true));
+    for (let i = 0; i + 2 < nameLen && i < 64; i += 2) name += String.fromCharCode(ddv.getUint16(off + i, true));
     entries.push({
       name,
       type,
@@ -143,9 +138,7 @@ function readCompoundFile(b: Uint8Array): Map<string, Uint8Array> {
       }
       const sectors = chain(e.start, miniFat!, Math.ceil(miniStream.length / miniSize));
       data = new Uint8Array(sectors.length * miniSize);
-      sectors.forEach((s, i) =>
-        data.set(miniStream!.subarray(s * miniSize, (s + 1) * miniSize), i * miniSize),
-      );
+      sectors.forEach((s, i) => data.set(miniStream!.subarray(s * miniSize, (s + 1) * miniSize), i * miniSize));
       data = data.subarray(0, e.size);
     } else data = readChain(e.start, e.size);
     streams.set(e.name.toLowerCase(), data);
@@ -238,17 +231,14 @@ export function readXls(file: Uint8Array): Grid[] {
   const streams = readCompoundFile(file);
   const wb = streams.get("workbook");
   if (!wb) {
-    if (streams.has("book"))
-      throw new SpreadsheetError(
-        "This .xls file uses the old Excel 5 format. Open it in Excel and save it as .xlsx, then upload that.",
-      );
+    if (streams.has("book")) throw new SpreadsheetError("This .xls file uses the old Excel 5 format. Open it in Excel and save it as .xlsx, then upload that.");
     throw bad();
   }
   const dv = new DataView(wb.buffer, wb.byteOffset, wb.byteLength);
 
   // Records: type, data.
   const records: { type: number; data: Uint8Array }[] = [];
-  for (let off = 0; off + 4 <= wb.length; ) {
+  for (let off = 0; off + 4 <= wb.length;) {
     const type = dv.getUint16(off, true);
     const len = dv.getUint16(off + 2, true);
     if (off + 4 + len > wb.length) break;
@@ -286,9 +276,7 @@ export function readXls(file: Uint8Array): Grid[] {
         depth++;
         const kind = u16(2);
         if (depth === 1 && u16(0) !== 0x0600)
-          throw new SpreadsheetError(
-            "This .xls file uses an old Excel format. Open it in Excel and save it as .xlsx, then upload that.",
-          );
+          throw new SpreadsheetError("This .xls file uses an old Excel format. Open it in Excel and save it as .xlsx, then upload that.");
         if (depth === 1 && kind === 0x0010) {
           current = { name: sheetNames[sheetIndex] ?? `Sheet${sheetIndex + 1}`, rows: [] };
           grids.push(current);
@@ -303,17 +291,14 @@ export function readXls(file: Uint8Array): Grid[] {
         if (depth <= 1) inChart = false;
         break;
       case 0x002f: // FILEPASS
-        throw new SpreadsheetError(
-          "This .xls file is password-protected. Remove the password and upload it again.",
-        );
+        throw new SpreadsheetError("This .xls file is password-protected. Remove the password and upload it again.");
       case 0x0085: // BOUNDSHEET
         if (data.length >= 8) {
           // ShortXLUnicodeString: u8 length, u8 flags, characters.
           const cch = data[6];
           const wide = data[7] & 1;
           let name = "";
-          for (let k = 0, p = 8; k < cch && p < data.length; k++, p += wide ? 2 : 1)
-            name += String.fromCharCode(wide ? data[p] | (data[p + 1] << 8) : data[p]);
+          for (let k = 0, p = 8; k < cch && p < data.length; k++, p += wide ? 2 : 1) name += String.fromCharCode(wide ? data[p] | (data[p + 1] << 8) : data[p]);
           sheetNames.push(name);
         }
         break;
@@ -348,8 +333,7 @@ export function readXls(file: Uint8Array): Grid[] {
         const row = u16(0);
         const first = u16(2);
         const count = (data.length - 6) / 6;
-        for (let k = 0; k < count; k++)
-          set(row, first + k, rk(d.getUint32(4 + k * 6 + 2, true)));
+        for (let k = 0; k < count; k++) set(row, first + k, rk(d.getUint32(4 + k * 6 + 2, true)));
         break;
       }
       case 0x0006: {

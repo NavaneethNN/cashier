@@ -1,11 +1,11 @@
-import type { ReactNode } from "react"
-import { Filter } from "lucide-react"
-import { SubmitButton } from "@/components/submit-button"
-import { Input } from "@kg/ui/input"
-import { Label } from "@kg/ui/label"
-import { NativeSelect } from "@kg/ui/native-select"
-import type { SectionInfo } from "@/lib/data/sections"
-import { formatDate } from "@kg/core/dates"
+import type { ReactNode } from "react";
+import { Filter } from "lucide-react";
+import { SubmitButton } from "@/components/submit-button";
+import { Input } from "@kg/ui/input";
+import { Label } from "@kg/ui/label";
+import { NativeSelect } from "@kg/ui/native-select";
+import type { SectionInfo } from "@/lib/data/sections";
+import { formatDate } from "@kg/core/dates";
 
 /**
  * Plain GET form: filters live in the URL, work without client JavaScript,
@@ -19,7 +19,7 @@ export function FilterForm({ children, action }: { children: ReactNode; action?:
         <Filter /> Apply
       </SubmitButton>
     </form>
-  )
+  );
 }
 
 export function DateInput({ name, label, value }: { name: string; label: string; value: string }) {
@@ -31,7 +31,7 @@ export function DateInput({ name, label, value }: { name: string; label: string;
       {/* The key: opening another date by a link shows it here too. */}
       <Input key={value} id={`f-${name}`} type="date" name={name} defaultValue={value} className="h-9 w-40" required />
     </div>
-  )
+  );
 }
 
 export function SectionSelect({ sections, value, name = "section" }: { sections: SectionInfo[]; value?: string; name?: string }) {
@@ -49,5 +49,5 @@ export function SectionSelect({ sections, value, name = "section" }: { sections:
         ))}
       </NativeSelect>
     </div>
-  )
+  );
 }

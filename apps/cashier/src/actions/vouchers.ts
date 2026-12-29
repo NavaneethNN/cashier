@@ -53,7 +53,10 @@ async function lockVoucher(tx: Tx, id: string) {
 const reviewSchema = z.object({
   id: uuidSchema,
   verify: z.boolean(),
-  note: z.string().max(VOUCHER_NOTE_MAX * 2).optional(),
+  note: z
+    .string()
+    .max(VOUCHER_NOTE_MAX * 2)
+    .optional(),
   /** The declaration's version the page showed. */
   version: z.number().int().positive(),
 });
@@ -83,8 +86,7 @@ export async function reviewVoucher(input: unknown): Promise<ActionResult> {
           .set({ status: "VERIFIED", note: null, verifiedBy: session.userId, verifiedAt: now, updatedAt: now })
           .where(eq(cashVouchers.id, v.id));
       } else {
-        if (d.status !== "SUBMITTED")
-          throw new UserError(`${fullName}: cancel the request waiting on their cash first, then reject the voucher.`);
+        if (d.status !== "SUBMITTED") throw new UserError(`${fullName}: cancel the request waiting on their cash first, then reject the voucher.`);
         await tx
           .update(cashVouchers)
           .set({ status: "REJECTED", note, verifiedBy: session.userId, verifiedAt: now, updatedAt: now })
@@ -131,7 +133,14 @@ export async function reviewVoucher(input: unknown): Promise<ActionResult> {
 /* Staff                                                               */
 /* ------------------------------------------------------------------ */
 
-const resendSchema = z.object({ id: uuidSchema, photoId: uuidSchema.optional(), description: z.string().max(VOUCHER_DESCRIPTION_MAX * 2).optional() });
+const resendSchema = z.object({
+  id: uuidSchema,
+  photoId: uuidSchema.optional(),
+  description: z
+    .string()
+    .max(VOUCHER_DESCRIPTION_MAX * 2)
+    .optional(),
+});
 
 /**
  * After a rejection, the staff member sends it again: a voucher made with a photo gets a new

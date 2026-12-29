@@ -1,22 +1,9 @@
 "use client";
 
 import type { CountShift } from "@/lib/count-shift";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import {
-  ArrowRight,
-  ChevronLeft,
-  FlaskConical,
-  PackageX,
-  RotateCcw,
-} from "lucide-react";
+import { ArrowRight, ChevronLeft, FlaskConical, PackageX, RotateCcw } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LogoutButton } from "@/components/logout-button";
@@ -37,15 +24,8 @@ import type { LiveStage } from "@/lib/live-types";
 import { CountForm } from "../../[section]/count-form";
 import { CompletedSummary, StepInfo } from "../../[section]/count-parts";
 import { EditableCounts } from "../../[section]/edit-counts";
-import {
-  LiveCounted,
-  LiveContext,
-  type LiveApi,
-} from "../../[section]/live-provider";
-import {
-  PracticeContext,
-  type PracticeApi,
-} from "../../[section]/practice-context";
+import { LiveCounted, LiveContext, type LiveApi } from "../../[section]/live-provider";
+import { PracticeContext, type PracticeApi } from "../../[section]/practice-context";
 
 /** Practice counts are not tied to a shift; they use the evening closing flow. */
 const PRACTICE_SHIFT: CountShift = "EVENING";
@@ -75,14 +55,7 @@ function save(key: string, value: string | null) {
   }
 }
 
-export function PracticeSession({
-  userId,
-  me,
-  section,
-  businessDate,
-  countOrder,
-  products,
-}: Props) {
+export function PracticeSession({ userId, me, section, businessDate, countOrder, products }: Props) {
   const base = `kgc:practice:${userId}:${section.slug}`;
   const entryKey = `${base}:entry`;
   const orderKey = `${base}:order`;
@@ -104,8 +77,7 @@ export function PracticeSession({
     setEntryState(saved);
     try {
       const o = JSON.parse(load(orderKey) ?? "null") as unknown;
-      if (Array.isArray(o) && o.every((id) => typeof id === "string"))
-        setOrder(o);
+      if (Array.isArray(o) && o.every((id) => typeof id === "string")) setOrder(o);
     } catch {}
     setLoaded(true);
   }, [entryKey, orderKey]);
@@ -134,17 +106,11 @@ export function PracticeSession({
 
   const api = useMemo<PracticeApi>(
     () => ({
-      submitOpening: async ({ quantities }) =>
-        finish(practiceOpening(entryRef.current, products, quantities), [
-          "OPENING",
-        ]),
+      submitOpening: async ({ quantities }) => finish(practiceOpening(entryRef.current, products, quantities), ["OPENING"]),
       submitClosing: async ({ quantities }) => {
         const first = entryRef.current === null;
         // Closing without an opening ends the day: both stages' counts are dropped, as in the real count.
-        return finish(
-          practiceClosing(entryRef.current, products, quantities),
-          first ? ["OPENING", "CLOSING"] : ["CLOSING"],
-        );
+        return finish(practiceClosing(entryRef.current, products, quantities), first ? ["OPENING", "CLOSING"] : ["CLOSING"]);
       },
       edit: async (input) => finish(practiceEdit(entryRef.current, input), []),
       saveOrder: async (_sectionId, ids) => {
@@ -163,8 +129,7 @@ export function PracticeSession({
     setEntry(null);
     save(liveKey("OPENING"), null);
     save(liveKey("CLOSING"), null);
-    for (const mode of ["opening", "closing"])
-      save(`kgc:practice:me:${section.slug}:${businessDate}:${mode}`, null);
+    for (const mode of ["opening", "closing"]) save(`kgc:practice:me:${section.slug}:${businessDate}:${mode}`, null);
     setWantsOpening(false);
     setRound((r) => r + 1);
     setConfirmReset(false);
@@ -172,13 +137,7 @@ export function PracticeSession({
 
   const status = entry?.status ?? "PENDING";
   const stage: LiveStage | null =
-    status === "PENDING" && products.length > 0
-      ? wantsOpening
-        ? "OPENING"
-        : "CLOSING"
-      : status === "OPENING_COMPLETED"
-        ? "CLOSING"
-        : null;
+    status === "PENDING" && products.length > 0 ? (wantsOpening ? "OPENING" : "CLOSING") : status === "OPENING_COMPLETED" ? "CLOSING" : null;
   const hasOpening = Boolean(entry?.openingAt);
   const closingDone = status === "COMPLETED";
   const total = entry ? entry.items.length : products.length;
@@ -192,12 +151,7 @@ export function PracticeSession({
 
   return (
     <PracticeContext.Provider value={api}>
-      <PracticeLive
-        key={`${loaded}:${stage}:${round}`}
-        storageKey={loaded && stage ? liveKey(stage) : null}
-        me={me}
-        stage={stage}
-      >
+      <PracticeLive key={`${loaded}:${stage}:${round}`} storageKey={loaded && stage ? liveKey(stage) : null} me={me} stage={stage}>
         <div className="flex flex-1 flex-col">
           <header className="sticky top-0 z-30 border-b bg-card/90 backdrop-blur supports-backdrop-filter:bg-card/80">
             <div className="mx-auto flex h-16 max-w-3xl items-center justify-between gap-3 px-4">
@@ -237,15 +191,10 @@ export function PracticeSession({
             <section className="rounded-2xl border bg-card p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="text-xs font-medium tracking-widest text-primary uppercase">
-                    {section.name} section · practice
-                  </p>
-                  <h1 className="mt-1 text-2xl font-semibold tracking-tight">
-                    Practice count
-                  </h1>
+                  <p className="text-xs font-medium tracking-widest text-primary uppercase">{section.name} section · practice</p>
+                  <h1 className="mt-1 text-2xl font-semibold tracking-tight">Practice count</h1>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Counting as{" "}
-                    <span className="font-medium text-foreground">{me}</span>
+                    Counting as <span className="font-medium text-foreground">{me}</span>
                   </p>
                 </div>
                 <StatusBadge status={status} />
@@ -297,10 +246,7 @@ export function PracticeSession({
                     <EmptyProducts />
                   ) : (
                     <>
-                      <StageSwitch
-                        opening={wantsOpening}
-                        onSwitch={() => setWantsOpening((o) => !o)}
-                      />
+                      <StageSwitch opening={wantsOpening} onSwitch={() => setWantsOpening((o) => !o)} />
                       <CountForm
                         key={`${wantsOpening ? "opening" : "closing"}:${round}`}
                         mode={wantsOpening ? "opening" : "closing"}
@@ -315,13 +261,7 @@ export function PracticeSession({
                   ))}
 
                 {status === "OPENING_COMPLETED" && editProps && (
-                  <EditableCounts
-                    {...editProps}
-                    withClosing={false}
-                    withOpening
-                    prompt="Opening stock submitted (practice)"
-                    buttonLabel="Edit opening"
-                  >
+                  <EditableCounts {...editProps} withClosing={false} withOpening prompt="Opening stock submitted (practice)" buttonLabel="Edit opening">
                     <CountForm
                       key={`closing:${round}`}
                       mode="closing"
@@ -342,20 +282,9 @@ export function PracticeSession({
                 )}
 
                 {status === "COMPLETED" && editProps && (
-                  <EditableCounts
-                    {...editProps}
-                    withClosing
-                    withOpening={hasOpening}
-                    prompt="Practice counts submitted"
-                    buttonLabel="Edit counts"
-                  >
+                  <EditableCounts {...editProps} withClosing withOpening={hasOpening} prompt="Practice counts submitted" buttonLabel="Edit counts">
                     <CompletedSummary items={entry!.items} />
-                    <Button
-                      size="lg"
-                      variant="outline"
-                      className="w-full"
-                      onClick={() => setConfirmReset(true)}
-                    >
+                    <Button size="lg" variant="outline" className="w-full" onClick={() => setConfirmReset(true)}>
                       <RotateCcw /> Start a new practice count
                     </Button>
                   </EditableCounts>
@@ -378,26 +307,11 @@ export function PracticeSession({
   );
 }
 
-function StageSwitch({
-  opening,
-  onSwitch,
-}: {
-  opening: boolean;
-  onSwitch: () => void;
-}) {
+function StageSwitch({ opening, onSwitch }: { opening: boolean; onSwitch: () => void }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/40 px-3 py-2.5 text-sm">
-      <span className="text-muted-foreground">
-        {opening
-          ? "Opening count"
-          : "Closing count"}
-      </span>
-      <button
-        type="button"
-        onClick={onSwitch}
-        className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-        data-testid="stage-switch"
-      >
+      <span className="text-muted-foreground">{opening ? "Opening count" : "Closing count"}</span>
+      <button type="button" onClick={onSwitch} className="inline-flex items-center gap-1 font-medium text-primary hover:underline" data-testid="stage-switch">
         {opening ? "Skip opening, count closing" : "Count opening stock first"}
         <ArrowRight className="size-4" />
       </button>
@@ -418,25 +332,13 @@ function EmptyProducts() {
  * The counting screens' live context, kept on this phone: counts are saved as they are
  * typed (they survive a reload) but never sent anywhere.
  */
-function PracticeLive({
-  storageKey,
-  me,
-  stage,
-  children,
-}: {
-  storageKey: string | null;
-  me: string;
-  stage: LiveStage | null;
-  children: ReactNode;
-}) {
+function PracticeLive({ storageKey, me, stage, children }: { storageKey: string | null; me: string; stage: LiveStage | null; children: ReactNode }) {
   const [values, setValues] = useState<Record<string, string>>(() => {
     if (!storageKey) return {};
     try {
       const saved = JSON.parse(load(storageKey) ?? "null") as unknown;
       if (saved && typeof saved === "object" && !Array.isArray(saved)) {
-        return Object.fromEntries(
-          Object.entries(saved).filter(([, v]) => typeof v === "string"),
-        ) as Record<string, string>;
+        return Object.fromEntries(Object.entries(saved).filter(([, v]) => typeof v === "string")) as Record<string, string>;
       }
     } catch {}
     return {};

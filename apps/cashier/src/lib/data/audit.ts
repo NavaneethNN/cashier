@@ -51,8 +51,14 @@ export async function getAuditLogs(opts: {
   const allowed = and(
     // Business days run from BUSINESS_DAY_START_HOUR (IST) to the same hour the next day,
     // so late-night activity shows under the day it belongs to.
-    gte(auditLogs.createdAt, sql`(((${opts.from}::date)::timestamp + make_interval(hours => ${BUSINESS_DAY_START_HOUR}::int)) AT TIME ZONE ${BUSINESS_TIMEZONE}::text)`),
-    lt(auditLogs.createdAt, sql`(((${opts.to}::date + 1)::timestamp + make_interval(hours => ${BUSINESS_DAY_START_HOUR}::int)) AT TIME ZONE ${BUSINESS_TIMEZONE}::text)`),
+    gte(
+      auditLogs.createdAt,
+      sql`(((${opts.from}::date)::timestamp + make_interval(hours => ${BUSINESS_DAY_START_HOUR}::int)) AT TIME ZONE ${BUSINESS_TIMEZONE}::text)`,
+    ),
+    lt(
+      auditLogs.createdAt,
+      sql`(((${opts.to}::date + 1)::timestamp + make_interval(hours => ${BUSINESS_DAY_START_HOUR}::int)) AT TIME ZONE ${BUSINESS_TIMEZONE}::text)`,
+    ),
     or(
       ...opts.rules.map((r): SQL | undefined =>
         and(

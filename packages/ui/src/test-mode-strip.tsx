@@ -1,5 +1,5 @@
-import type { ReactNode } from "react"
-import { FlaskConical } from "lucide-react"
+import type { ReactNode } from "react";
+import { FlaskConical } from "lucide-react";
 
 /** The bar shown on every page while test mode is on, so nobody takes test entries for real ones. */
 export function TestModeStrip({ children }: { children: ReactNode }) {
@@ -8,5 +8,5 @@ export function TestModeStrip({ children }: { children: ReactNode }) {
       <FlaskConical className="mr-1.5 inline size-4 align-[-3px]" />
       {children}
     </div>
-  )
+  );
 }

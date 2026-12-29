@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "./auth/password-policy";
-import { CATEGORY_NAME_MAX, PRODUCT_NAME_MAX, REASON_MAX, ROLE_NAME_MAX,
-  SECTION_NAME_MAX, STAFF_NAME_MAX, UNIT_MAX } from "./constants";
+import { CATEGORY_NAME_MAX, PRODUCT_NAME_MAX, REASON_MAX, ROLE_NAME_MAX, SECTION_NAME_MAX, STAFF_NAME_MAX, UNIT_MAX } from "./constants";
 import { isIsoDate } from "@kg/core/dates";
 
 /** Collapses internal whitespace and trims. */
@@ -33,18 +32,15 @@ export const passwordSchema = z
   .refine((v) => /[A-Za-z]/.test(v) && /\d/.test(v), "Password must contain letters and numbers");
 
 /** Staff sign in with a 4-digit Staff ID and a 4-digit PIN (any 4 digits they like). */
-export const staffIdSchema = z.string().trim().regex(/^\d{4}$/, "Staff ID must be 4 digits");
-export const pinSchema = z
+export const staffIdSchema = z
   .string()
-  .regex(/^\d{4}$/, "PIN must be 4 digits");
+  .trim()
+  .regex(/^\d{4}$/, "Staff ID must be 4 digits");
+export const pinSchema = z.string().regex(/^\d{4}$/, "PIN must be 4 digits");
 /** A role, by its id (Admin → Roles). */
 export const roleIdSchema = z.uuid("Choose a role");
 
-export const roleNameSchema = z
-  .string()
-  .trim()
-  .min(2, "Enter the role's name")
-  .max(ROLE_NAME_MAX, `At most ${ROLE_NAME_MAX} characters`);
+export const roleNameSchema = z.string().trim().min(2, "Enter the role's name").max(ROLE_NAME_MAX, `At most ${ROLE_NAME_MAX} characters`);
 
 export const uuidSchema = z.uuid("Invalid id");
 export const isoDateSchema = z.string().refine(isIsoDate, "Invalid date");

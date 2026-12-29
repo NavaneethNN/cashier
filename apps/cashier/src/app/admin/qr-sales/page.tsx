@@ -45,7 +45,12 @@ async function Sales({ searchParams }: Pick<PageProps<"/admin/qr-sales">, "searc
       {version !== null && <QrLive version={version} quietMs={30000} />}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <OrdersDayNav date={date} today={today} />
-        <Link href={`/api/admin/qr-sales?date=${date}`} prefetch={false} className={buttonVariants({ variant: "outline", size: "sm" })} data-testid="qr-sales-export">
+        <Link
+          href={`/api/admin/qr-sales?date=${date}`}
+          prefetch={false}
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+          data-testid="qr-sales-export"
+        >
           <Download /> Excel
         </Link>
       </div>
@@ -54,10 +59,20 @@ async function Sales({ searchParams }: Pick<PageProps<"/admin/qr-sales">, "searc
         <Stat
           label="Cash given back"
           value={formatRupees(r.refunds.givenPaise)}
-          note={r.refunds.paise > r.refunds.givenPaise ? `${formatRupees(r.refunds.paise - r.refunds.givenPaise)} still to give` : r.refunds.count ? `${r.refunds.count} ${r.refunds.count === 1 ? "guest" : "guests"}` : "Nothing cancelled after paying"}
+          note={
+            r.refunds.paise > r.refunds.givenPaise
+              ? `${formatRupees(r.refunds.paise - r.refunds.givenPaise)} still to give`
+              : r.refunds.count
+                ? `${r.refunds.count} ${r.refunds.count === 1 ? "guest" : "guests"}`
+                : "Nothing cancelled after paying"
+          }
         />
         <Stat label="Still open" value={String(r.open)} note="New or being prepared" />
-        <Stat label="Delivered in" value={mins(r.prep.deliverMedian)} note={r.prep.count ? `Usually; slowest ${mins(r.prep.deliverMax)}. Accepted in ${mins(r.prep.acceptMedian)}.` : "No delivered orders yet"} />
+        <Stat
+          label="Delivered in"
+          value={mins(r.prep.deliverMedian)}
+          note={r.prep.count ? `Usually; slowest ${mins(r.prep.deliverMax)}. Accepted in ${mins(r.prep.acceptMedian)}.` : "No delivered orders yet"}
+        />
       </dl>
       <p className="text-sm text-muted-foreground">
         Staff bill these sales in Vista too, so they don&apos;t change Stock Closing or Cash &amp; Card. Cancelled items are left out.

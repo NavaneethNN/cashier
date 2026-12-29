@@ -51,7 +51,12 @@ const RULES: readonly (AuditRule & { seen: Area | ((access: Access) => boolean) 
   { entity: "settings", ids: OPENING_SETTINGS, seen: "opening" },
   { entity: "settings", ids: TEST_MODE_SETTINGS, seen: "test_mode" },
   { entity: "settings", ids: EVENING_SETTINGS, seen: (a) => can(a, "settings") || can(a, "closing") },
-  { entity: "settings", notIds: [...PAYMENT_SETTINGS, ...OPENING_SETTINGS, ...TEST_MODE_SETTINGS, ...EVENING_SETTINGS], notAction: PAYMENT_SWITCH, seen: "settings" },
+  {
+    entity: "settings",
+    notIds: [...PAYMENT_SETTINGS, ...OPENING_SETTINGS, ...TEST_MODE_SETTINGS, ...EVENING_SETTINGS],
+    notAction: PAYMENT_SWITCH,
+    seen: "settings",
+  },
   { entity: "qr_category", seen: "qr_menu" },
   { entity: "qr_menu_item", seen: "qr_menu" },
   { entity: "qr_screen", seen: "qr_screens" },
@@ -61,7 +66,13 @@ const RULES: readonly (AuditRule & { seen: Area | ((access: Access) => boolean) 
 
 /** The entries someone may see in Audit Logs. */
 export const auditRules = (access: Access): AuditRule[] =>
-  RULES.filter(({ seen }) => (typeof seen === "function" ? seen(access) : can(access, seen))).map((r) => ({ entity: r.entity, ids: r.ids, notIds: r.notIds, action: r.action, notAction: r.notAction }));
+  RULES.filter(({ seen }) => (typeof seen === "function" ? seen(access) : can(access, seen))).map((r) => ({
+    entity: r.entity,
+    ids: r.ids,
+    notIds: r.notIds,
+    action: r.action,
+    notAction: r.notAction,
+  }));
 
 export const AUDIT_ENTITY_LABEL: Record<AuditEntity, string> = {
   user: "Accounts and sign-ins",

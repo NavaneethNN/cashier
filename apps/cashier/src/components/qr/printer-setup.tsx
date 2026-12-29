@@ -51,7 +51,9 @@ export function PrinterSetup({ printer, sections }: { printer: TicketPrinter; se
     }
   };
   const setPaper = (p: PrinterInfo, paper: PaperWidth) =>
-    p.kind === "browser" ? update({ browser: { ...settings.browser, paper } }) : update({ usb: settings.usb.map((x) => (x.id === p.id ? { ...x, paper } : x)) });
+    p.kind === "browser"
+      ? update({ browser: { ...settings.browser, paper } })
+      : update({ usb: settings.usb.map((x) => (x.id === p.id ? { ...x, paper } : x)) });
   const usesWindow = settings.main === BROWSER_PRINTER || Object.values(settings.sections).includes(BROWSER_PRINTER);
   const rows = [...sections.map((s) => ({ key: s.id, name: s.name })), { key: NO_SECTION, name: "Items with no section" }];
 
@@ -62,7 +64,10 @@ export function PrinterSetup({ printer, sections }: { printer: TicketPrinter; se
         <DialogDescription>For this computer only. Each section&apos;s items print on their own ticket.</DialogDescription>
       </DialogHeader>
       {message && (
-        <p role={message.ok ? "status" : "alert"} className={cn("rounded-lg p-2 text-sm", message.ok ? "bg-green-600/10" : "bg-destructive/10 text-destructive")}>
+        <p
+          role={message.ok ? "status" : "alert"}
+          className={cn("rounded-lg p-2 text-sm", message.ok ? "bg-green-600/10" : "bg-destructive/10 text-destructive")}
+        >
           {message.text}
         </p>
       )}
@@ -79,7 +84,13 @@ export function PrinterSetup({ printer, sections }: { printer: TicketPrinter; se
                 </p>
               </div>
               {p.kind === "usb" && (
-                <Button variant="ghost" size="icon-sm" aria-label={`Remove ${p.name}`} disabled={busy} onClick={() => run(async () => (await printer.removeUsb(p.id), `${p.name} removed.`))}>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Remove ${p.name}`}
+                  disabled={busy}
+                  onClick={() => run(async () => (await printer.removeUsb(p.id), `${p.name} removed.`))}
+                >
                   <Trash2 />
                 </Button>
               )}
@@ -90,12 +101,21 @@ export function PrinterSetup({ printer, sections }: { printer: TicketPrinter; se
                 <option value="58mm">58 mm roll</option>
               </NativeSelect>
               {p.kind === "browser" && (
-                <NativeSelect className="w-36" aria-label="Page" value={settings.browser.page} onChange={(e) => update({ browser: { ...settings.browser, page: e.target.value === "a4" ? "a4" : "roll" } })}>
+                <NativeSelect
+                  className="w-36"
+                  aria-label="Page"
+                  value={settings.browser.page}
+                  onChange={(e) => update({ browser: { ...settings.browser, page: e.target.value === "a4" ? "a4" : "roll" } })}
+                >
                   <option value="roll">Receipt roll</option>
                   <option value="a4">A4 sheet</option>
                 </NativeSelect>
               )}
-              <Button variant="outline" disabled={busy || p.state !== "ready"} onClick={() => run(async () => (await printer.print(testTicket(p.name), p.id), `Test ticket sent to ${p.name}.`))}>
+              <Button
+                variant="outline"
+                disabled={busy || p.state !== "ready"}
+                onClick={() => run(async () => (await printer.print(testTicket(p.name), p.id), `Test ticket sent to ${p.name}.`))}
+              >
                 Test print
               </Button>
             </div>
@@ -113,7 +133,8 @@ export function PrinterSetup({ printer, sections }: { printer: TicketPrinter; se
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            USB receipt printers print at once, with no window. On Windows the printer&apos;s own driver can keep the browser out: use the print window instead, or switch the printer to the WinUSB driver.
+            USB receipt printers print at once, with no window. On Windows the printer&apos;s own driver can keep the browser out: use the print window instead,
+            or switch the printer to the WinUSB driver.
           </p>
         </div>
       ) : (
@@ -155,10 +176,18 @@ export function PrinterSetup({ printer, sections }: { printer: TicketPrinter; se
       </section>
 
       <label className="flex cursor-pointer items-start gap-3 rounded-xl border p-3">
-        <Switch className="mt-1" checked={settings.autoPrint} onCheckedChange={(on) => update({ autoPrint: on })} aria-label="Print new orders by themselves" data-testid="qr-auto-print" />
+        <Switch
+          className="mt-1"
+          checked={settings.autoPrint}
+          onCheckedChange={(on) => update({ autoPrint: on })}
+          aria-label="Print new orders by themselves"
+          data-testid="qr-auto-print"
+        />
         <span className="text-sm">
           <span className="block font-medium">Print new orders by themselves</span>
-          <span className="block text-muted-foreground">While this page is open, tickets of the section it shows print as orders arrive. With several screens open, each ticket prints once.</span>
+          <span className="block text-muted-foreground">
+            While this page is open, tickets of the section it shows print as orders arrive. With several screens open, each ticket prints once.
+          </span>
         </span>
       </label>
       {settings.autoPrint && usesWindow && (
