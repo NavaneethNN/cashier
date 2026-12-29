@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import { and, eq, inArray } from "drizzle-orm";
-import type { ActionResult } from "@kg/core/action";
 import { addDays, getBusinessDate } from "@kg/core/dates";
 import { db } from "@kg/db";
 import { auditLogs, closingSheets, productCategories, products, sectionProducts, stockEntries, stockEntryItems } from "@kg/db/schema";
 import { meanwhile } from "@kg/testing/meanwhile";
 import { addPerson, type Person, section } from "@kg/testing/people";
+import { ok, refused } from "@kg/testing/results";
 import { adjustClosing, lockClosingSheet, setClosingCarry, unlockClosingSheet } from "@/actions/closing";
 import { adjustmentKey } from "@/lib/closing-sheet";
 import { getClosingPeriod, saveVistaUploadUnlessLocked } from "@/lib/data/closing";
@@ -21,16 +21,6 @@ let other: Person;
 let product: { id: string; name: string };
 const sectionIds: Record<string, string> = {};
 let day = getBusinessDate();
-
-const ok = async (result: Promise<ActionResult<unknown>>) => {
-  const r = await result;
-  assert.ok(r.ok, r.ok ? "" : r.error);
-};
-const refused = async (result: Promise<ActionResult<unknown>>, why: RegExp) => {
-  const r = await result;
-  assert.equal(r.ok, false, "it should have been refused");
-  if (!r.ok) assert.match(r.error, why);
-};
 
 /** Vista says 10 are left. */
 const upload = (date: string, sheet: UploadSheet) =>
