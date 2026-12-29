@@ -1,5 +1,5 @@
 import "server-only";
-import { and, between, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db, type Tx, withTransaction } from "@kg/db";
 import { appSettings, productCategories, products, sectionProducts, users } from "@kg/db/schema";
 import { type DayStatus } from "@/lib/constants";
@@ -371,17 +371,24 @@ export async function serializeClosingPeriod(tx: Tx, date: string, period: Vista
  * sheet. Inside a transaction the sheet's row is locked, so adjustments wait for the lock.
  */
 export async function closingStamp(date: string, period: VistaPeriod, sheet: UploadSheet, tx?: Tx): Promise<string> {
-  const { closingSheets, vistaUploads, stockEntries, stockMovements } = await dataTables();
+  const { closingSheets, vistaUploads, stockEntries, stockEntryItems, stockMovements } = await dataTables();
   const where = and(eq(closingSheets.businessDate, date), eq(closingSheets.period, period), eq(closingSheets.sheet, sheet));
   const sheetQuery = (tx ?? db).select({ adjustments: closingSheets.adjustments, carry: closingSheets.carryShortage }).from(closingSheets).where(where);
-  // Staff counts, admin corrections and receipts/rejections of the day: every write bumps
-  // updated_at (a removed receipt line lowers the count), so any change shows in the stamp.
+  // Staff counts and admin corrections, as they read: not `updated_at`, which closing the counts bumps
+  // too, so locking another sheet of the day (it closes its counts) would look like a change here.
   // Stock entries of the day before too: an opening may be carried forward from its closing.
-  const staffQuery = (table: typeof stockEntries | typeof stockMovements) =>
-    (tx ?? db)
-      .select({ rows: sql<string>`count(*)::text`, last: sql<string | null>`max(${table.updatedAt})::text` })
-      .from(table)
-      .where(table === stockEntries ? between(table.businessDate, addDays(date, -1), date) : eq(table.businessDate, date));
+  const countsQuery = (tx ?? db).execute<{ v: string | null }>(sql`
+    select md5(string_agg(concat_ws('|',
+      (to_jsonb(e) - 'closed_at' - 'closed_by' - 'updated_at')::text,
+      (select md5(string_agg((to_jsonb(i) - 'updated_at')::text, ',' order by i.id)) from ${stockEntryItems} i where i.stock_entry_id = e.id)
+    ), ',' order by e.id)) as v
+    from ${stockEntries} e
+    where e.business_date between ${addDays(date, -1)} and ${date}`);
+  // Receipts and rejections of the day: every write bumps updated_at (a removed line lowers the count).
+  const movementsQuery = (tx ?? db)
+    .select({ rows: sql<string>`count(*)::text`, last: sql<string | null>`max(${stockMovements.updatedAt})::text` })
+    .from(stockMovements)
+    .where(eq(stockMovements.businessDate, date));
   // The operation and Operation 2's split, read afresh (not the request's cached copy), so a change
   // made while the sheet is being locked shows; inside the lock they wait until it is done.
   const settingsQuery = (tx ?? db)
@@ -395,14 +402,14 @@ export async function closingStamp(date: string, period: VistaPeriod, sheet: Upl
       (select count(*) || '@' || coalesce(max(${products.updatedAt})::text, '') from ${products}),
       (select count(*) || '@' || coalesce(max(${sectionProducts.updatedAt})::text, '') from ${sectionProducts})
     ) as v`);
-  const [[row], uploads, [entries], [movements], openings, settings, catalogRows] = await Promise.all([
+  const [[row], uploads, counts, [movements], openings, settings, catalogRows] = await Promise.all([
     tx ? sheetQuery.for("update") : sheetQuery,
     (tx ?? db)
       .select({ sheet: vistaUploads.sheet, uploadedAt: vistaUploads.uploadedAt })
       .from(vistaUploads)
       .where(and(eq(vistaUploads.businessDate, date), eq(vistaUploads.period, period))),
-    staffQuery(stockEntries),
-    staffQuery(stockMovements),
+    countsQuery,
+    movementsQuery,
     openingsStamp(date),
     tx ? settingsQuery.for("share") : settingsQuery,
     catalogQuery,
@@ -416,7 +423,8 @@ export async function closingStamp(date: string, period: VistaPeriod, sheet: Upl
       .sort()
       .map((k) => [k, adjustments[k]]),
     uploads: uploads.map((u) => `${u.sheet}@${u.uploadedAt.toISOString()}`).sort(),
-    counts: [entries?.rows, entries?.last, movements?.rows, movements?.last],
+    counts: counts.rows[0]?.v ?? "",
+    movements: [movements?.rows, movements?.last],
     openings,
     catalog: catalogRows.rows[0]?.v ?? "",
     mode,
