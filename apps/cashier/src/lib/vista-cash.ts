@@ -1,3 +1,4 @@
+import { formatRupees } from "@kg/core/cash";
 import type { CellValue, Grid } from "./xls-read";
 
 /*
@@ -62,9 +63,6 @@ const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "
 const notThisReport = () =>
   new ShiftSummaryError("This is not Vista's Cashier Shift Summary. Export the Cashier Shift Summary report to Excel and upload it.");
 
-const rupees = (p: number) =>
-  `₹${(p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
 /** An amount cell, exactly, in paise. */
 function paiseOf(v: CellValue, where: string): number {
   if (typeof v !== "number" || !Number.isFinite(v)) throw new ShiftSummaryError(`${where}: the amount is missing or not a number.`);
@@ -122,7 +120,7 @@ export function parseShiftSummary(grids: Grid[]): ShiftSummary {
       user.total = paiseOf(row[1], line);
       const sum = user.lines.reduce((s, l) => s + l.amount, 0);
       if (sum !== user.total)
-        throw new ShiftSummaryError(`${user.name}: the payment rows add up to ${rupees(sum)}, but the report's total is ${rupees(user.total)}.`);
+        throw new ShiftSummaryError(`${user.name}: the payment rows add up to ${formatRupees(sum)}, but the report's total is ${formatRupees(user.total)}.`);
       user = null;
       return;
     }
@@ -156,10 +154,10 @@ export function parseShiftSummary(grids: Grid[]): ShiftSummary {
   for (const [type, sum] of byType) {
     const g = grandTypes.get(type);
     if (!g || g.amount !== sum)
-      throw new ShiftSummaryError(`${g?.type ?? type}: the users add up to ${rupees(sum)}, but the report's Total is ${rupees(g?.amount ?? 0)}.`);
+      throw new ShiftSummaryError(`${g?.type ?? type}: the users add up to ${formatRupees(sum)}, but the report's Total is ${formatRupees(g?.amount ?? 0)}.`);
   }
   for (const [type, g] of grandTypes)
-    if (!byType.has(type) && g.amount !== 0) throw new ShiftSummaryError(`${g.type}: in the report's Total (${rupees(g.amount)}) but under no user.`);
+    if (!byType.has(type) && g.amount !== 0) throw new ShiftSummaryError(`${g.type}: in the report's Total (${formatRupees(g.amount)}) but under no user.`);
 
   // One entry per Vista user number (a user can appear in more than one block).
   const cashiers = new Map<string, VistaCashier>();

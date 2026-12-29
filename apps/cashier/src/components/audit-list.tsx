@@ -1,5 +1,6 @@
 import { Badge } from "@kg/ui/badge"
 import type { AuditRow } from "@/lib/data/audit"
+import { formatRupees } from "@kg/core/cash"
 import { formatDateTime } from "@kg/core/dates"
 import { AREAS, LEGACY_ROLE_LABEL } from "@/lib/permissions"
 
@@ -164,8 +165,7 @@ const LABELS: Record<string, string> = {
   ROLE_DELETED: "Role deleted",
 }
 
-const rupees = (paise: unknown) =>
-  typeof paise === "number" ? `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—"
+const rupees = (paise: unknown) => (typeof paise === "number" ? formatRupees(paise) : "—")
 const qty = (v: unknown) => (v === null ? "blank" : typeof v === "number" ? v.toLocaleString("en-IN", { maximumFractionDigits: 3 }) : String(v ?? "—"))
 const day = (iso: unknown) => String(iso ?? "").split("-").reverse().join("-")
 
