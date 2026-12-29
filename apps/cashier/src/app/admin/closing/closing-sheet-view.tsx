@@ -2,22 +2,18 @@
 
 import {
   Fragment,
-  useEffect,
-  createContext,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
   useContext,
+  useEffect,
   useMemo,
   useOptimistic,
   useRef,
   useState,
   useTransition,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
-  type ReactNode,
 } from "react";
-import Link from "next/link";
-import { createPortal } from "react-dom";
-import { Popover } from "@base-ui/react/popover";
-import { toast } from "sonner";
+import { cn } from "cn";
 import {
   ArrowDown,
   ArrowRight,
@@ -38,21 +34,23 @@ import {
   RotateCcw,
   Search,
 } from "lucide-react";
-import { cn } from "cn";
+import Link from "next/link";
+import { createPortal } from "react-dom";
+import { toast } from "sonner";
 import { adjustClosing, lockClosingSheet, setClosingCarry, setOverallCarry, unlockClosingSheet } from "@/actions/closing";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { AreaLink, usePermit } from "@/components/permit";
-import { Button, buttonVariants } from "@kg/ui/button";
 import { useAction } from "@/hooks/use-action";
-import { useLiveHold } from "@kg/ui/hooks/use-live-hold";
+import { addFlash, type Flash, FLASH_MS, flashKey, liveChanges, type LiveField } from "@/lib/closing-live";
 import {
   type AdjustField,
-  type Adjustments,
   adjustmentKey,
-  NOTE_MAX,
+  type Adjustments,
   changedByAdmin,
   type ClosingRow,
   computeRow,
+  NOTE_MAX,
+  physicalToneOf,
   readFigure,
   rowField,
   summarize,
@@ -60,79 +58,43 @@ import {
   toneOf,
   type VariancePart,
   varianceSummary,
-  physicalToneOf,
   withShortage,
 } from "@/lib/closing-sheet";
 import type { DayStatus } from "@/lib/constants";
-import { formatDateLong } from "@kg/core/dates";
 import { clearDraft, loadDraft, saveDraft, useHasDraft } from "@/lib/drafts";
-import { formatQuantity } from "@kg/core/quantity";
-import { type EditMode, editKeyMove, type GridBounds, type GridMove, keyMove, moveCell, typesCharacter } from "@/lib/sheet-grid";
-import type { ReceiptDiff, VistaPeriod } from "@/lib/vista-period";
-import type { UploadSheet } from "@/lib/vista-sheet";
+import { previousSheetsText } from "@/lib/operation-mode";
+import { editKeyMove, type GridBounds, type GridMove, keyMove, moveCell, typesCharacter } from "@/lib/sheet-grid";
 import { vistaKey } from "@/lib/vista-products";
-import { type PreviousSheet, previousSheetsText } from "@/lib/operation-mode";
-import { addFlash, FLASH_MS, type Flash, flashKey, liveChanges, type LiveField } from "@/lib/closing-live";
+import { Popover } from "@base-ui/react/popover";
+import { formatDateLong } from "@kg/core/dates";
+import { Button, buttonVariants } from "@kg/ui/button";
+import { useLiveHold } from "@kg/ui/hooks/use-live-hold";
 import { VarianceChart } from "../stock-charts";
 import { VistaUpload } from "../vista-upload";
+import {
+  ACTIVE_CELL,
+  BAR_TONE,
+  carrying,
+  CELL_TONE,
+  COL,
+  COLUMNS,
+  EDIT_FIELDS,
+  FIELD_FLASH,
+  FIELD_LABEL,
+  FIRST_COL,
+  headOf,
+  LAST_COL,
+  LIVE_FIELDS,
+  ORIGIN,
+  PHYSICAL_COL,
+  RESET_LABEL,
+  ROW_TONE,
+} from "./sheet/columns";
+import { ApplyEdit, CarryToggle, LiveFlash } from "./sheet/contexts";
+import { milli, q, show, signed, varianceWords } from "./sheet/format";
+import { type ActiveCell, type Edit, type Editing, type Filter, type LocationData, sheetTitle, type SheetViewData } from "./sheet/types";
 
-type Base = {
-  date: string;
-  period: VistaPeriod;
-  periodTitle: string;
-  /** The previous shift(s) whose differences show in Prev. shift difference (one per kind of product in Operation 2). */
-  previous: PreviousSheet[];
-  rows: ClosingRow[];
-  downloadHref: string;
-  /** The physical opening screen for the date. */
-  openingHref: string;
-};
-
-export type SheetViewData =
-  | (Base & {
-      kind: "location";
-      sheet: UploadSheet;
-      title: string;
-      /** The admin's saved changes, from which the rows are worked out again on every edit. */
-      adjustments: Adjustments;
-      /** The sheet's checkbox: the previous shift's difference is taken off each variance. */
-      carry: boolean;
-      /** The previous shift's same sheet is locked (else its differences may still change). */
-      previousLocked: boolean;
-      /** The previous shifts whose same sheet is still open (empty when all are locked). */
-      previousOpen: PreviousSheet[];
-      ready: boolean;
-      waitingFor: string[];
-      notClosed: string[];
-      staffNames: string[];
-      sections: { name: string; slug: string; status: DayStatus; entryId: string | null }[];
-      /** The sheet's own Vista report (the Kitchen's is optional). */
-      upload: { fileName: string; at: string; by: string | null } | null;
-      /** The Vista columns are filled (Kitchen: from its own report and/or the Lobby report). */
-      vistaIn: boolean;
-      /** The report still needed before locking ("Gold", "Lobby"), or null. */
-      missingReport: string | null;
-      /** Where the figures come from, when the Lobby report is shared with the Kitchen. */
-      vistaNote: string | null;
-      lock: { at: string; by: string | null } | null;
-      receiptDiffs: ReceiptDiff[];
-      receiptsEntered: number;
-      /** The physical opening: sections and shifts still missing it, and how many were entered or carried forward (null when locked). */
-      opening: { missing: string[]; entered: number; carried: number } | null;
-    })
-  | (Base & {
-      kind: "overall";
-      locked: boolean;
-      /** The sheets whose checkbox is on (their differences are taken off the overall variance). */
-      carry: string[];
-      withVista: boolean;
-      ready: boolean;
-      locations: { key: string; title: string; vistaIn: boolean; vista: string; ready: boolean; locked: boolean; href: string }[];
-    });
-
-type LocationData = Extract<SheetViewData, { kind: "location" }>;
-
-type Filter = "all" | Tone | "adjusted";
+export type { SheetViewData } from "./sheet/types";
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "All products" },
@@ -143,78 +105,6 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "adjusted", label: "Changed by you" },
 ];
 
-/** The selected cell: its product and its column (0 = Sl., 1 = Item description, then COLUMNS). */
-type ActiveCell = { name: string; col: number };
-/** The cell being edited (its product and column), how it was opened, and the character typed to open it. */
-type Editing = { name: string; col: number; mode: EditMode; seed: string | null };
-
-const q = (n: number | null) => formatQuantity(n);
-const signed = (n: number) => (n > 0 ? `+${q(n)}` : q(n));
-
-/** Row and cell colours: red for a shortage, white when it balances, green for an excess. */
-const ROW_TONE: Record<Tone, string> = {
-  short: "bg-red-50",
-  excess: "bg-emerald-50",
-  even: "bg-white",
-  none: "bg-white",
-};
-const CELL_TONE: Record<Tone, string> = {
-  short: "bg-red-100 text-red-900",
-  excess: "bg-emerald-100 text-emerald-900",
-  even: "bg-white text-foreground",
-  none: "bg-white text-foreground",
-};
-const BAR_TONE: Record<Tone, string> = {
-  short: "bg-red-500",
-  excess: "bg-emerald-500",
-  even: "bg-slate-200",
-  none: "bg-transparent",
-};
-
-/**
- * The table's columns after Sl. No and Item description: the columns of the
- * downloaded Stock Closing Sheet, in its order, with Vista's Transfers and Adjustments
- * (which make up Received with the report's Receipt) and the staff's Receipt and
- * Rejection beside the figures they are checked against. Every column can be changed
- * (`field`) but Total and Variance, the sheet's formulas, which follow the figures they
- * are made of, and Prev. shift difference, which comes from the previous shift's sheet
- * (its header holds the sheet's checkbox that takes it off the variance).
- */
-const COLUMNS: { key: string; label: string; sub?: string; staff?: boolean; className?: string; field?: AdjustField; formula?: string }[] = [
-  { key: "opening", label: "Opening", sub: "stock", field: "opening" },
-  { key: "transfers", label: "Transfers", sub: "Vista", field: "transfers" },
-  { key: "adjustments", label: "Adjustments", sub: "Vista", field: "adjustments" },
-  { key: "staffReceipt", label: "Receipt", sub: "staff", staff: true, field: "receipt" },
-  { key: "complimentary", label: "Compli-", sub: "mentary", field: "complimentary" },
-  { key: "wastage", label: "Wastage", field: "wastage" },
-  { key: "staffRejection", label: "Rejection", sub: "staff", staff: true, field: "rejection" },
-  { key: "total", label: "Total", sub: "= Opening + Received", formula: "Opening + Received (Transfers + Adjustments)" },
-  { key: "sales", label: "Sales", field: "sales" },
-  { key: "vistaClosing", label: "Vista", sub: "closing", field: "vistaClosing" },
-  { key: "physical", label: "Physical", sub: "closing", className: "min-w-24", field: "physical" },
-  { key: "prevShortage", label: "Prev. shift", sub: "difference", className: "min-w-28" },
-  { key: "variance", label: "Vista variance", sub: "= Physical − Vista", className: "min-w-28", formula: "Physical closing − Vista closing" },
-  { key: "physicalOpening", label: "Physical", sub: "opening", className: "min-w-24" },
-  {
-    key: "physicalVariance",
-    label: "Physical variance",
-    sub: "= Phys. − (Opening + Rec. − Sales − Wast.)",
-    className: "min-w-32",
-    formula: "Physical closing − (Physical opening + Received − Sales − Wastage)",
-  },
-  { key: "returnToStore", label: "Return", sub: "to store", field: "returnToStore" },
-  { key: "remarks", label: "Remarks", className: "min-w-44 text-left", field: "note" },
-];
-
-/** Column index of each key in COLUMNS (after Sl. and Item description). */
-const COL: Record<string, number> = Object.fromEntries(COLUMNS.map((c, i) => [c.key, i + 2]));
-/** Cells the keyboard moves between: Item description to Remarks (Sl. is skipped; phones hide it). */
-const FIRST_COL = 1;
-const LAST_COL = COLUMNS.length + 1;
-const PHYSICAL_COL = COL.physical;
-/** The columns the admin can change, by column index. */
-const EDIT_FIELDS: Partial<Record<number, AdjustField>> = Object.fromEntries(COLUMNS.flatMap((c, i) => (c.field ? [[i + 2, c.field]] : [])));
-
 /** Typed text that means the value already shown (12.50 for 12.5, 10+2 for 12) changes nothing. */
 function sameFigure(field: AdjustField, typed: string, shown: string): boolean {
   if (typed.trim() === shown) return true;
@@ -222,58 +112,6 @@ function sameFigure(field: AdjustField, typed: string, shown: string): boolean {
   const b = readFigure(field, shown);
   return a.ok && b.ok && a.value === b.value;
 }
-
-const FIELD_LABEL: Record<AdjustField, string> = {
-  opening: "Opening stock",
-  transfers: "Transfers (Vista)",
-  adjustments: "Adjustments (Vista)",
-  receipt: "Receipt (staff)",
-  complimentary: "Complimentary",
-  wastage: "Wastage",
-  rejection: "Rejection (staff)",
-  sales: "Sales",
-  vistaClosing: "Vista closing",
-  physical: "Physical closing",
-  returnToStore: "Return to store",
-  note: "Note",
-};
-/** Where a column's figure comes from before the admin changes it, for the reset button and the line under a changed figure. */
-const ORIGIN: Record<AdjustField, "staff" | "Vista" | null> = {
-  opening: "Vista",
-  transfers: "Vista",
-  adjustments: "Vista",
-  receipt: "staff",
-  complimentary: null,
-  wastage: "Vista",
-  rejection: "staff",
-  sales: "Vista",
-  vistaClosing: "Vista",
-  physical: "staff",
-  returnToStore: null,
-  note: null,
-};
-/** The reset button under a changed value: back to what the staff counted or entered, or to Vista's figure. */
-const RESET_LABEL: Record<AdjustField, string> = {
-  opening: "Vista",
-  transfers: "Vista",
-  adjustments: "Vista",
-  receipt: "Staff entry",
-  complimentary: "Clear",
-  wastage: "Vista",
-  rejection: "Staff entry",
-  sales: "Vista",
-  vistaClosing: "Vista",
-  physical: "Staff count",
-  returnToStore: "Clear",
-  note: "Clear note",
-};
-/** The selected cell's frame, Excel's green. */
-const ACTIVE_CELL = "outline-2 -outline-offset-2 outline-emerald-600";
-/** The figures that change from outside the sheet, and the column each is highlighted in when it does. */
-const LIVE_FIELDS: LiveField[] = ["physical", "receipt", "rejection", "opening"];
-const FIELD_FLASH: Partial<Record<AdjustField, LiveField>> = { physical: "physical", receipt: "receipt", rejection: "rejection" };
-
-const sheetTitle = (data: SheetViewData) => `${data.kind === "location" ? data.title : "Overall"} · ${data.periodTitle}`;
 
 /**
  * The Stock Closing table of one sheet: every product with its Vista figures, the
@@ -407,12 +245,7 @@ export function ClosingSheetView({ data: served }: { data: SheetViewData }) {
   );
 }
 
-type Edit = { key: string; value: number | string | null; reset: boolean };
 const NO_ADJUSTMENTS: Adjustments = {};
-/** Applies an edit to the table at once (inside the transition that saves it). */
-const ApplyEdit = createContext<(edit: Edit) => void>(() => {});
-/** The cells highlighted because their figure just changed from outside the sheet. */
-const LiveFlash = createContext<Flash | null>(null);
 
 /**
  * The highlight over a changed cell: it fades out on its own (a new key restarts it). Behind the
@@ -427,12 +260,6 @@ function FlashMark() {
     />
   );
 }
-/** Ticks or unticks the sheet's Prev. shift difference checkbox. */
-const CarryToggle = createContext<{ pending: boolean; shown: boolean | null; set: (on: boolean) => void }>({
-  pending: false,
-  shown: null,
-  set: () => {},
-});
 
 /**
  * Shows the sheet over the whole window. Esc leaves full screen, except when it is
@@ -836,34 +663,6 @@ function groupRows(rows: ClosingRow[]) {
   return out;
 }
 
-/** Some difference of the previous shift is taken off this sheet's variances. */
-const carrying = (data: SheetViewData) => (data.kind === "location" ? data.carry : data.carry.length > 0);
-
-/** A column's header sub-line and tooltip; Prev. shift difference and Variance follow the checkbox. */
-function headOf(c: (typeof COLUMNS)[number], data: SheetViewData): { sub?: string; title?: string } {
-  const on = carrying(data);
-  if (c.key === "prevShortage") {
-    const from = previousSheetsText(data.previous, data.kind === "location" ? data.title : null);
-    return {
-      sub: data.kind === "location" ? "difference" : on ? `taken off: ${data.carry.join(", ")}` : "difference",
-      title: `Difference on ${from} (Physical − Vista closing: shortage −, excess +). Its Vista closing is this shift's Vista opening, so the same difference shows again here unless it is taken off. ${
-        data.kind === "location"
-          ? "Tick to take it off each variance."
-          : "Taken off where a sheet's box is ticked. Tick here to take it off on every open sheet."
-      }`,
-    };
-  }
-  if (c.key === "variance" && on)
-    return {
-      sub: "= Physical − Vista − Prev.",
-      title:
-        data.kind === "location"
-          ? "Formula: Physical closing − Vista closing − Prev. shift difference"
-          : `Formula: Physical closing − Vista closing − Prev. shift difference of ${data.carry.join(", ")}`,
-    };
-  return { sub: c.sub, title: c.formula ? `Formula: ${c.formula}` : undefined };
-}
-
 /**
  * The Prev. shift difference header: the sheet's checkbox. On the Overall sheet it ticks
  * every open location sheet's box at once; it shows ticked when every sheet's box is,
@@ -955,8 +754,6 @@ function Th({
     </th>
   );
 }
-
-const milli = (n: number | null) => Math.round((n ?? 0) * 1000);
 
 function Row({
   row,
@@ -1127,9 +924,6 @@ function Row({
   );
 }
 
-/** Shows a figure or the note as text (a note as typed, a figure in the table's format). */
-const show = (v: number | string | null) => (v === null ? "" : typeof v === "string" ? v : q(v));
-
 /** A figure the admin can change: once changed, a blue dot and the figure it replaced (the staff's or Vista's) under it. */
 function FieldValue({
   row,
@@ -1200,9 +994,6 @@ function VarianceCell({ row, tone, maxAbs }: { row: ClosingRow; tone: Tone; maxA
     </span>
   );
 }
-
-/** "Short 1" / "Excess 2" / "Balanced" for a variance. */
-const varianceWords = (v: number) => (v < 0 ? `Short ${q(-v)}` : v > 0 ? `Excess ${q(v)}` : "Balanced");
 
 /**
  * The Overall sheet's variance: tapped or clicked (Enter on the selected cell), it shows
@@ -1275,10 +1066,12 @@ function VarianceBreakdown({ row, parts, tone, maxAbs }: { row: ClosingRow; part
 /** Where a typed value is kept on the device (Physical closing keeps its original key). */
 const draftKey = (data: LocationData, row: ClosingRow, field: AdjustField) =>
   `closing:${data.date}:${data.period}:${data.sheet}:${vistaKey(row.name)}${field === "physical" ? "" : `:${field}`}`;
+
 const fieldText = (row: ClosingRow, field: AdjustField) => {
   const { value } = rowField(row, field);
   return value === null ? "" : String(value);
 };
+
 /** The admin's change, as it is kept: null resets the figure to the staff's or Vista's. */
 const toEdit = (row: ClosingRow, field: AdjustField, next: string | null): Edit | null => {
   const key = adjustmentKey(field, row.name);
@@ -1286,6 +1079,7 @@ const toEdit = (row: ClosingRow, field: AdjustField, next: string | null): Edit 
   const parsed = readFigure(field, next);
   return parsed.ok ? { key, value: parsed.value, reset: false } : null;
 };
+
 /** The figure a draft was typed over (the staff's or the admin's value); a draft for another figure is dropped. */
 const draftBase = (row: ClosingRow, field: AdjustField) => `${rowField(row, field).adjusted ? "a" : "s"}:${fieldText(row, field)}`;
 
