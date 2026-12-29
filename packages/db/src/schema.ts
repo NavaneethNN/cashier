@@ -521,6 +521,43 @@ export const qrMenuItemProducts = pgTable(
 );
 
 /**
+ * Upsell rules (Admin → Upsell; the rules themselves are in packages/qr/src/upsell.ts). `strategy` says
+ * which kind of rule it is: "upgrade" (when a guest adds the source item, or that size of it, suggest the
+ * target under it, with a Replace or an Add button) is the first; later strategies add their key to the
+ * check and keep their own choices in `settings`. A source without a size matches every size of the item.
+ * One rule per strategy and source line. `priority`: smaller first, for strategies that show several.
+ */
+export const qrUpsells = pgTable(
+  "qr_upsells",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    strategy: varchar("strategy", { length: 30 }).notNull().default("upgrade"),
+    sourceItemId: uuid("source_item_id")
+      .notNull()
+      .references(() => qrMenuItems.id, { onDelete: "cascade" }),
+    sourceSizeId: uuid("source_size_id").references(() => qrMenuItemSizes.id, { onDelete: "cascade" }),
+    targetItemId: uuid("target_item_id")
+      .notNull()
+      .references(() => qrMenuItems.id, { onDelete: "cascade" }),
+    targetSizeId: uuid("target_size_id").references(() => qrMenuItemSizes.id, { onDelete: "cascade" }),
+    action: varchar("action", { length: 10 }).notNull(),
+    /** Words over the suggestion ("Make it premium?"); null for the usual ones. */
+    headline: varchar("headline", { length: 60 }),
+    isActive: boolean("is_active").notNull().default(true),
+    priority: integer("priority").notNull().default(0),
+    settings: jsonb("settings").notNull().default({}),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("qr_upsells_source_unique").on(t.strategy, t.sourceItemId, sql`coalesce(${t.sourceSizeId}, '00000000-0000-0000-0000-000000000000'::uuid)`),
+    index("qr_upsells_source_idx").on(t.sourceItemId),
+    check("qr_upsells_strategy", sql`${t.strategy} IN ('upgrade')`),
+    check("qr_upsells_action", sql`${t.action} IN ('replace', 'add')`),
+  ],
+);
+
+/**
  * A screen guests order from. `token` is the random part of its QR code's address
  * (/q/<token>); changing it makes the old printed code stop working. `seat_rows` is the layout
  * ([{ row: "A", seats: 20 }, …]) and `blocked_seats` the seats nobody can sit in (["F12"]).

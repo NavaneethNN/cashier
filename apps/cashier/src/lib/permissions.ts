@@ -159,6 +159,16 @@ export const AREAS = [
     change: "Add and change menu items and categories, set prices, mark items sold out, and link them to stock products.",
   },
   {
+    key: "qr_upsell",
+    group: "qr",
+    label: "Upsell",
+    href: "/admin/upsell",
+    hint: "Premium suggestions guests see when they add an item",
+    edit: true,
+    read: "See the upsell rules: which item is suggested when a guest adds another, and whether it replaces it or is added.",
+    change: "Add, change, pause and delete upsell rules.",
+  },
+  {
     key: "qr_screens",
     group: "qr",
     label: "Screens",

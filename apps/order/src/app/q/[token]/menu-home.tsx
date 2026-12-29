@@ -11,10 +11,11 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@kg/ui/di
 import badge from "@/app/icon.png";
 import { CategoryArt, CategoryIcon, GoldLine } from "@/components/category-icon";
 import { SHEET } from "@/components/sheet";
-import { cravings, KINDS, kindOf, searchMenu } from "@/lib/menu";
+import { cravings, type Found, KINDS, kindOf, searchMenu } from "@/lib/menu";
 import { glide } from "@/lib/motion";
 import { type ChangeCart, countOf, ItemRow, ItemSheet, PickCard, photoUrl, VegMark } from "./menu-item";
 import { QuickPick } from "./quick-pick";
+import { type Offer, type Place, UpsellOffer } from "./upsell-offer";
 import { useBackClose } from "./use-back-close";
 
 type Only = "all" | "veg" | "nonveg";
@@ -70,7 +71,24 @@ function goTo(c: { id: string }) {
  * circles, filter chips, a rail of photo cards, then the whole menu by category with ADD on every photo.
  * A Menu button jumps between categories; the search covers the screen. Look and motion: guest-theme.css.
  */
-export function MenuHome({ screen, line, menu, cart, onChange }: { screen: string; line: string; menu: GuestMenu; cart: CartLine[]; onChange: ChangeCart }) {
+export function MenuHome({
+  screen,
+  line,
+  menu,
+  cart,
+  onChange,
+  offer,
+  onOffer,
+}: {
+  screen: string;
+  line: string;
+  menu: GuestMenu;
+  cart: CartLine[];
+  onChange: ChangeCart;
+  /** The premium suggestion on show, for an item just added; it shows where that item was added. */
+  offer?: Offer | null;
+  onOffer?: { take: () => void; close: () => void; gone: () => void };
+}) {
   const [only, setOnly] = useState<Only>("all");
   const [sort, setSort] = useState<Sort>("menu");
   const [budget, setBudget] = useState(false);
@@ -82,6 +100,32 @@ export function MenuHome({ screen, line, menu, cart, onChange }: { screen: strin
   useBackClose(item !== null, () => setItem(null));
 
   const all = useMemo(() => menu.flatMap((c) => c.items), [menu]);
+  const found = useMemo(() => new Map<string, Found>(menu.flatMap((c) => c.items.map((item) => [item.id, { item, category: c.name }] as const))), [menu]);
+  /** Each place on the page reports itself with what it adds. */
+  const at =
+    (place: Place): ChangeCart =>
+    (next, feel) =>
+      onChange(next, feel, place);
+  const [inList, inSearch, inRail, inSheet] = (["list", "search", "rail", "sheet"] as const).map(at);
+  // A suggestion made in the item's sheet or the search goes with it when that closes.
+  const gone = onOffer?.gone;
+  const offerPlace = offer?.place;
+  useEffect(() => {
+    if ((offerPlace === "sheet" && item === null) || (offerPlace === "search" && open !== "search")) gone?.();
+  }, [offerPlace, item, open, gone]);
+  /** The suggestion, when it belongs here: added at this place, from this item. */
+  const offerFor = (place: Place, itemId?: string, pointAt?: "right" | "left" | "none") =>
+    offer && onOffer && offer.place === place && (itemId === undefined || offer.fromKey.split("|")[0] === itemId) ? (
+      <UpsellOffer
+        key={offer.rule.id + offer.fromKey}
+        offer={offer}
+        items={found}
+        onTake={onOffer.take}
+        onClose={onOffer.close}
+        onGone={onOffer.gone}
+        pointAt={pointAt}
+      />
+    ) : undefined;
   const mixed = all.some((i) => i.isVeg) && all.some((i) => !i.isVeg);
   const under = useMemo(() => budgetLine(all), [all]);
   const filtered = only !== "all" || budget;
@@ -221,9 +265,10 @@ export function MenuHome({ screen, line, menu, cart, onChange }: { screen: strin
           </h2>
           <ul className="rail mt-4 gap-3.5 px-4 pb-1">
             {picks.map((p) => (
-              <PickCard key={p.item.id} item={p.item} category={p.category} cart={cart} onChange={onChange} onOpen={setItem} />
+              <PickCard key={p.item.id} item={p.item} category={p.category} cart={cart} onChange={inRail} onOpen={setItem} />
             ))}
           </ul>
+          {offer?.place === "rail" && <div className="px-4">{offerFor("rail", undefined, "none")}</div>}
         </section>
       )}
 
@@ -263,7 +308,7 @@ export function MenuHome({ screen, line, menu, cart, onChange }: { screen: strin
               {!folded && (
                 <ul className="px-4">
                   {c.items.map((i) => (
-                    <ItemRow key={i.id} item={i} cart={cart} onChange={onChange} onOpen={setItem} />
+                    <ItemRow key={i.id} item={i} cart={cart} onChange={inList} onOpen={setItem} below={offerFor("list", i.id)} />
                   ))}
                 </ul>
               )}
@@ -292,7 +337,8 @@ export function MenuHome({ screen, line, menu, cart, onChange }: { screen: strin
         <SearchPage
           menu={menu}
           cart={cart}
-          onChange={onChange}
+          onChange={inSearch}
+          offerFor={(itemId) => offerFor("search", itemId)}
           onOpen={setItem}
           onCategory={(c) => {
             close();
@@ -372,7 +418,16 @@ export function MenuHome({ screen, line, menu, cart, onChange }: { screen: strin
 
       <Dialog open={item !== null} onOpenChange={(o) => !o && setItem(null)}>
         <DialogContent className={cn(SHEET, "max-h-[90dvh]")} showCloseButton={false}>
-          {item && <ItemSheet item={item} category={categoryOf(item)} cart={cart} onChange={onChange} onClose={() => setItem(null)} />}
+          {item && (
+            <ItemSheet
+              item={item}
+              category={categoryOf(item)}
+              cart={cart}
+              onChange={inSheet}
+              onClose={() => setItem(null)}
+              below={offerFor("sheet", item.id, "left")}
+            />
+          )}
         </DialogContent>
       </Dialog>
     </div>
@@ -558,6 +613,7 @@ function SearchPage({
   menu,
   cart,
   onChange,
+  offerFor,
   onOpen,
   onCategory,
   onClose,
@@ -565,6 +621,7 @@ function SearchPage({
   menu: GuestMenu;
   cart: CartLine[];
   onChange: ChangeCart;
+  offerFor: (itemId: string) => ReactNode;
   onOpen: (item: GuestMenuItem) => void;
   onCategory: (c: Category) => void;
   onClose: () => void;
@@ -646,7 +703,7 @@ function SearchPage({
               </p>
               <ul className="px-4" data-testid="guest-results">
                 {found.map(({ item, category }) => (
-                  <ItemRow key={item.id} item={item} category={category} cart={cart} onChange={onChange} onOpen={onOpen} />
+                  <ItemRow key={item.id} item={item} category={category} cart={cart} onChange={onChange} onOpen={onOpen} below={offerFor(item.id)} />
                 ))}
               </ul>
             </>

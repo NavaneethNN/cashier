@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Armchair, ArrowLeft, ChevronRight, Loader2, LockKeyhole, type LucideIcon, Minus, NotebookPen, Phone, Plus, Store, UserRound, X } from "lucide-react";
 import { cn } from "cn";
@@ -14,6 +14,7 @@ import { NativeSelect } from "@kg/ui/native-select";
 import { formatRupees, formatRupeesShort } from "@kg/core/cash";
 import { type CartLine, parseCart, reconcile, setQuantity, totals } from "@kg/qr/cart";
 import type { GuestMenu } from "@kg/qr/orders";
+import { type GuestUpsell, takeUpsell, targetKey, upsellFor } from "@kg/qr/upsell";
 import { cleanPhone } from "@kg/qr/phone";
 import { itemLabel, lineKey } from "@kg/qr/pricing";
 import { type Delivery, normalizeSeat, type SeatRow } from "@kg/qr/seats";
@@ -22,6 +23,7 @@ import { MenuHome } from "./menu-home";
 import { VegMark } from "./menu-item";
 import { OrderBar } from "./order-bar";
 import { SeatPicker } from "./seat-picker";
+import type { Offer } from "./upsell-offer";
 import { useBackClose } from "./use-back-close";
 
 type Show = { id: string; title: string; startsAt: string; intervalAt: string | null; endsAt: string; deliveries: Delivery[] };
@@ -85,6 +87,17 @@ const NOTE = "rounded-2xl bg-amber-300/10 p-4 text-sm leading-6 font-medium text
 
 const scrollHere = (el: HTMLElement | null) => el?.scrollIntoView({ block: "center" });
 
+/** Suggestions the guest closed with "No thanks": not offered again in this tab. */
+const closedKey = (token: string) => `qr-upsell-closed:${token}`;
+function readClosed(token: string): Set<string> {
+  try {
+    const list: unknown = JSON.parse(sessionStorage.getItem(closedKey(token)) ?? "[]");
+    return new Set(Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
 /**
  * The guest's menu, cart and checkout. The cart and their name stay on the phone. `test`: the staff's pass for a test order.
  * Top to bottom: notices, header (screen; later the show line, 8, and a Tamil/English switch, 9), menu
@@ -96,6 +109,7 @@ export function GuestOrder({
   shows,
   deliveries,
   menu,
+  upsells = [],
   test,
 }: {
   token: string;
@@ -103,6 +117,8 @@ export function GuestOrder({
   shows: Show[] | null;
   deliveries: Delivery[];
   menu: GuestMenu;
+  /** Admin → Upsell's rules on items on the menu now. */
+  upsells?: GuestUpsell[];
   test: string | null;
 }) {
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -168,6 +184,38 @@ export function GuestOrder({
       stopped = true;
     };
   }, [token, router]);
+  // The premium suggestion under an item just added (Admin → Upsell). Prices stay the menu's: the server prices the order.
+  const [offer, setOffer] = useState<Offer | null>(null);
+  const closed = useRef<Set<string> | null>(null);
+  const closedNow = () => (closed.current ??= readClosed(token));
+  const offerGone = useCallback(() => setOffer(null), []);
+  const changed = (next: CartLine[], place?: Offer["place"]) => {
+    const before = new Set(cart.map(lineKey));
+    const added = next.map(lineKey).filter((key) => !before.has(key));
+    if (added.length === 1 && place && upsells.length > 0) {
+      const rule = upsellFor(upsells, added[0]!, next, (key) => lines.get(key)?.available === true, closedNow());
+      if (rule) return setOffer({ rule, fromKey: added[0]!, place, taken: false });
+    }
+    if (!offer || offer.taken) return;
+    // Something else was added, the line went, or the guest added the suggestion by themselves.
+    if (added.length > 0 || !next.some((l) => lineKey(l) === offer.fromKey) || next.some((l) => lineKey(l) === targetKey(offer.rule))) setOffer(null);
+  };
+  const onOffer = offer && {
+    take: () => {
+      update(takeUpsell(cart, offer.fromKey, offer.rule));
+      answer({ kind: "more" });
+      setOffer({ ...offer, taken: true });
+    },
+    close: () => {
+      const list = closedNow();
+      list.add(offer.rule.id);
+      try {
+        sessionStorage.setItem(closedKey(token), JSON.stringify([...list]));
+      } catch {}
+      setOffer(null);
+    },
+    gone: offerGone,
+  };
   const { count, subtotalPaise } = totals(cart, prices);
   // The last three things added that have a photo, newest first.
   const photos = [...new Set(cart.map((l) => l.itemId).reverse())]
@@ -206,7 +254,10 @@ export function GuestOrder({
         line={line}
         menu={menu}
         cart={cart}
-        onChange={(next, feel) => {
+        offer={offer}
+        onOffer={onOffer ?? undefined}
+        onChange={(next, feel, place) => {
+          changed(next, place);
           update(next);
           // Landing in an item's sheet, it isn't the cart bar's numbers that wait for it.
           setLandMs(feel.kind === "new" && !feel.to ? FLIGHT_MS : 0);

@@ -5,6 +5,7 @@ import { getQrSetting } from "@kg/qr/qr-setting";
 import { deliveriesNow } from "@kg/qr/seats";
 import { canPayOnline, guestMenu, orderableShows, screenByToken } from "@kg/qr/orders";
 import { CLOSED_TEXT, guestAccess } from "@kg/qr/test-pass";
+import { guestUpsells } from "@kg/qr/upsell-store";
 import { Notice } from "@/components/notice";
 import { GuestOrder } from "./guest-order";
 
@@ -66,10 +67,15 @@ async function Guest({ params, searchParams }: Pick<PageProps<"/q/[token]">, "pa
     return (
       <Notice title={screen.name} text={setting.pauseNote ?? "We've stopped taking orders for a little while. Please try again soon, or visit the counter."} />
     );
-  const [shows, menu, pay] = await Promise.all([
+  const [shows, menu, pay, upsells] = await Promise.all([
     setting.useShows ? orderableShows(screen.id, setting.windows, setting.deliveries) : null,
     guestMenu(access.tables),
     canPayOnline(setting),
+    // Suggestions are extra: the menu still opens without them.
+    guestUpsells().catch((error: unknown) => {
+      console.error("Upsell rules could not be read", error);
+      return [];
+    }),
   ]);
   if (!pay) return <Notice title={screen.name} text="Ordering from your seat isn't open right now. Please visit the counter." />;
   if (shows?.length === 0)
@@ -85,6 +91,7 @@ async function Guest({ params, searchParams }: Pick<PageProps<"/q/[token]">, "pa
         null
       }
       menu={menu}
+      upsells={upsells}
       test={access.test ? pass : null}
     />
   );

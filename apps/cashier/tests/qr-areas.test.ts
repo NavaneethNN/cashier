@@ -13,7 +13,7 @@ test("QR pages stay out of the menu while QR ordering is off, and no existing ro
     locksStock: false,
   });
   const qrKeys = AREAS.filter((a) => a.group === "qr").map((a) => a.key);
-  assert.deepEqual(qrKeys, ["qr_orders", "qr_sales", "qr_menu", "qr_screens"]);
+  assert.deepEqual(qrKeys, ["qr_orders", "qr_sales", "qr_menu", "qr_upsell", "qr_screens"]);
   assert.ok(openAreas(superAdmin).some((a) => a.key === "qr_menu"));
   assert.ok(!menuAreas(superAdmin, false).some((a) => qrKeys.includes(a.key as (typeof qrKeys)[number])));
   assert.ok(menuAreas(superAdmin, true).some((a) => a.key === "qr_screens"));

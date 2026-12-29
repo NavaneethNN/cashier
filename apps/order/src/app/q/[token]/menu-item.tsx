@@ -1,6 +1,6 @@
 "use client";
 
-import { type CSSProperties, type MouseEvent, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Minus, Plus, ShoppingBag, X } from "lucide-react";
 import { cn } from "cn";
 import { formatRupeesShort } from "@kg/core/cash";
@@ -12,9 +12,10 @@ import { CategoryArt } from "@/components/category-icon";
 import { Roll } from "@/components/roll";
 import { SheetFooter } from "@/components/sheet";
 import { type Feel, welcome } from "@/lib/motion";
+import type { Place } from "./upsell-offer";
 
-/** The new cart, and how the page should answer the tap that made it. */
-export type ChangeCart = (cart: CartLine[], feel: Feel) => void;
+/** The new cart, how the page should answer the tap that made it, and where on the page it was made (for a suggestion under it). */
+export type ChangeCart = (cart: CartLine[], feel: Feel, place?: Place) => void;
 /** Opens an item's sheet: its big photo, all of its description and its sizes. */
 export type OpenItem = (item: GuestMenuItem) => void;
 
@@ -138,7 +139,7 @@ function Price({ item: i }: { item: GuestMenuItem }) {
 /**
  * One item in the menu: what it is on the left, its photo on the right with ADD sitting on the photo's edge.
  * Without a photo, ADD stands alone on the right. Tapping the photo or the name opens the item's sheet.
- * `category`: shown in search results.
+ * `category`: shown in search results. `below`: a suggestion for what was just added, under the row.
  */
 export function ItemRow({
   item: i,
@@ -146,12 +147,14 @@ export function ItemRow({
   cart,
   onChange,
   onOpen,
+  below,
 }: {
   item: GuestMenuItem;
   category?: string;
   cart: CartLine[];
   onChange: ChangeCart;
   onOpen: OpenItem;
+  below?: ReactNode;
 }) {
   const [more, setMore] = useState(false);
   const open = (e: MouseEvent) => {
@@ -159,46 +162,50 @@ export function ItemRow({
     onOpen(i);
   };
   return (
-    <li className="dashed flex gap-4 border-b py-6 last:border-b-0" data-testid={`guest-item-${i.name}`} data-item>
-      <div className={cn("min-w-0 flex-1", !i.isAvailable && "opacity-55")}>
-        <div className="flex items-center gap-2">
-          <VegMark veg={i.isVeg} />
-          {category && <span className="truncate text-[13px] font-medium text-muted-foreground">{category}</span>}
-        </div>
-        <button type="button" className="mt-1.5 block text-left" onClick={open}>
-          <h3 className="font-display text-[17px] leading-snug font-bold text-balance" data-name>
-            {i.name}
-          </h3>
-        </button>
-        <p className="mt-1">
-          <Price item={i} />
-        </p>
-        {i.description && <p className={cn("mt-2 text-sm leading-normal text-muted-foreground", !more && "line-clamp-2")}>{i.description}</p>}
-        {i.description && i.description.length > 70 && !more && (
-          <button type="button" className="h-8 text-sm font-bold text-foreground/85" onClick={() => setMore(true)}>
-            more
+    <>
+      <li className={cn("dashed flex gap-4 border-b py-6 last:border-b-0", below && "border-b-0 pb-1")} data-testid={`guest-item-${i.name}`} data-item>
+        <div className={cn("min-w-0 flex-1", !i.isAvailable && "opacity-55")}>
+          <div className="flex items-center gap-2">
+            <VegMark veg={i.isVeg} />
+            {category && <span className="truncate text-[13px] font-medium text-muted-foreground">{category}</span>}
+          </div>
+          <button type="button" className="mt-1.5 block text-left" onClick={open}>
+            <h3 className="font-display text-[17px] leading-snug font-bold text-balance" data-name>
+              {i.name}
+            </h3>
           </button>
-        )}
-      </div>
-      <div className={cn("flex shrink-0 flex-col items-center", i.photoId ? "w-[9.25rem]" : "w-[6.75rem] justify-center")}>
-        {i.photoId && (
-          <button type="button" className="press block w-full" onClick={open} aria-label={`More about ${i.name}`}>
-            {/* Already small, and served from this site: next/image would only add a step. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={photoUrl(i.photoId)}
-              alt=""
-              loading="lazy"
-              className={cn("dim aspect-[37/35] w-full rounded-2xl bg-muted object-cover", !i.isAvailable && "opacity-50 grayscale")}
-            />
-          </button>
-        )}
-        <div className={cn("relative", i.photoId && "-mt-5")}>
-          <ItemAction item={i} cart={cart} onChange={onChange} onOpen={onOpen} />
+          <p className="mt-1">
+            <Price item={i} />
+          </p>
+          {i.description && <p className={cn("mt-2 text-sm leading-normal text-muted-foreground", !more && "line-clamp-2")}>{i.description}</p>}
+          {i.description && i.description.length > 70 && !more && (
+            <button type="button" className="h-8 text-sm font-bold text-foreground/85" onClick={() => setMore(true)}>
+              more
+            </button>
+          )}
         </div>
-        {i.sizes.length > 0 && i.isAvailable && <span className="mt-1.5 text-xs text-muted-foreground">Customisable</span>}
-      </div>
-    </li>
+        <div className={cn("flex shrink-0 flex-col items-center", i.photoId ? "w-[9.25rem]" : "w-[6.75rem] justify-center")}>
+          {i.photoId && (
+            <button type="button" className="press block w-full" onClick={open} aria-label={`More about ${i.name}`}>
+              {/* Already small, and served from this site: next/image would only add a step. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={photoUrl(i.photoId)}
+                alt=""
+                loading="lazy"
+                className={cn("dim aspect-[37/35] w-full rounded-2xl bg-muted object-cover", !i.isAvailable && "opacity-50 grayscale")}
+              />
+            </button>
+          )}
+          <div className={cn("relative", i.photoId && "-mt-5")}>
+            <ItemAction item={i} cart={cart} onChange={onChange} onOpen={onOpen} />
+          </div>
+          {i.sizes.length > 0 && i.isAvailable && <span className="mt-1.5 text-xs text-muted-foreground">Customisable</span>}
+        </div>
+      </li>
+      {/* Its own row, so the flight of what is added next still starts at the item's photo. */}
+      {below && <li className="dashed border-b pb-5 last:border-b-0">{below}</li>}
+    </>
   );
 }
 
@@ -255,12 +262,15 @@ export function ItemSheet({
   cart,
   onChange,
   onClose,
+  below,
 }: {
   item: GuestMenuItem;
   category: string;
   cart: CartLine[];
   onChange: ChangeCart;
   onClose: () => void;
+  /** A suggestion for what was just added in the sheet. */
+  below?: ReactNode;
 }) {
   /** Where an added size lands: the Done button, since the cart bar is behind the sheet. */
   const slot = useRef<HTMLSpanElement>(null);
@@ -324,6 +334,7 @@ export function ItemSheet({
               </ul>
             </div>
           )}
+          {below}
         </div>
       </div>
       <SheetFooter>

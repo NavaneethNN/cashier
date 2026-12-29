@@ -25,6 +25,7 @@ import {
   ScrollText,
   Settings,
   ShieldCheck,
+  Sparkles,
   Tags,
   Users,
   Wallet,
@@ -54,6 +55,7 @@ const AREA_ICON: Record<Area, LucideIcon> = {
   qr_orders: ReceiptText,
   qr_sales: ChartColumn,
   qr_menu: QrCode,
+  qr_upsell: Sparkles,
   qr_screens: Clapperboard,
   settings: Settings,
 };
