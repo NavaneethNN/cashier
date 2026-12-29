@@ -13,14 +13,16 @@ import {
   usbPrinterKey,
   withoutPrinter,
 } from "@/lib/qr/printer-settings";
-import { encodeEscPos, type PaperWidth, type Ticket, ticketLines } from "@/lib/qr/ticket";
+import { encodeEscPos, type PaperWidth, type Ticket, type TicketLine, ticketLines } from "@/lib/qr/ticket";
 import { choosePrinter, describeUsbDevice, findPrinters, isUsbPrintingSupported, printBytes, type UsbDevice, usbPrinterId, UsbPrinterError, watchUsbDevices } from "@/lib/qr/usb-printer";
 
 /** ready: can print now · searching: looking for the saved USB printer · unplugged · unsupported: no USB in this browser */
 export type PrinterState = "ready" | "searching" | "unplugged" | "unsupported";
 export type PrinterInfo = { id: string; kind: "browser" | "usb"; name: string; paper: PaperWidth; state: PrinterState };
-/** The ticket waiting in the print-only area for the browser's print window. */
-export type BrowserJob = { ticket: Ticket; paper: PaperWidth; page: "roll" | "a4" };
+/** Lays out something to print (an order's ticket, an Interval Mode KOT) for a paper width; `ascii` for receipt printers. */
+export type Printable = (paper: PaperWidth, options: { ascii: boolean }) => TicketLine[];
+/** What waits in the print-only area for the browser's print window. */
+export type BrowserJob = { render: Printable; paper: PaperWidth; page: "roll" | "a4" };
 
 function readSettings(): PrinterSettings {
   try {
@@ -143,17 +145,18 @@ export function useTicketPrinter() {
     [devices],
   );
 
-  const print = useCallback(
-    async (ticket: Ticket, printerId: string) => {
-      if (printerId === BROWSER_PRINTER) return printWithBrowser(() => setJob({ ticket, ...settings.browser }));
+  const printLines = useCallback(
+    async (render: Printable, printerId: string) => {
+      if (printerId === BROWSER_PRINTER) return printWithBrowser(() => setJob({ render, ...settings.browser }));
       const config = settings.usb.find((p) => p.id === printerId);
       if (!config) throw new UsbPrinterError("That printer isn't set up on this computer any more. Choose another in Printers.");
       const device = devices[printerId];
       if (!device) throw new UsbPrinterError(`${config.name} isn't connected. Check that it is on and its USB cable is in.`);
-      await printBytes(device, encodeEscPos(ticketLines(ticket, config.paper)));
+      await printBytes(device, encodeEscPos(render(config.paper, { ascii: true })));
     },
     [settings.browser, settings.usb, devices],
   );
+  const print = useCallback((ticket: Ticket, printerId: string) => printLines((paper, options) => ticketLines(ticket, paper, options), printerId), [printLines]);
 
   const inUse = new Set([settings.main, ...Object.values(settings.sections)]);
   return {
@@ -165,6 +168,7 @@ export function useTicketPrinter() {
     connectUsb,
     removeUsb,
     print,
+    printLines,
     job,
     /** Printers this computer prints on that aren't connected. */
     offline: printers.filter((p) => p.kind === "usb" && inUse.has(p.id) && (p.state === "unplugged" || p.state === "unsupported")),

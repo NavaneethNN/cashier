@@ -48,6 +48,8 @@ export type TicketJob = {
   waiting: boolean;
   createdAt: number;
   printed: boolean;
+  /** In an Interval Mode or timer mode group: it prints with the group's KOTs, not by itself. */
+  batched?: boolean;
   ticket: Ticket;
 };
 

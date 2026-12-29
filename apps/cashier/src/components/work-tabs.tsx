@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Banknote, Bell, Building2, ClipboardCheck, FileSpreadsheet, House, type LucideIcon, PackageCheck, ReceiptText, X } from "lucide-react";
+import { Banknote, Bell, Building2, ClipboardCheck, FileSpreadsheet, House, Layers, type LucideIcon, PackageCheck, ReceiptText, X } from "lucide-react";
 import { cn } from "cn";
 import { buttonVariants } from "@kg/ui/button";
 import type { Attention } from "@/lib/qr/attention";
@@ -124,11 +124,21 @@ function NewOrderBanner({ waiting, quiet }: { waiting: Attention[]; quiet: boole
   }, [keys, on, unlocked, ring]);
 
   if (fresh.length === 0) return null;
+  const group = fresh.find((w) => w.kind === "batch");
   const added = fresh.filter((w) => w.kind === "new");
-  const first = added[0] ?? fresh[0];
-  const isNew = first.kind === "new";
-  const same = isNew ? added.length : fresh.length;
-  const Icon = isNew ? Bell : PackageCheck;
+  const first = group ?? added[0] ?? fresh[0];
+  const isNew = first.kind !== "ready";
+  const same = first.kind === "new" ? added.length : fresh.filter((w) => w.kind === first.kind).length;
+  const Icon = group ? Layers : isNew ? Bell : PackageCheck;
+  const title = group
+    ? "Interval group ready"
+    : first.kind === "new"
+      ? same > 1
+        ? `${same} new orders`
+        : "New order"
+      : same > 1
+        ? `${same} orders ready to pick up`
+        : "Ready to pick up";
   return (
     <aside
       role="status"
@@ -139,10 +149,8 @@ function NewOrderBanner({ waiting, quiet }: { waiting: Attention[]; quiet: boole
         <Icon className="size-5" aria-hidden />
       </span>
       <p className="min-w-0 flex-1">
-        <span className="block font-semibold">{isNew ? (same > 1 ? `${same} new orders` : "New order") : same > 1 ? `${same} orders ready to pick up` : "Ready to pick up"}</span>
-        <span className="block truncate text-sm text-muted-foreground">
-          #{first.number} · {first.place}
-        </span>
+        <span className="block font-semibold">{title}</span>
+        <span className="block truncate text-sm text-muted-foreground">{group ? group.place : `#${first.number} · ${first.place}`}</span>
       </p>
       <Link
         href={ORDERS_PATH}

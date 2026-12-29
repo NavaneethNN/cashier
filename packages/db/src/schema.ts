@@ -1283,6 +1283,53 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     ],
   );
 
+  /**
+   * Interval Mode and timer mode of a section's Orders screen (packages/qr/src/batches.ts): while a
+   * run is on, the section's new QR orders don't ring or print one by one; they are grouped by when
+   * they arrived and printed as one staff KOT and one group KOT. Interval Mode is one group that ends
+   * by itself `minutes` (20) after it starts; timer mode closes a group every `minutes` until it is
+   * turned off or the business day ends (`ends_at`). Nothing has to run for a run to end: it is over
+   * once `ends_at` (or `stopped_at`, when turned off early) has passed. At most one run per section
+   * is not stopped; starting another stops it.
+   */
+  const qrBatchRuns = pgTable(
+    "qr_batch_runs",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      sectionId: uuid("section_id")
+        .notNull()
+        .references(() => sections.id, { onDelete: "cascade" }),
+      mode: varchar("mode", { length: 10 }).notNull(),
+      minutes: integer("minutes").notNull(),
+      startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+      endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+      stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+      startedBy: uuid("started_by").references(() => users.id, { onDelete: "set null" }),
+      stoppedBy: uuid("stopped_by").references(() => users.id, { onDelete: "set null" }),
+    },
+    (t) => [
+      index("qr_batch_runs_section_idx").on(t.sectionId, t.startedAt),
+      uniqueIndex("qr_batch_runs_one_open").on(t.sectionId).where(sql`${t.stoppedAt} IS NULL`),
+      check("qr_batch_runs_mode_valid", sql`${t.mode} IN ('interval', 'timer')`),
+      check("qr_batch_runs_minutes_range", sql`${t.minutes} >= 1 AND ${t.minutes} <= 60`),
+      check("qr_batch_runs_ends_after_start", sql`${t.endsAt} > ${t.startedAt}`),
+    ],
+  );
+
+  /** A group's KOTs were printed (`window_no`: its place in the run, from 0). Claimed first, so automatic printing happens on one screen only. */
+  const qrBatchPrints = pgTable(
+    "qr_batch_prints",
+    {
+      runId: uuid("run_id")
+        .notNull()
+        .references(() => qrBatchRuns.id, { onDelete: "cascade" }),
+      windowNo: integer("window_no").notNull(),
+      printedAt: timestamp("printed_at", { withTimezone: true }).notNull().defaultNow(),
+      printedBy: uuid("printed_by").references(() => users.id, { onDelete: "set null" }),
+    },
+    (t) => [primaryKey({ columns: [t.runId, t.windowNo] }), check("qr_batch_prints_window_range", sql`${t.windowNo} >= 0`)],
+  );
+
   /** The last order number given on a business date (gap-free numbering). */
   const qrOrderCounters = pgTable("qr_order_counters", {
     businessDate: date("business_date", { mode: "string" }).primaryKey(),
@@ -1430,6 +1477,8 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     qrOnlinePayments,
     qrRefunds,
     qrExtraPayments,
+    qrBatchRuns,
+    qrBatchPrints,
   };
 }
 
@@ -1461,6 +1510,8 @@ export const {
   qrOnlinePayments,
   qrRefunds,
   qrExtraPayments,
+  qrBatchRuns,
+  qrBatchPrints,
 } = realTables;
 
 /** Test mode's copy of the data tables. */
@@ -1493,6 +1544,8 @@ export const {
   qrOnlinePayments: testQrOnlinePayments,
   qrRefunds: testQrRefunds,
   qrExtraPayments: testQrExtraPayments,
+  qrBatchRuns: testQrBatchRuns,
+  qrBatchPrints: testQrBatchPrints,
 } = testTables;
 
 /** One set of data tables (real or test); both have the same columns. */

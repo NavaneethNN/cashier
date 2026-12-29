@@ -74,6 +74,8 @@ const LABELS: Record<string, string> = {
   QR_PUSH_SUBSCRIBED: "QR order alerts turned on",
   QR_PAUSED: "QR ordering paused",
   QR_RESUMED: "QR ordering resumed",
+  QR_BATCH_STARTED: "Interval Mode or timer mode turned on",
+  QR_BATCH_STOPPED: "Interval Mode or timer mode turned off",
   QR_EXTRA_PAYMENT_REFUNDED: "Second QR payment refunded",
   QR_REFUND_DUE: "Cash to give back to a guest",
   QR_REFUND_GIVEN: "Cash given back to a guest",

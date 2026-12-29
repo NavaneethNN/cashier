@@ -281,6 +281,13 @@
       "when": 1798434434025,
       "tag": "0039_staff_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798512209781,
+      "tag": "0040_qr_batch_modes",
+      "breakpoints": true
     }
   ]
 }

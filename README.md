@@ -553,6 +553,20 @@ Guests scan the QR code of their screen and order from their phone, without sign
   button per card. Floor staff see and change only the orders of the section they are rostered in today, and none when they
   aren't rostered; office roles pick a section or *All sections*, and the device remembers it for 14 hours.
   New orders ring until accepted, the page title flashes, and the waiting time turns amber after 5 minutes and red after 10. With a USB printer connected, accepting also prints the ticket.
+- **Interval Mode and timer mode** (`/staff/orders`, the *Interval Mode* button; rules in `packages/qr/src/batches.ts`). For the
+  rush at the counter, staff of a section group its new orders instead of handling them one by one. While it is on, the section's
+  new orders don't ring, flash the title, show the banner on other screens, send phone alerts or print their own tickets; they
+  collect in a group shown above the two columns, in the order they arrived. *Interval Mode* is one group: it ends when someone
+  turns it off, or by itself 20 minutes after it started, even if no screen is open (the end time is stored, nothing has to run).
+  *Timer mode* closes a group every 3, 5, 10 or 15 minutes until it is turned off, or at 6 AM. When a group closes it rings once,
+  and **Print KOTs and accept** prints two KOTs on the section's ticket printer and accepts the group's orders (their own tickets
+  count as printed): the *staff KOT*, every order in arrival order with its seat (Collect, or *For Ground Floor* for items made for
+  another section), and the *group KOT* for the kitchen, every item the section makes added up across the orders
+  ("4 x Paneer sandwich", drinks and popcorn too, with guests' notes under the item). A screen with *print by itself* on prints
+  them by itself, on one screen only. An order belongs to the group running when it arrived (the database's clock); one placed at
+  or after the close goes to the next group, or after the last one, the normal flow. An order arriving late into a printed group
+  rings it again and prints on its own KOTs. Cancelled items are left off. The mode is per section and for anyone with *Edit* on
+  Orders in that section. Kept in `qr_batch_runs` and `qr_batch_prints` (test mode has its own).
 - **Admin → Orders** lists a day's orders with status filters, search and each order's log (who did what, when).
   Orders left open from an earlier day are flagged there with their date; nothing is cancelled by itself.
 - **Who does what** follows the role's *Orders* permission (Admin → Roles), for any role: *Read only* views orders, *Edit*

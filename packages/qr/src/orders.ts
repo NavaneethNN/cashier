@@ -1,6 +1,6 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
 import { headers } from "next/headers";
 import { after } from "next/server";
 import { db, type Tx, withTransaction } from "@kg/db";
@@ -11,6 +11,8 @@ import { dataTables } from "@kg/core/test-mode";
 import { getQrSetting } from "./qr-setting";
 import { getBusinessDate } from "@kg/core/dates";
 import { notifyStaff } from "./alerts";
+import { batchOf } from "./batches";
+import { recentRuns, runsStamp } from "./batch-store";
 import { QrInputError } from "./errors";
 import { isOrderStatus, OPEN_STATUSES, type OrderStatus, type PaidVia } from "./order-status";
 import { loadPaymentKeys } from "./payment-keys";
@@ -414,7 +416,7 @@ export async function insertOrder(t: DataTables, c: Checked, payment: { id: stri
           paidAt: payment.paidAt ?? new Date(),
           paymentMethod: "online",
         })
-        .returning({ id: t.qrOrders.id, number: t.qrOrders.number, guestKey: t.qrOrders.guestKey });
+        .returning({ id: t.qrOrders.id, number: t.qrOrders.number, guestKey: t.qrOrders.guestKey, createdAt: t.qrOrders.createdAt });
       await tx.insert(t.qrOrderItems).values(
         split.lines.map((l) => ({
           orderId: order!.id,
@@ -451,23 +453,28 @@ export async function insertOrder(t: DataTables, c: Checked, payment: { id: stri
       });
       return order!;
     });
+    const { createdAt, ...placedOrder } = placed;
     const where = c.seat ? `${c.screenName} · Seat ${c.seat}` : c.screenName;
     after(async () => {
-      const [{ hideGuest }, names] = await Promise.all([getQrSetting(), sectionNames()]);
+      const [{ hideGuest }, names, { runs, now }] = await Promise.all([getQrSetting(), sectionNames(), recentRuns(t)]);
+      // A section in Interval Mode or timer mode isn't told of each order: they come as one group.
+      const grouped = (sectionId: string | null) => sectionId !== null && batchOf(runs, sectionId, createdAt, now) !== null;
       const requested = requestedParts({ workflow: c.workflow, serveSectionId: c.serveSectionId ?? null, parts: split.parts.map((p) => ({ ...p, status: "placed" as const })) }).map((p) => p.partNo);
       const from = hideGuest && c.serveSectionId ? names[c.serveSectionId] : undefined;
       await Promise.all(
-        split.parts.map((p) =>
-          notifyStaff("new", {
-            number: placed.number,
-            where: from && requested.includes(p.partNo) ? `From ${from}` : where,
-            sectionId: p.sectionId,
-            items: split.lines.filter((l) => l.partNo === p.partNo).map((l) => `${l.quantity}× ${itemLabel(l.name, l.sizeName)}`).join(", "),
-          }),
-        ),
+        split.parts
+          .filter((p) => !grouped(p.sectionId))
+          .map((p) =>
+            notifyStaff("new", {
+              number: placed.number,
+              where: from && requested.includes(p.partNo) ? `From ${from}` : where,
+              sectionId: p.sectionId,
+              items: split.lines.filter((l) => l.partNo === p.partNo).map((l) => `${l.quantity}× ${itemLabel(l.name, l.sizeName)}`).join(", "),
+            }),
+          ),
       );
     });
-    return placed;
+    return placedOrder;
   } catch (error) {
     if (error instanceof PaymentTooLate) throw error;
     // Two taps raced: the second returns the first one's order.
@@ -614,6 +621,12 @@ export async function countLeftOpen(): Promise<number> {
   return db.$count(t.qrOrders, leftOpen(t));
 }
 
+/** Orders that arrived from `from` up to, not including, `to`, whatever their status, oldest first (an Interval Mode group's KOTs). */
+export async function getOrdersBetween(from: Date, to: Date): Promise<OrderView[]> {
+  const t = await dataTables();
+  return loadOrders(t, and(gte(t.qrOrders.createdAt, from), lt(t.qrOrders.createdAt, to)), "asc", 2000);
+}
+
 /** A business day's orders, newest first (the office's orders board). */
 export async function getDayOrders(businessDate: string): Promise<OrderView[]> {
   const t = await dataTables();
@@ -636,10 +649,11 @@ export async function qrBoardVersion(): Promise<string> {
       open: sql<number>`count(*) filter (where ${inArray(o.status, [...OPEN_STATUSES])})::int`,
       setting: sql<string | null>`(${setting})`,
       refunds: sql<number>`(${refunds})::int`,
+      batches: runsStamp(t),
     })
     .from(o)
     .where(gt(o.updatedAt, sql`now() - interval '2 days'`));
-  return [getBusinessDate(), row?.at ?? "-", row?.open ?? 0, row?.setting ?? "-", row?.refunds ?? 0].join("|");
+  return [getBusinessDate(), row?.at ?? "-", row?.open ?? 0, row?.setting ?? "-", row?.refunds ?? 0, row?.batches ?? "-"].join("|");
 }
 
 const ORDER_ID = /^[0-9a-f-]{36}$/i;
@@ -839,6 +853,15 @@ export async function claimTicket(orderId: string, partNo: number, userId: strin
     .returning({ partNo: t.qrOrderParts.partNo });
   if (rows.length > 0) await touch(t, orderId);
   return rows.length > 0;
+}
+
+/** Tickets printed another way (an Interval Mode group's KOTs): marked printed, so they don't print one by one. */
+export async function markTicketsPrinted(list: readonly { orderId: string; partNo: number }[], userId: string): Promise<void> {
+  if (list.length === 0) return;
+  const t = await dataTables();
+  const p = t.qrOrderParts;
+  const which = or(...list.map((x) => and(eq(p.orderId, x.orderId), eq(p.partNo, x.partNo))));
+  await db.update(p).set({ printedAt: new Date(), printedBy: userId }).where(and(which, isNull(p.printedAt)));
 }
 
 /** The ticket didn't come out: it counts as not printed again. */
