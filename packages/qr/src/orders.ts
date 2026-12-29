@@ -381,6 +381,19 @@ export class PaymentTooLate extends Error {}
 const TOO_LATE = "QR_PAYMENT_TOO_LATE ";
 
 /**
+ * Whether the database stopped the save with that cast: the error itself or its cause (Drizzle wraps
+ * it) is Postgres's "invalid input syntax" (22P02) naming the marker. Only the database's own message
+ * counts, because a wrapper's message also lists the query's parameters, the marker among them.
+ */
+export function stoppedTooLate(error: unknown): boolean {
+  for (let e: unknown = error, depth = 0; e && typeof e === "object" && depth < 4; e = (e as { cause?: unknown }).cause, depth++) {
+    const { code, message } = e as { code?: unknown; message?: unknown };
+    if (code === "22P02" && typeof message === "string" && message.includes(TOO_LATE)) return true;
+  }
+  return false;
+}
+
+/**
  * Saves a paid order (numbered per business day), its lines, history and audit row, in one
  * transaction. The payment's row is locked, so it becomes an order or money to give back, never both.
  */
@@ -487,7 +500,7 @@ export async function insertOrder(t: DataTables, c: Checked, payment: { id: stri
     return placedOrder;
   } catch (error) {
     if (error instanceof PaymentTooLate) throw error;
-    if (String((error as { message?: unknown })?.message ?? "").includes(TOO_LATE)) throw new PaymentTooLate();
+    if (stoppedTooLate(error)) throw new PaymentTooLate();
     // Two taps raced: the second returns the first one's order.
     const winner = await orderByKey(t, idempotencyKey);
     if (winner) return winner;
