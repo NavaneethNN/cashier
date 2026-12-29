@@ -123,7 +123,7 @@ export function summarizeByPerson(days: readonly HistoryDay[]): Map<string, Hist
 /* Ranges                                                              */
 /* ------------------------------------------------------------------ */
 
-export const HISTORY_PRESETS = ["today", "yesterday", "month", "last-month", "day", "custom"] as const;
+const HISTORY_PRESETS = ["today", "yesterday", "month", "last-month", "day", "custom"] as const;
 export type HistoryPreset = (typeof HISTORY_PRESETS)[number];
 
 export type HistoryRange = { preset: HistoryPreset; from: string; to: string; label: string; clamped: boolean };

@@ -351,7 +351,7 @@ export async function getDayCash(businessDate: string, alsoIds: string[] = []): 
 /* ------------------------------------------------------------------ */
 
 /** The Cashier Shift Summary the admin saved for a date, or null. */
-export async function getVistaReport(businessDate: string): Promise<VistaReportView | null> {
+async function getVistaReport(businessDate: string): Promise<VistaReportView | null> {
   const { cashVistaReports } = await dataTables();
   const [r] = await db
     .select({

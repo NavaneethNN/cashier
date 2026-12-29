@@ -39,7 +39,7 @@ function NavIcon({ icon: Icon, className }: { icon: LucideIcon; className?: stri
   return pending ? <Loader2 className={cn(className, "animate-spin text-primary")} aria-hidden /> : <Icon className={className} aria-hidden />;
 }
 
-export const AREA_ICON: Record<Area, LucideIcon> = {
+const AREA_ICON: Record<Area, LucideIcon> = {
   roster: CalendarClock,
   shifts: Clock,
   staff: Users,

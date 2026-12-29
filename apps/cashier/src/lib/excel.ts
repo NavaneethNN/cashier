@@ -22,7 +22,7 @@ export const BORDER: Partial<ExcelJS.Borders> = {
   right: { style: "thin", color: { argb: "FFD4D4D8" } },
 };
 
-export function sheetName(name: string, used: Set<string>): string {
+function sheetName(name: string, used: Set<string>): string {
   const base = name.replace(/[\\/*?:[\]]/g, " ").trim().slice(0, 31) || "Section";
   let candidate = base;
   for (let i = 2; used.has(candidate.toLowerCase()); i++) candidate = `${base.slice(0, 28)} ${i}`;

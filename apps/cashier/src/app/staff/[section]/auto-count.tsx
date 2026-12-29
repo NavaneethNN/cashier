@@ -249,7 +249,7 @@ function Overlay({
       else setCursor(rows[to].productId);
     }, 700);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only `blocked` starts or stops the wait, not each new count
   }, [blocked]);
 
   /** Next product after `from` that nobody has counted or is counting. */

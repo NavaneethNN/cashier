@@ -372,7 +372,7 @@ const rank = (access: Access, area: Area) => (access.isSuper ? 2 : access.permis
  * orders: every section's only from a manager who sees every section's, and a tied section only from
  * one tied to it too.
  */
-export const coversAccess = (manager: Access, target: Access) =>
+const coversAccess = (manager: Access, target: Access) =>
   manager.isSuper || (!target.isSuper && AREAS.every((a) => rank(target, a.key) <= rank(manager, a.key)) && (!target.locksStock || canLockStock(manager)) && (!target.cancelsOrders || canCancelOrders(manager)) && coversOrders(manager, target));
 
 const coversOrders = (manager: Access, target: Access) =>
@@ -403,25 +403,6 @@ export function homePath(access: Access): string {
   if (access.orderSections.length > 0 && !access.declaresCash && openAreas(access).length === 1) return ORDERS_PATH;
   if (hasOffice(access)) return "/admin";
   return access.declaresCash ? MY_CASH_PATH : NO_ACCESS_PATH;
-}
-
-/** One line on what a role does, e.g. "On the roster · Counts stock · 3 areas to edit, 2 read only". */
-export function describeAccess(a: Access): string {
-  if (a.isSuper) return "Full access to everything";
-  const areas = openAreas(a);
-  const edit = areas.filter((x) => can(a, x.key, "EDIT")).length;
-  const read = areas.length - edit;
-  const parts = [
-    a.onRoster && "On the roster",
-    a.countsStock && "Counts stock",
-    a.declaresCash && "Declares own cash",
-    a.teamLeader && "Team leader",
-    (edit > 0 || read > 0) && [edit > 0 && `${edit} ${edit === 1 ? "area" : "areas"} to edit`, read > 0 && `${read} read only`].filter(Boolean).join(", "),
-    a.locksStock && "Locks stock closing",
-    a.cancelsOrders && "Cancels QR orders",
-    a.orderSections.length > 0 && `QR orders of ${a.orderSections.length} ${a.orderSections.length === 1 ? "section" : "sections"} only`,
-  ].filter(Boolean);
-  return parts.length ? parts.join(" · ") : "No access to anything yet";
 }
 
 /** Names of the stored roles before roles became configurable (old audit entries hold these). */

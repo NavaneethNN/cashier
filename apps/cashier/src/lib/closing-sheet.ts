@@ -52,7 +52,7 @@ export type QuantityField = Exclude<AdjustField, "note">;
  * Figures that may be below zero, as in Vista (an adjustment, a sales return, a stock
  * that ran negative). Counts and entries cannot.
  */
-export const NEGATIVE_FIELDS: readonly AdjustField[] = [
+const NEGATIVE_FIELDS: readonly AdjustField[] = [
   "opening",
   "transfers",
   "adjustments",
@@ -202,7 +202,7 @@ export type VariancePart = {
 type FieldValue = number | string | null;
 
 /** A row's figure in a column: as shown. */
-export function fieldValue(row: ClosingRow, field: AdjustField): FieldValue {
+function fieldValue(row: ClosingRow, field: AdjustField): FieldValue {
   switch (field) {
     case "receipt":
       return row.staffReceipt;
@@ -233,7 +233,7 @@ function originalValue(row: ClosingRow, field: AdjustField): FieldValue {
 }
 
 /** The admin changed this column of the row. */
-export function isChanged(
+function isChanged(
   row: Pick<
     ClosingRow,
     "changed" | "adjusted" | "receiptAdjusted" | "rejectionAdjusted"
@@ -364,7 +364,7 @@ export function rowSource(
 }
 
 /** The sheet's Total (H = Opening + Received): blank when none of Opening, Received, Complimentary, Wastage and Sales is filled. */
-export function totalOf(
+function totalOf(
   r: Pick<
     ClosingRow,
     "opening" | "received" | "complimentary" | "wastage" | "sales"
