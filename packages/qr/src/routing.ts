@@ -39,14 +39,16 @@ export const WORKFLOW_LABEL: Record<Workflow, { title: string; text: string }> =
 /** Rows `from` to `to` of a screen are served by a section. */
 export type RowSection = { from: string; to: string; sectionId: string };
 
+const rowsInOrder = (from: unknown, to: unknown) =>
+  typeof from === "string" && typeof to === "string" && ROW_NAME.test(from) && ROW_NAME.test(to) && compareRows(from, to) <= 0;
+/** `row` is one of rows `r.from` to `r.to`. */
+const inRange = (row: string, r: RowSection) => compareRows(row, r.from) >= 0 && compareRows(row, r.to) <= 0;
+
 /** Stored JSON ranges, with anything malformed dropped. */
 export function cleanRowSections(raw: unknown): RowSection[] {
   if (!Array.isArray(raw)) return [];
   return raw
-    .filter(
-      (r): r is RowSection =>
-        ROW_NAME.test(r?.from ?? "") && ROW_NAME.test(r?.to ?? "") && compareRows(r.from, r.to) <= 0 && typeof r?.sectionId === "string" && r.sectionId !== "",
-    )
+    .filter((r): r is RowSection => rowsInOrder(r?.from, r?.to) && typeof r?.sectionId === "string" && r.sectionId !== "")
     .map((r) => ({ from: r.from, to: r.to, sectionId: r.sectionId }));
 }
 
@@ -70,9 +72,7 @@ export type ScreenServing = { rowSections: readonly RowSection[]; serveSectionId
 /** The section serving a seat ("F12", "AA3"), or the screen's main section (also for orders collected at the counter). */
 export function servingSection(screen: ScreenServing, seat: string | null, active: ReadonlySet<string>): string | null {
   const row = seat ? splitSeat(seat)?.row : undefined;
-  const range = row
-    ? screen.rowSections.find((r) => compareRows(row, r.from) >= 0 && compareRows(row, r.to) <= 0 && active.has(r.sectionId))
-    : undefined;
+  const range = row ? screen.rowSections.find((r) => inRange(row, r) && active.has(r.sectionId)) : undefined;
   if (range) return range.sectionId;
   return screen.serveSectionId && active.has(screen.serveSectionId) ? screen.serveSectionId : null;
 }
