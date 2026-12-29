@@ -112,8 +112,11 @@ export function QrOrderCard({ card, caps, sections }: { card: OrderCard<OrderVie
   );
 }
 
-/** The card's one big button. Delivering asks once more. */
-function StepButton({ card, caps, sections }: { card: OrderCard<OrderView>; caps: QrCapabilities; sections: Record<string, string> }) {
+/**
+ * The card's one big button. Delivering asks once more. `printButton` false leaves out the side
+ * button for the order's own ticket (an Interval Mode group prints its orders on its KOTs).
+ */
+export function StepButton({ card, caps, sections, printButton = true }: { card: OrderCard<OrderView>; caps: QrCapabilities; sections: Record<string, string>; printButton?: boolean }) {
   const { order: o, partNo, makes, step, stepParts } = card;
   const tickets = useTickets();
   const accept = useAction(acceptQrOrder);
@@ -139,7 +142,7 @@ function StepButton({ card, caps, sections }: { card: OrderCard<OrderView>; caps
     );
   }
   if (!caps.changes || step === null) return null;
-  const print = tickets && makes.length > 0 && (
+  const print = printButton && tickets && makes.length > 0 && (
     <button type="button" className={SIDE} onClick={() => tickets.open(o.id, makes)} aria-label={`Print the ticket of order ${o.number}`} data-testid={`${id}-ticket`}>
       <Printer aria-hidden /> Print
     </button>

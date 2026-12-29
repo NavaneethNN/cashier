@@ -125,8 +125,7 @@ export function BatchModeBar({ on, canChange, showSection }: { on: ModeOn; canCh
           {interval ? "Interval Mode is on" : `Timer mode: a group every ${on.minutes} min`}
         </p>
         <p className="text-sm">
-          New orders are grouped and don&apos;t ring. {on.collecting} {on.collecting === 1 ? "order" : "orders"} so far.{" "}
-          {interval ? `Turns off by itself at ${on.endsAt}.` : `This group closes at ${on.groupEnds}.`}
+          New orders are grouped, with no sound. {interval ? `Turns off by itself at ${on.endsAt}.` : `This group closes at ${on.groupEnds}.`}
         </p>
       </div>
       {left !== null && (
