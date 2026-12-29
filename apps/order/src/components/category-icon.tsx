@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { CakeSlice, Coffee, Croissant, CupSoda, GlassWater, IceCreamCone, type LucideIcon, Milk, Pizza, Popcorn, Popsicle, Soup, Utensils } from "lucide-react";
 
 /** The first that fits the category's name. Categories are the office's to name, so there is one for any other too. */
@@ -32,5 +33,24 @@ export function GoldLine() {
         <stop offset="1" stopColor="#b98f3f" />
       </linearGradient>
     </svg>
+  );
+}
+
+/** A dark warm tint for a category, the same each time: the art stands in for a photo the office hasn't added. */
+export function tintOf(name: string): string {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 997;
+  // Warm hues only (from red-orange through gold to olive), kept dark for the hall.
+  const hue = 25 + (h % 90);
+  return `radial-gradient(120% 90% at 70% 20%, oklch(0.36 0.07 ${hue}), oklch(0.2 0.03 ${hue}) 70%)`;
+}
+
+/** In place of a photo: the category's picture in gold line on its own tint. Fills its box. */
+export function CategoryArt({ name, className, icon = "size-[42%]" }: { name: string; className?: string; icon?: string }) {
+  return (
+    <span className={cn("relative flex items-center justify-center overflow-hidden", className)} style={{ background: tintOf(name) }} aria-hidden>
+      <span className="absolute inset-0 bg-[radial-gradient(60%_50%_at_50%_45%,rgb(220_187_110/0.16),transparent)]" />
+      <CategoryIcon name={name} className={cn("relative", icon)} />
+    </span>
   );
 }

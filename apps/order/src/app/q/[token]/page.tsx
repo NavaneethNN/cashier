@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { Skeleton } from "@kg/ui/skeleton";
+import { cn } from "cn";
 import { getQrSetting } from "@kg/qr/qr-setting";
 import { deliveriesNow } from "@kg/qr/seats";
 import { canPayOnline, guestMenu, orderableShows, screenByToken } from "@kg/qr/orders";
@@ -18,21 +18,39 @@ export default function GuestPage({ params, searchParams }: PageProps<"/q/[token
   );
 }
 
-/** The shape of the menu's start, so nothing jumps when it arrives. */
+/** The shape of the menu's start (header, search, banner, circles, rows), so nothing jumps when it arrives. */
 function Loading() {
+  const bar = "shimmer rounded-full";
   return (
-    <div role="status" aria-label="Loading the menu">
-      <div className="flex flex-col items-center gap-4 pt-1 pb-5 md:pt-12 md:pb-10">
-        <Skeleton className="h-8 w-44 rounded-full" />
-        <Skeleton className="h-10 w-72 rounded-full" />
-        <Skeleton className="h-5 w-48 rounded-full" />
+    <div role="status" aria-label="Loading the menu" className="px-4 pt-4">
+      <div className="flex items-center gap-3">
+        <div className="shimmer size-11 rounded-full" />
+        <div className="flex-1 space-y-2">
+          <div className={cn(bar, "h-4 w-32")} />
+          <div className={cn(bar, "h-3 w-48")} />
+        </div>
       </div>
-      <Skeleton className="mx-auto h-12 max-w-xl rounded-full" />
-      <div className="guest-tiles mt-4 grid grid-cols-3 gap-2 min-[560px]:grid-cols-4 md:mt-8 md:gap-4">
-        {Array.from({ length: 12 }, (_, n) => (
-          <Skeleton key={n} className="h-24 rounded-3xl md:h-36" />
+      <div className="shimmer mt-5 h-12 rounded-2xl" />
+      <div className="shimmer mt-4 h-44 rounded-3xl" />
+      <div className={cn(bar, "mt-7 h-5 w-44")} />
+      <div className="mt-4 flex gap-4 overflow-hidden">
+        {Array.from({ length: 5 }, (_, n) => (
+          <div key={n} className="flex shrink-0 flex-col items-center gap-2">
+            <div className="shimmer size-[4.5rem] rounded-full" />
+            <div className={cn(bar, "h-3 w-14")} />
+          </div>
         ))}
       </div>
+      {Array.from({ length: 3 }, (_, n) => (
+        <div key={n} className="mt-8 flex gap-4">
+          <div className="flex-1 space-y-2.5 pt-1">
+            <div className={cn(bar, "h-4 w-40")} />
+            <div className={cn(bar, "h-4 w-16")} />
+            <div className={cn(bar, "h-3 w-full")} />
+          </div>
+          <div className="shimmer h-36 w-[9.25rem] rounded-2xl" />
+        </div>
+      ))}
     </div>
   );
 }

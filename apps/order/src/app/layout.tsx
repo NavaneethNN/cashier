@@ -34,9 +34,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Suspense fallback={null}>
           <TestMode />
         </Suspense>
-        {/* As wide as the screen, and cut off there: the bar of category tabs reaches both edges. */}
-        <div className="guest-light relative isolate flex flex-1 flex-col overflow-x-clip">
-          <div className="mx-auto flex w-full max-w-lg flex-1 md:max-w-5xl md:px-8 flex-col px-5 py-4 pb-32">{children}</div>
+        {/* One phone-wide column. Pages set their own side margins, so rails of cards can run to the screen's edges. */}
+        <div className="relative isolate flex flex-1 flex-col overflow-x-clip">
+          <div className="mx-auto flex w-full max-w-xl flex-1 flex-col pb-32">{children}</div>
         </div>
       </body>
     </html>

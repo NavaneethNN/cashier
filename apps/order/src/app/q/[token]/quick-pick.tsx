@@ -56,7 +56,7 @@ export function QuickPick({ menu, cart, onAdd, onClose }: { menu: GuestMenu; car
           const p = picks[k]!;
           const on = !out.includes(k);
           return (
-            <li key={k} className="flex items-center rounded-3xl bg-white/5 pr-2">
+            <li key={k} className="flex items-center rounded-2xl bg-white/5 pr-2">
               <button
                 type="button"
                 role="checkbox"
@@ -102,7 +102,7 @@ export function QuickPick({ menu, cart, onAdd, onClose }: { menu: GuestMenu; car
           <Button
             type="button"
             variant="ghost"
-            className="press size-14 shrink-0 rounded-full bg-white/8 hover:bg-white/12 dark:hover:bg-white/12"
+            className="press size-14 shrink-0 rounded-2xl bg-white/8 hover:bg-white/12 dark:hover:bg-white/12"
             aria-label="Pick all again"
             onClick={() => {
               setPicks(pickAll(menu, picks));
@@ -114,7 +114,7 @@ export function QuickPick({ menu, cart, onAdd, onClose }: { menu: GuestMenu; car
           </Button>
           <Button
             type="button"
-            className="press gold font-display h-14 min-w-0 flex-1 rounded-full border-0 text-[17px] font-semibold hover:bg-primary"
+            className="press gold font-display h-14 min-w-0 flex-1 rounded-2xl border-0 text-[17px] font-semibold hover:bg-primary"
             disabled={chosen.length === 0}
             onClick={add}
             data-testid="guest-pick-add"

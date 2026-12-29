@@ -2,33 +2,15 @@
 
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  Armchair,
-  ArrowLeft,
-  ChevronRight,
-  Loader2,
-  LockKeyhole,
-  type LucideIcon,
-  MessageSquareText,
-  Minus,
-  Phone,
-  Plus,
-  Store,
-  UserRound,
-  X,
-} from "lucide-react";
+import { Armchair, ArrowLeft, ChevronRight, Loader2, LockKeyhole, type LucideIcon, Minus, NotebookPen, Phone, Plus, Store, UserRound, X } from "lucide-react";
 import { cn } from "cn";
 import { confirmQrOnlinePayment, findQrPayment, type Paid, startQrOnlineCheckout } from "@/actions/order";
-import { Brand } from "@/components/brand";
 import { Roll } from "@/components/roll";
 import { SHEET, SheetFooter } from "@/components/sheet";
 import { answer, FLIGHT_MS, glideTo } from "@/lib/motion";
 import { payWithRazorpay, preloadRazorpay } from "@/lib/razorpay-checkout";
-import { Button } from "@kg/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@kg/ui/dialog";
-import { Input } from "@kg/ui/input";
 import { NativeSelect } from "@kg/ui/native-select";
-import { Textarea } from "@kg/ui/textarea";
 import { formatRupees, formatRupeesShort } from "@kg/core/cash";
 import { type CartLine, parseCart, reconcile, setQuantity, totals } from "@kg/qr/cart";
 import type { GuestMenu } from "@kg/qr/orders";
@@ -36,9 +18,11 @@ import { cleanPhone } from "@kg/qr/phone";
 import { itemLabel, lineKey } from "@kg/qr/pricing";
 import { type Delivery, normalizeSeat, type SeatRow } from "@kg/qr/seats";
 import { zonedClock } from "@kg/qr/show-times";
-import { MenuList } from "./menu-list";
+import { MenuHome } from "./menu-home";
+import { VegMark } from "./menu-item";
 import { OrderBar } from "./order-bar";
 import { SeatPicker } from "./seat-picker";
+import { useBackClose } from "./use-back-close";
 
 type Show = { id: string; title: string; startsAt: string; intervalAt: string | null; endsAt: string; deliveries: Delivery[] };
 
@@ -95,6 +79,8 @@ async function reach<T>(ask: () => Promise<T>): Promise<T | null> {
 const refundText = (paise: number) =>
   `Your payment of ${formatRupees(paise)} reached us too late to make the order. Please collect it back in cash at the counter and show this message.`;
 
+type Line = { name: string; pricePaise: number; available: boolean; veg: boolean };
+
 const NOTE = "rounded-2xl bg-amber-300/10 p-4 text-sm leading-6 font-medium text-amber-200";
 
 const scrollHere = (el: HTMLElement | null) => el?.scrollIntoView({ block: "center" });
@@ -132,9 +118,12 @@ export function GuestOrder({
           i.sizes.length
             ? i.sizes.map(
                 (z) =>
-                  [lineKey({ itemId: i.id, sizeId: z.id }), { name: itemLabel(i.name, z.name), pricePaise: z.pricePaise, available: i.isAvailable }] as const,
+                  [
+                    lineKey({ itemId: i.id, sizeId: z.id }),
+                    { name: itemLabel(i.name, z.name), pricePaise: z.pricePaise, available: i.isAvailable, veg: i.isVeg },
+                  ] as const,
               )
-            : [[i.id, { name: i.name, pricePaise: i.pricePaise, available: i.isAvailable }] as const],
+            : [[i.id, { name: i.name, pricePaise: i.pricePaise, available: i.isAvailable, veg: i.isVeg }] as const],
         ),
       ),
     [items],
@@ -189,26 +178,32 @@ export function GuestOrder({
     .slice(0, 3);
   const soldOut = cart.filter((l) => lines.get(lineKey(l))?.available === false);
 
+  useBackClose(checkout, () => setCheckout(false));
+  const collectOnly = deliveries.every((d) => d === "collect");
+  const film = shows?.[0];
+  const line = film
+    ? `${film.title}, ${zonedClock(new Date(film.startsAt))}`
+    : collectOnly
+      ? "Order here, collect at the counter"
+      : "Snacks brought to your seat";
+
   return (
     <div>
-      {test && <p className={cn(NOTE, "mb-4")}>Test mode: this is a test order.</p>}
-      {refund !== null && (
-        // The page may reopen scrolled down the menu, where the guest was.
-        <p ref={scrollHere} role="alert" className={cn(NOTE, "mb-4")} data-testid="guest-late-refund">
-          {refundText(refund)}
-        </p>
+      {(test || refund !== null) && (
+        <div className="space-y-2 px-4 pt-3">
+          {test && <p className={NOTE}>Test mode: this is a test order.</p>}
+          {refund !== null && (
+            // The page may reopen scrolled down the menu, where the guest was.
+            <p ref={scrollHere} role="alert" className={NOTE} data-testid="guest-late-refund">
+              {refundText(refund)}
+            </p>
+          )}
+        </div>
       )}
 
-      <MenuList
-        hero={
-          <header className="guest-hero flex flex-col items-center pt-1 pb-5 text-center md:pt-12 md:pb-10">
-            <Brand className="rise" screen={screen.name} />
-            <h1 className="font-headline rise mt-5 text-[1.7rem] [--i:1] min-[360px]:text-[2.125rem] md:text-6xl">What are you craving?</h1>
-            <p className="rise mt-2 text-balance text-foreground/80 [--i:1.5]">
-              {deliveries.every((d) => d === "collect") ? "Order here and collect at the counter." : "We'll bring it to your seat."}
-            </p>
-          </header>
-        }
+      <MenuHome
+        screen={screen.name}
+        line={line}
         menu={menu}
         cart={cart}
         onChange={(next, feel) => {
@@ -224,7 +219,7 @@ export function GuestOrder({
       {count > 0 && <OrderBar photos={photos} count={count} totalPaise={subtotalPaise} landMs={landMs} onOpen={() => setCheckout(true)} />}
 
       <Dialog open={checkout} onOpenChange={setCheckout}>
-        <DialogContent className={cn(SHEET, "min-h-[min(32rem,92dvh)]")} showCloseButton={false}>
+        <DialogContent className={PAGE} showCloseButton={false}>
           {checkout && (
             <Checkout
               token={token}
@@ -250,10 +245,13 @@ export function GuestOrder({
   );
 }
 
+/** The cart and checkout: a page of its own over the menu on a phone, a window on anything wider. */
+const PAGE = "guest-page flex max-h-[92dvh] flex-col gap-0 overflow-hidden rounded-3xl bg-background p-0 text-base ring-white/10 sm:max-w-lg";
+
 /**
- * Two short steps that each fit a phone's screen: where the guest sits (or that they collect), then the order,
- * their name and Pay. Only the middle of a step ever scrolls; its title and buttons stay. The first step is
- * skipped when there is nothing to choose, or it was answered already.
+ * The cart, laid out like the delivery apps' checkout: what is in it (with − and +), where it goes, who it is
+ * for, the bill, and Pay at the bottom. The seat is picked in a sheet over it, which opens by itself when
+ * nothing is chosen yet. Only the middle scrolls; the title and Pay stay.
  */
 function Checkout({
   token,
@@ -275,7 +273,7 @@ function Checkout({
   shows: Show[] | null;
   allDeliveries: Delivery[];
   cart: CartLine[];
-  lines: ReadonlyMap<string, { name: string; pricePaise: number; available: boolean }>;
+  lines: ReadonlyMap<string, Line>;
   onCart: (cart: CartLine[]) => void;
   total: number;
   soldOut: boolean;
@@ -297,7 +295,6 @@ function Checkout({
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState(String(draft.notes ?? ""));
-  const [more, setMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** What the guest is waiting for, shown on the button. */
   const [step, setStep] = useState<string | null>(null);
@@ -324,16 +321,14 @@ function Checkout({
   const placed = !needsSeat || seat !== "";
   /** Several shows, and none picked yet (or the one picked is over): never guessed. */
   const askShow = (shows?.length ?? 0) > 1 && !shows!.some((x) => x.id === draft.showId);
-  const [view, setView] = useState<"place" | "review">(choices && (askShow || !placed || (!needsSeat && draft.delivery !== "collect")) ? "place" : "review");
-  const title = useRef<HTMLHeadingElement>(null);
-  /** Back in the first step from the order, to change it: then there is a way back too. */
-  const [changing, setChanging] = useState(false);
-  const go = (to: typeof view) => {
-    if (to === "place") setChanging(true);
-    setView(to);
-    // The button just tapped is gone: whoever listens to the page continues from the new title.
-    requestAnimationFrame(() => title.current?.focus({ preventScroll: true }));
-  };
+  /** The sheet to pick the seat (or the show, or to collect instead). */
+  const [placing, setPlacing] = useState(false);
+  const [askFirst] = useState(choices && (askShow || !placed || (!needsSeat && draft.delivery !== "collect")));
+  // Opened once the cart is up, so the phone's Back closes this sheet first and then the cart.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => setPlacing(askFirst), [askFirst]);
+  useBackClose(placing, () => setPlacing(false));
+  const go = (to: "place" | "review") => setPlacing(to === "place");
   useEffect(() => {
     try {
       sessionStorage.setItem(draftKey(token), JSON.stringify({ showId, delivery, seat, notes, at: Date.now() } satisfies Draft));
@@ -353,6 +348,7 @@ function Checkout({
   const interval = show?.intervalAt ? zonedClock(new Date(show.intervalAt)) : null;
   const when = chosen === "interval" ? `At the interval${interval ? `, ${interval}` : ""}` : null;
   const film = show ? `${show.title}, ${zonedClock(new Date(show.startsAt))}` : null;
+  const canCollect = deliveries.includes("collect");
   return (
     <form
       className="flex min-h-0 flex-1 flex-col"
@@ -425,36 +421,233 @@ function Checkout({
         await late(done && !done.ok ? done.error : "We couldn't confirm the payment yet. If money left your account, show this screen at the counter.");
       }}
     >
-      <div className="flex shrink-0 items-start gap-3 px-5 pt-5 pb-4">
-        {view === "place" && changing && placed && (
-          <Button type="button" variant="ghost" className="-ml-2 size-11 rounded-full" aria-label="Back to your order" onClick={() => go("review")}>
-            <ArrowLeft className="size-5" />
-          </Button>
-        )}
+      <header className="flex shrink-0 items-center gap-2 border-b border-white/8 px-2 py-2">
+        <button type="button" className="flex size-11 shrink-0 items-center justify-center rounded-full" aria-label="Back to the menu" onClick={onClose}>
+          <ArrowLeft className="size-5" />
+        </button>
         <div className="min-w-0 flex-1">
-          <DialogTitle ref={title} tabIndex={-1} className="font-headline text-[1.3125rem] outline-none min-[360px]:text-[1.625rem]">
-            {view === "place" ? (toSeat.length === 0 ? "Your show" : changing ? "Change your seat" : "Where are you sitting?") : "Your order"}
-          </DialogTitle>
-          <DialogDescription className="mt-1.5 text-[15px] leading-snug tabular-nums">
-            {view === "place"
-              ? toSeat.length > 0
-                ? "It's on your ticket."
-                : "Pick the show you are at."
-              : `${count} ${count === 1 ? "item" : "items"} · ${formatRupeesShort(total)}`}
+          <DialogTitle className="font-headline truncate text-lg">Your cart</DialogTitle>
+          <DialogDescription className="truncate text-[13px] text-muted-foreground tabular-nums">
+            KG Cinemas · {screen.name} · {count} {count === 1 ? "item" : "items"}
           </DialogDescription>
         </div>
-        <Button type="button" variant="ghost" className="-mt-1 -mr-2 size-11 rounded-full bg-white/7" aria-label="Close" onClick={onClose}>
-          <X className="size-5" />
-        </Button>
+      </header>
+
+      <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-3.5 py-4">
+        <section className="rounded-2xl bg-card px-4 pt-1.5 pb-1" data-part="cart">
+          <ul data-testid="guest-cart">
+            {cart.map((l) => {
+              const key = lineKey(l);
+              const line = lines.get(key);
+              const gone = line?.available === false;
+              const change = (quantity: number) => {
+                const next = setQuantity(cart, key, quantity);
+                onCart(next);
+                if (next.length === 0) onClose();
+              };
+              return (
+                <li key={key} className="flex items-start gap-3 py-3">
+                  <VegMark veg={line?.veg ?? true} className="mt-1" />
+                  <span className="min-w-0 flex-1 leading-snug">
+                    <span className="font-display block font-bold">{line?.name}</span>
+                    <span className={cn("block text-sm tabular-nums", gone ? "font-semibold text-destructive" : "text-muted-foreground")}>
+                      {gone ? "Sold out, please remove" : formatRupeesShort(line?.pricePaise ?? 0)}
+                    </span>
+                  </span>
+                  <span className="raised flex h-9 w-[5.75rem] shrink-0 items-center justify-between rounded-lg text-(--highlight)">
+                    <button
+                      type="button"
+                      className="flex h-full w-8 items-center justify-center"
+                      aria-label={`One less ${line?.name}`}
+                      onClick={() => change(gone ? 0 : l.quantity - 1)}
+                    >
+                      <Minus className="size-4" strokeWidth={3} />
+                    </button>
+                    <Roll value={l.quantity} className="font-display text-center font-extrabold" />
+                    <button
+                      type="button"
+                      className="flex h-full w-8 items-center justify-center disabled:opacity-40"
+                      disabled={gone}
+                      aria-label={`One more ${line?.name}`}
+                      onClick={() => change(l.quantity + 1)}
+                    >
+                      <Plus className="size-4" strokeWidth={3} />
+                    </button>
+                  </span>
+                  <span className="font-display w-16 shrink-0 pt-1.5 text-right font-semibold tabular-nums">
+                    {formatRupeesShort((line?.pricePaise ?? 0) * l.quantity)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="dashed flex border-t">
+            <button type="button" className="flex min-h-12 flex-1 items-center gap-2 text-[15px] font-bold text-(--highlight)" onClick={onClose}>
+              <Plus className="size-4" strokeWidth={3} /> Add more items
+            </button>
+          </div>
+          <label className="dashed flex min-h-12 items-center gap-3 border-t py-2" data-part="notes">
+            <NotebookPen className="size-[18px] shrink-0 text-muted-foreground" aria-hidden />
+            <input
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              maxLength={200}
+              placeholder="Add a note for us, like no ice"
+              aria-label="Note for us (optional)"
+              className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground"
+              data-testid="guest-notes"
+            />
+          </label>
+        </section>
+
+        <section className="overflow-hidden rounded-2xl bg-card">
+          {toSeat.length > 0 && canCollect && (
+            <div role="radiogroup" aria-label="How you get it" className="m-2 grid grid-cols-2 gap-1 rounded-xl bg-white/5 p-1">
+              {(
+                [
+                  ["seat", "To my seat", Armchair],
+                  ["collect", "I'll collect", Store],
+                ] as const
+              ).map(([key, label, Icon]) => {
+                const on = key === "seat" ? needsSeat : !needsSeat;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => {
+                      if (key === "collect") return setDelivery("collect");
+                      if (!needsSeat) setDelivery(toSeat[0]!);
+                      if (!seat) go("place");
+                    }}
+                    className={cn(
+                      "font-display flex h-10 items-center justify-center gap-2 rounded-lg text-[15px] font-bold transition-colors duration-300",
+                      on ? "raised text-(--highlight)" : "text-muted-foreground",
+                    )}
+                    data-testid={`guest-way-${key}`}
+                  >
+                    <Icon className="size-4" aria-hidden /> {label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <PlaceRow
+            icon={needsSeat ? Armchair : Store}
+            title={needsSeat ? (seat ? `Seat ${seat}` : "Pick your seat") : "Collect at the counter"}
+            lines={[[screen.name, when].filter(Boolean).join(" · "), film, !needsSeat ? "We'll call your order number when it's ready." : null]}
+            onChange={choices ? () => go("place") : null}
+            missing={needsSeat && !seat}
+          />
+        </section>
+
+        <section className="divide-y divide-white/8 overflow-hidden rounded-2xl bg-card">
+          <DetailRow icon={UserRound} label="Your name" part="name">
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={60}
+              autoComplete="given-name"
+              enterKeyHint="done"
+              placeholder="Who is it for?"
+              className={PLAIN}
+              data-testid="guest-name"
+            />
+          </DetailRow>
+          <DetailRow icon={Phone} label="Mobile (optional), only if we need to reach you">
+            <input
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              maxLength={20}
+              inputMode="tel"
+              placeholder="Add a number"
+              autoComplete="tel"
+              className={PLAIN}
+              data-testid="guest-phone"
+            />
+          </DetailRow>
+        </section>
+
+        <section className="rounded-2xl bg-card px-4 py-4" aria-labelledby="guest-bill">
+          <h3 id="guest-bill" className="font-display font-extrabold">
+            Bill details
+          </h3>
+          <p className="mt-2.5 flex justify-between text-[15px] text-foreground/85 tabular-nums">
+            <span>Item total</span>
+            <span>{formatRupees(total)}</span>
+          </p>
+          <p className="dashed font-display mt-3 flex justify-between border-t pt-3 text-[17px] font-extrabold tabular-nums">
+            <span>To pay</span>
+            <span>{formatRupees(total)}</span>
+          </p>
+        </section>
+
+        <p className="flex items-center justify-center gap-1.5 px-4 pb-2 text-center text-xs text-muted-foreground">
+          <LockKeyhole className="size-3.5 shrink-0" aria-hidden /> UPI or card. Your order is placed once it is paid.
+        </p>
       </div>
 
-      {view === "place" ? (
-        <>
+      <SheetFooter>
+        {error && (
+          <p
+            role="alert"
+            className="mb-3 max-h-32 overflow-y-auto rounded-xl bg-destructive/12 px-4 py-3 text-sm leading-normal text-destructive"
+            data-testid="guest-error"
+          >
+            {error}
+          </p>
+        )}
+        {soldOut && !error && <p className="mb-3 text-center text-sm text-destructive">Something in your cart just sold out.</p>}
+        <div className="flex items-center gap-3">
+          <span className="shrink-0 leading-tight">
+            <span className="font-display block text-lg font-extrabold tabular-nums">{formatRupeesShort(total)}</span>
+            <span className="block text-[11px] font-bold tracking-wider text-muted-foreground uppercase">To pay</span>
+          </span>
+          <button
+            type={todo ? "button" : "submit"}
+            onClick={(e) => {
+              if (todo?.part === "seat") return go("place");
+              const missing = todo && e.currentTarget.form?.querySelector(`[data-part="${todo.part}"]`);
+              if (!missing) return;
+              glideTo(missing);
+              missing.querySelector("input")?.focus({ preventScroll: true });
+            }}
+            className={cn(
+              "press font-display flex h-14 min-w-0 flex-1 items-center justify-center gap-2 rounded-2xl text-[17px] font-extrabold tabular-nums disabled:opacity-90",
+              todo && !pending ? "raised text-(--highlight)" : "gold",
+            )}
+            disabled={pending || cart.length === 0}
+            data-testid="guest-pay-online"
+          >
+            {pending && <Loader2 className="size-5 animate-spin" />}
+            <span className="truncate">{step ?? todo?.label ?? `Pay ${formatRupeesShort(total)}${needsSeat ? ` · Seat ${seat}` : ""}`}</span>
+            {!pending && !todo && <ChevronRight className="size-5 shrink-0" strokeWidth={2.75} />}
+          </button>
+        </div>
+      </SheetFooter>
+
+      <Dialog open={placing} onOpenChange={(o) => !o && go("review")}>
+        <DialogContent className={cn(SHEET, "min-h-[min(30rem,88dvh)]")} showCloseButton={false}>
+          <div className="flex shrink-0 items-start gap-3 px-5 pt-5 pb-4">
+            <div className="min-w-0 flex-1">
+              <DialogTitle className="font-headline text-[1.375rem]">{toSeat.length === 0 ? "Your show" : "Where are you sitting?"}</DialogTitle>
+              <DialogDescription className="mt-1 text-[15px]">{toSeat.length > 0 ? "It's on your ticket." : "Pick the show you are at."}</DialogDescription>
+            </div>
+            <button
+              type="button"
+              className="-mr-2 flex size-10 items-center justify-center rounded-full bg-white/7"
+              aria-label="Close"
+              onClick={() => go("review")}
+            >
+              <X className="size-5" />
+            </button>
+          </div>
           <div className="step grid min-h-0 flex-1 content-start gap-4 overflow-y-auto overscroll-contain px-5 pb-5">
             {show && shows && shows.length > 1 && (
               <NativeSelect
                 aria-label="Your show"
-                className="[&>select]:h-13 [&>select]:rounded-2xl [&>select]:border-white/10 [&>select]:bg-white/6 [&>select]:px-4 [&>select]:text-base"
+                className="[&>select]:h-13 [&>select]:rounded-xl [&>select]:border-white/10 [&>select]:bg-white/6 [&>select]:px-4 [&>select]:text-base"
                 value={show.id}
                 onChange={(e) => setShowId(e.target.value)}
               >
@@ -466,7 +659,7 @@ function Checkout({
               </NativeSelect>
             )}
             {toSeat.length > 1 && (
-              <div role="radiogroup" aria-label="When" className="grid grid-cols-2 gap-1 rounded-full bg-white/6 p-1">
+              <div role="radiogroup" aria-label="When" className="grid grid-cols-2 gap-1 rounded-xl bg-white/6 p-1">
                 {toSeat.map((d) => {
                   const on = d === (needsSeat ? chosen : toSeat[0]);
                   return (
@@ -477,8 +670,8 @@ function Checkout({
                       aria-checked={on}
                       onClick={() => setDelivery(d)}
                       className={cn(
-                        "font-display h-11 rounded-full px-2 text-[15px] font-semibold transition-colors duration-300",
-                        on ? "bg-white/14 text-foreground" : "text-muted-foreground",
+                        "font-display h-11 rounded-lg px-2 text-[15px] font-bold transition-colors duration-300",
+                        on ? "raised text-(--highlight)" : "text-muted-foreground",
                       )}
                       data-testid={`guest-delivery-${d}`}
                     >
@@ -502,12 +695,11 @@ function Checkout({
               />
             )}
           </div>
-          {deliveries.includes("collect") && (
+          {canCollect && (
             <SheetFooter>
-              <Button
+              <button
                 type="button"
-                variant="ghost"
-                className="font-display h-13 w-full rounded-full bg-white/8 text-base font-semibold hover:bg-white/12 dark:hover:bg-white/12"
+                className="raised press font-display flex h-13 w-full items-center justify-center gap-2 rounded-xl text-base font-bold"
                 onClick={() => {
                   setDelivery("collect");
                   go("review");
@@ -521,167 +713,21 @@ function Checkout({
                 ) : (
                   "Continue"
                 )}
-              </Button>
+              </button>
             </SheetFooter>
           )}
-        </>
-      ) : (
-        <>
-          <div className="step guest-columns grid min-h-0 flex-1 content-start gap-4 overflow-y-auto overscroll-contain px-5 pb-4">
-            <ul className="scroll-mt-2 divide-y divide-white/8" data-part="cart" data-testid="guest-cart">
-              {cart.map((l) => {
-                const key = lineKey(l);
-                const line = lines.get(key);
-                const gone = line?.available === false;
-                const change = (quantity: number) => {
-                  const next = setQuantity(cart, key, quantity);
-                  onCart(next);
-                  if (next.length === 0) onClose();
-                };
-                return (
-                  <li key={key} className="flex items-center gap-3 py-2.5 first:pt-0">
-                    <span className="min-w-0 flex-1 leading-snug">
-                      <span className="font-display font-semibold">{line?.name}</span>
-                      <span className={cn("block text-sm tabular-nums", gone ? "font-medium text-destructive" : "text-muted-foreground")}>
-                        {gone ? "Sold out" : formatRupeesShort((line?.pricePaise ?? 0) * l.quantity)}
-                      </span>
-                    </span>
-                    <span className="flex h-11 w-28 shrink-0 items-center justify-between rounded-full bg-white/7">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        className="h-11 w-10 rounded-full"
-                        aria-label={`One less ${line?.name}`}
-                        onClick={() => change(gone ? 0 : l.quantity - 1)}
-                      >
-                        <Minus />
-                      </Button>
-                      <Roll value={l.quantity} className="font-display text-center font-semibold" />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        className="h-11 w-10 rounded-full"
-                        disabled={gone}
-                        aria-label={`One more ${line?.name}`}
-                        onClick={() => change(l.quantity + 1)}
-                      >
-                        <Plus />
-                      </Button>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-            <div className="divide-y divide-white/8 self-start overflow-hidden rounded-3xl bg-white/5">
-              <PlaceRow
-                icon={needsSeat ? Armchair : Store}
-                title={needsSeat ? (seat ? `Seat ${seat}` : "Pick your seat") : "Collect at the counter"}
-                lines={[[screen.name, when].filter(Boolean).join(" · "), film]}
-                onChange={choices ? () => go("place") : null}
-              />
-              <DetailRow icon={UserRound} label="Your name" part="name">
-                <Input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  maxLength={60}
-                  autoComplete="given-name"
-                  enterKeyHint="done"
-                  placeholder="Who is it for?"
-                  className={PLAIN}
-                  data-testid="guest-name"
-                />
-              </DetailRow>
-              {more ? (
-                <>
-                  <DetailRow icon={Phone} label="Mobile (optional), only if we need to reach you">
-                    <Input
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      maxLength={20}
-                      inputMode="tel"
-                      placeholder="Add a number"
-                      autoComplete="tel"
-                      className={PLAIN}
-                      data-testid="guest-phone"
-                    />
-                  </DetailRow>
-                  <DetailRow icon={MessageSquareText} label="Note for us (optional)">
-                    <Textarea
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      maxLength={200}
-                      rows={1}
-                      placeholder="Like no ice"
-                      className={cn(PLAIN, "min-h-0 resize-none")}
-                      data-testid="guest-notes"
-                    />
-                  </DetailRow>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="flex min-h-13 w-full items-center gap-4 px-4 text-left text-[15px] text-muted-foreground"
-                  onClick={() => setMore(true)}
-                  data-testid="guest-more"
-                >
-                  <Plus className="size-5 shrink-0" aria-hidden />
-                  <span className="min-w-0 flex-1 truncate">
-                    {[phone, notes]
-                      .map((t) => t.trim())
-                      .filter(Boolean)
-                      .join(" · ") || "Add mobile or a note"}
-                  </span>
-                </button>
-              )}
-            </div>
-          </div>
-          <SheetFooter>
-            {error && (
-              <p
-                role="alert"
-                className="mb-3 max-h-32 overflow-y-auto rounded-2xl bg-destructive/12 px-4 py-3 text-sm leading-normal text-destructive"
-                data-testid="guest-error"
-              >
-                {error}
-              </p>
-            )}
-            {soldOut && !error && <p className="mb-3 text-center text-sm text-destructive">Something in your order just sold out.</p>}
-            <Button
-              type={todo ? "button" : "submit"}
-              onClick={(e) => {
-                if (todo?.part === "seat") return go("place");
-                const missing = todo && e.currentTarget.form?.querySelector(`[data-part="${todo.part}"]`);
-                if (!missing) return;
-                glideTo(missing);
-                missing.querySelector("input")?.focus({ preventScroll: true });
-              }}
-              className={cn(
-                "press font-display h-14 w-full rounded-full border-0 text-[17px] font-semibold tabular-nums hover:bg-primary",
-                todo && !pending ? "bg-white/12 text-foreground hover:bg-white/12" : "gold",
-                pending && "disabled:opacity-90",
-              )}
-              disabled={pending || cart.length === 0}
-              data-testid="guest-pay-online"
-            >
-              {pending && <Loader2 className="animate-spin" />} {step ?? todo?.label ?? `Pay ${formatRupeesShort(total)}${needsSeat ? ` · Seat ${seat}` : ""}`}
-            </Button>
-            <p className="guest-trust mt-3 flex items-center justify-center gap-1.5 text-center text-xs text-muted-foreground">
-              <LockKeyhole className="size-3.5 shrink-0" aria-hidden /> UPI or card. Your order is placed once it is paid.
-            </p>
-          </SheetFooter>
-        </>
-      )}
+        </DialogContent>
+      </Dialog>
     </form>
   );
 }
 
 /** An input that is part of a DetailRow: the row is its box. */
-const PLAIN =
-  "h-6 placeholder:font-normal placeholder:text-muted-foreground/70 rounded-none border-0 bg-transparent p-0 text-base leading-6 font-medium focus-visible:ring-0 md:text-base dark:bg-transparent dark:disabled:bg-transparent";
+const PLAIN = "block h-6 w-full bg-transparent p-0 text-base leading-6 font-semibold outline-none placeholder:font-normal placeholder:text-muted-foreground/70";
 
 function DetailRow({ icon: Icon, label, part, children }: { icon: LucideIcon; label: string; part?: string; children: ReactNode }) {
   return (
-    <label className="group flex min-h-16 cursor-text items-center gap-4 px-4 py-2.5 transition-colors duration-200 focus-within:bg-white/6" data-part={part}>
+    <label className="group flex min-h-16 cursor-text items-center gap-4 px-4 py-2.5 transition-colors duration-200 focus-within:bg-white/4" data-part={part}>
       <Icon className="size-5 shrink-0 text-muted-foreground transition-colors group-focus-within:text-(--highlight)" aria-hidden />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] leading-5 text-muted-foreground transition-colors group-focus-within:text-(--highlight)">{label}</span>
@@ -691,13 +737,27 @@ function DetailRow({ icon: Icon, label, part, children }: { icon: LucideIcon; la
   );
 }
 
-/** Where the order goes, and the way back to change it (null: there is nothing to choose). */
-function PlaceRow({ icon: Icon, title, lines, onChange }: { icon: LucideIcon; title: string; lines: (string | null)[]; onChange: (() => void) | null }) {
+/** Where the order goes, and the way to change it (null: there is nothing to choose). `missing`: no seat yet. */
+function PlaceRow({
+  icon: Icon,
+  title,
+  lines,
+  onChange,
+  missing,
+}: {
+  icon: LucideIcon;
+  title: string;
+  lines: (string | null)[];
+  onChange: (() => void) | null;
+  missing?: boolean;
+}) {
   const row = (
     <>
-      <Icon className="size-5 shrink-0 text-(--highlight)" aria-hidden />
+      <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl", missing ? "gold" : "bg-white/6 text-(--highlight)")}>
+        <Icon className="size-5" aria-hidden />
+      </span>
       <span className="min-w-0 flex-1">
-        <span className="font-display block text-[17px] leading-6 font-semibold">{title}</span>
+        <span className="font-display block text-[17px] leading-6 font-extrabold">{title}</span>
         {lines.map(
           (line) =>
             line && (
@@ -709,13 +769,13 @@ function PlaceRow({ icon: Icon, title, lines, onChange }: { icon: LucideIcon; ti
       </span>
     </>
   );
-  const className = "flex min-h-16 w-full items-center gap-4 px-4 py-2.5 text-left";
+  const className = "flex min-h-18 w-full items-center gap-3.5 px-4 py-3 text-left";
   if (!onChange) return <div className={className}>{row}</div>;
   return (
-    <button type="button" className={className} onClick={onChange} data-testid="guest-change-place">
+    <button type="button" className={className} onClick={onChange} data-part="seat" data-testid="guest-change-place">
       {row}
-      <span className="flex items-center gap-0.5 text-[15px] font-medium text-(--highlight)">
-        Change <ChevronRight className="size-4" aria-hidden />
+      <span className="flex items-center gap-0.5 text-[15px] font-bold text-(--highlight)">
+        {missing ? "Pick" : "Change"} <ChevronRight className="size-4" aria-hidden />
       </span>
     </button>
   );

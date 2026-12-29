@@ -520,21 +520,33 @@ stock: its staff only declare cash & card.
 Guests scan the QR code of their screen and order from their phone, without signing in. It is off until
 **Admin → Settings → QR ordering** turns it on.
 
-- **The guest pages** look like the cinema: the gold of KG's badge on a warm near-black, large headings and
-  one strong colour for the next thing to do. An item's name has a line of its own.
-- **Finding something on the menu** without scrolling through it: the page opens with *What are you craving?* and a tile per category, together on
-  about one phone screen, each with how many of it are in the order. A tile opens that category alone, with tabs to the others and the next one at its end; the phone's Back
-  button returns to the tiles, and a reload stays where it was (the category is in the address, after the `#`). The search forgives slips ("piza"), knows other
-  words ("pepsi", "chips"), and offers words to tap, read from the item names. *Pick for me* suggests something to eat, to drink and sweet, by chance from what can be ordered now; each
-  can be changed or left out before adding them together. Veg and non-veg apply to all of it. Menus of up to 8 items are simply listed. An icon and the kind (eat, drink,
-  sweet) follow from the category's name: `apps/order/src/components/category-icon.tsx` and `apps/order/src/lib/menu.ts`.
-- **Checkout on the guest pages** is a sheet with two short steps that each fit a phone's screen: *Where are you sitting?* (tap the row, then the seat; or *I'll collect at
-  the counter*), then the order, the guest's name and Pay. Its button stays in view and says what is still missing. The seat, film and note picked
-  are kept in that browser tab until the order is placed, so closing the sheet or reloading loses nothing; the next order asks for the seat again.
-  Tablets and computers show the menu in two columns. Adding an item fills its
-  button with gold and sends its photo to the order bar, which takes it and rolls over to the new amount (about half a second, no sound); one more of the
-  same only rolls the numbers. The motion plays once, for a phone in a dark hall; phones set to less motion get none. Colours, type and motion are in
+- **The guest pages** follow the layout guests know from food-delivery apps, in a dark theme for a dark hall: KG's
+  gold on a warm near-black, photos dimmed a little, gold filled only for what is in the order and for Pay.
+  Top to bottom: the screen and _Veg mode_; a sticky search (its hint changes word by word a few times, then rests)
+  with _Pick_ beside it; banners, one per category; _What are you craving?_, a row of category circles that jump
+  to their part of the menu; chips to sort (by price) and filter (veg, non-veg, under a round price); a rail of
+  _Quick picks_ (the first item of each category); then the whole menu by category, each part folding away, with
+  ADD on every item (sold-out items go last). A _Menu_ button jumps between categories. Items without a photo
+  show their category's gold-line art on the cards and banners (`CategoryArt` in
+  `apps/order/src/components/category-icon.tsx`), so photos added in Admin → QR menu take their place by themselves.
+- **An item's sheet** opens from its name or photo: the big photo, the whole description and ADD; an item in
+  sizes ("Customisable") has a line with ADD for each size. The phone's Back button closes the sheet, the
+  search or the cart first (`use-back-close.ts`).
+- **Finding something on the menu:** the search covers the screen, forgives slips ("piza"), knows other words
+  ("pepsi", "chips"), and offers words to tap, read from the item names, and the list of categories. _Pick for
+  me_ suggests something to eat, to drink and sweet, by chance from what can be ordered now; each can be changed
+  or left out before adding them together. The kind (eat, drink, sweet) follows from the category's name
+  (`apps/order/src/lib/menu.ts`).
+- **The cart and checkout** is one page (a window on wider screens): the items with − and +, _Add more items_,
+  a note, _To my seat_ or _I'll collect_, the seat (picked in a sheet: the row, then the seat; it opens by itself
+  when nothing is chosen yet), the guest's name and mobile, the bill, and Pay at the bottom, whose button says
+  what is still missing. The seat, film and note picked are kept in that browser tab until the order is placed;
+  the next order asks for the seat again. Adding an item fills its button with gold and sends its photo to the
+  cart bar, which rolls over to the new amount (about half a second, no sound); one more of the same only rolls
+  the numbers. Motion plays once; phones set to less motion get none. Colours, type and motion are in
   `apps/order/src/app/guest-theme.css` and `apps/order/src/lib/motion.ts`.
+- **The order tracker** shows the status in words, a bar with a part per step, the order number in gold, the
+  steps and the order summary. Nothing on it moves during the film.
 - **When guests can order:** at any time, by default. No shows are listed or typed in. *Use show times*
   brings back the show list in Admin → Screens, the ordering windows around each show and *At the interval*
   delivery. Staff can **Pause ordering** on every screen, with a message guests read; orders already placed stay.
