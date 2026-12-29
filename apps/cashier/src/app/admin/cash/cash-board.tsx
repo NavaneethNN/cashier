@@ -45,10 +45,14 @@ const sameText = (a: string, b: string) => {
   return pa.ok && pb.ok ? pa.value === pb.value : a === b;
 };
 
+/**
+ * The table shows when the list itself has room for it (@5xl, 64rem), not the window: the sidebar takes part of that.
+ * The smallest widths here, with the gaps and padding, must add up to 64rem or less, or the last column sticks out.
+ */
 const COLS =
-  "lg:grid-cols-[minmax(11rem,1.6fr)_minmax(6rem,1fr)_minmax(6.5rem,1fr)_minmax(6rem,0.9fr)_minmax(6rem,1fr)_minmax(6.5rem,1fr)_minmax(6rem,0.9fr)_minmax(6.5rem,0.9fr)_6.5rem]";
-/** Phones: one line each for cash and card (label | declared | Vista | difference). */
-const SIDE = "grid grid-cols-[2.25rem_minmax(0,1.1fr)_minmax(0,1fr)_5.75rem] items-center gap-1.5 lg:contents";
+  "@5xl:grid-cols-[minmax(9rem,1.6fr)_minmax(5.75rem,1fr)_minmax(6rem,1fr)_minmax(6.5rem,0.9fr)_minmax(5.75rem,1fr)_minmax(6rem,1fr)_minmax(6.5rem,0.9fr)_minmax(6.5rem,0.9fr)_5.5rem]";
+/** Without room for the table: one line each for cash and card (label | declared | Vista | difference). */
+const SIDE = "grid grid-cols-[2.25rem_minmax(0,1.1fr)_minmax(0,1fr)_5.75rem] items-center gap-1.5 @5xl:contents";
 
 type Filter = "all" | "todo" | "review" | "short" | "excess" | "locked";
 const FILTERS: { id: Filter; label: string }[] = [
@@ -354,15 +358,15 @@ function CashBoardInner({
         </div>
       ) : (
         // No overflow-hidden here: it would stop the correction's totals bar from sticking.
-        <div className="rounded-2xl border bg-card shadow-xs">
-          <div className={cn("hidden gap-x-3 rounded-t-2xl border-b bg-muted/40 px-4 pt-2.5 text-xs font-medium text-muted-foreground lg:grid", COLS)}>
+        <div className="@container rounded-2xl border bg-card shadow-xs">
+          <div className={cn("hidden gap-x-2 rounded-t-2xl border-b bg-muted/40 px-4 pt-2.5 text-xs font-medium text-muted-foreground @5xl:grid", COLS)}>
             <span />
             <span className="col-span-3 border-b pb-1 text-center tracking-wide uppercase">Cash</span>
             <span className="col-span-3 border-b pb-1 text-center tracking-wide uppercase">Card</span>
             <span />
             <span />
           </div>
-          <div className={cn("hidden gap-x-3 border-b bg-muted/40 px-4 py-2 text-xs font-medium text-muted-foreground lg:grid", COLS)}>
+          <div className={cn("hidden gap-x-2 border-b bg-muted/40 px-4 py-2 text-xs font-medium text-muted-foreground @5xl:grid", COLS)}>
             <span>Staff</span>
             <span className="text-right">Declared</span>
             <span>Vista</span>
@@ -403,7 +407,7 @@ function CashBoardInner({
           )}
           {shown.length > 1 && (
             <div
-              className={cn("hidden items-center gap-x-3 rounded-b-2xl border-t-2 bg-muted/40 px-4 py-3 text-sm font-semibold tabular-nums lg:grid", COLS)}
+              className={cn("hidden items-center gap-x-2 rounded-b-2xl border-t-2 bg-muted/40 px-4 py-3 text-sm font-semibold tabular-nums @5xl:grid", COLS)}
               data-testid="cash-totals"
             >
               <span>Total{filter !== "all" ? ` (${FILTERS.find((f) => f.id === filter)!.label.toLowerCase()})` : ""}</span>
@@ -538,8 +542,8 @@ function Person({
 
   return (
     <li data-person data-testid={`cash-row-${slug}`} className={cn("border-l-4", accent, open && "bg-muted/20")}>
-      <div className={cn("grid grid-cols-1 items-center gap-x-3 gap-y-2 px-4 py-3", COLS)}>
-        <div className="flex min-w-0 items-start justify-between gap-3 lg:block">
+      <div className={cn("grid grid-cols-1 items-center gap-x-2 gap-y-2 px-4 py-3", COLS)}>
+        <div className="flex min-w-0 items-start justify-between gap-3 @5xl:block">
           <div className="min-w-0">
             <p className="truncate font-medium">{row.fullName}</p>
             <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
@@ -577,33 +581,33 @@ function Person({
               )}
             </div>
           </div>
-          <div className="shrink-0 text-right lg:hidden">
+          <div className="shrink-0 text-right @5xl:hidden">
             <p className="text-xs text-muted-foreground">Overall</p>
             {result ? <OutcomeBadge diff={result.overall} /> : <span className="text-muted-foreground">—</span>}
           </div>
         </div>
-        <div className="grid grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,1fr)_6.25rem] gap-2 text-xs text-muted-foreground lg:hidden">
+        <div className="grid grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,1fr)_6.25rem] gap-2 text-xs text-muted-foreground @5xl:hidden">
           <span />
           <span className="text-right">Declared</span>
           <span className="text-right">Vista</span>
           <span className="text-right">Difference</span>
         </div>
         <div className={SIDE}>
-          <span className="text-xs font-medium text-muted-foreground lg:hidden">Cash</span>
+          <span className="text-xs font-medium text-muted-foreground @5xl:hidden">Cash</span>
           <Amount value={d?.cash ?? null} testId={`declared-cash-${slug}`} />
           {vistaInput("cash")}
           <Diff diff={result?.cashDiff ?? null} testId={`diff-cash-${slug}`} />
         </div>
         <div className={SIDE}>
-          <span className="text-xs font-medium text-muted-foreground lg:hidden">Card</span>
+          <span className="text-xs font-medium text-muted-foreground @5xl:hidden">Card</span>
           <Amount value={d?.card ?? null} testId={`declared-card-${slug}`} />
           {vistaInput("card")}
           <Diff diff={result?.cardDiff ?? null} testId={`diff-card-${slug}`} />
         </div>
-        <div className="hidden text-right lg:block" data-testid={`diff-overall-${slug}`}>
+        <div className="hidden text-right @5xl:block" data-testid={`diff-overall-${slug}`}>
           {result ? <OutcomeBadge diff={result.overall} className="font-semibold" /> : <span className="text-muted-foreground">—</span>}
         </div>
-        <div className="flex items-center justify-between gap-2 lg:flex-col lg:items-end">
+        <div className="flex items-center justify-between gap-2 @5xl:flex-col @5xl:items-end">
           <SaveBadge state={saveState} />
           {d && (
             <Button variant={open ? "secondary" : "outline"} size="sm" onClick={onToggle} aria-expanded={open} data-testid={`details-${slug}`}>
@@ -612,7 +616,7 @@ function Person({
           )}
         </div>
         {(!d || (result && !open)) && (
-          <p className={cn("col-span-full text-sm", d && "lg:hidden")} data-testid={`summary-${slug}`}>
+          <p className={cn("col-span-full text-sm", d && "@5xl:hidden")} data-testid={`summary-${slug}`}>
             {!d ? (
               <NotSubmitted row={row} date={date} />
             ) : (
@@ -628,7 +632,7 @@ function Person({
           </p>
         )}
         {d && !result && (
-          <p className="col-span-full text-xs text-muted-foreground lg:hidden" data-testid={`summary-${slug}`}>
+          <p className="col-span-full text-xs text-muted-foreground @5xl:hidden" data-testid={`summary-${slug}`}>
             Awaiting Vista figures
           </p>
         )}
@@ -710,7 +714,7 @@ function NotSubmitted({ row, date }: { row: AdminCashRow; date: string }) {
 
 function Amount({ value, testId }: { value: number | null; testId: string }) {
   return (
-    <span className="whitespace-nowrap text-right text-[13px] font-medium tabular-nums sm:text-sm lg:text-base" data-testid={testId}>
+    <span className="whitespace-nowrap text-right text-[13px] font-medium tabular-nums sm:text-sm @min-[70rem]:text-base" data-testid={testId}>
       {value === null ? <span className="text-muted-foreground">—</span> : formatRupees(value)}
     </span>
   );
