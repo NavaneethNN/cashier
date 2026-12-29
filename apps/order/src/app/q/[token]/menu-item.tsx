@@ -1,7 +1,7 @@
 "use client";
 
-import { type CSSProperties, type MouseEvent, useState } from "react";
-import { Minus, Plus, X } from "lucide-react";
+import { type CSSProperties, type MouseEvent, useEffect, useRef, useState } from "react";
+import { Minus, Plus, ShoppingBag, X } from "lucide-react";
 import { cn } from "cn";
 import { formatRupeesShort } from "@kg/core/cash";
 import { type CartLine, quantityOf, setQuantity } from "@kg/qr/cart";
@@ -11,7 +11,7 @@ import { DialogDescription, DialogTitle } from "@kg/ui/dialog";
 import { CategoryArt } from "@/components/category-icon";
 import { Roll } from "@/components/roll";
 import { SheetFooter } from "@/components/sheet";
-import type { Feel } from "@/lib/motion";
+import { type Feel, welcome } from "@/lib/motion";
 
 /** The new cart, and how the page should answer the tap that made it. */
 export type ChangeCart = (cart: CartLine[], feel: Feel) => void;
@@ -72,7 +72,7 @@ export function AddButton({ name, id, cart, onChange, wide }: { name: string; id
           // From the middle when a keyboard or a screen reader pressed it.
           const [x, y] = e.detail === 0 ? [at.width / 2, at.height / 2] : [e.clientX - at.left, e.clientY - at.top];
           setTouch({ "--x": `${x}px`, "--y": `${y}px` } as CSSProperties);
-          change(1, button.closest("[data-item]")?.querySelector("img") ?? button);
+          change(1, button.closest("[data-item]")?.querySelector("img, [data-art]") ?? button);
         }}
         data-testid={`guest-add-${name}`}
       >
@@ -262,8 +262,16 @@ export function ItemSheet({
   onChange: ChangeCart;
   onClose: () => void;
 }) {
-  // The cart bar is behind the sheet: no photo is tossed to it from here, the numbers just roll.
-  const change: ChangeCart = (next, feel) => onChange(next, feel.kind === "new" ? { kind: "more" } : feel);
+  /** Where an added size lands: the Done button, since the cart bar is behind the sheet. */
+  const slot = useRef<HTMLSpanElement>(null);
+  /** Something went in while the sheet was open: the cart bar takes it in once the sheet has gone. */
+  const added = useRef(false);
+  useEffect(() => () => void (added.current && welcome()), []);
+  const change: ChangeCart = (next, feel) => {
+    if (feel.kind !== "less") added.current = true;
+    // An item in sizes has a Done button to land in; one without only fills its ADD with gold.
+    onChange(next, feel.kind !== "new" ? feel : i.sizes.length > 0 ? { ...feel, to: () => slot.current } : { kind: "more" });
+  };
   const n = countOf(cart, i.id);
   const total = cart.reduce((sum, l) => {
     if (l.itemId !== i.id) return sum;
@@ -324,11 +332,28 @@ export function ItemSheet({
         ) : i.sizes.length > 0 ? (
           <button
             type="button"
-            className={cn("press font-display h-13 w-full rounded-xl text-[17px] font-bold tabular-nums", n > 0 ? "gold" : "raised text-muted-foreground")}
+            className={cn(
+              "press font-display relative flex h-14 w-full items-center gap-3 overflow-hidden rounded-2xl px-2.5 text-[17px] font-bold tabular-nums transition-colors duration-300",
+              n > 0 ? "gold" : "raised text-muted-foreground",
+            )}
             onClick={onClose}
             data-testid="guest-item-done"
           >
-            {n > 0 ? `Done · ${n} added · ${formatRupeesShort(total)}` : "Pick a size above"}
+            <span className="order-light" data-order-light aria-hidden />
+            <span ref={slot} className={cn("flex size-9 shrink-0 items-center justify-center rounded-full", n > 0 ? "bg-black/12" : "bg-white/6")} aria-hidden>
+              <ShoppingBag className="size-[18px]" />
+            </span>
+            {n > 0 ? (
+              <>
+                <span className="min-w-0 flex-1 text-left leading-tight">
+                  <Roll value={n} text={(x) => `${x} added`} className="text-base font-extrabold" />
+                  <Roll value={total} text={formatRupeesShort} className="text-[13px] font-semibold opacity-75" />
+                </span>
+                <span className="pr-2 font-extrabold">Done</span>
+              </>
+            ) : (
+              <span className="min-w-0 flex-1 pr-11 text-center">Pick a size above</span>
+            )}
           </button>
         ) : (
           <div className="flex items-center gap-4">

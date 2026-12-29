@@ -9,7 +9,10 @@
  *   ADD buttons are raised dark with gold letters, so a long list doesn't glow.
  * - Photos are dimmed a little, so a phone held in a dark row doesn't light up the seats around it.
  * - Motion answers the guest (motion.ts), plays once and rests. Nothing moves for guests who ask for less motion.
- * - Green and red stay only for the veg and non-veg marks.
+ * - The red of the KG letters in the badge is a third colour, used thinly and away from the food: the seam of
+ *   red and gold under the header and on top of each sheet, a velvet glow in the corners of the light from above
+ *   and of the banners, the frame of the order number. Never on an item row, where red means non-veg.
+ * - Green and red otherwise stay only for the veg and non-veg marks.
  */
 :root.dark {
   color-scheme: dark;
@@ -35,6 +38,9 @@
   --ring: oklch(0.8 0.1 85 / 65%);
   --highlight: oklch(0.85 0.09 88);
   --raised: #25221e;
+  /* The KG letters' red, a step brighter than in the badge so it reads on black. */
+  --kg-red: #b0221b;
+  --kg-red-text: oklch(0.68 0.16 27);
   --ease-soft: cubic-bezier(0.25, 0.46, 0.45, 0.94);
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -123,7 +129,8 @@
   .banner-wash {
     background:
       linear-gradient(90deg, rgb(14 13 12 / 0.94) 0%, rgb(14 13 12 / 0.72) 46%, rgb(14 13 12 / 0.05) 100%),
-      radial-gradient(70% 120% at 0% 100%, rgb(220 187 110 / 0.22), transparent 70%);
+      radial-gradient(55% 110% at 0% 100%, rgb(176 34 27 / 0.3), transparent 70%),
+      radial-gradient(70% 120% at 30% 120%, rgb(220 187 110 / 0.14), transparent 70%);
   }
   .banner-plain {
     background:
@@ -136,7 +143,21 @@
   }
   /* The header's faint warm light from above, like a hall before the film. */
   .guest-light {
-    background-image: radial-gradient(60rem 14rem at 50% -6rem, rgb(224 192 112 / 0.13), transparent);
+    background-image:
+      radial-gradient(60rem 14rem at 50% -6rem, rgb(224 192 112 / 0.13), transparent),
+      radial-gradient(18rem 10rem at 0% 0%, rgb(176 34 27 / 0.14), transparent), radial-gradient(18rem 10rem at 100% 0%, rgb(176 34 27 / 0.1), transparent);
+  }
+  /* A seam of red and gold, like the badge's ring: under the header, on top of a card. */
+  .seam {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgb(176 34 27 / 0.75) 18%, #dcbb6e 50%, rgb(176 34 27 / 0.75) 82%, transparent);
+  }
+  /* A frame of red fading into gold: the order number. */
+  .kg-frame {
+    border: 1px solid transparent;
+    background:
+      linear-gradient(#1c1a17, #1c1a17) padding-box,
+      linear-gradient(135deg, rgb(176 34 27 / 0.85), rgb(220 187 110 / 0.55) 55%, rgb(176 34 27 / 0.35)) border-box;
   }
 }
 
@@ -276,6 +297,10 @@
   z-index: 45;
   pointer-events: none;
 }
+/* Over an item's sheet, to its Done button. */
+.toss-top {
+  z-index: 60;
+}
 .toss > * {
   width: 100%;
   height: 100%;
@@ -325,6 +350,16 @@
   .guest-page[data-closed] {
     animation: page 0.22s ease-in reverse forwards;
   }
+}
+/* Each sheet opens with the red and gold seam along its top edge. */
+.guest-sheet::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0 2.5rem auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(176 34 27 / 0.8) 22%, #dcbb6e 50%, rgb(176 34 27 / 0.8) 78%, transparent);
+  pointer-events: none;
 }
 @keyframes sheet {
   from {

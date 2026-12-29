@@ -48,7 +48,7 @@ export function tintOf(name: string): string {
 /** In place of a photo: the category's picture in gold line on its own tint. Fills its box. */
 export function CategoryArt({ name, className, icon = "size-[42%]" }: { name: string; className?: string; icon?: string }) {
   return (
-    <span className={cn("relative flex items-center justify-center overflow-hidden", className)} style={{ background: tintOf(name) }} aria-hidden>
+    <span className={cn("relative flex items-center justify-center overflow-hidden", className)} style={{ background: tintOf(name) }} aria-hidden data-art>
       <span className="absolute inset-0 bg-[radial-gradient(60%_50%_at_50%_45%,rgb(220_187_110/0.16),transparent)]" />
       <CategoryIcon name={name} className={cn("relative", icon)} />
     </span>

@@ -208,7 +208,8 @@ export function GuestOrder({
         cart={cart}
         onChange={(next, feel) => {
           update(next);
-          setLandMs(feel.kind === "new" ? FLIGHT_MS : 0);
+          // Landing in an item's sheet, it isn't the cart bar's numbers that wait for it.
+          setLandMs(feel.kind === "new" && !feel.to ? FLIGHT_MS : 0);
           answer(feel);
         }}
       />
@@ -421,7 +422,8 @@ function Checkout({
         await late(done && !done.ok ? done.error : "We couldn't confirm the payment yet. If money left your account, show this screen at the counter.");
       }}
     >
-      <header className="flex shrink-0 items-center gap-2 border-b border-white/8 px-2 py-2">
+      <header className="relative flex shrink-0 items-center gap-2 px-2 py-2">
+        <span className="seam absolute inset-x-6 bottom-0" aria-hidden />
         <button type="button" className="flex size-11 shrink-0 items-center justify-center rounded-full" aria-label="Back to the menu" onClick={onClose}>
           <ArrowLeft className="size-5" />
         </button>

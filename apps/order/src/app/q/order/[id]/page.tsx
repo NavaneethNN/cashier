@@ -60,7 +60,8 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
       {waiting && version && <OrderLive id={id} orderKey={key} version={version} />}
       <Brand className="rise justify-start px-1.5 pb-1" />
 
-      <section className="guest-light rise overflow-hidden rounded-3xl bg-card px-5 pt-5 pb-6 ring-1 ring-white/6 [--i:1]">
+      <section className="guest-light rise relative overflow-hidden rounded-3xl bg-card px-5 pt-5 pb-6 ring-1 ring-white/6 [--i:1]">
+        <span className="seam absolute inset-x-8 top-0" aria-hidden />
         {order.status === "cancelled" ? (
           <div className="flex items-start gap-3">
             <XCircle className="size-6 shrink-0 text-destructive" />
@@ -71,7 +72,7 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
           </div>
         ) : (
           <>
-            <p className="caps text-(--highlight)!">{finished ? "All done" : "Order status"}</p>
+            <p className="caps text-(--kg-red-text)!">{finished ? "All done" : "Order status"}</p>
             <h1 className="font-headline mt-1.5 text-[1.75rem]" data-testid="guest-status-now">
               {current?.label}
             </h1>
@@ -87,7 +88,7 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
             </div>
           </>
         )}
-        <div className="mt-6 flex items-end justify-between gap-4 rounded-2xl bg-white/4 px-4 py-3.5">
+        <div className="kg-frame mt-6 flex items-end justify-between gap-4 rounded-2xl px-4 py-3.5">
           <div>
             <p className="caps">Order number</p>
             <p className="font-headline gold-text mt-1 text-6xl leading-none tabular-nums" data-testid="guest-order-number">

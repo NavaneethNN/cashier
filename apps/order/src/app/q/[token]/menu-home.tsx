@@ -109,7 +109,15 @@ export function MenuHome({ screen, line, menu, cart, onChange }: { screen: strin
     <div data-testid="guest-menu">
       <GoldLine />
       <header className="guest-light flex items-center gap-3 px-4 pt-4 pb-1.5">
-        <Image src={badge} alt="KG Cinemas" width={44} height={44} unoptimized priority className="size-11 shrink-0 rounded-full ring-1 ring-primary/35" />
+        <Image
+          src={badge}
+          alt="KG Cinemas"
+          width={44}
+          height={44}
+          unoptimized
+          priority
+          className="size-11 shrink-0 rounded-full ring-1 ring-(--kg-red)/70 ring-offset-2 ring-offset-background"
+        />
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5">
             <Armchair className="size-[18px] shrink-0 text-(--highlight)" aria-hidden />
@@ -119,6 +127,7 @@ export function MenuHome({ screen, line, menu, cart, onChange }: { screen: strin
         </div>
         {mixed && <VegMode on={only === "veg"} onChange={(on) => setOnly(on ? "veg" : "all")} />}
       </header>
+      <div className="seam mx-4" aria-hidden />
       <div className="sticky top-0 z-30 bg-background/88 px-4 py-2.5 backdrop-blur-xl">
         <div className="flex gap-2.5">
           <SearchBar menu={menu} onOpen={() => setOpen("search")} />
@@ -219,9 +228,9 @@ export function MenuHome({ screen, line, menu, cart, onChange }: { screen: strin
       )}
 
       <div className="mt-9 flex items-center gap-3 px-4" aria-hidden>
-        <span className="h-px flex-1 bg-linear-to-r from-transparent to-white/15" />
-        <span className="caps">Menu</span>
-        <span className="h-px flex-1 bg-linear-to-l from-transparent to-white/15" />
+        <span className="h-px flex-1 bg-linear-to-r from-transparent via-(--kg-red)/60 to-primary/60" />
+        <span className="caps text-(--highlight)!">Menu</span>
+        <span className="h-px flex-1 bg-linear-to-l from-transparent via-(--kg-red)/60 to-primary/60" />
       </div>
 
       {shown.length === 0 ? (
