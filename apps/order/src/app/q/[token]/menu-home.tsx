@@ -128,7 +128,6 @@ export function MenuHome({
     ) : undefined;
   const mixed = all.some((i) => i.isVeg) && all.some((i) => !i.isVeg);
   const under = useMemo(() => budgetLine(all), [all]);
-  const filtered = only !== "all" || budget;
   const shown = menu
     .map((c) => {
       const items = c.items.filter((i) => (only === "all" || i.isVeg === (only === "veg")) && (!budget || !under || i.pricePaise <= under));
@@ -190,7 +189,8 @@ export function MenuHome({
         </div>
       </div>
 
-      {!filtered && <Banners menu={menu} />}
+      {/* Always there, from what the filters leave: a filter changes which banners show, never the page's layout. */}
+      <Banners key={`${only}-${budget}`} menu={shown} />
 
       {menu.length > 1 && (
         <section className="pt-6" aria-labelledby="guest-craving">
