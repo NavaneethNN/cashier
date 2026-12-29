@@ -22,6 +22,7 @@
   },
   "devDependencies": {
     "@kg/config": "*",
+    "@kg/testing": "*",
     "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",

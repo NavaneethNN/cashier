@@ -17,6 +17,7 @@
     "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,css}\"",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
+    "test:db": "node packages/testing/run.mjs",
     "db:generate": "npm run db:generate -w @kg/db --",
     "db:migrate": "npm run db:migrate -w @kg/db --",
     "db:studio": "npm run db:studio -w @kg/db --",
