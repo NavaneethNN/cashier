@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { atomic, db, type Tx, withTransaction } from "@kg/db";
@@ -12,7 +12,7 @@ import { auditInto, auditStatement, auditTable, dataAudit } from "@kg/core/audit
 import { assertCashRules, assertPermission, assertSession } from "@/lib/auth/dal";
 import { cashTotal, DENOMINATIONS, formatRupees, fullCounts, parseDeclaration, parseOptionalAmount, reconcile } from "@kg/core/cash";
 import { getRoster } from "@/lib/data/allocation";
-import { billedInVista, CASH_LOCK_APPROVAL_KEY, getCashDay, getCashLockApproval, getVoucherPhotoSetting } from "@/lib/data/cash";
+import { billedInVista, CASH_LOCK_APPROVAL_KEY, getCashDay, getCashLockApproval, getVoucherPhotoSetting, usablePhotos } from "@/lib/data/cash";
 import { getMyShift } from "@/lib/data/shifts";
 import { declaresCash } from "@/lib/data/staff-filter";
 import { addDays, formatDate, formatTime, getBusinessDate, isIsoDate } from "@kg/core/dates";
@@ -149,24 +149,17 @@ async function changeReceiver(giverId: string, businessDate: string, worksAs: Sh
 
 /**
  * The photos chosen for vouchers: each taken by this person with the app's
- * camera screen and not yet on any voucher.
+ * camera screen and never on a voucher before.
  */
 async function assertVoucherPhotos(userId: string, vouchers: { photoId: string | null }[]) {
   if (vouchers.every((v) => v.photoId === null)) return;
-  const { cashVoucherPhotos, cashVouchers } = await dataTables();
-  const ids = vouchers.flatMap((v) => (v.photoId ? [v.photoId] : []));
-  const [photos, used] = await Promise.all([
-    db
-      .select({ id: cashVoucherPhotos.id })
-      .from(cashVoucherPhotos)
-      .where(and(inArray(cashVoucherPhotos.id, ids), eq(cashVoucherPhotos.uploadedBy, userId))),
-    db.select({ id: cashVouchers.photoId }).from(cashVouchers).where(inArray(cashVouchers.photoId, ids)),
-  ]);
-  const ok = new Set(photos.map((p) => p.id));
-  const taken = new Set(used.map((u) => u.id));
+  const usable = await usablePhotos(
+    userId,
+    vouchers.flatMap((v) => (v.photoId ? [v.photoId] : [])),
+  );
   const errors: Record<string, string> = {};
   vouchers.forEach((v, i) => {
-    if (v.photoId && (!ok.has(v.photoId) || taken.has(v.photoId))) errors[`voucherPhoto:${i}`] = "Take the photo again.";
+    if (v.photoId && !usable.has(v.photoId)) errors[`voucherPhoto:${i}`] = "Take the photo again.";
   });
   if (Object.keys(errors).length) throw new UserError("A voucher photo could not be found. Take it again.", errors);
 }
