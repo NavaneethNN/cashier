@@ -8,6 +8,7 @@ import { auditLogs, closingSheets, productCategories, products, sectionProducts,
 import { meanwhile } from "@kg/testing/meanwhile";
 import { addPerson, type Person, section } from "@kg/testing/people";
 import { adjustClosing, lockClosingSheet, setClosingCarry, unlockClosingSheet } from "@/actions/closing";
+import { adjustmentKey } from "@/lib/closing-sheet";
 import { getClosingPeriod, saveVistaUploadUnlessLocked } from "@/lib/data/closing";
 import type { UploadSheet } from "@/lib/data/vista";
 
@@ -209,7 +210,7 @@ test("two figures of a sheet changed at the same moment are both kept", async ()
     officer.does(() => adjustClosing({ date, period: "morning", sheet: "gold", product: PRODUCT, field, value }));
   await Promise.all([ok(change("physical", "9")), ok(change("sales", "11"))]);
   const [sheet] = await sheetsOf(date);
-  assert.deepEqual(Object.values(sheet!.adjustments as object).sort(), [11, 9]);
+  assert.deepEqual(sheet!.adjustments, { [adjustmentKey("physical", PRODUCT)]: 9, [adjustmentKey("sales", PRODUCT)]: 11 });
 });
 
 test("unlocking lets the sheet be changed again", async () => {
