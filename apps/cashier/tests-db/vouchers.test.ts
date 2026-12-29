@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { before, describe, test } from "node:test";
 import { and, eq } from "drizzle-orm";
-import { getBusinessDate } from "@kg/core/dates";
+import { addDays, getBusinessDate } from "@kg/core/dates";
 import { db } from "@kg/db";
-import { auditLogs, cashDeclarations, cashReconciliations, cashRequests, cashVouchers } from "@kg/db/schema";
+import { auditLogs, cashDeclarations, cashReconciliations, cashRequests, cashVoucherPhotos, cashVouchers } from "@kg/db/schema";
 import { addPerson, type Person, roster, section } from "@kg/testing/people";
 import { ok, refused } from "@kg/testing/results";
 import { approveCashEdit, requestCashEdit, requestCashLock, saveVistaFigures, setCashLockApproval, submitCash } from "@/actions/cash";
@@ -266,8 +266,7 @@ describe("with a photo of each voucher", () => {
     assert.deepEqual([after!.photoId, after!.previousPhotoIds, after!.status], [second, [first], "PENDING"]);
   });
 
-  // Known bug: only the photos on a voucher now are checked, not the ones replaced after a rejection.
-  test("a photo rejected earlier can't be sent again", { todo: "resendVoucher accepts it" }, async () => {
+  test("a photo rejected earlier can't be used again, on this voucher or another day's", async () => {
     const person = await cashier("Radha");
     const first = await photo(person);
     await ok(submit(person, [{ amount: "300", photoId: first }]));
@@ -276,5 +275,27 @@ describe("with a photo of each voucher", () => {
     await ok(resend(person, v!.id, { photoId: await photo(person) }));
     await ok(reject(officer, v!.id, 3, "Still blurred"));
     await refused(resend(person, v!.id, { photoId: first }), /photo could not be found/);
+
+    // The same person on the next day.
+    const yesterday = { businessDate: addDays(today, -1) };
+    await db.update(cashDeclarations).set(yesterday).where(eq(cashDeclarations.userId, person.id));
+    await db.update(cashVouchers).set(yesterday).where(eq(cashVouchers.userId, person.id));
+    await refused(submit(person, [{ amount: "300", photoId: first }]), /photo could not be found/);
+    await ok(submit(person, [{ amount: "300", photoId: await photo(person) }]));
+  });
+
+  test("uploading tidies away old photos never used, and keeps the rejected ones", async () => {
+    const person = await cashier("Selvi");
+    const [unused, rejected] = [await photo(person), await photo(person)];
+    await ok(submit(person, [{ amount: "300", photoId: rejected }]));
+    const [v] = await vouchersOf(person);
+    await ok(reject(officer, v!.id, 1, "Blurred"));
+    await ok(resend(person, v!.id, { photoId: await photo(person) }));
+    await db
+      .update(cashVoucherPhotos)
+      .set({ createdAt: new Date(Date.now() - 4 * 86_400_000) })
+      .where(eq(cashVoucherPhotos.uploadedBy, person.id));
+    await photo(person);
+    assert.deepEqual([await see(officer, unused), await see(officer, rejected)], [404, 200]);
   });
 });

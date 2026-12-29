@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { and, asc, desc, eq, exists, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
-import { db } from "@kg/db";
+import { db, type Tx } from "@kg/db";
 import { dataTables, isTestMode } from "@kg/core/test-mode";
 import { appSettings, cashReconciliations, roles, users } from "@kg/db/schema";
 import { type CashStatus, fullCounts, STAFF_CASH_HISTORY_DAYS } from "@kg/core/cash";
@@ -42,6 +42,25 @@ export const getCashLockApproval = cache(async (): Promise<CashLockApproval> => 
 /* Admin → Settings: voucher photo */
 
 export const VOUCHER_PHOTO_KEY = "voucher_photo";
+
+/** A person's photos never put on a voucher: neither on one now, nor replaced on one after a rejection. */
+export async function unusedPhotosOf(userId: string) {
+  const { cashVoucherPhotos, cashVouchers } = await dataTables();
+  return and(
+    eq(cashVoucherPhotos.uploadedBy, userId),
+    sql`NOT EXISTS (SELECT 1 FROM ${cashVouchers} v WHERE v.photo_id = ${cashVoucherPhotos.id} OR v.previous_photo_ids @> jsonb_build_array((${cashVoucherPhotos.id})::text))`,
+  );
+}
+
+/** Which of these photos the person may put on a voucher: each photo is used once. */
+export async function usablePhotos(userId: string, ids: string[], executor: typeof db | Tx = db): Promise<Set<string>> {
+  const { cashVoucherPhotos } = await dataTables();
+  const rows = await executor
+    .select({ id: cashVoucherPhotos.id })
+    .from(cashVoucherPhotos)
+    .where(and(inArray(cashVoucherPhotos.id, ids), await unusedPhotosOf(userId)));
+  return new Set(rows.map((r) => r.id));
+}
 
 export type VoucherPhotoSetting = { enabled: boolean; since: string | null; byName: string | null };
 
