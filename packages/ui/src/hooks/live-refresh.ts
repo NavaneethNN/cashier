@@ -11,8 +11,11 @@ export const LIVE_SLOW_CHECK_MS = 15_000;
 export const LIVE_SLOW_AFTER_MS = 10 * 60_000;
 export const LIVE_PAUSE_AFTER_MS = 30 * 60_000;
 
-/** The wait before the next check, `idleMs` after the page last changed or was used; null: stop until it is used. */
-export function checkDelay(idleMs: number): number | null {
+/**
+ * The wait before the next check, `idleMs` after the page last changed or was used; null: stop until it is used.
+ * `everyMs`: the wait while the page is in use, for pages that may check less often (a guest's order tracker).
+ */
+export function checkDelay(idleMs: number, everyMs: number = LIVE_CHECK_MS): number | null {
   if (idleMs >= LIVE_PAUSE_AFTER_MS) return null;
-  return idleMs >= LIVE_SLOW_AFTER_MS ? LIVE_SLOW_CHECK_MS : LIVE_CHECK_MS;
+  return idleMs >= LIVE_SLOW_AFTER_MS ? Math.max(everyMs, LIVE_SLOW_CHECK_MS) : everyMs;
 }
