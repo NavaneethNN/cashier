@@ -4,12 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import type { Line } from "@/lib/cart-lines";
-import { type Draft, draftKey, guestKey, readDraft } from "@/lib/guest-storage";
+import { askQrSpendTarget } from "@/actions/order";
+import { type Draft, deviceId, draftKey, guestKey, type KeptGoal, liveGoal, readDraft } from "@/lib/guest-storage";
 import { preloadRazorpay } from "@/lib/razorpay-checkout";
 import { DialogDescription, DialogTitle } from "@kg/ui/dialog";
 import type { CartLine } from "@kg/qr/cart";
 import { type Delivery, normalizeSeat } from "@kg/qr/seats";
 import { zonedClock } from "@kg/qr/show-times";
+import { discountFor } from "@kg/qr/spend-target";
+import { SpendGoal } from "../spend-goal";
 import type { ScreenView, Show } from "../types";
 import { useBackClose } from "../use-back-close";
 import { Bill } from "./bill";
@@ -39,6 +42,9 @@ export function Checkout({
   onCart,
   total,
   soldOut,
+  spendTarget,
+  goal,
+  onGoal,
   test,
   onPlaced,
   onClose,
@@ -53,8 +59,12 @@ export function Checkout({
   onCart: (cart: CartLine[]) => void;
   total: number;
   soldOut: boolean;
+  spendTarget: boolean;
+  goal: KeptGoal | null;
+  onGoal: (goal: KeptGoal | null) => void;
   test: string | null;
-  onPlaced: () => void;
+  /** `usedGoal`: the order had the spend target's money off. */
+  onPlaced: (usedGoal: boolean) => void;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -110,6 +120,25 @@ export function Checkout({
       sessionStorage.setItem(draftKey(token), JSON.stringify({ showId, delivery, seat, notes, at: Date.now() } satisfies Draft));
     } catch {}
   }, [token, showId, delivery, seat, notes]);
+  // The spend target: asked once the bill opens with a place to send it to (so it is kept for that seat).
+  // The server answers with the target this phone or seat already has, so taking items out changes nothing.
+  const showNow = show?.id ?? null;
+  // Asked once per place, and again after a refused checkout (a price, or the target, may have changed); not on each change to the cart.
+  const askedFor = useRef("");
+  useEffect(() => {
+    const ask = `${showNow}|${chosen}|${seat}|${error ?? ""}`;
+    if (!spendTarget || !placed || placing || cart.length === 0 || askedFor.current === ask) return;
+    askedFor.current = ask;
+    askQrSpendTarget({ token, showId: showNow, delivery: chosen, seat, device: deviceId(), lines: cart, test })
+      .then((r) => {
+        if (r.ok) onGoal(r.data ? { ...r.data, showId: showNow } : null);
+      })
+      .catch(() => {});
+  }, [spendTarget, placed, placing, token, showNow, chosen, seat, test, onGoal, error, cart]);
+  const live = spendTarget ? liveGoal(goal, showNow) : null;
+  const discount = discountFor(live, total);
+  const toPay = total - discount;
+  const goalId = discount > 0 && live ? live.id : null;
   const ready = !pending && !soldOut && cart.length > 0 && name.trim() !== "" && (!needsSeat || seat !== "");
   const todo = whatsMissing({ soldOut, needsSeat, seat, name });
 
@@ -125,7 +154,18 @@ export function Checkout({
         e.preventDefault();
         if (!ready) return;
         await payOnline({
-          order: { token, showId: show?.id ?? null, delivery: chosen, seat, guestName: name, guestPhone: phone, notes, lines: cart, totalPaise: total },
+          order: {
+            token,
+            showId: show?.id ?? null,
+            delivery: chosen,
+            seat,
+            guestName: name,
+            guestPhone: phone,
+            notes,
+            lines: cart,
+            totalPaise: toPay,
+            spendTargetId: goalId,
+          },
           test,
           checkout,
           name,
@@ -133,7 +173,7 @@ export function Checkout({
           description: needsSeat ? `Food order · Seat ${seat}` : "Food order · Collect at the counter",
           setStep,
           setError,
-          onPlaced,
+          onPlaced: () => onPlaced(discount > 0),
           router,
         });
       }}
@@ -153,6 +193,7 @@ export function Checkout({
 
       <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-3.5 py-4">
         <CartSection cart={cart} lines={lines} onCart={onCart} onClose={onClose} notes={notes} onNotes={setNotes} />
+        {live && <SpendGoal target={live} totalPaise={total} onMore={onClose} />}
         <PlaceSection
           screenName={screen.name}
           toSeat={toSeat}
@@ -166,13 +207,13 @@ export function Checkout({
           onPlace={() => go("place")}
         />
         <GuestDetails name={name} onName={setName} phone={phone} onPhone={setPhone} />
-        <Bill total={total} />
+        <Bill total={total} discount={discount} />
       </div>
 
       <PayBar
         error={error}
         soldOut={soldOut}
-        total={total}
+        total={toPay}
         todo={todo}
         step={step}
         needsSeat={needsSeat}

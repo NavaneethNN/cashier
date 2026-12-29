@@ -92,6 +92,7 @@ async function Guest({ params, searchParams }: Pick<PageProps<"/q/[token]">, "pa
       }
       menu={menu}
       upsells={upsells}
+      spendTarget={setting.spendTarget}
       test={access.test ? pass : null}
     />
   );

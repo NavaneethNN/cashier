@@ -9,6 +9,7 @@ import "./styles/surfaces.css";
 import "./styles/motion.css";
 import "./styles/sheets.css";
 import "./styles/offer.css";
+import "./styles/spend-goal.css";
 
 /*
  * One font per language, each picked on its own merits (styles/theme.css puts them in one stack).

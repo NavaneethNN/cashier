@@ -42,6 +42,7 @@ export function MenuHome({
   onChange,
   offer,
   onOffer,
+  barLine = false,
 }: {
   screen: string;
   line: string;
@@ -51,6 +52,8 @@ export function MenuHome({
   /** The premium suggestion on show, for an item just added; it shows where that item was added. */
   offer?: Offer | null;
   onOffer?: { take: () => void; close: () => void; gone: () => void };
+  /** A line shows over the cart bar (the spend target): the Menu button sits above it. */
+  barLine?: boolean;
 }) {
   const [only, setOnly] = useState<Only>("all");
   const [sort, setSort] = useState<Sort>("menu");
@@ -166,7 +169,7 @@ export function MenuHome({
 
       <p className="mt-6 px-6 pb-4 text-center text-[13px] leading-relaxed text-muted-foreground">Pay by UPI or card. Your order is placed once it is paid.</p>
 
-      {menu.length > 1 && <MenuButton raised={cart.length > 0} onOpen={() => setOpen("menu")} />}
+      {menu.length > 1 && <MenuButton raised={cart.length > 0} barLine={barLine} onOpen={() => setOpen("menu")} />}
 
       {open === "search" && (
         <SearchPage

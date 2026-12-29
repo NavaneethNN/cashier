@@ -54,6 +54,7 @@ const LABELS: Record<string, string> = {
   QR_UPSELL_PAUSED: "Upsell rule paused",
   QR_UPSELL_RESUMED: "Upsell rule turned back on",
   QR_UPSELL_DELETED: "Upsell rule deleted",
+  QR_SPEND_TARGET_SET: "Spend target turned on or off",
   QR_SCREEN_CREATED: "Screen added",
   QR_SCREEN_UPDATED: "Screen edited",
   QR_SCREEN_ARCHIVED: "Screen archived",

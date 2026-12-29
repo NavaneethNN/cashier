@@ -53,6 +53,7 @@ test("a request to another section carries its items only, and nothing about the
       items,
       guestPhone: "9876543210",
       subtotalPaise: 300,
+      discountPaise: 0,
       notes: "Call Guest at F12",
       razorpayPaymentId: "pay_1",
       refund: { paise: 100, given: false },

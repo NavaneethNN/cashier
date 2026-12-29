@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { findQrPayment } from "@/actions/order";
-import { cartKey, payingKey } from "@/lib/guest-storage";
+import { cartKey, goalKey, payingKey } from "@/lib/guest-storage";
 import { sleep } from "@/lib/reach";
 
 /**
@@ -30,6 +30,8 @@ export function usePaidReturn(token: string, onRefund: (amountPaise: number) => 
         localStorage.removeItem(payingKey(token));
         if (r.data.kind === "refund") return onRefund(r.data.amountPaise);
         localStorage.removeItem(cartKey(token));
+        // The order may have used the spend target: the bill asks again next time.
+        sessionStorage.removeItem(goalKey(token));
         return router.push(r.data.path);
       }
     };

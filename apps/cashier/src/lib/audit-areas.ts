@@ -60,6 +60,7 @@ const RULES: readonly (AuditRule & { seen: Area | ((access: Access) => boolean) 
   { entity: "qr_category", seen: "qr_menu" },
   { entity: "qr_menu_item", seen: "qr_menu" },
   { entity: "qr_upsell", seen: "qr_upsell" },
+  { entity: "settings", action: "QR_SPEND_TARGET_SET", seen: "qr_upsell" },
   { entity: "qr_screen", seen: "qr_screens" },
   { entity: "qr_show", seen: "qr_screens" },
   { entity: "qr_order", seen: seesAllOrders },
