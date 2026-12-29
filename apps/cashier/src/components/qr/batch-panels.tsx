@@ -86,7 +86,7 @@ export function BatchPanels({ batches, caps, sections, showSection }: { batches:
     }, AUTO_PRINT_DELAY_MS);
     return () => clearTimeout(timer);
     // Only a new group to print (or the screen becoming free) starts the wait again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `next` and `print` are new on every render; `nextKey` says when the group is another one
   }, [nextKey, busy]);
 
   if (batches.length === 0) return null;

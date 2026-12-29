@@ -137,7 +137,7 @@ export function DeclarationEditor({
   }, [docked, onKeypadChange]);
   useEffect(() => {
     if (docked && active) revealAboveKeypad(document.getElementById(id(active))?.closest("[data-row]"), revealTop);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `id` only depends on `idPrefix`, which never changes
   }, [docked, active, revealTop]);
 
   const totals = liveTotals(value);
