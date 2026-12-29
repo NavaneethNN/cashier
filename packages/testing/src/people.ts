@@ -47,11 +47,12 @@ export async function section(slug: string, name: string, flags: { countsStock?:
 }
 
 /** Puts someone on the roster of a day, on a shift that is open whatever the time is now. */
-export async function roster(person: Person, businessDate: string, sectionId: string): Promise<void> {
+export async function roster(person: Person, businessDate: string, sectionId: string, worksAs: "MORNING" | "EVENING" = "MORNING"): Promise<void> {
+  const shift = `ALWAYS_${worksAs}`;
   await db
     .insert(workShifts)
-    .values({ id: "ALWAYS", name: "All day", shortName: "All", startMinute: 6 * 60, endMinute: 6 * 60 - 1, worksAs: "MORNING" })
+    .values({ id: shift, name: `All day (${worksAs})`, shortName: worksAs.slice(0, 3), startMinute: 6 * 60, endMinute: 6 * 60 - 1, worksAs })
     .onConflictDoNothing();
-  await db.insert(staffShifts).values({ businessDate, userId: person.id, shift: "ALWAYS" });
+  await db.insert(staffShifts).values({ businessDate, userId: person.id, shift });
   await db.insert(staffDayTeams).values({ businessDate, userId: person.id, sectionId });
 }

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 import { and, eq } from "drizzle-orm";
-import type { ActionResult } from "@kg/core/action";
 import { addDays, getBusinessDate } from "@kg/core/dates";
 import { db } from "@kg/db";
 import { auditLogs, cashDeclarationDenominations, cashDeclarations, cashReconciliations, cashRequests } from "@kg/db/schema";
 import { meanwhile } from "@kg/testing/meanwhile";
 import { addPerson, type Person, roster, section } from "@kg/testing/people";
+import { ok, refused } from "@kg/testing/results";
 import {
   approveCashEdit,
   cancelCashRequest,
@@ -31,16 +31,6 @@ let lobby: string;
 let officer: Person;
 let other: Person;
 
-const ok = async (result: Promise<ActionResult<unknown>>) => {
-  const r = await result;
-  assert.ok(r.ok, r.ok ? "" : r.error);
-  return r;
-};
-const refused = async (result: Promise<ActionResult<unknown>>, why: RegExp) => {
-  const r = await result;
-  assert.equal(r.ok, false, "it should have been refused");
-  if (!r.ok) assert.match(r.error, why);
-};
 /** Refused by the database itself, whatever the app's code does. */
 const locked = (statement: PromiseLike<unknown>) =>
   assert.rejects(
