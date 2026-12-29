@@ -1,8 +1,8 @@
 import { LockKeyhole } from "lucide-react";
 import { formatRupees } from "@kg/core/cash";
 
-/** The bill, and how the guest pays. */
-export function Bill({ total }: { total: number }) {
+/** The bill, and how the guest pays. `discount`: the spend target's money off, once reached. */
+export function Bill({ total, discount }: { total: number; discount: number }) {
   return (
     <>
       <section className="rounded-2xl bg-card px-4 py-4" aria-labelledby="guest-bill">
@@ -13,9 +13,15 @@ export function Bill({ total }: { total: number }) {
           <span>Item total</span>
           <span>{formatRupees(total)}</span>
         </p>
+        {discount > 0 && (
+          <p className="mt-2 flex justify-between text-[15px] text-(--highlight) tabular-nums" data-testid="guest-bill-discount">
+            <span>Spend target reward</span>
+            <span>−{formatRupees(discount)}</span>
+          </p>
+        )}
         <p className="dashed font-display mt-3 flex justify-between border-t pt-3 text-[17px] font-extrabold tabular-nums">
           <span>To pay</span>
-          <span>{formatRupees(total)}</span>
+          <span>{formatRupees(total - discount)}</span>
         </p>
       </section>
 

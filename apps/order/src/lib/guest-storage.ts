@@ -1,4 +1,5 @@
 import type { Delivery } from "@kg/qr/seats";
+import type { GuestSpendTarget } from "@kg/qr/spend-target";
 
 /*
  * What the guest's phone keeps between visits: the cart and their name in localStorage, an unfinished checkout
@@ -55,3 +56,20 @@ export function readClosed(token: string): Set<string> {
     return new Set();
   }
 }
+
+/**
+ * The spend target this phone was given, kept in the tab for the cart bar (the server keeps the real one,
+ * and the bill asks it again each time it opens).
+ */
+export type KeptGoal = GuestSpendTarget & { showId: string | null };
+export const goalKey = (token: string) => `qr-target:${token}`;
+export function readGoal(token: string): KeptGoal | null {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(goalKey(token)) ?? "null") as KeptGoal | null;
+    return v && typeof v.id === "string" && typeof v.targetPaise === "number" && typeof v.rewardPaise === "number" ? v : null;
+  } catch {
+    return null;
+  }
+}
+/** The target that can take money off now: kept for this show, and not used by an order yet. */
+export const liveGoal = (goal: KeptGoal | null, showId: string | null) => (goal && !goal.used && goal.showId === showId ? goal : null);

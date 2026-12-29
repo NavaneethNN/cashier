@@ -41,6 +41,7 @@ export async function buildQrSalesWorkbook(r: QrDayReport): Promise<Buffer> {
     [
       ["Orders", r.orders],
       ["Sales", rupees(r.salesPaise)],
+      ...(r.discountPaise ? [["Spend target money off (sales are after it)", rupees(r.discountPaise)]] : []),
       ...(r.unpaidPaise ? [["Never paid", rupees(r.unpaidPaise)]] : []),
       ["Cancelled orders", r.cancelled],
       ["Cash given back", rupees(r.refunds.givenPaise)],

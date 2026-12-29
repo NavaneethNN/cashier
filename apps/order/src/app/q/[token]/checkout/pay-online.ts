@@ -17,7 +17,10 @@ export type GuestOrderInput = {
   guestPhone: string;
   notes: string;
   lines: CartLine[];
+  /** What the bill says to pay: the subtotal less any spend target's money off. */
   totalPaise: number;
+  /** The spend target the bill showed (@kg/qr/spend-target), if its money is off. */
+  spendTargetId?: string | null;
 };
 
 /** One key per checkout: a second tap or a retry returns the same order. A changed order is a new checkout. */

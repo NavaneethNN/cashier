@@ -6,7 +6,7 @@ import type { DataTables } from "@kg/db/schema";
 import { UserError } from "@kg/core/action";
 import { QrInputError } from "./errors";
 import { fulfil, type Settled, settledAs } from "./online-payments";
-import { type Checked, checkCheckout, checkDailyLimits, type DailyLimit, HOLD_MINUTES, type PlaceInput, PRICE_CHANGED } from "./orders";
+import { type Checked, checkCheckout, checkDailyLimits, type DailyLimit, HOLD_MINUTES, payablePaise, type PlaceInput, PRICE_CHANGED } from "./orders";
 import { loadPaymentKeys } from "./payment-keys";
 import { findGuestPayment } from "./payment-safety";
 import { getQrSetting } from "./qr-setting";
@@ -86,7 +86,7 @@ export async function startOnlineCheckout(input: PlaceInput, testPass: string | 
     razorpayOrderId = await razorpayOrder(keys, before.amountPaise, before.id);
   } else {
     const { checked, limits } = await checkCheckout(t, input, setting);
-    const row = { id: randomUUID(), idempotencyKey: input.idempotencyKey, amountPaise: checked.subtotalPaise, keyId: keys.keyId, request: checked };
+    const row = { id: randomUUID(), idempotencyKey: input.idempotencyKey, amountPaise: payablePaise(checked), keyId: keys.keyId, request: checked };
     const opened = openCheckout(t, row, checked, limits);
     // A daily limit can still stop this checkout. Without one, Razorpay is asked at the same time: the guest waits once, not twice.
     if (limits.length > 0) await opened;

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { refundText } from "@/lib/cart-lines";
-import { cartKey, draftKey } from "@/lib/guest-storage";
+import { cartKey, draftKey, liveGoal } from "@/lib/guest-storage";
 import { answer, FLIGHT_MS } from "@/lib/motion";
 import { Dialog, DialogContent } from "@kg/ui/dialog";
 import { formatRupeesShort } from "@kg/core/cash";
@@ -15,10 +15,12 @@ import { zonedClock } from "@kg/qr/show-times";
 import { Checkout, PAGE } from "./checkout/checkout";
 import { MenuHome } from "./menu-home";
 import { OrderBar } from "./order-bar";
+import { GoalLine } from "./spend-goal";
 import type { ScreenView, Show } from "./types";
 import { useBackClose } from "./use-back-close";
 import { useGuestCart } from "./use-guest-cart";
 import { usePaidReturn } from "./use-paid-return";
+import { useSpendGoal } from "./use-spend-goal";
 import { useUpsellOffer } from "./use-upsell-offer";
 
 const NOTE = "rounded-2xl bg-amber-300/10 p-4 text-sm leading-6 font-medium text-amber-200";
@@ -39,6 +41,7 @@ export function GuestOrder({
   deliveries,
   menu,
   upsells = [],
+  spendTarget = false,
   test,
 }: {
   token: string;
@@ -48,9 +51,12 @@ export function GuestOrder({
   menu: GuestMenu;
   /** Admin → Upsell's rules on items on the menu now. */
   upsells?: GuestUpsell[];
+  /** Admin → Upsell → Spend target is on. */
+  spendTarget?: boolean;
   test: string | null;
 }) {
   const { cart, update, items, lines, prices } = useGuestCart(token, menu);
+  const { goal, keepGoal } = useSpendGoal(token, spendTarget);
   const [checkout, setCheckout] = useState(false);
   const [landMs, setLandMs] = useState(0);
   const [refund, setRefund] = useState<number | null>(null);
@@ -66,6 +72,8 @@ export function GuestOrder({
     })
     .slice(0, 3);
   const soldOut = cart.filter((l) => lines.get(lineKey(l))?.available === false);
+  // Over the cart bar once the guest has seen their target, while it can still take money off.
+  const barGoal = spendTarget && !checkout ? liveGoal(goal, goal?.showId ?? null) : null;
 
   useBackClose(checkout, () => setCheckout(false));
   const collectOnly = deliveries.every((d) => d === "collect");
@@ -97,6 +105,7 @@ export function GuestOrder({
         cart={cart}
         offer={offer}
         onOffer={onOffer ?? undefined}
+        barLine={barGoal !== null}
         onChange={(next, feel, place) => {
           changed(next, place);
           update(next);
@@ -109,7 +118,16 @@ export function GuestOrder({
       <p role="status" className="sr-only">
         {count > 0 && `${count} ${count === 1 ? "item" : "items"} in your order, ${formatRupeesShort(subtotalPaise)}`}
       </p>
-      {count > 0 && <OrderBar photos={photos} count={count} totalPaise={subtotalPaise} landMs={landMs} onOpen={() => setCheckout(true)} />}
+      {count > 0 && (
+        <OrderBar
+          photos={photos}
+          count={count}
+          totalPaise={subtotalPaise}
+          landMs={landMs}
+          onOpen={() => setCheckout(true)}
+          above={barGoal && <GoalLine target={barGoal} totalPaise={subtotalPaise} />}
+        />
+      )}
 
       <Dialog open={checkout} onOpenChange={setCheckout}>
         <DialogContent className={PAGE} showCloseButton={false}>
@@ -124,10 +142,14 @@ export function GuestOrder({
               onCart={update}
               total={subtotalPaise}
               soldOut={soldOut.length > 0}
+              spendTarget={spendTarget}
+              goal={goal}
+              onGoal={keepGoal}
               test={test}
-              onPlaced={() => {
+              onPlaced={(usedGoal) => {
                 localStorage.removeItem(cartKey(token));
                 sessionStorage.removeItem(draftKey(token));
+                if (usedGoal && goal) keepGoal({ ...goal, used: true });
               }}
               onClose={() => setCheckout(false)}
             />

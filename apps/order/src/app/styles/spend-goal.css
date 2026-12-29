@@ -1,0 +1,8 @@
+/* The spend target on the bill: a gold hairline, warmer once the money off is unlocked. */
+.goal {
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--highlight) 24%, transparent);
+}
+.goal-done {
+  background-image: radial-gradient(120% 140% at 0% 0%, color-mix(in oklch, var(--highlight) 16%, transparent), transparent 60%);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--highlight) 45%, transparent);
+}

@@ -1235,6 +1235,8 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
       guestPhone: varchar("guest_phone", { length: 15 }),
       notes: varchar("notes", { length: 200 }),
       subtotalPaise: paise("subtotal_paise").notNull(),
+      /** Money off from a spend target (qr_spend_targets): the guest paid subtotal less this. */
+      discountPaise: paise("discount_paise").notNull().default(0),
       idempotencyKey: varchar("idempotency_key", { length: 64 }).notNull(),
       guestKey: varchar("guest_key", { length: 32 }).notNull(),
       paidAt: timestamp("paid_at", { withTimezone: true }),
@@ -1260,6 +1262,7 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
       check("qr_orders_payment_method_valid", sql`${t.paymentMethod} IS NULL OR ${t.paymentMethod} IN ('cash', 'card', 'upi', 'online')`),
       check("qr_orders_paid_complete", sql`(${t.paidAt} IS NULL) = (${t.paymentMethod} IS NULL)`),
       check("qr_orders_subtotal_range", sql`${t.subtotalPaise} >= 0`),
+      check("qr_orders_discount_range", sql`${t.discountPaise} >= 0 AND ${t.discountPaise} <= ${t.subtotalPaise}`),
       check("qr_orders_workflow_valid", sql`${t.workflow} IN ('parts', 'single', 'separate')`),
     ],
   );
@@ -1476,6 +1479,35 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     ],
   );
 
+  /**
+   * Spend targets (packages/qr/src/spend-target.ts): the one target a guest's phone, and their seat,
+   * got for a show (`scope` "show:<id>"), or for the day without shows ("day:<date>"). Kept so taking
+   * items out never brings a nearer one. `order_id`: the order that had the money off.
+   */
+  const qrSpendTargets = pgTable(
+    "qr_spend_targets",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      screenId: uuid("screen_id")
+        .notNull()
+        .references(() => qrScreens.id, { onDelete: "cascade" }),
+      scope: varchar("scope", { length: 60 }).notNull(),
+      device: varchar("device", { length: 64 }).notNull(),
+      seat: varchar("seat", { length: 4 }),
+      cartPaise: paise("cart_paise").notNull(),
+      targetPaise: paise("target_paise").notNull(),
+      rewardPaise: paise("reward_paise").notNull(),
+      orderId: uuid("order_id").references(() => qrOrders.id, { onDelete: "set null" }),
+      createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [
+      uniqueIndex("qr_spend_targets_device_unique").on(t.screenId, t.scope, t.device),
+      index("qr_spend_targets_seat_idx").on(t.screenId, t.scope, t.seat),
+      index("qr_spend_targets_order_idx").on(t.orderId),
+      check("qr_spend_targets_amounts", sql`${t.cartPaise} > 0 AND ${t.targetPaise} > ${t.cartPaise} AND ${t.rewardPaise} > 0`),
+    ],
+  );
+
   /** Not used any more: second payments are in qr_refunds. Kept until the owner agrees to drop it. */
   const qrExtraPayments = pgTable(
     "qr_extra_payments",
@@ -1523,6 +1555,7 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     qrOrderEvents,
     qrOnlinePayments,
     qrRefunds,
+    qrSpendTargets,
     qrExtraPayments,
     qrBatchRuns,
     qrBatchPrints,
@@ -1556,6 +1589,7 @@ export const {
   qrOrderEvents,
   qrOnlinePayments,
   qrRefunds,
+  qrSpendTargets,
   qrExtraPayments,
   qrBatchRuns,
   qrBatchPrints,
@@ -1590,6 +1624,7 @@ export const {
   qrOrderEvents: testQrOrderEvents,
   qrOnlinePayments: testQrOnlinePayments,
   qrRefunds: testQrRefunds,
+  qrSpendTargets: testQrSpendTargets,
   qrExtraPayments: testQrExtraPayments,
   qrBatchRuns: testQrBatchRuns,
   qrBatchPrints: testQrBatchPrints,
