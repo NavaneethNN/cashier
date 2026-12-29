@@ -445,7 +445,7 @@ const screenSchema = z.object({
   blocked: z.string().max(600, "Too long"),
   serveSectionId: uuidSchema.nullable(),
   /** Rows another section serves. */
-  rowSections: z.array(z.object({ from: z.string().max(1), to: z.string().max(1), sectionId: z.string().max(40) })).max(26),
+  rowSections: z.array(z.object({ from: z.string().max(2), to: z.string().max(2), sectionId: z.string().max(40) })).max(52),
 });
 export type QrScreenInput = z.input<typeof screenSchema>;
 
