@@ -25,7 +25,7 @@ export function StepInfo({
   detail: ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-2 rounded-xl border bg-background/40 px-3 py-2.5">
+    <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border bg-background/40 px-3 py-2.5">
       <div className="min-w-0">
         <p className="text-sm font-medium">{label}</p>
         <p className="truncate text-xs text-muted-foreground">{detail}</p>
