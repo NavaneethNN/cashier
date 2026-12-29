@@ -13,7 +13,7 @@
  */
 import { QrInputError } from "./errors";
 import { type OrderStatus } from "./order-status";
-import type { Delivery, SeatRow } from "./seats";
+import { compareRows, ROW_NAME, splitSeat, type Delivery, type SeatRow } from "./seats";
 
 export const WORKFLOWS = ["parts", "single", "separate"] as const;
 export type Workflow = (typeof WORKFLOWS)[number];
@@ -39,14 +39,13 @@ export const WORKFLOW_LABEL: Record<Workflow, { title: string; text: string }> =
 /** Rows `from` to `to` of a screen are served by a section. */
 export type RowSection = { from: string; to: string; sectionId: string };
 
-const ROW = /^[A-Z]$/;
-
 /** Stored JSON ranges, with anything malformed dropped. */
 export function cleanRowSections(raw: unknown): RowSection[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter(
-      (r): r is RowSection => ROW.test(r?.from ?? "") && ROW.test(r?.to ?? "") && r.from <= r.to && typeof r?.sectionId === "string" && r.sectionId !== "",
+      (r): r is RowSection =>
+        ROW_NAME.test(r?.from ?? "") && ROW_NAME.test(r?.to ?? "") && compareRows(r.from, r.to) <= 0 && typeof r?.sectionId === "string" && r.sectionId !== "",
     )
     .map((r) => ({ from: r.from, to: r.to, sectionId: r.sectionId }));
 }
@@ -54,24 +53,26 @@ export function cleanRowSections(raw: unknown): RowSection[] {
 /** Checks ranges typed for a screen: rows it has, in order, and no row twice. Sorted by row. */
 export function checkRowSections(ranges: readonly RowSection[], rows: readonly SeatRow[]): RowSection[] {
   const names = new Set(rows.map((r) => r.row));
-  const sorted = [...ranges].sort((a, b) => a.from.localeCompare(b.from));
+  const sorted = [...ranges].sort((a, b) => compareRows(a.from, b.from));
   for (const [i, r] of sorted.entries()) {
     const label = r.from === r.to ? `Row ${r.from}` : `Rows ${r.from} to ${r.to}`;
     if (!names.has(r.from) || !names.has(r.to)) throw new QrInputError(`${label}: this screen has no row ${names.has(r.from) ? r.to : r.from}.`);
-    if (r.from > r.to) throw new QrInputError(`${label} goes backwards.`);
+    if (compareRows(r.from, r.to) > 0) throw new QrInputError(`${label} goes backwards.`);
     if (!r.sectionId) throw new QrInputError(`${label}: pick the section.`);
     const before = sorted[i - 1];
-    if (before && r.from <= before.to) throw new QrInputError(`Row ${r.from} is in two ranges.`);
+    if (before && compareRows(r.from, before.to) <= 0) throw new QrInputError(`Row ${r.from} is in two ranges.`);
   }
   return sorted.map((r) => ({ from: r.from, to: r.to, sectionId: r.sectionId }));
 }
 
 export type ScreenServing = { rowSections: readonly RowSection[]; serveSectionId: string | null };
 
-/** The section serving a seat ("F12"), or the screen's main section (also for orders collected at the counter). */
+/** The section serving a seat ("F12", "AA3"), or the screen's main section (also for orders collected at the counter). */
 export function servingSection(screen: ScreenServing, seat: string | null, active: ReadonlySet<string>): string | null {
-  const row = seat?.[0];
-  const range = row ? screen.rowSections.find((r) => row >= r.from && row <= r.to && active.has(r.sectionId)) : undefined;
+  const row = seat ? splitSeat(seat)?.row : undefined;
+  const range = row
+    ? screen.rowSections.find((r) => compareRows(row, r.from) >= 0 && compareRows(row, r.to) <= 0 && active.has(r.sectionId))
+    : undefined;
   if (range) return range.sectionId;
   return screen.serveSectionId && active.has(screen.serveSectionId) ? screen.serveSectionId : null;
 }

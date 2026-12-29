@@ -29,7 +29,7 @@ import { useAction } from "@/hooks/use-action";
 import { discardFormDraft, useFormDraft, useReopenDraft } from "@/hooks/use-form-draft";
 import type { QrScreen, QrShow } from "@/lib/data/qr";
 import { formatDateLong } from "@kg/core/dates";
-import { formatBlockedSeats, formatSeatLayout, parseSeatLayout } from "@kg/qr/seats";
+import { compareRows, formatBlockedSeats, formatSeatLayout, parseSeatLayout } from "@kg/qr/seats";
 import { zonedClock } from "@kg/qr/show-times";
 
 type Option = { id: string; name: string };
@@ -345,7 +345,7 @@ function ScreenForm({ screen, sections, onClose }: { screen: QrScreen | null; se
     setForm({ ...form, rowSections: ranges.map((r, k) => (k === n ? { ...r, ...patch } : r)) });
   const addRange = () => {
     // The first rows no range has yet.
-    const next = rows.find((r) => !ranges.some((x) => r >= x.from && r <= x.to)) ?? rows[0] ?? "A";
+    const next = rows.find((r) => !ranges.some((x) => compareRows(r, x.from) >= 0 && compareRows(r, x.to) <= 0)) ?? rows[0] ?? "A";
     setForm({ ...form, rowSections: [...ranges, { from: next, to: next, sectionId: "" }] });
   };
   return (
@@ -369,7 +369,7 @@ function ScreenForm({ screen, sections, onClose }: { screen: QrScreen | null; se
           data-testid="qr-screen-name"
         />
       </Field>
-      <Field label="Seat rows" hint="One letter per row and its seat count, like A-J:20, K:16" error={e.seats}>
+      <Field label="Seat rows" hint="Each row and its seat count, like A-J:20, K:16, AA-CC:30" error={e.seats}>
         <Input value={form.seats} onChange={(ev) => setForm({ ...form, seats: ev.target.value })} placeholder="A-J:20, K:16" data-testid="qr-screen-seats" />
       </Field>
       <Field label="Seats not in use (optional)" hint="Broken or missing seats, like F12, G3-G5. Guests can't pick them." error={e.blocked}>

@@ -237,3 +237,49 @@ test("a person's own order sections win over their role's", () => {
   );
   assert.deepEqual(personOrderSections(ofRole, { permissions: { cash: "READ" } }), ["gold"]);
 });
+
+// KG Cinemas Screen 3 as it really is: rows B to Z, then AA to FF.
+test("rows after Z (AA to FF) keep hall order for serving sections", () => {
+  const rows = parseSeatLayout("B:15, C:16, D:29, E-H:26, I-J:20, K:18, L-P:29, Q-R:25, S-W:29, X:24, Y-BB:31, CC-EE:32, FF:5");
+  assert.equal(rows.length, 31);
+  assert.equal(rows.reduce((n, r) => n + r.seats, 0), 811);
+  const ranges = checkRowSections(
+    [
+      { from: "Q", to: "FF", sectionId: GROUND },
+      { from: "B", to: "C", sectionId: LOUNGE },
+      { from: "D", to: "P", sectionId: LOBBY },
+    ],
+    rows,
+  );
+  assert.deepEqual(
+    ranges.map((r) => `${r.from}-${r.to}`),
+    ["B-C", "D-P", "Q-FF"],
+  );
+  const real = { rowSections: ranges, serveSectionId: LOBBY };
+  const at = (seat: string | null) => servingSection(real, seat, active);
+  assert.equal(at("B1"), LOUNGE);
+  assert.equal(at("C16"), LOUNGE);
+  assert.equal(at("D29"), LOBBY);
+  assert.equal(at("P1"), LOBBY);
+  assert.equal(at("Q1"), GROUND);
+  assert.equal(at("Z31"), GROUND);
+  assert.equal(at("AA1"), GROUND);
+  assert.equal(at("CC32"), GROUND);
+  assert.equal(at("FF5"), GROUND);
+  assert.equal(at(null), LOBBY);
+  assert.throws(() => checkRowSections([{ from: "FF", to: "Q", sectionId: GROUND }], rows), /backwards/);
+  assert.throws(
+    () =>
+      checkRowSections(
+        [
+          { from: "Q", to: "BB", sectionId: GROUND },
+          { from: "AA", to: "FF", sectionId: LOBBY },
+        ],
+        rows,
+      ),
+    /two ranges/,
+  );
+  assert.deepEqual(cleanRowSections([{ from: "Q", to: "FF", sectionId: GROUND }, { from: "AB", to: "AC", sectionId: GROUND }]), [
+    { from: "Q", to: "FF", sectionId: GROUND },
+  ]);
+});

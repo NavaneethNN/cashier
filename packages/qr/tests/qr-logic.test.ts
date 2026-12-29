@@ -74,7 +74,21 @@ test("seat layouts parse, round-trip and reject bad input", () => {
   ]);
   assert.equal(formatSeatLayout(rows), "A-C:25, D-E:20");
   assert.equal(formatSeatLayout(parseSeatLayout("A:10, C:10")), "A:10, C:10");
-  for (const bad of ["", "A", "A:0", "A:61", "C-A:10", "A:10, A:12", "AA:10"]) assert.throws(() => parseSeatLayout(bad));
+  for (const bad of ["", "A", "A:0", "A:61", "C-A:10", "A:10, A:12", "AB:10", "AAA:10", "CC-AA:10"]) assert.throws(() => parseSeatLayout(bad));
+});
+
+test("rows after Z are doubled letters, in hall order", () => {
+  const rows = parseSeatLayout("Y-Z:31, AA-BB:31, CC:32, FF:5");
+  assert.deepEqual(
+    rows.map((r) => r.row),
+    ["Y", "Z", "AA", "BB", "CC", "FF"],
+  );
+  assert.equal(formatSeatLayout(rows), "Y-BB:31, CC:32, FF:5");
+  assert.deepEqual(parseSeatLayout("Z:4, AA:4, A:4").map((r) => r.row), ["A", "Z", "AA"]);
+  assert.equal(normalizeSeat(rows, "aa 12"), "AA12");
+  assert.equal(normalizeSeat(rows, "CC32"), "CC32");
+  assert.equal(normalizeSeat(rows, "FF5"), "FF5");
+  for (const bad of ["FF6", "DD1", "AB1", "A1", "CC33"]) assert.equal(normalizeSeat(rows, bad), null);
 });
 
 test("seats must exist in the layout", () => {
@@ -187,6 +201,10 @@ test("seats not in use parse, round-trip, and must be in the layout", () => {
   assert.deepEqual(parseBlockedSeats("G3-5", rows), ["G3", "G4", "G5"]);
   assert.deepEqual(parseBlockedSeats("", rows), []);
   for (const bad of ["H1", "A13", "F", "G5-G3", "F1-G2"]) assert.throws(() => parseBlockedSeats(bad, rows), bad);
+  const big = parseSeatLayout("Z:10, AA-CC:32");
+  assert.deepEqual(parseBlockedSeats("cc26, AA3-AA4, Z9", big), ["Z9", "AA3", "AA4", "CC26"]);
+  assert.equal(formatBlockedSeats(["Z9", "AA3", "AA4", "CC26"]), "Z9, AA3-AA4, CC26");
+  assert.deepEqual(cleanBlockedSeats(["CC26", "DD1", "CC33"], big), ["CC26"]);
   // A row taken out of the layout takes its blocked seats along.
   assert.deepEqual(cleanBlockedSeats(["F12", "Z1", 4, "f1"], rows), ["F12"]);
 });

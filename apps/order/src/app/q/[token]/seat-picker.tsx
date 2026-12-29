@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { cn } from "cn";
-import type { SeatRow } from "@kg/qr/seats";
+import { splitSeat, type SeatRow } from "@kg/qr/seats";
 
 /** Tiles to a line: whichever of 6, 5 or 4 leaves the fullest last line, so the grid looks even. Long rows of seats always get 6. */
 function tilesPerLine(n: number): number {
@@ -17,11 +17,12 @@ function tilesPerLine(n: number): number {
  */
 export function SeatPicker({ rows, blocked, value, onPick }: { rows: SeatRow[]; blocked: string[]; value: string; onPick: (seat: string) => void }) {
   const only = rows.length === 1 ? rows[0]!.row : "";
-  const [row, setRow] = useState(value[0] ?? only);
+  const valueRow = splitSeat(value)?.row;
+  const [row, setRow] = useState(valueRow ?? only);
   const [asking, setAsking] = useState<"row" | "seat">(row ? "seat" : "row");
   const seats = rows.find((r) => r.row === row)?.seats ?? 0;
   const free = Array.from({ length: seats }, (_, i) => `${row}${i + 1}`).filter((s) => !blocked.includes(s));
-  const picked = value[0] === row ? value : "";
+  const picked = valueRow === row ? value : "";
   const tiles =
     asking === "row"
       ? rows.map((r) => ({
@@ -35,10 +36,10 @@ export function SeatPicker({ rows, blocked, value, onPick }: { rows: SeatRow[]; 
             setAsking("seat");
           },
         }))
-      : free.map((s) => ({ key: s, text: s.slice(1), on: s === picked, testId: `guest-seat-${s}`, label: `Seat ${s}`, pick: () => onPick(s) }));
+      : free.map((s) => ({ key: s, text: s.slice(row.length), on: s === picked, testId: `guest-seat-${s}`, label: `Seat ${s}`, pick: () => onPick(s) }));
   const answers = [
     { key: "row", label: "Row", value: row, off: rows.length === 1 },
-    { key: "seat", label: "Seat", value: picked.slice(1), off: !row },
+    { key: "seat", label: "Seat", value: picked.slice(row.length), off: !row },
   ] as const;
   return (
     <div className="guest-columns grid gap-5" data-testid="guest-seat-picker">
