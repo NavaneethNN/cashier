@@ -242,7 +242,8 @@ test("a person's own order sections win over their role's", () => {
 test("rows after Z (AA to FF) keep hall order for serving sections", () => {
   const rows = parseSeatLayout("B:15, C:16, D:29, E-H:26, I-J:20, K:18, L-P:29, Q-R:25, S-W:29, X:24, Y-BB:31, CC-EE:32, FF:5");
   assert.equal(rows.length, 31);
-  assert.equal(rows.reduce((n, r) => n + r.seats, 0), 811);
+  const seats = rows.reduce((n, r) => n + r.seats, 0);
+  assert.equal(seats, 811);
   const ground = { from: "Q", to: "FF", sectionId: GROUND };
   const lounge = { from: "B", to: "C", sectionId: LOUNGE };
   const lobby = { from: "D", to: "P", sectionId: LOBBY };

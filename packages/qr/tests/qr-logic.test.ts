@@ -79,9 +79,11 @@ test("seat layouts parse, round-trip and reject bad input", () => {
 
 test("rows after Z are doubled letters, in hall order", () => {
   const rows = parseSeatLayout("Y-Z:31, AA-BB:31, CC:32, FF:5");
-  assert.deepEqual(rows.map((r) => r.row), ["Y", "Z", "AA", "BB", "CC", "FF"]);
+  const names = rows.map((r) => r.row);
+  assert.deepEqual(names, ["Y", "Z", "AA", "BB", "CC", "FF"]);
   assert.equal(formatSeatLayout(rows), "Y-BB:31, CC:32, FF:5");
-  assert.deepEqual(parseSeatLayout("Z:4, AA:4, A:4").map((r) => r.row), ["A", "Z", "AA"]);
+  const sorted = parseSeatLayout("Z:4, AA:4, A:4").map((r) => r.row);
+  assert.deepEqual(sorted, ["A", "Z", "AA"]);
   assert.equal(normalizeSeat(rows, "aa 12"), "AA12");
   assert.equal(normalizeSeat(rows, "CC32"), "CC32");
   assert.equal(normalizeSeat(rows, "FF5"), "FF5");
