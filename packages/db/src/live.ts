@@ -2,8 +2,8 @@ import "server-only";
 import { Client } from "@neondatabase/serverless";
 
 /**
- * Push updates from the database (migration 0040_live_notify): a trigger sends a NOTIFY on the
- * `kg_live` channel when a QR order, a cash refund or the QR setting changes, and this module
+ * Push updates from the database (migration 0043_live_notify): a trigger sends a NOTIFY on the
+ * `kg_live` channel when a QR order, a cash refund, an Interval Mode run or the QR setting changes, and this module
  * passes it on to the open live streams (packages/qr/src/live-stream.ts) of this server instance.
  *
  * One LISTEN connection per server instance, shared by every stream it serves, opened when the
@@ -92,7 +92,7 @@ async function connect() {
     client = c;
     await c.connect();
     await c.query(`LISTEN ${LIVE_CHANNEL}`);
-    // Without the trigger (migration 0040 not applied yet) nothing would ever arrive: stay "down",
+    // Without the trigger (migration 0043 not applied yet) nothing would ever arrive: stay "down",
     // so the screens keep checking by timer, and look again later.
     const found = await c.query<{ ok: boolean }>("SELECT to_regprocedure('public.kg_live_notify()') IS NOT NULL AS ok");
     if (!found.rows[0]?.ok) throw new Error("kg_live_notify trigger missing");

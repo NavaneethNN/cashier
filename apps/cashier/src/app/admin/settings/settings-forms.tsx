@@ -60,7 +60,16 @@ export function OwnPasswordForm() {
 type SwitchProps = { enabled: boolean; changed?: ReactNode; /** Shown, but this person may not change it. */ locked?: boolean };
 
 /** A row with a switch that is saved as soon as it is pressed. */
-function SwitchRow({ save, enabled, title, label = title, description, changed, locked, testId }: SwitchProps & { save: (input: { enabled: boolean }) => Promise<ActionResult>; title: string; label?: string; description: string; testId: string }) {
+function SwitchRow({
+  save,
+  enabled,
+  title,
+  label = title,
+  description,
+  changed,
+  locked,
+  testId,
+}: SwitchProps & { save: (input: { enabled: boolean }) => Promise<ActionResult>; title: string; label?: string; description: string; testId: string }) {
   const router = useRouter();
   const action = useAction(save);
   const { canEdit } = usePermit();
@@ -111,7 +120,11 @@ export function ChangeCashSwitch(props: SwitchProps) {
       {...props}
       save={setChangeCash}
       title="Change cash"
-      description={props.enabled ? "Morning and Mid staff can hand change cash to another staff member when they declare" : "Nobody hands over change cash. Any already handed over can still be finished"}
+      description={
+        props.enabled
+          ? "Morning and Mid staff can hand change cash to another staff member when they declare"
+          : "Nobody hands over change cash. Any already handed over can still be finished"
+      }
       testId="change-cash-setting"
     />
   );
@@ -124,7 +137,9 @@ export function VoucherPhotoSwitch(props: SwitchProps) {
       {...props}
       save={setVoucherPhoto}
       title="Voucher photo"
-      description={props.enabled ? "Staff take a photo of each voucher with the app's camera" : "Staff enter each voucher's amount and what it is for, with no photo"}
+      description={
+        props.enabled ? "Staff take a photo of each voucher with the app's camera" : "Staff enter each voucher's amount and what it is for, with no photo"
+      }
       testId="voucher-photo-setting"
     />
   );
@@ -138,9 +153,7 @@ export function QrOrderingSwitch(props: SwitchProps) {
       save={setQrOrdering}
       title="QR ordering"
       description={
-        props.enabled
-          ? "The QR pages are open to the roles that have them (Admin → Roles)"
-          : "The QR pages are hidden and screen QR codes take no orders"
+        props.enabled ? "The QR pages are open to the roles that have them (Admin → Roles)" : "The QR pages are hidden and screen QR codes take no orders"
       }
       testId="qr-ordering-setting"
     />
@@ -178,9 +191,7 @@ export function OperationModePicker({ mode }: { mode: OperationMode }) {
             </span>
             <span className="mt-0.5 block text-muted-foreground">{OPERATION_MODE_HINT[m]}</span>
             <span className="mt-2 block text-xs text-muted-foreground">
-              {m === "shift"
-                ? "Evening Prev. shift difference shows the Morning's."
-                : "Morning and Evening each compare with the same shift the day before."}
+              {m === "shift" ? "Evening Prev. shift difference shows the Morning's." : "Morning and Evening each compare with the same shift the day before."}
             </span>
           </span>
         </button>

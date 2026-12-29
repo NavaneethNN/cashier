@@ -1,10 +1,14 @@
+import { Brand } from "./brand";
+
 /** A page that only says something: ordering is closed, or the link is wrong. */
 export function Notice({ title, text }: { title: string; text: string }) {
   return (
-    <div className="mt-10 space-y-2 text-center" data-testid="qr-closed">
-      <p className="text-sm font-medium tracking-[0.2em] text-primary/80 uppercase">KG Cinemas</p>
-      <h1 className="font-display text-2xl font-semibold">{title}</h1>
-      <p className="text-muted-foreground">{text}</p>
+    <div className="guest-light flex flex-1 flex-col items-center justify-center px-6 pb-[8vh] text-center" data-testid="qr-closed">
+      <div className="flex w-full flex-col items-center justify-center">
+        <Brand className="rise" />
+        <h1 className="font-headline rise mt-5 max-w-72 text-[2.5rem] [--i:1]">{title}</h1>
+        <p className="rise mt-4 max-w-64 leading-7 text-balance text-foreground/80 [--i:2]">{text}</p>
+      </div>
     </div>
   );
 }

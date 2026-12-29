@@ -9,17 +9,7 @@ import { Input } from "@kg/ui/input";
 import { VoucherCamera } from "@/components/voucher-camera";
 import { VoucherPhoto } from "@/components/voucher-photo";
 import { MAX_VOUCHERS, VOUCHER_DESCRIPTION_MAX } from "@kg/core/vouchers";
-import {
-  type DeclarationInput,
-  formatRupees,
-  isTotalsValid,
-  lineAmount,
-  liveTotals,
-  NOTES,
-  noteLabel,
-  parseAmount,
-  parseCount,
-} from "@kg/core/cash";
+import { type DeclarationInput, formatRupees, isTotalsValid, lineAmount, liveTotals, NOTES, noteLabel, parseAmount, parseCount } from "@kg/core/cash";
 import { isExpression } from "@kg/core/quantity";
 
 type FieldKey = `n:${number}` | "coins" | "card" | "change" | `v:${number}`;
@@ -120,11 +110,7 @@ export function DeclarationEditor({
   voucherPhoto?: boolean;
 }) {
   const voucherList = vouchers ? (value.vouchers ?? []) : [];
-  const FIELDS: FieldKey[] = [
-    ...BASE_FIELDS,
-    ...(changeCash ? (["change"] as const) : []),
-    ...voucherList.map((_, i) => `v:${i}` as const),
-  ];
+  const FIELDS: FieldKey[] = [...BASE_FIELDS, ...(changeCash ? (["change"] as const) : []), ...voucherList.map((_, i) => `v:${i}` as const)];
   const [camera, setCamera] = useState<number | null>(null);
   const coarse = useCoarsePointer();
   const [active, setActive] = useState<FieldKey | null>(null);
@@ -137,7 +123,7 @@ export function DeclarationEditor({
   }, [docked, onKeypadChange]);
   useEffect(() => {
     if (docked && active) revealAboveKeypad(document.getElementById(id(active))?.closest("[data-row]"), revealTop);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `id` only depends on `idPrefix`, which never changes
   }, [docked, active, revealTop]);
 
   const totals = liveTotals(value);
@@ -296,10 +282,7 @@ export function DeclarationEditor({
                 </p>
               ) : (
                 <select
-                  className={cn(
-                    "h-11 w-full rounded-lg border bg-background px-3 text-base",
-                    (errors.changeTo || !value.changeTo) && "border-warning",
-                  )}
+                  className={cn("h-11 w-full rounded-lg border bg-background px-3 text-base", (errors.changeTo || !value.changeTo) && "border-warning")}
                   value={value.changeTo ?? ""}
                   disabled={disabled}
                   onChange={(e) => onChange({ ...value, changeTo: e.target.value })}
@@ -320,9 +303,7 @@ export function DeclarationEditor({
         <section className="rounded-2xl border bg-card p-3 sm:p-4" data-testid={`${idPrefix}-voucher-section`}>
           <div className="mb-2 flex items-center justify-between gap-2">
             <h2 className="text-sm font-medium text-muted-foreground">Vouchers</h2>
-            {voucherList.length > 0 && (
-              <span className="text-sm font-semibold tabular-nums">{formatRupees(totals.voucher)}</span>
-            )}
+            {voucherList.length > 0 && <span className="text-sm font-semibold tabular-nums">{formatRupees(totals.voucher)}</span>}
           </div>
           {voucherList.length === 0 && (
             <p className="mb-2 text-sm text-muted-foreground">
@@ -443,16 +424,18 @@ export function DeclarationEditor({
           <p className="mt-2 text-xs text-muted-foreground">
             Vouchers count in your cash total. The duty officer checks each {voucherPhoto ? "photo" : "one"}; a rejected voucher is taken off your cash.
           </p>
-          {voucherPhoto && <VoucherCamera
-            open={camera !== null}
-            onOpenChange={(o) => !o && setCamera(null)}
-            title={camera !== null ? `Photo of voucher ${camera + 1}` : undefined}
-            onDone={(photoId) => {
-              const i = camera;
-              if (i === null) return;
-              onChange({ ...value, vouchers: (value.vouchers ?? []).map((x, j) => (j === i ? { ...x, photoId } : x)) });
-            }}
-          />}
+          {voucherPhoto && (
+            <VoucherCamera
+              open={camera !== null}
+              onOpenChange={(o) => !o && setCamera(null)}
+              title={camera !== null ? `Photo of voucher ${camera + 1}` : undefined}
+              onDone={(photoId) => {
+                const i = camera;
+                if (i === null) return;
+                onChange({ ...value, vouchers: (value.vouchers ?? []).map((x, j) => (j === i ? { ...x, photoId } : x)) });
+              }}
+            />
+          )}
         </section>
       )}
 

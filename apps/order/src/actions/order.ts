@@ -1,11 +1,12 @@
 "use server";
 
-/* What guests can do. No sign-in: every input is checked, priced and rate limited in @kg/qr/online-payments and orders. */
+/* What guests can do. No sign-in: every input is checked, priced and rate limited in @kg/qr/checkout, online-payments and orders. */
 
 import { after } from "next/server";
 import { z } from "zod";
 import { type ActionResult, runAction, UserError } from "@kg/core/action";
-import { confirmOnlinePayment, type Settled, startOnlineCheckout } from "@kg/qr/online-payments";
+import { startOnlineCheckout } from "@kg/qr/checkout";
+import { confirmOnlinePayment, type Settled } from "@kg/qr/online-payments";
 import { findGuestPayment, paymentUpkeep } from "@kg/qr/payment-safety";
 import { DELIVERIES } from "@kg/qr/seats";
 
@@ -17,8 +18,14 @@ const placeSchema = z.object({
   guestName: z.string().max(80),
   guestPhone: z.string().max(20),
   notes: z.string().max(400),
-  lines: z.array(z.object({ itemId: z.string().max(40), sizeId: z.string().max(40).nullish(), quantity: z.number(), notes: z.string().max(200).optional() })).max(30),
+  lines: z
+    .array(z.object({ itemId: z.string().max(40), sizeId: z.string().max(40).nullish(), quantity: z.number(), notes: z.string().max(200).optional() }))
+    .max(30),
+  /** What the guest's screen said they would pay: any other total is refused. */
+  totalPaise: z.number().int().positive(),
   idempotencyKey: z.string().max(64),
+  /** The checkout this phone opened before, if it doesn't know what became of it. */
+  previousKey: z.string().max(64).nullable(),
   device: z.string().max(64).nullable(),
   /** The staff's pass for a test order (packages/qr/src/test-pass.ts). */
   test: z.string().max(80).nullable(),
@@ -53,7 +60,11 @@ export async function findQrPayment(input: { idempotencyKey: string }): Promise<
   });
 }
 
-const confirmSchema = z.object({ razorpayOrderId: z.string().max(40), razorpayPaymentId: z.string().max(40), signature: z.string().max(128) });
+const confirmSchema = z.object({
+  razorpayOrderId: z.string().regex(/^order_\w{1,34}$/),
+  razorpayPaymentId: z.string().regex(/^pay_\w{1,36}$/),
+  signature: z.string().regex(/^[0-9a-f]{64}$/i),
+});
 
 /** Razorpay Checkout's signed result: confirms the payment and creates the order. */
 export async function confirmQrOnlinePayment(input: z.input<typeof confirmSchema>): Promise<ActionResult<Paid>> {

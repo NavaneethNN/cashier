@@ -1,41 +1,24 @@
-"use client"
+"use client";
 
-import type { ReactNode } from "react"
-import { Loader2 } from "lucide-react"
-import { Button } from "@kg/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@kg/ui/dialog"
+import type { ReactNode } from "react";
+import { Loader2 } from "lucide-react";
+import { Button } from "@kg/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@kg/ui/dialog";
 
 type Props = {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  title: string
-  description?: ReactNode
-  children?: ReactNode
-  confirmLabel?: string
-  destructive?: boolean
-  pending?: boolean
-  onConfirm: () => void
-}
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  description?: ReactNode;
+  children?: ReactNode;
+  confirmLabel?: string;
+  destructive?: boolean;
+  pending?: boolean;
+  onConfirm: () => void;
+};
 
 /** Confirmation step for important actions. */
-export function ConfirmDialog({
-  open,
-  onOpenChange,
-  title,
-  description,
-  children,
-  confirmLabel = "Confirm",
-  destructive,
-  pending,
-  onConfirm,
-}: Props) {
+export function ConfirmDialog({ open, onOpenChange, title, description, children, confirmLabel = "Confirm", destructive, pending, onConfirm }: Props) {
   return (
     <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
       <DialogContent className="sm:max-w-md">
@@ -55,5 +38,5 @@ export function ConfirmDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
+  );
 }

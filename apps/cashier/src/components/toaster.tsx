@@ -1,7 +1,7 @@
-"use client"
+"use client";
 
-import { Toaster as Sonner } from "sonner"
+import { Toaster as Sonner } from "sonner";
 
 export function Toaster() {
-  return <Sonner theme="light" position="top-center" richColors closeButton duration={4000} />
+  return <Sonner theme="light" position="top-center" richColors closeButton duration={4000} />;
 }

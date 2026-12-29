@@ -16,14 +16,17 @@ export const LIVE_PAUSE_AFTER_MS = 30 * 60_000;
  */
 export const LIVE_PUSHED_CHECK_MS = 30_000;
 
-/** The wait before the next check, `idleMs` after the page last changed or was used; null: stop until it is used. */
-export function checkDelay(idleMs: number): number | null {
+/**
+ * The wait before the next check, `idleMs` after the page last changed or was used; null: stop until it is used.
+ * `everyMs`: the wait while the page is in use, for pages that may check less often (a guest's order tracker).
+ */
+export function checkDelay(idleMs: number, everyMs: number = LIVE_CHECK_MS): number | null {
   if (idleMs >= LIVE_PAUSE_AFTER_MS) return null;
-  return idleMs >= LIVE_SLOW_AFTER_MS ? LIVE_SLOW_CHECK_MS : LIVE_CHECK_MS;
+  return idleMs >= LIVE_SLOW_AFTER_MS ? Math.max(everyMs, LIVE_SLOW_CHECK_MS) : everyMs;
 }
 
 /** The wait before the next timed check: `checkDelay`, then `keepAlive`; while pushes arrive, at least LIVE_PUSHED_CHECK_MS. */
-export function nextCheckDelay(idleMs: number, keepAlive: number | undefined, pushed: boolean): number | null {
-  const delay = checkDelay(idleMs) ?? keepAlive ?? null;
+export function nextCheckDelay(idleMs: number, keepAlive: number | undefined, pushed: boolean, everyMs: number = LIVE_CHECK_MS): number | null {
+  const delay = checkDelay(idleMs, everyMs) ?? keepAlive ?? null;
   return delay !== null && pushed ? Math.max(delay, LIVE_PUSHED_CHECK_MS) : delay;
 }

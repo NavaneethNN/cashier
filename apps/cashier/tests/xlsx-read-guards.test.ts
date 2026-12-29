@@ -41,7 +41,9 @@ test("a bad row number is refused; a code point beyond Unicode reads as a replac
   );
   assert.equal(decodeXml("a&#x110000;b&amp;"), "a�b&");
   const [grid] = await readSpreadsheet(
-    await workbook('<worksheet><sheetData><row r="1"><c t="inlineStr"><is><t>x</t><rPh><t>y</t></rPh></is></c><c><v/></c><c><v>2</v></c></row></sheetData></worksheet>').generateAsync({ type: "uint8array" }),
+    await workbook(
+      '<worksheet><sheetData><row r="1"><c t="inlineStr"><is><t>x</t><rPh><t>y</t></rPh></is></c><c><v/></c><c><v>2</v></c></row></sheetData></worksheet>',
+    ).generateAsync({ type: "uint8array" }),
   );
   assert.deepEqual(grid.rows, [["x", null, 2]]);
 });

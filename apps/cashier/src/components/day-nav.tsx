@@ -113,7 +113,11 @@ export function Segmented<T extends string>({
   size?: "sm" | "md";
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className={cn("inline-flex items-center gap-0.5 rounded-lg border bg-muted/70 p-0.5", size === "md" ? "h-9" : "h-8", className)}>
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className={cn("inline-flex items-center gap-0.5 rounded-lg border bg-muted/70 p-0.5", size === "md" ? "h-9" : "h-8", className)}
+    >
       {options.map((o) => {
         const on = o.value === value;
         return (

@@ -1,10 +1,10 @@
 /**
  * The few Razorpay calls QR ordering needs, with plain fetch (razorpay.com/docs/api). Copied from
  * Qros (packages/core/razorpay.ts). It only takes money: refunds are given in cash (./refunds.ts),
- * so there is no refund call here. RAZORPAY_API_URL points at a stub in local
- * testing; it defaults to the real API.
+ * so there is no refund call here.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { Agent, fetch, type Response } from "undici";
 import { QrInputError } from "./errors";
 
 export interface RazorpayKeys {
@@ -12,7 +12,20 @@ export interface RazorpayKeys {
   keySecret: string;
 }
 
-const api = () => process.env.RAZORPAY_API_URL ?? "https://api.razorpay.com";
+const RAZORPAY = "https://api.razorpay.com";
+/**
+ * RAZORPAY_API_URL points at a stand-in for local testing, and only one on this computer counts:
+ * whoever answers here decides what is paid, so a setting must not be able to replace Razorpay online.
+ */
+export function razorpayApi(standIn = process.env.RAZORPAY_API_URL): string {
+  return standIn && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(standIn) ? standIn : RAZORPAY;
+}
+
+/**
+ * Connections stay open between calls. Razorpay is far from our servers, and opening a new secure
+ * connection takes several round trips: the guest would wait for them before and after paying.
+ */
+const agent = new Agent({ keepAliveTimeout: 50_000, keepAliveMaxTimeout: 300_000, connect: { timeout: 5_000 } });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Calls Razorpay, retrying network errors, 429 and 5xx up to 3 times with backoff. */
@@ -21,9 +34,13 @@ async function call<T>(keys: RazorpayKeys, method: "GET" | "POST", path: string,
   for (let attempt = 0; ; attempt++) {
     let res: Response | null = null;
     try {
-      const init: RequestInit = { method, headers: { authorization: auth, "content-type": "application/json" }, signal: AbortSignal.timeout(10_000) };
-      if (method === "POST") init.body = JSON.stringify(body ?? {});
-      res = await fetch(`${api()}${path}`, init);
+      res = await fetch(`${razorpayApi()}${path}`, {
+        method,
+        headers: { authorization: auth, "content-type": "application/json" },
+        ...(method === "POST" && { body: JSON.stringify(body ?? {}) }),
+        signal: AbortSignal.timeout(10_000),
+        dispatcher: agent,
+      });
     } catch (error) {
       if (attempt >= 2) throw error;
     }
@@ -59,10 +76,17 @@ export interface RazorpayPayment {
   id: string;
   status: "created" | "authorized" | "captured" | "refunded" | "failed";
   amount: number;
+  currency?: string;
+  /** Sent back in Razorpay itself (the app never does). */
+  amount_refunded?: number | null;
   order_id?: string | null;
   /** Seconds since 1970. */
   created_at?: number;
 }
+
+/** Whether a payment is for this checkout's Razorpay order: all of it, in rupees, with nothing sent back. */
+export const paysFor = (p: RazorpayPayment, checkout: { razorpayOrderId: string | null; amountPaise: number }): boolean =>
+  !!p.order_id && p.order_id === checkout.razorpayOrderId && p.amount === checkout.amountPaise && p.currency === "INR" && !p.amount_refunded;
 
 export const paidAt = (p: Pick<RazorpayPayment, "created_at">): Date | null => (p.created_at ? new Date(p.created_at * 1000) : null);
 
@@ -99,3 +123,9 @@ export function verifyWebhookSignature(webhookSecret: string, rawBody: string, s
 
 export const KEY_ID = /^rzp_(test|live)_[A-Za-z0-9]{6,40}$/;
 export const keyMode = (keyId: string): "test" | "live" => (keyId.startsWith("rzp_live_") ? "live" : "test");
+/**
+ * Whether a checkout was opened with the same kind of key (live or test) as the ones saved now. Test
+ * payments take no real money (Razorpay publishes cards and UPI ids that "pay" with them): they make
+ * orders only while test keys are the saved ones, and stop by themselves once live keys are saved.
+ */
+export const sameKind = (openedWith: string | null, saved: string) => openedWith !== null && keyMode(openedWith) === keyMode(saved);

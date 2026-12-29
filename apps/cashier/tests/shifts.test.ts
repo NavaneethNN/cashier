@@ -80,10 +80,7 @@ test("closing times: cash defaults to the end of the business day, stock to no l
   assert.equal(closesAt(evening, "2026-12-11", "cash")!.toISOString(), ist("2026-12-12T05:00:00").toISOString());
   assert.equal(closesAt(morning, "2026-12-11", "stock"), null);
   assert.equal(closesAt(shift({ stockCloseMinutes: 0 }), "2026-12-11", "stock")!.toISOString(), ist("2026-12-11T18:00:00").toISOString());
-  assert.equal(
-    closesAt(shift({ cashCloseMinutes: null }), "2026-12-11", "cash")!.toISOString(),
-    businessDayEnd("2026-12-11").toISOString(),
-  );
+  assert.equal(closesAt(shift({ cashCloseMinutes: null }), "2026-12-11", "cash")!.toISOString(), businessDayEnd("2026-12-11").toISOString());
   assert.equal(businessDayEnd("2026-12-11").toISOString(), ist("2026-12-12T06:00:00").toISOString());
 });
 

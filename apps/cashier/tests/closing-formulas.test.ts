@@ -218,7 +218,19 @@ test("the downloaded sheet carries the edits: Total and Variance results, Compli
     names.map((name, i) =>
       name === "VEG PUFF"
         ? vistaRow()
-        : { ...vistaRow({ name, slNo: i + 1, inReport: false }), opening: null, received: null, receipt: null, transfers: null, adjustments: null, sales: null, wastage: null, vistaClosing: null, physical: null, variance: null },
+        : {
+            ...vistaRow({ name, slNo: i + 1, inReport: false }),
+            opening: null,
+            received: null,
+            receipt: null,
+            transfers: null,
+            adjustments: null,
+            sales: null,
+            wastage: null,
+            vistaClosing: null,
+            physical: null,
+            variance: null,
+          },
     ),
     {
       [key("opening", "VEG PUFF")]: 8,
@@ -249,17 +261,32 @@ test("the downloaded sheet carries the edits: Total and Variance results, Compli
 const groupOf = (name: string) => VISTA_GROUPS.find((g) => g.products.includes(name))!.title;
 const blankRow = (name: string, i: number): StockRow => ({
   ...vistaRow({ name, slNo: i + 1, inReport: false, group: groupOf(name) }),
-  opening: null, received: null, receipt: null, transfers: null, adjustments: null,
-  sales: null, wastage: null, vistaClosing: null, physical: null, variance: null,
+  opening: null,
+  received: null,
+  receipt: null,
+  transfers: null,
+  adjustments: null,
+  sales: null,
+  wastage: null,
+  vistaClosing: null,
+  physical: null,
+  variance: null,
 });
 const allRows = (edit: Partial<Record<string, Partial<StockRow>>> = {}) =>
-  applyAdjustments(VISTA_PRODUCTS.map((name, i) => ({ ...blankRow(name, i), ...edit[name] })), {}, true);
+  applyAdjustments(
+    VISTA_PRODUCTS.map((name, i) => ({ ...blankRow(name, i), ...edit[name] })),
+    {},
+    true,
+  );
 
 test("each sheet shows its own products in its own order, numbered from 1", () => {
   const gold = sheetRows(SHEET_GROUPS.gold, allRows());
   assert.equal(gold.length, 43);
   for (const name of KITCHEN_ONLY_PRODUCTS) assert.ok(!gold.some((r) => r.name === name), name);
-  assert.deepEqual(gold.map((r) => r.slNo), Array.from({ length: 43 }, (_, i) => i + 1));
+  assert.deepEqual(
+    gold.map((r) => r.slNo),
+    Array.from({ length: 43 }, (_, i) => i + 1),
+  );
 
   const kitchen = sheetRows(SHEET_GROUPS.kitchen, allRows());
   assert.deepEqual(
@@ -316,7 +343,11 @@ test("the Kitchen products work out exactly like the Vista Kitchen report (closi
 });
 
 test("a sheet locked before the Kitchen products were added still reads back, the new products blank", () => {
-  const old = VISTA_PRODUCTS.filter((n) => !KITCHEN_ONLY_PRODUCTS.includes(n)).map((name, i) => ({ ...vistaRow({ name, slNo: i + 1 }), staff: 9, adjusted: false }));
+  const old = VISTA_PRODUCTS.filter((n) => !KITCHEN_ONLY_PRODUCTS.includes(n)).map((name, i) => ({
+    ...vistaRow({ name, slNo: i + 1 }),
+    staff: 9,
+    adjusted: false,
+  }));
   const snap = readSnapshot({ rows: old, staffNames: [], counted: [] }, VISTA_PRODUCTS);
   assert.ok(snap);
   assert.equal(snap.rows.length, 48);
@@ -416,7 +447,12 @@ function shifts(steps: { vista: number; physical: number }[]) {
 
 test("previous shift: a shortage carries whole until Vista is corrected; each shift shows only its own change", () => {
   // 5 missing in shift 1, 3 more in shift 2, none in shift 3, 2 more in shift 4.
-  const r = shifts([{ vista: 100, physical: 95 }, { vista: 80, physical: 72 }, { vista: 60, physical: 52 }, { vista: 40, physical: 30 }]);
+  const r = shifts([
+    { vista: 100, physical: 95 },
+    { vista: 80, physical: 72 },
+    { vista: 60, physical: 52 },
+    { vista: 40, physical: 30 },
+  ]);
   assert.deepEqual(r, [
     { carried: null, variance: -5 },
     { carried: -5, variance: -3 },
@@ -427,17 +463,31 @@ test("previous shift: a shortage carries whole until Vista is corrected; each sh
 
 test("previous shift: a miscount corrects itself; an excess carries so a later loss is not hidden", () => {
   // Shift 1 counts 5 short by mistake; shift 2 counts right: +5 shows, then nothing carries.
-  assert.deepEqual(shifts([{ vista: 100, physical: 95 }, { vista: 80, physical: 80 }, { vista: 60, physical: 60 }]), [
-    { carried: null, variance: -5 },
-    { carried: -5, variance: 5 },
-    { carried: null, variance: 0 },
-  ]);
+  assert.deepEqual(
+    shifts([
+      { vista: 100, physical: 95 },
+      { vista: 80, physical: 80 },
+      { vista: 60, physical: 60 },
+    ]),
+    [
+      { carried: null, variance: -5 },
+      { carried: -5, variance: 5 },
+      { carried: null, variance: 0 },
+    ],
+  );
   // Vista 2 too low in shift 1, 3 go missing in shift 2: shift 2 is 3 short, not 1.
-  assert.deepEqual(shifts([{ vista: 100, physical: 102 }, { vista: 80, physical: 79 }, { vista: 60, physical: 59 }]), [
-    { carried: null, variance: 2 },
-    { carried: 2, variance: -3 },
-    { carried: -1, variance: 0 },
-  ]);
+  assert.deepEqual(
+    shifts([
+      { vista: 100, physical: 102 },
+      { vista: 80, physical: 79 },
+      { vista: 60, physical: 59 },
+    ]),
+    [
+      { carried: null, variance: 2 },
+      { carried: 2, variance: -3 },
+      { carried: -1, variance: 0 },
+    ],
+  );
 });
 
 test("previous shift: the download has Prev. Shift Difference before Variance; ticked, Variance is K − J − L", async () => {
@@ -447,7 +497,19 @@ test("previous shift: the download has Prev. Shift Difference before Variance; t
       names.map((name, i) =>
         name === "VEG PUFF"
           ? vistaRow()
-          : { ...vistaRow({ name, slNo: i + 1, inReport: false }), opening: null, received: null, receipt: null, transfers: null, adjustments: null, sales: null, wastage: null, vistaClosing: null, physical: null, variance: null },
+          : {
+              ...vistaRow({ name, slNo: i + 1, inReport: false }),
+              opening: null,
+              received: null,
+              receipt: null,
+              transfers: null,
+              adjustments: null,
+              sales: null,
+              wastage: null,
+              vistaClosing: null,
+              physical: null,
+              variance: null,
+            },
       ),
       {},
       true,
@@ -492,12 +554,22 @@ test("overall variance: each location's share adds up to it, with the ticked sho
     ],
     "Kitchen has no figure for it, so it is left out; Lobby's box is off, so nothing is taken off there",
   );
-  assert.equal(mixed.parts!.reduce((a, p) => a + p.variance, 0), mixed.variance);
+  assert.equal(
+    mixed.parts!.reduce((a, p) => a + p.variance, 0),
+    mixed.variance,
+  );
   assert.equal(mixed.parts![0].variance, gold[0].variance, "the share is the location's own variance");
   assert.equal(varianceSummary(mixed.parts!), "Excess 3 in Gold, short 1 in Lobby + Lounge");
 
   const [none] = combineLocations([gold, lobby, kitchen], { withVista: true, ready: true, carry: [false, false, false], labels });
-  assert.deepEqual(none.parts?.map((p) => [p.prevShortage, p.variance]), [[null, 1], [null, -1]], "no box ticked: nothing taken off");
+  assert.deepEqual(
+    none.parts?.map((p) => [p.prevShortage, p.variance]),
+    [
+      [null, 1],
+      [null, -1],
+    ],
+    "no box ticked: nothing taken off",
+  );
   assert.equal(none.variance, 0);
   assert.equal(varianceSummary(none.parts!), "Excess 1 in Gold, short 1 in Lobby + Lounge");
   assert.equal(varianceSummary([{ location: "Gold", variance: 0 }]), "Balanced in every location");
@@ -508,7 +580,13 @@ test("overall variance: a location not counted counts its Vista closing as short
   const lobby = applyAdjustments([vistaRow({ physical: null, variance: null })], {}, true);
   const [all] = combineLocations([gold, lobby], { withVista: true, ready: true, labels: ["Gold", "Lobby + Lounge"] });
   assert.equal(all.variance, -11);
-  assert.deepEqual(all.parts?.map((p) => [p.location, p.physical, p.variance]), [["Gold", 11, 0], ["Lobby + Lounge", null, -11]]);
+  assert.deepEqual(
+    all.parts?.map((p) => [p.location, p.physical, p.variance]),
+    [
+      ["Gold", 11, 0],
+      ["Lobby + Lounge", null, -11],
+    ],
+  );
   assert.equal(varianceSummary(all.parts!), "Short 11 in Lobby + Lounge");
   const [noVista] = combineLocations([gold, lobby], { withVista: false, ready: true });
   assert.equal(noVista.variance, null);

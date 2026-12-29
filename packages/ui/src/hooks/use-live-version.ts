@@ -44,6 +44,7 @@ export function useLiveVersion({
   hold,
   keepAlive,
   whileHidden = false,
+  every = LIVE_CHECK_MS,
   stream,
 }: {
   url: string;
@@ -56,6 +57,11 @@ export function useLiveVersion({
   keepAlive?: number;
   /** Goes on checking while the tab is behind another one (an orders screen that rings and prints). */
   whileHidden?: boolean;
+  /**
+   * The wait between checks while the page is in use (default LIVE_CHECK_MS). A guest's tracker
+   * checks less often: thousands of phones checking every 3 s would be most of the app's requests.
+   */
+  every?: number;
   /** Push updates: an event stream that says when to check (see above). */
   stream?: string;
 }): LiveVersion {
@@ -158,14 +164,14 @@ export function useLiveVersion({
     function schedule() {
       clearTimeout(timer);
       if (stopped || (document.hidden && !whileHidden)) return;
-      const delay = nextCheckDelay(Date.now() - active, keepAlive, pushed);
+      const delay = nextCheckDelay(Date.now() - active, keepAlive, pushed, every);
       if (delay === null) {
         pace = "paused";
         setState("paused");
         closeStream();
         return;
       }
-      pace = delay > LIVE_CHECK_MS ? "slow" : "fast";
+      pace = delay > every ? "slow" : "fast";
       timer = setTimeout(check, delay);
     }
 
@@ -229,7 +235,7 @@ export function useLiveVersion({
     afterRefresh.current = () => {
       if (pushed) void check();
     };
-    timer = setTimeout(check, LIVE_CHECK_MS);
+    timer = setTimeout(check, every);
     openStream();
     document.addEventListener("visibilitychange", onShown);
     window.addEventListener("focus", onShown);
@@ -249,7 +255,7 @@ export function useLiveVersion({
       window.removeEventListener("online", onOnline);
       for (const type of ACTIVITY) window.removeEventListener(type, onActivity);
     };
-  }, [url, router, keepAlive, whileHidden, stream]);
+  }, [url, router, keepAlive, whileHidden, every, stream]);
 
   return {
     state,

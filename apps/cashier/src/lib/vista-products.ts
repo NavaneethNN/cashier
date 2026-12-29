@@ -14,14 +14,7 @@ export const KITCHEN_ONLY_PRODUCTS = ["PARATHA", "PIZZA BASE", "SANDWICH SLICE B
 export const VISTA_GROUPS: { title: string; products: string[] }[] = [
   {
     title: "Bakery Items",
-    products: [
-      "VEG PUFF",
-      "EGG PUFF",
-      "SAMOSA",
-      "LOUNGE VEGPUFF",
-      "PANEER PUFF",
-      "BROWINE",
-    ],
+    products: ["VEG PUFF", "EGG PUFF", "SAMOSA", "LOUNGE VEGPUFF", "PANEER PUFF", "BROWINE"],
   },
   {
     title: "MRP Items",
@@ -68,13 +61,7 @@ export const VISTA_GROUPS: { title: string; products: string[] }[] = [
   },
   {
     title: "HD",
-    products: [
-      "SWIGGY CONTAINER 500 ML",
-      "SWIGGY 750 ML CONTAINER",
-      "SWIGGY 100 ML CONTAINER",
-      "SWIGGY 350 ML PET BOTTEL",
-      "MEDIUM COVER",
-    ],
+    products: ["SWIGGY CONTAINER 500 ML", "SWIGGY 750 ML CONTAINER", "SWIGGY 100 ML CONTAINER", "SWIGGY 350 ML PET BOTTEL", "MEDIUM COVER"],
   },
 ];
 
@@ -88,7 +75,7 @@ const LOCATION_GROUPS = VISTA_GROUPS.map((g) => ({
 }));
 
 /** The Kitchen's Stock Closing Sheet, in its order. */
-export const KITCHEN_GROUPS: { title: string; products: string[] }[] = [
+const KITCHEN_GROUPS: { title: string; products: string[] }[] = [
   {
     title: "Packing Items",
     products: [
@@ -108,13 +95,7 @@ export const KITCHEN_GROUPS: { title: string; products: string[] }[] = [
   },
   {
     title: "HD",
-    products: [
-      "SWIGGY CONTAINER 500 ML",
-      "SWIGGY 750 ML CONTAINER",
-      "SWIGGY 100 ML CONTAINER",
-      "SWIGGY 350 ML PET BOTTEL",
-      "MEDIUM COVER",
-    ],
+    products: ["SWIGGY CONTAINER 500 ML", "SWIGGY 750 ML CONTAINER", "SWIGGY 100 ML CONTAINER", "SWIGGY 350 ML PET BOTTEL", "MEDIUM COVER"],
   },
 ];
 
@@ -127,5 +108,4 @@ export const SHEET_GROUPS: Record<"gold" | "lobby-lounge" | "kitchen" | "overall
 };
 
 /** Case- and space-insensitive key used to match a product to a sheet row. */
-export const vistaKey = (name: string) =>
-  name.replace(/\s+/g, " ").trim().toLowerCase();
+export const vistaKey = (name: string) => name.replace(/\s+/g, " ").trim().toLowerCase();

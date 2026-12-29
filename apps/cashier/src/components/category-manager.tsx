@@ -3,14 +3,7 @@
 import { useId, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, CircleAlert, FolderPlus, Loader2, Pencil, Search, Tags, Trash2, X } from "lucide-react";
 import { cn } from "cn";
-import {
-  createCategory,
-  deleteCategory,
-  renameCategory,
-  saveCategoryOrder,
-  saveCategoryProducts,
-  setProductCategory,
-} from "@/actions/categories";
+import { createCategory, deleteCategory, renameCategory, saveCategoryOrder, saveCategoryProducts, setProductCategory } from "@/actions/categories";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Field } from "@kg/ui/field";
 import { usePermit } from "@/components/permit";
@@ -77,20 +70,14 @@ export function CategoryManager({ board, canEdit: given }: { board: CategoryBoar
             <Tags className="size-4 text-primary" aria-hidden /> Product categories
           </h2>
           <p className="text-sm text-muted-foreground">
-            The Stock Closing sheets and their Excel downloads list products under these categories, in this order. A product
-            with no category is not on the Stock Closing Sheet.
+            The Stock Closing sheets and their Excel downloads list products under these categories, in this order. A product with no category is not on the
+            Stock Closing Sheet.
           </p>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <div className="relative min-w-0 flex-1 sm:w-56 sm:flex-none">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <Input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Find a product"
-              aria-label="Find a product"
-              className="h-10 pl-8"
-            />
+            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a product" aria-label="Find a product" className="h-10 pl-8" />
             {query && (
               <button
                 type="button"
@@ -149,33 +136,35 @@ export function CategoryManager({ board, canEdit: given }: { board: CategoryBoar
                 </h3>
                 <span className="rounded-full bg-muted px-2 text-xs tabular-nums">{c.products.length}</span>
               </div>
-              {canEdit && <div className="flex shrink-0 items-center">
-                <Button variant="ghost" size="icon-lg" disabled={busy || ci === 0} onClick={() => moveCategory(ci, -1)} aria-label={`Move ${c.name} up`}>
-                  <ArrowUp />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-lg"
-                  disabled={busy || ci === board.categories.length - 1}
-                  onClick={() => moveCategory(ci, 1)}
-                  aria-label={`Move ${c.name} down`}
-                >
-                  <ArrowDown />
-                </Button>
-                <Button variant="ghost" size="icon-lg" onClick={() => setRenaming({ id: c.id, name: c.name })} aria-label={`Rename ${c.name}`}>
-                  <Pencil />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-lg"
-                  disabled={c.products.length > 0}
-                  title={c.products.length > 0 ? "Move its products to another category first" : undefined}
-                  onClick={() => setDeleting({ id: c.id, name: c.name })}
-                  aria-label={`Delete ${c.name}`}
-                >
-                  <Trash2 className={c.products.length > 0 ? undefined : "text-destructive"} />
-                </Button>
-              </div>}
+              {canEdit && (
+                <div className="flex shrink-0 items-center">
+                  <Button variant="ghost" size="icon-lg" disabled={busy || ci === 0} onClick={() => moveCategory(ci, -1)} aria-label={`Move ${c.name} up`}>
+                    <ArrowUp />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-lg"
+                    disabled={busy || ci === board.categories.length - 1}
+                    onClick={() => moveCategory(ci, 1)}
+                    aria-label={`Move ${c.name} down`}
+                  >
+                    <ArrowDown />
+                  </Button>
+                  <Button variant="ghost" size="icon-lg" onClick={() => setRenaming({ id: c.id, name: c.name })} aria-label={`Rename ${c.name}`}>
+                    <Pencil />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-lg"
+                    disabled={c.products.length > 0}
+                    title={c.products.length > 0 ? "Move its products to another category first" : undefined}
+                    onClick={() => setDeleting({ id: c.id, name: c.name })}
+                    aria-label={`Delete ${c.name}`}
+                  >
+                    <Trash2 className={c.products.length > 0 ? undefined : "text-destructive"} />
+                  </Button>
+                </div>
+              )}
             </div>
             {c.products.length === 0 ? (
               <p className="p-4 text-sm text-muted-foreground">No products yet.{canEdit && " Move products here with their category list."}</p>
@@ -279,9 +268,7 @@ function ProductRow({
       <div className="min-w-0 flex-1">
         <p className={cn("truncate font-medium", !product.isActive && "text-muted-foreground line-through")}>{product.name}</p>
         <p className="truncate text-xs text-muted-foreground">
-          {[product.unit, product.sections.length ? product.sections.join(", ") : "in no section", !product.isActive && "inactive"]
-            .filter(Boolean)
-            .join(" · ")}
+          {[product.unit, product.sections.length ? product.sections.join(", ") : "in no section", !product.isActive && "inactive"].filter(Boolean).join(" · ")}
         </p>
       </div>
       <div className="flex w-full shrink-0 items-center gap-1 sm:w-auto">

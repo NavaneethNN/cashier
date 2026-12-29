@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Banknote, Bell, Building2, ClipboardCheck, FileSpreadsheet, House, type LucideIcon, PackageCheck, ReceiptText, X } from "lucide-react";
+import { Banknote, Bell, Building2, ClipboardCheck, FileSpreadsheet, House, Layers, type LucideIcon, PackageCheck, ReceiptText, X } from "lucide-react";
 import { cn } from "cn";
 import { buttonVariants } from "@kg/ui/button";
 import type { Attention } from "@/lib/qr/attention";
@@ -28,7 +28,7 @@ export function WorkTabs({ tabs, orders, announce }: { tabs: WorkTab[]; orders: 
   const office = path.startsWith("/admin");
   return (
     <>
-      {announce && <NewOrderBanner waiting={waiting} quiet={isOrdersScreen(path)} />}
+      {announce && <NewOrderBanner waiting={waiting} quiet={isOrdersScreen(path)} office={office} />}
       {tabs.length > 0 && (
         <>
           <div aria-hidden className="h-(--work-bar) shrink-0 print:hidden" />
@@ -58,7 +58,10 @@ export function WorkTabs({ tabs, orders, announce }: { tabs: WorkTab[]; orders: 
                     <span className="relative">
                       <Icon className="size-5" aria-hidden />
                       {count > 0 && (
-                        <span className="absolute -top-1.5 left-3 min-w-4.5 rounded-full bg-destructive px-1 text-center text-[11px] leading-4.5 font-bold text-white tabular-nums" data-testid="work-orders-count">
+                        <span
+                          className="absolute -top-1.5 left-3 min-w-4.5 rounded-full bg-destructive px-1 text-center text-[11px] leading-4.5 font-bold text-white tabular-nums"
+                          data-testid="work-orders-count"
+                        >
                           {count}
                           <span className="sr-only"> waiting</span>
                         </span>
@@ -103,8 +106,10 @@ function onSeen(onChange: () => void) {
  * Says over any other screen that an order waits, with the sound, until it is opened, closed or
  * taken by someone else. It floats, so nothing moves under the finger and what is typed stays.
  * `quiet` on the Orders screens, which show and ring orders themselves: what is there counts as seen.
+ * It sits under the page's header, so Change PIN and Log out stay in reach (`office` pages have a
+ * header on phones only).
  */
-function NewOrderBanner({ waiting, quiet }: { waiting: Attention[]; quiet: boolean }) {
+function NewOrderBanner({ waiting, quiet, office }: { waiting: Attention[]; quiet: boolean; office: boolean }) {
   const seen = useSyncExternalStore(onSeen, readSeen, () => "").split(" ");
   const { on, unlocked, ring } = useChime();
   const unseen = waiting.filter((w) => !seen.includes(w.key));
@@ -124,25 +129,42 @@ function NewOrderBanner({ waiting, quiet }: { waiting: Attention[]; quiet: boole
   }, [keys, on, unlocked, ring]);
 
   if (fresh.length === 0) return null;
+  const group = fresh.find((w) => w.kind === "batch");
   const added = fresh.filter((w) => w.kind === "new");
-  const first = added[0] ?? fresh[0];
-  const isNew = first.kind === "new";
-  const same = isNew ? added.length : fresh.length;
-  const Icon = isNew ? Bell : PackageCheck;
+  const first = group ?? added[0] ?? fresh[0];
+  const isNew = first.kind !== "ready";
+  const same = first.kind === "new" ? added.length : fresh.filter((w) => w.kind === first.kind).length;
+  const Icon = group ? Layers : isNew ? Bell : PackageCheck;
+  const title = group
+    ? "Interval group ready"
+    : first.kind === "new"
+      ? same > 1
+        ? `${same} new orders`
+        : "New order"
+      : same > 1
+        ? `${same} orders ready to pick up`
+        : "Ready to pick up";
   return (
     <aside
       role="status"
-      className={cn("fixed inset-x-2 top-2 z-50 mx-auto flex max-w-xl items-center gap-2.5 rounded-xl border-2 bg-card p-2.5 shadow-xl print:hidden", isNew ? "border-amber-400" : "border-emerald-600")}
+      className={cn(
+        "fixed inset-x-2 z-50 mx-auto flex max-w-xl items-center gap-2.5 rounded-xl border-2 bg-card p-2.5 shadow-xl print:hidden",
+        office ? "top-27 lg:top-2" : "top-18",
+        isNew ? "border-amber-400" : "border-emerald-600",
+      )}
       data-testid="new-order-banner"
     >
-      <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-full", isNew ? "bg-amber-100 text-amber-700" : "bg-emerald-50 text-emerald-700")}>
+      <span
+        className={cn(
+          "flex size-10 shrink-0 items-center justify-center rounded-full",
+          isNew ? "bg-amber-100 text-amber-700" : "bg-emerald-50 text-emerald-700",
+        )}
+      >
         <Icon className="size-5" aria-hidden />
       </span>
       <p className="min-w-0 flex-1">
-        <span className="block font-semibold">{isNew ? (same > 1 ? `${same} new orders` : "New order") : same > 1 ? `${same} orders ready to pick up` : "Ready to pick up"}</span>
-        <span className="block truncate text-sm text-muted-foreground">
-          #{first.number} · {first.place}
-        </span>
+        <span className="block font-semibold">{title}</span>
+        <span className="block truncate text-sm text-muted-foreground">{group ? group.place : `#${first.number} · ${first.place}`}</span>
       </p>
       <Link
         href={ORDERS_PATH}
@@ -156,7 +178,12 @@ function NewOrderBanner({ waiting, quiet }: { waiting: Attention[]; quiet: boole
       >
         Open
       </Link>
-      <button type="button" onClick={() => markSeen(waiting)} aria-label="Close" className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted">
+      <button
+        type="button"
+        onClick={() => markSeen(waiting)}
+        aria-label="Close"
+        className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+      >
         <X className="size-5" />
       </button>
     </aside>

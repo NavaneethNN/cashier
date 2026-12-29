@@ -11,7 +11,12 @@ export async function retryAfterSeconds(buckets: Bucket[]): Promise<number> {
   const rows = await db
     .select({ lockedUntil: loginAttempts.lockedUntil })
     .from(loginAttempts)
-    .where(inArray(loginAttempts.key, buckets.map((b) => b.key)));
+    .where(
+      inArray(
+        loginAttempts.key,
+        buckets.map((b) => b.key),
+      ),
+    );
   const now = Date.now();
   const until = Math.max(0, ...rows.map((r) => r.lockedUntil?.getTime() ?? 0));
   return until > now ? Math.ceil((until - now) / 1000) : 0;
@@ -48,5 +53,10 @@ export async function clearFailures(buckets: Bucket[]): Promise<void> {
 /** An admin gave the account a new PIN (or reset it): its sign-in locks no longer apply. */
 export async function clearAccountLocks(usernames: string[]): Promise<void> {
   if (usernames.length === 0) return;
-  await db.delete(loginAttempts).where(inArray(loginAttempts.key, usernames.flatMap((u) => accountBuckets(u).map((b) => b.key))));
+  await db.delete(loginAttempts).where(
+    inArray(
+      loginAttempts.key,
+      usernames.flatMap((u) => accountBuckets(u).map((b) => b.key)),
+    ),
+  );
 }

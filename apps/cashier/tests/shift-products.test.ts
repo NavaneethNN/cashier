@@ -111,7 +111,15 @@ test("Prev. shift difference: each product from the previous shift of the way it
     [VEG, -2],
   ]);
   // A product with no difference on its own previous sheet has none, never the other sheet's.
-  assert.deepEqual([...previousDifferencesFor(mixed, [{ mode: "shift", differences: morning }, { mode: "day", differences: new Map() }])], [[VEG, -2]]);
+  assert.deepEqual(
+    [
+      ...previousDifferencesFor(mixed, [
+        { mode: "shift", differences: morning },
+        { mode: "day", differences: new Map() },
+      ]),
+    ],
+    [[VEG, -2]],
+  );
   // One previous shift: all of it (Operation 1, or Operation 2 with one kind only).
   assert.deepEqual([...previousDifferencesFor(SHIFT_WISE, [{ mode: "shift", differences: morning }])], [...morning]);
   assert.deepEqual([...previousDifferencesFor(allSeparate, [{ mode: "day", differences: yesterdayEvening }])], [...yesterdayEvening]);
@@ -138,8 +146,26 @@ test("the split by date: changes apply from their business date on; nothing mark
 });
 
 test("an opening carried from two closings: each product from its own; a closing not in yet leaves its products blank", () => {
-  const morningClosing = { mode: "shift" as const, figures: new Map([["veg", 10], ["egg", 99]]), by: "Anu", at: new Date(2), label: "Morning shift closing, 25-12-2026" };
-  const yesterdayEvening = { mode: "day" as const, figures: new Map([["veg", 55], ["egg", 3]]), by: "Bala", at: new Date(1), label: "Evening shift closing, 24-12-2026" };
+  const morningClosing = {
+    mode: "shift" as const,
+    figures: new Map([
+      ["veg", 10],
+      ["egg", 99],
+    ]),
+    by: "Anu",
+    at: new Date(2),
+    label: "Morning shift closing, 25-12-2026",
+  };
+  const yesterdayEvening = {
+    mode: "day" as const,
+    figures: new Map([
+      ["veg", 55],
+      ["egg", 3],
+    ]),
+    by: "Bala",
+    at: new Date(1),
+    label: "Evening shift closing, 24-12-2026",
+  };
   const both = combineCarried([morningClosing, yesterdayEvening], modeOfId(mixed));
   assert.deepEqual([...both.figures!].sort(), [
     ["egg", 3],
@@ -153,22 +179,62 @@ test("an opening carried from two closings: each product from its own; a closing
   assert.deepEqual([...waiting.figures!], [["egg", 3]], "the common product waits for this morning's closing");
   assert.deepEqual(waiting.pending, ["Morning shift closing, 25-12-2026"]);
 
-  const none = combineCarried([{ ...morningClosing, figures: null }, { ...yesterdayEvening, figures: null }], modeOfId(mixed));
+  const none = combineCarried(
+    [
+      { ...morningClosing, figures: null },
+      { ...yesterdayEvening, figures: null },
+    ],
+    modeOfId(mixed),
+  );
   assert.equal(none.figures, null);
   assert.equal(sectionOpening(null, none), null, "nothing to carry: no opening");
 
   // One closing (Operation 1, or one kind only): every figure, as before.
-  const one = combineCarried([{ ...morningClosing, figures: new Map([["veg", 1], ["px", 2]]) }], modeOfId(mixed));
-  assert.deepEqual([...one.figures!], [
-    ["veg", 1],
-    ["px", 2],
-  ]);
+  const one = combineCarried(
+    [
+      {
+        ...morningClosing,
+        figures: new Map([
+          ["veg", 1],
+          ["px", 2],
+        ]),
+      },
+    ],
+    modeOfId(mixed),
+  );
+  assert.deepEqual(
+    [...one.figures!],
+    [
+      ["veg", 1],
+      ["px", 2],
+    ],
+  );
 });
 
 test("full day in Operation 2: common products take the Morning opening only, separate ones both", () => {
   const sections = [{ id: "gold", name: "Gold" }];
-  const morning = sectionOpening({ figures: new Map([["veg", 10], ["egg", 4]]), by: "Store", at: new Date(0) }, null);
-  const evening = sectionOpening({ figures: new Map([["veg", 7], ["egg", 6]]), by: "Store", at: new Date(0) }, null);
+  const morning = sectionOpening(
+    {
+      figures: new Map([
+        ["veg", 10],
+        ["egg", 4],
+      ]),
+      by: "Store",
+      at: new Date(0),
+    },
+    null,
+  );
+  const evening = sectionOpening(
+    {
+      figures: new Map([
+        ["veg", 7],
+        ["egg", 6],
+      ]),
+      by: "Store",
+      at: new Date(0),
+    },
+    null,
+  );
   const sets = new Map([
     ["gold:MORNING", morning],
     ["gold:EVENING", evening],
@@ -243,8 +309,26 @@ test("worked example: Operation 2 with VEG PUFF common and EGG PUFF separate", (
   // Received VEG 3; sold VEG 5, EGG 1; counted VEG 4, EGG 5 (balanced).
   const evening = combineCarried(
     [
-      { mode: "shift", figures: new Map([["veg", 6], ["egg", 2]]), by: null, at: null, label: "Morning" },
-      { mode: "day", figures: new Map([["veg", 9], ["egg", 6]]), by: null, at: null, label: "Yesterday's Evening" },
+      {
+        mode: "shift",
+        figures: new Map([
+          ["veg", 6],
+          ["egg", 2],
+        ]),
+        by: null,
+        at: null,
+        label: "Morning",
+      },
+      {
+        mode: "day",
+        figures: new Map([
+          ["veg", 9],
+          ["egg", 6],
+        ]),
+        by: null,
+        at: null,
+        label: "Yesterday's Evening",
+      },
     ],
     modeOfId(mixed),
   ).figures!;

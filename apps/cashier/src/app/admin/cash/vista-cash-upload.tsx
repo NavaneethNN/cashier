@@ -62,9 +62,7 @@ export function VistaCashUpload({ date }: { date: string }) {
       }
       setPlan(data);
       if (apply) {
-        toast.success(
-          `Vista report saved${data.applied ? ` · figures filled for ${data.applied} ${data.applied === 1 ? "person" : "people"}` : ""}`,
-        );
+        toast.success(`Vista report saved${data.applied ? ` · figures filled for ${data.applied} ${data.applied === 1 ? "person" : "people"}` : ""}`);
         router.refresh();
       }
     } catch {
@@ -144,8 +142,8 @@ export function VistaCashUpload({ date }: { date: string }) {
                 </table>
               </div>
               <p className="rounded-lg bg-muted px-3 py-2 text-sm" data-testid="vista-cash-declaring">
-                Once saved, only the <b>{declaring}</b> {declaring === 1 ? "person" : "people"} with cash or card in this report must declare.
-                Everyone else is told they need not.
+                Once saved, only the <b>{declaring}</b> {declaring === 1 ? "person" : "people"} with cash or card in this report must declare. Everyone else is
+                told they need not.
               </p>
               {plan.notInReport.length > 0 && (
                 <p className="text-sm" data-testid="vista-cash-missing">
@@ -191,7 +189,11 @@ const resultOf = (l: VistaCashLine) =>
 
 function Status({ line: l, done }: { line: VistaCashLine; done: boolean }) {
   const s = STATUS[l.action];
-  return <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap", TONE[s.tone])}>{done && s.done ? s.done : s.label}</span>;
+  return (
+    <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap", TONE[s.tone])}>
+      {done && s.done ? s.done : s.label}
+    </span>
+  );
 }
 
 const cardSplit = (l: VistaCashLine) =>
@@ -240,7 +242,9 @@ function Line({ line: l, done }: { line: VistaCashLine; done: boolean }) {
         {split && <span className="block text-xs whitespace-nowrap text-muted-foreground">{split}</span>}
         {changed && <span className="block text-xs text-muted-foreground">was {l.previous!.card === null ? "—" : formatRupees(l.previous!.card)}</span>}
       </td>
-      <td className="px-3 py-2 text-right">{result === null ? <span className="text-xs text-muted-foreground">{l.staff ? "Not submitted" : ""}</span> : <OutcomeBadge diff={result} />}</td>
+      <td className="px-3 py-2 text-right">
+        {result === null ? <span className="text-xs text-muted-foreground">{l.staff ? "Not submitted" : ""}</span> : <OutcomeBadge diff={result} />}
+      </td>
       <td className="px-3 py-2">
         <Status line={l} done={done} />
       </td>

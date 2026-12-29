@@ -33,6 +33,7 @@ export const AREA_SECTION: Record<Area, MenuSectionKey> = {
   sections: "stock",
   qr_orders: "qr",
   qr_menu: "qr",
+  qr_upsell: "qr",
   qr_sales: "qr",
   qr_screens: "qr",
   activity: "records",
@@ -44,7 +45,7 @@ export const AREA_SECTION: Record<Area, MenuSectionKey> = {
 /** Order of the links inside a section (areas not listed keep their AREAS order, after these). */
 const SECTION_ORDER: Partial<Record<MenuSectionKey, readonly string[]>> = {
   daily: ["/admin/roster", "/admin/opening", "/admin/closing", "/admin/cash"],
-  qr: ["/admin/orders", "/admin/qr-menu", "/admin/screens", "/admin/qr-sales", "/admin/payments"],
+  qr: ["/admin/orders", "/admin/qr-menu", "/admin/upsell", "/admin/screens", "/admin/qr-sales", "/admin/payments"],
   team: ["/admin/staff", "/admin/roles", "/admin/shifts"],
   stock: ["/admin/products", "/admin/categories", "/admin/sections"],
   system: ["/admin/settings", "/admin/test-mode"],

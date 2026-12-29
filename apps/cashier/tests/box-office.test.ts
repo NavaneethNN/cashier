@@ -13,10 +13,19 @@ const sections = [
 ];
 
 test("the Box Office is on the roster after Gold, with its own colour", () => {
-  assert.deepEqual(rosterSections(sections).map((s) => s.slug), ["lobby", "lounge", "gold", "box-office", "kitchen"]);
-  assert.deepEqual(rosterSections([...sections].reverse()).map((s) => s.slug), ["lobby", "lounge", "gold", "box-office", "kitchen"]);
+  assert.deepEqual(
+    rosterSections(sections).map((s) => s.slug),
+    ["lobby", "lounge", "gold", "box-office", "kitchen"],
+  );
+  assert.deepEqual(
+    rosterSections([...sections].reverse()).map((s) => s.slug),
+    ["lobby", "lounge", "gold", "box-office", "kitchen"],
+  );
   // Inactive: left off the roster like any section.
-  assert.equal(rosterSections([...sections.slice(0, 4), { ...sections[4], isActive: false }]).some((s) => s.slug === "box-office"), false);
+  assert.equal(
+    rosterSections([...sections.slice(0, 4), { ...sections[4], isActive: false }]).some((s) => s.slug === "box-office"),
+    false,
+  );
   const tone = sectionTone("box-office");
   assert.notDeepEqual(tone, sectionTone("unknown-section"));
   for (const slug of ["lobby", "lounge", "gold", "kitchen"]) assert.notEqual(tone.on, sectionTone(slug).on);
@@ -24,7 +33,13 @@ test("the Box Office is on the roster after Gold, with its own colour", () => {
 });
 
 test("the Box Office is never an every-day Kitchen-style section or on a duty sheet", () => {
-  assert.deepEqual(fixedSections(sections).map((s) => s.id), ["kitchen"]);
-  assert.deepEqual(teamSections(sections).map((t) => t.section.id), ["lobby", "gold"]);
+  assert.deepEqual(
+    fixedSections(sections).map((s) => s.id),
+    ["kitchen"],
+  );
+  assert.deepEqual(
+    teamSections(sections).map((t) => t.section.id),
+    ["lobby", "gold"],
+  );
   for (const t of teamSections(sections)) assert.equal(sheetSectionIds(t.section.id, t.kind, sections).includes("box"), false);
 });

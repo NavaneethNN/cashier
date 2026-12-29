@@ -17,8 +17,7 @@ if (!connectionString) throw new Error("DATABASE_URL is not set");
  * parallel queries share it.
  */
 const agent = new Agent({ allowH2: true, keepAliveTimeout: 60_000, keepAliveMaxTimeout: 300_000 });
-neonConfig.fetchFunction = (input: string, init?: Parameters<typeof undiciFetch>[1]) =>
-  undiciFetch(input, { ...init, dispatcher: agent });
+neonConfig.fetchFunction = (input: string, init?: Parameters<typeof undiciFetch>[1]) => undiciFetch(input, { ...init, dispatcher: agent });
 
 /**
  * Stateless HTTP driver: one round trip per query, no connection to manage.

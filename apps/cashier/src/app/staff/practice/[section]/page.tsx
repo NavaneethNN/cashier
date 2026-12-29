@@ -15,9 +15,7 @@ export const metadata: Metadata = { title: "Practice count" };
  * allocated to it. It works like the real count but is kept only on the phone: nothing is
  * saved to the stock records or shown to the admin.
  */
-export default function PracticePage({
-  params,
-}: PageProps<"/staff/practice/[section]">) {
+export default function PracticePage({ params }: PageProps<"/staff/practice/[section]">) {
   return (
     <Suspense fallback={<PracticeSkeleton />}>
       <Practice params={params} />
@@ -25,19 +23,12 @@ export default function PracticePage({
   );
 }
 
-async function Practice({
-  params,
-}: Pick<PageProps<"/staff/practice/[section]">, "params">) {
+async function Practice({ params }: Pick<PageProps<"/staff/practice/[section]">, "params">) {
   const session = await requireStockCounter();
   const { section: slug } = await params;
-  const section = (await getStockSections()).find(
-    (s) => s.slug === slug && s.isActive,
-  );
+  const section = (await getStockSections()).find((s) => s.slug === slug && s.isActive);
   if (!section) redirect("/staff/practice");
-  const [products, countOrder] = await Promise.all([
-    getCountableProducts(section.id),
-    getCountOrder(section.id),
-  ]);
+  const [products, countOrder] = await Promise.all([getCountableProducts(section.id), getCountOrder(section.id)]);
   return (
     <PracticeSession
       key={`${session.userId}:${section.id}`}

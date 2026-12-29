@@ -186,7 +186,11 @@ test("not available: never placed; areas chosen by the TL are used as given", ()
 
 test("the Kitchen is not an area on the daily sheets (the admin keeps its staff)", () => {
   const input = base({ leave: ["Navaneeth"] });
-  const areas: Areas = { lobby: ids(lobbyTeam).filter((id) => !["Navaneeth", "Aron", "Kavin", "Meena"].includes(id)), lounge: ["Aron", "Kavin"], kitchen: ["Meena"] };
+  const areas: Areas = {
+    lobby: ids(lobbyTeam).filter((id) => !["Navaneeth", "Aron", "Kavin", "Meena"].includes(id)),
+    lounge: ["Aron", "Kavin"],
+    kitchen: ["Meena"],
+  };
   const result = autoAllocate({ ...input, areas });
   assert.match((result as { errors: string[] }).errors[0], /Choose an area for: Meena/);
   const suggested = suggestAreas(input);
@@ -225,8 +229,14 @@ test("rule check flags off-shift placements and TL on Pass", () => {
   d.grid.rows[0].cells.backup = [evening];
   d.grid.rows[1].cells.pass = ["Sarvesh"];
   const issues = check(day, d);
-  assert.ok(issues.some((i) => new RegExp(`${evening} is on the Evening shift`).test(i)), issues.join("\n"));
-  assert.ok(issues.some((i) => /Sarvesh is a TL and cannot do Pass/.test(i)), issues.join("\n"));
+  assert.ok(
+    issues.some((i) => new RegExp(`${evening} is on the Evening shift`).test(i)),
+    issues.join("\n"),
+  );
+  assert.ok(
+    issues.some((i) => /Sarvesh is a TL and cannot do Pass/.test(i)),
+    issues.join("\n"),
+  );
 });
 
 test("deterministic, and fast enough for a phone", () => {
@@ -285,7 +295,10 @@ test("follows the hand-made sheets: 8 Dec from 7 Dec", () => {
     ],
   );
   assert.deepEqual(COUNTERS.flatMap((c) => d.duties.find((x) => x.label === c)!.userIds).sort(), ["Aron", "Sarvesh"]);
-  assert.deepEqual(check(day, d).filter((i) => !/^([7-9]|1\d)\./.test(i)), []);
+  assert.deepEqual(
+    check(day, d).filter((i) => !/^([7-9]|1\d)\./.test(i)),
+    [],
+  );
 });
 
 test("one job per person all day: POS on Pass everywhere, B&F people back up at Intervals", () => {
@@ -311,16 +324,23 @@ test("one job per person all day: POS on Pass everywhere, B&F people back up at 
 test("slots by the TL's shift: Morning up to Special Show Interval, Evening from Special Show Finishing, Mid all", async () => {
   const { canFillRow, rowScopeFor, rowScopeViolation } = await import("../src/lib/allocation");
   const { cleanAccess } = await import("../src/lib/permissions");
-  const access = (a: object) => cleanAccess({ isSuper: false, permissions: {}, onRoster: true, countsStock: true, declaresCash: true, teamLeader: true, locksStock: false, ...a });
+  const access = (a: object) =>
+    cleanAccess({ isSuper: false, permissions: {}, onRoster: true, countsStock: true, declaresCash: true, teamLeader: true, locksStock: false, ...a });
   const TL = access({});
   const rows = layouts.lobby.grid.rows;
   const labels = (scope: Parameters<typeof canFillRow>[1]) => rows.filter((r) => canFillRow(r, scope)).map((r) => r.label);
   assert.equal(rowScopeFor(TL, "MID"), "ALL");
   assert.equal(rowScopeFor(access({ isSuper: true }), undefined), "ALL");
   assert.equal(rowScopeFor(TL, undefined), "NONE");
-  assert.deepEqual(labels(rowScopeFor(TL, "MORNING")), rows.slice(0, 6).map((r) => r.label));
+  assert.deepEqual(
+    labels(rowScopeFor(TL, "MORNING")),
+    rows.slice(0, 6).map((r) => r.label),
+  );
   assert.equal(labels("MORNING").at(-1), "Special Show – Interval");
-  assert.deepEqual(labels(rowScopeFor(TL, "EVENING")), rows.slice(6).map((r) => r.label));
+  assert.deepEqual(
+    labels(rowScopeFor(TL, "EVENING")),
+    rows.slice(6).map((r) => r.label),
+  );
   assert.equal(labels("EVENING")[0], "Special Show – Finishing");
 
   // The Morning TL allocates: only their slots are filled; the Evening TL then fills the rest without changing the morning.

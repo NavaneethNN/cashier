@@ -2,7 +2,8 @@
 import type { OrderEvent, OrderView } from "@kg/qr/orders";
 
 /** What a section is told instead of the guest's note, which may name them or their seat. */
-export const noteFor = (o: Pick<OrderView, "notes" | "serveSectionName">) => (o.notes ? `The guest left a note. Ask ${o.serveSectionName ?? "the section that delivers it"}.` : null);
+export const noteFor = (o: Pick<OrderView, "notes" | "serveSectionName">) =>
+  o.notes ? `The guest left a note. Ask ${o.serveSectionName ?? "the section that delivers it"}.` : null;
 
 /** An order as the staff Orders screen gets it: without what only the office's page shows. */
 export const forFloor = (o: OrderView): OrderView => ({ ...o, guestPhone: null, razorpayPaymentId: null });
@@ -42,11 +43,20 @@ const started = (e: OrderEvent) => e.to === "preparing" || e.to === "accepted";
 
 /** Who accepted an order, or these parts of it, and when. */
 export function acceptedOf(o: OrderView, partNos?: readonly number[]): OrderEvent | null {
-  const own = partNos && partNos.length > 0 && partNos.length < o.parts.length ? o.events.find((e) => started(e) && e.partNo !== null && partNos.includes(e.partNo)) : undefined;
+  const own =
+    partNos && partNos.length > 0 && partNos.length < o.parts.length
+      ? o.events.find((e) => started(e) && e.partNo !== null && partNos.includes(e.partNo))
+      : undefined;
   return own ?? o.events.find(started) ?? null;
 }
 
-export type TimelineEntry = { at: Date; kind: "placed" | "accepted" | "done" | "delivered" | "cancelled"; title: string; by: string | null; note: string | null };
+export type TimelineEntry = {
+  at: Date;
+  kind: "placed" | "accepted" | "done" | "delivered" | "cancelled";
+  title: string;
+  by: string | null;
+  note: string | null;
+};
 
 /** What happened to an order, oldest first, with who did it. */
 export function timeline(o: OrderView, sections: Record<string, string>): TimelineEntry[] {

@@ -24,7 +24,7 @@ export const metadata: Metadata = {
 };
 
 // Matches --background in guest-theme.css, so the phone's bars stay dark too.
-export const viewport: Viewport = { themeColor: "#0d0e12", colorScheme: "dark", width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { themeColor: "#0e0d0c", colorScheme: "dark", width: "device-width", initialScale: 1, interactiveWidget: "resizes-content" };
 
 /** Guest pages (no sign-in): a phone-sized column, always dark (guest-theme.css) for use inside the auditorium. */
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -34,7 +34,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Suspense fallback={null}>
           <TestMode />
         </Suspense>
-        <div className="mx-auto flex w-full max-w-lg flex-1 flex-col px-4 py-4 pb-28">{children}</div>
+        {/* One phone-wide column. Pages set their own side margins, so rails of cards can run to the screen's edges. */}
+        <div className="relative isolate flex flex-1 flex-col overflow-x-clip">
+          <div className="mx-auto flex w-full max-w-xl flex-1 flex-col pb-32">{children}</div>
+        </div>
       </body>
     </html>
   );

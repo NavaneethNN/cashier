@@ -1,12 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  practiceClosing,
-  practiceEdit,
-  practiceOpening,
-  readPracticeEntry,
-  type PracticeEntry,
-} from "../src/lib/practice";
+import { practiceClosing, practiceEdit, practiceOpening, readPracticeEntry, type PracticeEntry } from "../src/lib/practice";
 
 const products = [
   { productId: "a", productName: "VEG PUFF", unit: "" },
@@ -47,11 +41,7 @@ test("opening then closing: closing capped by the opening", () => {
   assert.equal(c.status, "COMPLETED");
   assert.equal(c.openingAt, o.openingAt);
   assert.notEqual(c.version, o.version);
-  assert.equal(
-    practiceOpening(c, products, { a: "1", b: "1" }).ok,
-    false,
-    "opening cannot be counted after closing",
-  );
+  assert.equal(practiceOpening(c, products, { a: "1", b: "1" }).ok, false, "opening cannot be counted after closing");
 });
 
 test("invalid quantities are refused; blanks are allowed (not counted), but not all blank", () => {
@@ -67,11 +57,7 @@ test("invalid quantities are refused; blanks are allowed (not counted), but not 
     [null, 3],
   );
   assert.equal(practiceOpening(null, [], {}).ok, false);
-  assert.equal(
-    practiceClosing(null, products, { a: "1", b: "1", zzz: "1" }).ok,
-    false,
-    "unknown product",
-  );
+  assert.equal(practiceClosing(null, products, { a: "1", b: "1", zzz: "1" }).ok, false, "unknown product");
 });
 
 test("partial opening: closing capped only where an opening was counted", () => {
@@ -97,11 +83,7 @@ test("partial opening: closing capped only where an opening was counted", () => 
     e.items.map((i) => i.closing),
     [2, null],
   );
-  assert.equal(
-    practiceEdit(e, { version: e.version, opening: { a: "5", b: "" }, closing: { a: "", b: "" } }).ok,
-    false,
-    "cannot blank every closing",
-  );
+  assert.equal(practiceEdit(e, { version: e.version, opening: { a: "5", b: "" }, closing: { a: "", b: "" } }).ok, false, "cannot blank every closing");
 });
 
 test("edit: version, cap, nothing-changed", () => {
@@ -171,15 +153,7 @@ test("saved practice is read back, malformed data ignored", () => {
   const c = ok(practiceClosing(null, products, { a: "3", b: "1" }, t1));
   assert.deepEqual(readPracticeEntry(JSON.stringify(c)), c);
   assert.equal(readPracticeEntry("{bad"), null);
-  assert.equal(
-    readPracticeEntry(JSON.stringify({ ...c, status: "CLOSED" })),
-    null,
-  );
-  assert.equal(
-    readPracticeEntry(
-      JSON.stringify({ ...c, items: [{ ...c.items[0], closing: -1 }] }),
-    ),
-    null,
-  );
+  assert.equal(readPracticeEntry(JSON.stringify({ ...c, status: "CLOSED" })), null);
+  assert.equal(readPracticeEntry(JSON.stringify({ ...c, items: [{ ...c.items[0], closing: -1 }] })), null);
   assert.equal(readPracticeEntry(null), null);
 });

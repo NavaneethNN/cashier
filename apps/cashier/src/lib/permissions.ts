@@ -47,7 +47,8 @@ export const AREAS = [
     hint: "Staff accounts, roles and PINs",
     edit: true,
     read: "See the staff list, each person's role and whether they have a PIN.",
-    change: "Add people, change their name, Staff ID and role, set or reset PINs, and disable accounts. Only for roles that open nothing more than their own, and never someone who can also edit staff.",
+    change:
+      "Add people, change their name, Staff ID and role, set or reset PINs, and disable accounts. Only for roles that open nothing more than their own, and never someone who can also edit staff.",
   },
   {
     key: "products",
@@ -97,7 +98,8 @@ export const AREAS = [
     hint: "Everyone's cash, Vista figures, corrections and locking",
     edit: true,
     read: "See everyone's cash and card, Vista figures, vouchers and change cash, and download them.",
-    change: "Upload the Vista cash report, enter Vista figures, send corrections, check vouchers, accept change cash, and lock or reopen cash. Never their own.",
+    change:
+      "Upload the Vista cash report, enter Vista figures, send corrections, check vouchers, accept change cash, and lock or reopen cash. Never their own.",
   },
   {
     key: "activity",
@@ -157,6 +159,16 @@ export const AREAS = [
     change: "Add and change menu items and categories, set prices, mark items sold out, and link them to stock products.",
   },
   {
+    key: "qr_upsell",
+    group: "qr",
+    label: "Upsell",
+    href: "/admin/upsell",
+    hint: "Premium suggestions guests see when they add an item",
+    edit: true,
+    read: "See the upsell rules: which item is suggested when a guest adds another, and whether it replaces it or is added.",
+    change: "Add, change, pause and delete upsell rules.",
+  },
+  {
     key: "qr_screens",
     group: "qr",
     label: "Screens",
@@ -174,7 +186,8 @@ export const AREAS = [
     hint: "How the app works for everyone",
     edit: true,
     read: "See how the app is set up.",
-    change: "Change the stock operation, open the evening closing early, and set up QR ordering. The cash settings also need Edit on Cash & Card. Affects everyone.",
+    change:
+      "Change the stock operation, open the evening closing early, and set up QR ordering. The cash settings also need Edit on Cash & Card. Affects everyone.",
   },
 ] as const;
 
@@ -254,7 +267,8 @@ export function cleanChanges(raw: unknown): AccessChanges | null {
   return Object.keys(out).length > 0 ? out : null;
 }
 
-type StoredAccess = Omit<Access, "permissions" | keyof QrSwitches> & QrSwitches & { permissions: unknown; /** The person's own changes to the role. */ changes?: unknown };
+type StoredAccess = Omit<Access, "permissions" | keyof QrSwitches> &
+  QrSwitches & { permissions: unknown; /** The person's own changes to the role. */ changes?: unknown };
 
 function withChanges({ changes: raw, ...role }: StoredAccess): StoredAccess {
   const changes = cleanChanges(raw);
@@ -281,12 +295,14 @@ export function changesFrom(role: Access, wanted: Access): AccessChanges | null 
   };
   const out: AccessChanges = { permissions };
   for (const s of PERSON_SWITCHES) if (applies[s] && role[s] !== wanted[s]) out[s] = wanted[s];
-  if (wanted.permissions.qr_orders && cleanSectionIds(role.orderSections).join() !== cleanSectionIds(wanted.orderSections).join()) out.orderSections = wanted.orderSections;
+  if (wanted.permissions.qr_orders && cleanSectionIds(role.orderSections).join() !== cleanSectionIds(wanted.orderSections).join())
+    out.orderSections = wanted.orderSections;
   return cleanChanges(out);
 }
 
 /** How many things differ from the role. */
-export const countChanges = (c: AccessChanges | null) => (c ? Object.keys(c.permissions ?? {}).length + Object.keys(c).filter((k) => k !== "permissions").length : 0);
+export const countChanges = (c: AccessChanges | null) =>
+  c ? Object.keys(c.permissions ?? {}).length + Object.keys(c).filter((k) => k !== "permissions").length : 0;
 
 /** A role's access, with the person's own changes when given, and switches that need something else turned off when it is missing. */
 export function cleanAccess(stored: StoredAccess): Access {
@@ -320,7 +336,10 @@ export function cleanAccess(stored: StoredAccess): Access {
 }
 
 /** What is stored in `roles.permissions`: the areas, and the sections the role is tied to for orders. */
-export const storedPermissions = (a: Access): Record<string, unknown> => ({ ...a.permissions, ...(a.orderSections.length > 0 && { [ORDER_SECTIONS_KEY]: a.orderSections }) });
+export const storedPermissions = (a: Access): Record<string, unknown> => ({
+  ...a.permissions,
+  ...(a.orderSections.length > 0 && { [ORDER_SECTIONS_KEY]: a.orderSections }),
+});
 
 /** May this role see (READ) or change (EDIT) an area? Edit includes Read. */
 export function can(access: Access, area: Area, level: Level = "READ"): boolean {
@@ -372,15 +391,21 @@ const rank = (access: Access, area: Area) => (access.isSuper ? 2 : access.permis
  * orders: every section's only from a manager who sees every section's, and a tied section only from
  * one tied to it too.
  */
-export const coversAccess = (manager: Access, target: Access) =>
-  manager.isSuper || (!target.isSuper && AREAS.every((a) => rank(target, a.key) <= rank(manager, a.key)) && (!target.locksStock || canLockStock(manager)) && (!target.cancelsOrders || canCancelOrders(manager)) && coversOrders(manager, target));
+const coversAccess = (manager: Access, target: Access) =>
+  manager.isSuper ||
+  (!target.isSuper &&
+    AREAS.every((a) => rank(target, a.key) <= rank(manager, a.key)) &&
+    (!target.locksStock || canLockStock(manager)) &&
+    (!target.cancelsOrders || canCancelOrders(manager)) &&
+    coversOrders(manager, target));
 
 const coversOrders = (manager: Access, target: Access) =>
   !can(target, "qr_orders") ||
   seesAllOrders(manager) ||
-  (!seesAllOrders(target) && (target.orderSections.length > 0 || manager.orderSections.length > 0
-    ? target.orderSections.length > 0 && target.orderSections.every((id) => manager.orderSections.includes(id))
-    : true));
+  (!seesAllOrders(target) &&
+    (target.orderSections.length > 0 || manager.orderSections.length > 0
+      ? target.orderSections.length > 0 && target.orderSections.every((id) => manager.orderSections.includes(id))
+      : true));
 
 /**
  * May someone with `manager` add, change, disable or reset the PIN of an account whose role
@@ -403,25 +428,6 @@ export function homePath(access: Access): string {
   if (access.orderSections.length > 0 && !access.declaresCash && openAreas(access).length === 1) return ORDERS_PATH;
   if (hasOffice(access)) return "/admin";
   return access.declaresCash ? MY_CASH_PATH : NO_ACCESS_PATH;
-}
-
-/** One line on what a role does, e.g. "On the roster · Counts stock · 3 areas to edit, 2 read only". */
-export function describeAccess(a: Access): string {
-  if (a.isSuper) return "Full access to everything";
-  const areas = openAreas(a);
-  const edit = areas.filter((x) => can(a, x.key, "EDIT")).length;
-  const read = areas.length - edit;
-  const parts = [
-    a.onRoster && "On the roster",
-    a.countsStock && "Counts stock",
-    a.declaresCash && "Declares own cash",
-    a.teamLeader && "Team leader",
-    (edit > 0 || read > 0) && [edit > 0 && `${edit} ${edit === 1 ? "area" : "areas"} to edit`, read > 0 && `${read} read only`].filter(Boolean).join(", "),
-    a.locksStock && "Locks stock closing",
-    a.cancelsOrders && "Cancels QR orders",
-    a.orderSections.length > 0 && `QR orders of ${a.orderSections.length} ${a.orderSections.length === 1 ? "section" : "sections"} only`,
-  ].filter(Boolean);
-  return parts.length ? parts.join(" · ") : "No access to anything yet";
 }
 
 /** Names of the stored roles before roles became configurable (old audit entries hold these). */

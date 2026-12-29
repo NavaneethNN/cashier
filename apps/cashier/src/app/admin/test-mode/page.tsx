@@ -12,9 +12,7 @@ export const metadata: Metadata = { title: "Test mode" };
 export default function TestModePage() {
   return (
     <>
-      <PageHeader
-        title="Test Mode"
-      />
+      <PageHeader title="Test Mode" />
       <Suspense fallback={<FormSkeleton fields={3} />}>
         <TestMode />
       </Suspense>

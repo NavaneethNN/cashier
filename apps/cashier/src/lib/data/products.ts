@@ -16,7 +16,7 @@ export type CatalogItem = {
  * Products currently assigned to a section, in admin-defined order.
  * Includes globally deactivated products (flagged) so admin can see them.
  */
-export async function getSectionCatalog(sectionId: string): Promise<CatalogItem[]> {
+async function getSectionCatalog(sectionId: string): Promise<CatalogItem[]> {
   return db
     .select({
       productId: products.id,
@@ -67,7 +67,10 @@ export async function getAllProducts(): Promise<ProductWithSections[]> {
 export async function getUnits(): Promise<string[]> {
   const rows = await db.selectDistinct({ unit: products.unit }).from(products);
   const seen = new Set<string>(DEFAULT_UNITS);
-  const custom = rows.map((r) => r.unit).filter((u) => u && !seen.has(u)).sort();
+  const custom = rows
+    .map((r) => r.unit)
+    .filter((u) => u && !seen.has(u))
+    .sort();
   return [...DEFAULT_UNITS, ...custom];
 }
 

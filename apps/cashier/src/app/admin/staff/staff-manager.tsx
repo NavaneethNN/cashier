@@ -76,7 +76,13 @@ const firstPinNote = (own: boolean, admin: boolean) =>
       ? "Give them a PIN with Set PIN before they sign in."
       : "They choose their own PIN at first sign-in.";
 
-export function StaffManager({ staff, takenIds, roles, sections, defaultRoleId }: {
+export function StaffManager({
+  staff,
+  takenIds,
+  roles,
+  sections,
+  defaultRoleId,
+}: {
   staff: StaffRow[];
   takenIds: string[];
   /** The roles the viewer may give. */
@@ -103,80 +109,84 @@ export function StaffManager({ staff, takenIds, roles, sections, defaultRoleId }
 
   return (
     <RoleOptions.Provider value={roles}>
-    <OrderSectionOptions.Provider value={sections}>
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-48 flex-1 sm:max-w-xs">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name or ID" className="h-10 pl-8" aria-label="Search staff" />
-        </div>
-        <p className="text-sm text-muted-foreground">
-          {[...perRole].map(([name, n]) => `${n} ${name}`).join(" · ")}
-          {noPin > 0 && (
-            <span className="text-warning" data-testid="staff-no-pin-count">
-              {" "}
-              · {noPin} without a PIN
-            </span>
+      <OrderSectionOptions.Provider value={sections}>
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-48 flex-1 sm:max-w-xs">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name or ID" className="h-10 pl-8" aria-label="Search staff" />
+            </div>
+            <p className="text-sm text-muted-foreground">
+              {[...perRole].map(([name, n]) => `${n} ${name}`).join(" · ")}
+              {noPin > 0 && (
+                <span className="text-warning" data-testid="staff-no-pin-count">
+                  {" "}
+                  · {noPin} without a PIN
+                </span>
+              )}
+            </p>
+            {canEdit && (
+              <div className="ml-auto flex flex-wrap gap-2">
+                {withPin > 0 && (
+                  <Button variant="outline" size="lg" onClick={() => setResettingAll(true)} data-testid="staff-reset-all">
+                    <ListRestart /> Reset all PINs
+                  </Button>
+                )}
+                <Button size="lg" onClick={() => setAdding(true)} data-testid="staff-add">
+                  <UserPlus /> {hasDraft ? "Continue adding (not saved)" : "Add staff"}
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {staff.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-10 text-center">
+              <Users className="size-8 text-muted-foreground" />
+              <p className="font-medium">No staff yet</p>
+            </div>
+          ) : (
+            <div className="@container overflow-hidden rounded-2xl border bg-card">
+              <div
+                className={cn("hidden items-center border-b bg-muted/50 px-4 py-2.5 text-xs font-medium text-muted-foreground @4xl:grid", LIST_COLUMNS)}
+                data-testid="staff-list-head"
+                aria-hidden
+              >
+                <span>Staff ID</span>
+                <span>Name</span>
+                <span>Role</span>
+                <span>PIN</span>
+                <span>Status</span>
+                <span>{canEdit && "Actions"}</span>
+              </div>
+              <ul className="divide-y">
+                {shown.map((s) => (
+                  <StaffItem key={s.id} staff={s} />
+                ))}
+                {shown.length === 0 && <li className="p-6 text-center text-sm text-muted-foreground">No match.</li>}
+              </ul>
+            </div>
           )}
-        </p>
-        {canEdit && <div className="ml-auto flex flex-wrap gap-2">
-          {withPin > 0 && (
-            <Button variant="outline" size="lg" onClick={() => setResettingAll(true)} data-testid="staff-reset-all">
-              <ListRestart /> Reset all PINs
-            </Button>
-          )}
-          <Button size="lg" onClick={() => setAdding(true)} data-testid="staff-add">
-            <UserPlus /> {hasDraft ? "Continue adding (not saved)" : "Add staff"}
-          </Button>
-        </div>}
-      </div>
 
-      {staff.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-10 text-center">
-          <Users className="size-8 text-muted-foreground" />
-          <p className="font-medium">No staff yet</p>
-        </div>
-      ) : (
-        <div className="@container overflow-hidden rounded-2xl border bg-card">
-        <div
-          className={cn("hidden items-center border-b bg-muted/50 px-4 py-2.5 text-xs font-medium text-muted-foreground @4xl:grid", LIST_COLUMNS)}
-          data-testid="staff-list-head"
-          aria-hidden
-        >
-          <span>Staff ID</span>
-          <span>Name</span>
-          <span>Role</span>
-          <span>PIN</span>
-          <span>Status</span>
-          <span>{canEdit && "Actions"}</span>
-        </div>
-        <ul className="divide-y">
-          {shown.map((s) => (
-            <StaffItem key={s.id} staff={s} />
-          ))}
-          {shown.length === 0 && <li className="p-6 text-center text-sm text-muted-foreground">No match.</li>}
-        </ul>
-        </div>
-      )}
+          <Dialog open={adding} onOpenChange={setAdding}>
+            <DialogContent className="sm:max-w-2xl">
+              {adding && <AddStaff takenIds={takenIds} defaultRoleId={defaultRoleId} onClose={() => setAdding(false)} />}
+            </DialogContent>
+          </Dialog>
 
-      <Dialog open={adding} onOpenChange={setAdding}>
-        <DialogContent className="sm:max-w-2xl">{adding && <AddStaff takenIds={takenIds} defaultRoleId={defaultRoleId} onClose={() => setAdding(false)} />}</DialogContent>
-      </Dialog>
-
-      <ConfirmDialog
-        open={resettingAll}
-        onOpenChange={setResettingAll}
-        title={`Reset all ${withPin} PIN${withPin === 1 ? "" : "s"}?`}
-        description="Everyone who chooses their own PIN is signed out and sets a new one at next sign-in. PINs set by an admin stay."
-        confirmLabel="Reset all PINs"
-        destructive
-        pending={resetAll.pending}
-        onConfirm={async () => {
-          if (await resetAll.run()) setResettingAll(false);
-        }}
-      />
-    </div>
-    </OrderSectionOptions.Provider>
+          <ConfirmDialog
+            open={resettingAll}
+            onOpenChange={setResettingAll}
+            title={`Reset all ${withPin} PIN${withPin === 1 ? "" : "s"}?`}
+            description="Everyone who chooses their own PIN is signed out and sets a new one at next sign-in. PINs set by an admin stay."
+            confirmLabel="Reset all PINs"
+            destructive
+            pending={resetAll.pending}
+            onConfirm={async () => {
+              if (await resetAll.run()) setResettingAll(false);
+            }}
+          />
+        </div>
+      </OrderSectionOptions.Provider>
     </RoleOptions.Provider>
   );
 }
@@ -257,7 +267,14 @@ function StaffItem({ staff }: { staff: StaffRow }) {
               <Pencil /> <span className="hidden @xl:inline">Edit</span>
             </Button>
             {staff.access && (
-              <Button variant="outline" size="sm" className="@xl:w-28" onClick={() => setPermitting(true)} aria-label={`Permissions of ${staff.fullName}`} title={hasDraft ? "Not saved yet" : undefined}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="@xl:w-28"
+                onClick={() => setPermitting(true)}
+                aria-label={`Permissions of ${staff.fullName}`}
+                title={hasDraft ? "Not saved yet" : undefined}
+              >
                 <ShieldCheck className={cn(hasDraft && "text-warning")} /> <span className="hidden @xl:inline">Permissions</span>
               </Button>
             )}
@@ -316,11 +333,7 @@ function StaffItem({ staff }: { staff: StaffRow }) {
         open={toggling}
         onOpenChange={setToggling}
         title={staff.isActive ? `Disable ${staff.fullName}?` : `Enable ${staff.fullName}?`}
-        description={
-          staff.isActive
-            ? "They are signed out and cannot sign in."
-            : "They can sign in again."
-        }
+        description={staff.isActive ? "They are signed out and cannot sign in." : "They can sign in again."}
         confirmLabel={staff.isActive ? "Disable" : "Enable"}
         destructive={staff.isActive}
         pending={toggle.pending}
@@ -353,11 +366,7 @@ let rowSeq = 0;
 const rowKey = () => `r${Date.now().toString(36)}${(rowSeq++).toString(36)}`;
 
 function isNewRows(v: unknown): v is NewRow[] {
-  return (
-    Array.isArray(v) &&
-    v.length > 0 &&
-    v.every((r) => r && typeof r.key === "string" && typeof r.fullName === "string" && typeof r.username === "string")
-  );
+  return Array.isArray(v) && v.length > 0 && v.every((r) => r && typeof r.key === "string" && typeof r.fullName === "string" && typeof r.username === "string");
 }
 
 /**
@@ -506,7 +515,10 @@ function AddStaff({ takenIds, defaultRoleId, onClose }: { takenIds: string[]; de
             return (
               <li
                 key={row.key}
-                className={cn("grid grid-cols-[1fr_1fr_2.25rem] gap-2 rounded-xl border p-2 sm:items-start sm:rounded-none sm:border-0 sm:p-0", addColumns(rows.length))}
+                className={cn(
+                  "grid grid-cols-[1fr_1fr_2.25rem] gap-2 rounded-xl border p-2 sm:items-start sm:rounded-none sm:border-0 sm:p-0",
+                  addColumns(rows.length),
+                )}
                 data-testid="staff-add-row"
               >
                 <div className={cn("grid content-start gap-1 sm:col-span-1", rows.length > 1 ? "col-span-2" : "col-span-3")}>
@@ -574,7 +586,12 @@ function AddStaff({ takenIds, defaultRoleId, onClose }: { takenIds: string[]; de
                   {(err.username || taken.has(row.username)) && <p className="text-xs text-destructive">{err.username ?? "Already in use"}</p>}
                 </div>
                 <div className="order-1 col-span-2 grid content-start gap-1 sm:order-none sm:col-span-1">
-                  <RoleSelect className="[&>select]:h-10 [&>select]:bg-transparent" label={`Role ${i + 1}`} value={row.roleId} onChange={(roleId) => update(row.key, { roleId })} />
+                  <RoleSelect
+                    className="[&>select]:h-10 [&>select]:bg-transparent"
+                    label={`Role ${i + 1}`}
+                    value={row.roleId}
+                    onChange={(roleId) => update(row.key, { roleId })}
+                  />
                   {err.roleId && <p className="text-xs text-destructive">{err.roleId}</p>}
                 </div>
                 {rows.length > 1 && (
@@ -602,7 +619,10 @@ function AddStaff({ takenIds, defaultRoleId, onClose }: { takenIds: string[]; de
       )}
 
       <p className="text-xs text-muted-foreground" data-testid="staff-add-pin-note">
-        {firstPinNote(rows.some((r) => !setsPin(r.roleId)), rows.some((r) => setsPin(r.roleId)))}
+        {firstPinNote(
+          rows.some((r) => !setsPin(r.roleId)),
+          rows.some((r) => setsPin(r.roleId)),
+        )}
       </p>
 
       <DialogFooter className="flex-row items-center justify-end">
@@ -630,7 +650,8 @@ function AddStaff({ takenIds, defaultRoleId, onClose }: { takenIds: string[]; de
           Cancel
         </Button>
         <Button type="submit" size="lg" disabled={pending || people.length === 0} data-testid="staff-add-save">
-          {pending ? <Loader2 className="animate-spin" /> : <UserPlus className="hidden sm:block" />} Add {people.length > 1 ? `${people.length} staff` : "staff"}
+          {pending ? <Loader2 className="animate-spin" /> : <UserPlus className="hidden sm:block" />} Add{" "}
+          {people.length > 1 ? `${people.length} staff` : "staff"}
         </Button>
       </DialogFooter>
     </form>
@@ -639,7 +660,10 @@ function AddStaff({ takenIds, defaultRoleId, onClose }: { takenIds: string[]; de
 
 /** Who was added and their Staff IDs, with a copy button for passing them on. */
 function AddedList({ added, onDone }: { added: AddedStaff[]; onDone: () => void }) {
-  const note = firstPinNote(added.some((a) => !a.adminSetsPin), added.some((a) => a.adminSetsPin));
+  const note = firstPinNote(
+    added.some((a) => !a.adminSetsPin),
+    added.some((a) => a.adminSetsPin),
+  );
   const [copied, setCopied] = useState(false);
   const text = [...added.map((a) => `${a.fullName} — Staff ID ${a.username}`), "", note].join("\n");
   return (
@@ -697,9 +721,7 @@ function SetPin({ staff, onClose }: { staff: StaffRow; onClose: () => void }) {
     >
       <DialogHeader>
         <DialogTitle>Set a PIN for {staff.fullName}</DialogTitle>
-        <DialogDescription>
-          Tell them this PIN in person. They are signed out everywhere and can change it after signing in.
-        </DialogDescription>
+        <DialogDescription>Tell them this PIN in person. They are signed out everywhere and can change it after signing in.</DialogDescription>
       </DialogHeader>
       <Field label="New 4-digit PIN" error={action.fieldErrors.pin}>
         <Input

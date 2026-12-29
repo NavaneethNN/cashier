@@ -43,7 +43,8 @@ async function Audit({ searchParams }: Pick<PageProps<"/admin/audit">, "searchPa
   const log = one(sp.log) === "test" ? "test" : "real";
   const [{ rows, total, actions }, mode] = await Promise.all([getAuditLogs({ ...range, rules, action, entityType, page, log }), getTestMode()]);
   const pages = Math.max(1, Math.ceil(total / AUDIT_PAGE_SIZE));
-  const link = (p: number) => `/admin/audit${toQuery({ from: range.from, to: range.to, action, entity: entityType, page: p, log: log === "test" ? "test" : undefined })}`;
+  const link = (p: number) =>
+    `/admin/audit${toQuery({ from: range.from, to: range.to, action, entity: entityType, page: p, log: log === "test" ? "test" : undefined })}`;
   const logLink = (l: "real" | "test") => `/admin/audit${toQuery({ from: range.from, to: range.to, log: l === "test" ? "test" : undefined })}`;
 
   return (
@@ -59,9 +60,7 @@ async function Audit({ searchParams }: Pick<PageProps<"/admin/audit">, "searchPa
             {l === "real" ? "Real log" : "Test mode log"}
           </Link>
         ))}
-        <span className="text-xs text-muted-foreground">
-          {log !== "test" && mode.enabled ? "Test mode is on" : null}
-        </span>
+        <span className="text-xs text-muted-foreground">{log !== "test" && mode.enabled ? "Test mode is on" : null}</span>
       </nav>
       <FilterForm>
         {log === "test" && <input type="hidden" name="log" value="test" />}

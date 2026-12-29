@@ -40,7 +40,7 @@ export type EveningGate = {
 };
 
 /** Morning closing statuses that count as done: submitted by staff (a count the admin closed stays COMPLETED). */
-export const MORNING_DONE_STATUSES: readonly string[] = ["COMPLETED"];
+const MORNING_DONE_STATUSES: readonly string[] = ["COMPLETED"];
 
 export const isMorningDone = (status: string | null | undefined) => !!status && MORNING_DONE_STATUSES.includes(status);
 
@@ -59,8 +59,7 @@ export function eveningGate(
   return { open: pending.length === 0 || override !== null || started, pending, override, started };
 }
 
-const listNames = (names: string[]) =>
-  names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+const listNames = (names: string[]) => (names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 
 /** What staff are told when the Evening closing is still locked. */
 export function eveningLockedMessage(pending: readonly GateSection[]): string {
@@ -96,7 +95,7 @@ export function readEveningOverrides(value: unknown): Record<string, EveningOver
 }
 
 /** Days of early openings kept (older ones are dropped when the setting is written). */
-export const OVERRIDE_KEEP_DAYS = 31;
+const OVERRIDE_KEEP_DAYS = 31;
 
 const daysBefore = (date: string, days: number) => {
   const d = new Date(`${date}T00:00:00Z`);

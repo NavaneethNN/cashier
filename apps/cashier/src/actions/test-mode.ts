@@ -29,9 +29,7 @@ export async function setTestMode(input: { enabled: boolean }): Promise<ActionRe
     refresh();
     return {
       ok: true,
-      message: enabled
-        ? "Test mode on"
-        : "Test mode is off: back to live rules and real data.",
+      message: enabled ? "Test mode on" : "Test mode is off: back to live rules and real data.",
     };
   });
 }
@@ -52,11 +50,31 @@ export async function clearTestData(): Promise<ActionResult> {
       .where(
         and(
           like(p.keyId, "rzp_live_%"),
-          or(exists(db.select({ one: sql`1` }).from(r).where(and(eq(r.onlinePaymentId, p.id), isNull(r.givenAt)))), and(isNotNull(p.paidAt), isNull(p.orderId), notExists(db.select({ one: sql`1` }).from(r).where(eq(r.onlinePaymentId, p.id))))),
+          or(
+            exists(
+              db
+                .select({ one: sql`1` })
+                .from(r)
+                .where(and(eq(r.onlinePaymentId, p.id), isNull(r.givenAt))),
+            ),
+            and(
+              isNotNull(p.paidAt),
+              isNull(p.orderId),
+              notExists(
+                db
+                  .select({ one: sql`1` })
+                  .from(r)
+                  .where(eq(r.onlinePaymentId, p.id)),
+              ),
+            ),
+          ),
         ),
       )
       .limit(1);
-    if (owed) throw new UserError("A test order was paid with real money and the guest still has to get it back. Record the cash in QR Ordering → Orders first (with test mode on).");
+    if (owed)
+      throw new UserError(
+        "A test order was paid with real money and the guest still has to get it back. Record the cash in QR Ordering → Orders first (with test mode on).",
+      );
     await withTransaction(async (tx) => {
       await tx.execute(sql`TRUNCATE ${sql.join(tables, sql`, `)}`);
       // Test mode's early evening openings go with the test counts.

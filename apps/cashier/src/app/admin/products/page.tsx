@@ -16,9 +16,7 @@ export const metadata: Metadata = { title: "Product management" };
 export default function ProductsPage({ searchParams }: PageProps<"/admin/products">) {
   return (
     <>
-      <PageHeader
-        title="Product Management"
-      />
+      <PageHeader title="Product Management" />
       <Suspense fallback={<TableSkeleton rows={9} />}>
         <Products searchParams={searchParams} />
       </Suspense>
@@ -40,15 +38,19 @@ async function Products({ searchParams }: Pick<PageProps<"/admin/products">, "se
   const tab = one(sp.tab);
   return (
     <PermitProvider access={session.access} area="products">
-    <ProductManager
-      sections={sections}
-      products={products.map((p) => ({ ...p, createdAt: p.createdAt.toISOString(), category: categoryOf.get(p.id) ?? null }))}
-      board={board}
-      assignments={assignments}
-      units={units}
-      initialTab={tab === "all" || (tab === "categories" && can(session.access, "closing")) || sections.some((s) => s.slug === tab) ? tab! : (sections[0]?.slug ?? "all")}
-      categories={can(session.access, "closing") ? (can(session.access, "closing", "EDIT") ? "edit" : "read") : "none"}
-    />
+      <ProductManager
+        sections={sections}
+        products={products.map((p) => ({ ...p, createdAt: p.createdAt.toISOString(), category: categoryOf.get(p.id) ?? null }))}
+        board={board}
+        assignments={assignments}
+        units={units}
+        initialTab={
+          tab === "all" || (tab === "categories" && can(session.access, "closing")) || sections.some((s) => s.slug === tab)
+            ? tab!
+            : (sections[0]?.slug ?? "all")
+        }
+        categories={can(session.access, "closing") ? (can(session.access, "closing", "EDIT") ? "edit" : "read") : "none"}
+      />
     </PermitProvider>
   );
 }

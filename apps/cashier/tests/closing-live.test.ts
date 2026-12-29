@@ -1,7 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { addFlash, flashKey, liveChanges, liveSheets } from "../src/lib/closing-live";
-import { checkDelay, LIVE_CHECK_MS, LIVE_PAUSE_AFTER_MS, LIVE_PUSHED_CHECK_MS, LIVE_SLOW_AFTER_MS, LIVE_SLOW_CHECK_MS, nextCheckDelay } from "@kg/ui/hooks/live-refresh";
+import {
+  checkDelay,
+  LIVE_CHECK_MS,
+  LIVE_PAUSE_AFTER_MS,
+  LIVE_PUSHED_CHECK_MS,
+  LIVE_SLOW_AFTER_MS,
+  LIVE_SLOW_CHECK_MS,
+  nextCheckDelay,
+} from "@kg/ui/hooks/live-refresh";
 import { previousPeriods, SHEET_PRODUCT_KEYS, SHIFT_WISE, type StockPlan } from "../src/lib/operation-mode";
 import type { VistaPeriod } from "../src/lib/vista-period";
 
@@ -50,7 +58,16 @@ test("live sheets cover the previous shifts of every operation (Prev. shift diff
   }
 });
 
-const row = (name: string, f: Partial<{ staff: number | null; enteredReceipt: number | null; enteredRejection: number | null; physicalOpening: number | null; physical: number | null }> = {}) => ({
+const row = (
+  name: string,
+  f: Partial<{
+    staff: number | null;
+    enteredReceipt: number | null;
+    enteredRejection: number | null;
+    physicalOpening: number | null;
+    physical: number | null;
+  }> = {},
+) => ({
   name,
   staff: null,
   enteredReceipt: null,
@@ -77,7 +94,10 @@ test("live changes: staff counts, Receipt, Rejection and the physical opening, b
     ],
   );
   // A count taken back out (an entry reopened and cleared) is a change too.
-  assert.deepEqual([...liveChanges(after, before)].map(([n]) => n), ["VEG PUFF", "EGG PUFF", "SAMOSA"]);
+  assert.deepEqual(
+    [...liveChanges(after, before)].map(([n]) => n),
+    ["VEG PUFF", "EGG PUFF", "SAMOSA"],
+  );
 });
 
 test("live changes: not the sheet's own changes, not rounding noise, not new products", () => {
@@ -100,4 +120,11 @@ test("highlights: a new change restarts its cells and keeps the others", () => {
   const third = addFlash(second, new Map([["VEG PUFF", ["physical"] as const]]));
   assert.equal(third.cells.get(flashKey("VEG PUFF", "physical")), 3);
   assert.equal(first.cells.size, 1, "earlier highlights are not changed");
+});
+
+test("checkDelay: a page that checks less often keeps its own pace, and slows no faster than others", () => {
+  assert.equal(checkDelay(0, 10_000), 10_000);
+  assert.equal(checkDelay(LIVE_SLOW_AFTER_MS, 10_000), LIVE_SLOW_CHECK_MS);
+  assert.equal(checkDelay(LIVE_SLOW_AFTER_MS, 20_000), 20_000);
+  assert.equal(checkDelay(LIVE_PAUSE_AFTER_MS, 10_000), null);
 });

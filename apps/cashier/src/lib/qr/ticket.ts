@@ -48,6 +48,8 @@ export type TicketJob = {
   waiting: boolean;
   createdAt: number;
   printed: boolean;
+  /** In an Interval Mode or timer mode group: it prints with the group's KOTs, not by itself. */
+  batched?: boolean;
   ticket: Ticket;
 };
 
@@ -137,7 +139,8 @@ export function wrapText(text: string, width: number, indent = 0): string[] {
 export function ticketLines(t: Ticket, paper: PaperWidth, { ascii = true } = {}): TicketLine[] {
   const width = PAPER_COLUMNS[paper];
   const clean = (text: string) => (ascii ? toPrinterText(text) : text).trim();
-  const plain = (text: string, indent = 2, bold = false): TicketLine[] => wrapText(text, width, indent).map((line) => (bold ? { text: line, bold } : { text: line }));
+  const plain = (text: string, indent = 2, bold = false): TicketLine[] =>
+    wrapText(text, width, indent).map((line) => (bold ? { text: line, bold } : { text: line }));
   const big = (text: string): TicketLine[] => wrapText(text, Math.floor(width / 2)).map((line) => ({ text: line, center: true, bold: true, large: true }));
   const rule: TicketLine = { text: "-".repeat(width) };
   const readable = (text: string) => /[\p{L}\p{N}]/u.test(text);

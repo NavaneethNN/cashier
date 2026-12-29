@@ -60,8 +60,7 @@ export type SheetKind = "lobby" | "gold";
 export const SHEET_KINDS: SheetKind[] = ["lobby", "gold"];
 export const BOX_OFFICE: Omit<Post, "userIds"> = { id: "box-office", label: "Box Office" };
 
-const bySlug = (sections: SectionRef[], slug: string) =>
-  sections.find((s) => s.slug === slug) ?? sections.find((s) => s.name.toLowerCase().includes(slug));
+const bySlug = (sections: SectionRef[], slug: string) => sections.find((s) => s.slug === slug) ?? sections.find((s) => s.name.toLowerCase().includes(slug));
 export const findLobby = (sections: SectionRef[]) => bySlug(sections, "lobby");
 export const findGold = (sections: SectionRef[]) => bySlug(sections, "gold");
 export const findLounge = (sections: SectionRef[]) => bySlug(sections, "lounge");
@@ -98,10 +97,7 @@ export function fixedSections(sections: SectionRef[]): SectionRef[] {
  * section when the day's sheets place them there (Kitchen places left on older
  * sheets no longer count).
  */
-export function countableSectionIds(
-  sections: (SectionRef & { onSheet: boolean; fixedMember: boolean })[],
-  weekOff: boolean,
-): Set<string> {
+export function countableSectionIds(sections: (SectionRef & { onSheet: boolean; fixedMember: boolean })[], weekOff: boolean): Set<string> {
   const fixed = new Set(fixedSections(sections).map((s) => s.id));
   return new Set(sections.filter((s) => (fixed.has(s.id) ? s.fixedMember && !weekOff : s.onSheet)).map((s) => s.id));
 }
@@ -235,13 +231,26 @@ export function setZone(data: AllocationData, zone: ZoneId, ids: string[]): Allo
 export function addToZone(data: AllocationData, zone: ZoneId, userId: string, toggle = false): AllocationData {
   const current = getZone(data, zone);
   if (current === null) return data;
-  if (current.includes(userId)) return toggle ? setZone(data, zone, current.filter((u) => u !== userId)) : data;
+  if (current.includes(userId))
+    return toggle
+      ? setZone(
+          data,
+          zone,
+          current.filter((u) => u !== userId),
+        )
+      : data;
   return setZone(data, zone, [...current, userId]);
 }
 
 export function removeFromZone(data: AllocationData, zone: ZoneId, userId: string): AllocationData {
   const current = getZone(data, zone);
-  return current ? setZone(data, zone, current.filter((u) => u !== userId)) : data;
+  return current
+    ? setZone(
+        data,
+        zone,
+        current.filter((u) => u !== userId),
+      )
+    : data;
 }
 
 /** Every zone a person is placed in (for counts and highlighting). */
@@ -294,8 +303,7 @@ export function placedPeople(data: AllocationData): Set<string> {
 
 /* ---------------- validation (server) ---------------- */
 
-const label = (v: unknown, fallback: string) =>
-  (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, LABEL_MAX) : "") || fallback;
+const label = (v: unknown, fallback: string) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, LABEL_MAX) : "") || fallback;
 const isStr = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 64;
 
 /**

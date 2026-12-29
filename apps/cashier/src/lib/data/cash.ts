@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { and, asc, desc, eq, exists, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
-import { db } from "@kg/db";
+import { db, type Tx } from "@kg/db";
 import { dataTables, isTestMode } from "@kg/core/test-mode";
 import { appSettings, cashReconciliations, roles, users } from "@kg/db/schema";
 import { type CashStatus, fullCounts, STAFF_CASH_HISTORY_DAYS } from "@kg/core/cash";
@@ -42,6 +42,25 @@ export const getCashLockApproval = cache(async (): Promise<CashLockApproval> => 
 /* Admin → Settings: voucher photo */
 
 export const VOUCHER_PHOTO_KEY = "voucher_photo";
+
+/** A person's photos never put on a voucher: neither on one now, nor replaced on one after a rejection. */
+export async function unusedPhotosOf(userId: string) {
+  const { cashVoucherPhotos, cashVouchers } = await dataTables();
+  return and(
+    eq(cashVoucherPhotos.uploadedBy, userId),
+    sql`NOT EXISTS (SELECT 1 FROM ${cashVouchers} v WHERE v.photo_id = ${cashVoucherPhotos.id} OR v.previous_photo_ids @> jsonb_build_array((${cashVoucherPhotos.id})::text))`,
+  );
+}
+
+/** Which of these photos the person may put on a voucher: each photo is used once. */
+export async function usablePhotos(userId: string, ids: string[], executor: typeof db | Tx = db): Promise<Set<string>> {
+  const { cashVoucherPhotos } = await dataTables();
+  const rows = await executor
+    .select({ id: cashVoucherPhotos.id })
+    .from(cashVoucherPhotos)
+    .where(and(inArray(cashVoucherPhotos.id, ids), await unusedPhotosOf(userId)));
+  return new Set(rows.map((r) => r.id));
+}
 
 export type VoucherPhotoSetting = { enabled: boolean; since: string | null; byName: string | null };
 
@@ -197,9 +216,7 @@ async function load(where: ReturnType<typeof and>, order: "asc" | "desc" = "desc
           verifiedAt: v.verifiedAt,
           createdAt: v.createdAt,
         })),
-      counts: fullCounts(
-        lines.filter((l) => l.declarationId === r.id).map((l) => ({ denomination: l.denominationPaise, count: l.count })),
-      ),
+      counts: fullCounts(lines.filter((l) => l.declarationId === r.id).map((l) => ({ denomination: l.denominationPaise, count: l.count }))),
       submittedAt: r.submittedAt,
       version: r.version,
       pending: req
@@ -320,30 +337,32 @@ export async function getDayCash(businessDate: string, alsoIds: string[] = []): 
     .innerJoin(roles, eq(roles.id, users.roleId))
     .where(inArray(users.id, ids));
   const declarationOf = new Map(declarations.map((d) => [d.userId, d]));
-  return people
-    // Someone whose role doesn't declare cash is listed for the days they billed in Vista, and with records they already have.
-    .filter((p) => p.declaresCash || alsoIds.includes(p.id) || declarationOf.has(p.id) || recons.some((r) => r.userId === p.id))
-    .map((p) => {
-      const r = recons.find((x) => x.userId === p.id);
-      return {
-        userId: p.id,
-        fullName: p.fullName,
-        username: p.username,
-        officer: !p.onRoster,
-        roleName: p.roleName,
-        noCash: noCash.has(p.id),
-        shift: shifts.get(p.id) ?? null,
-        weekOff: roster[p.id] === WEEK_OFF,
-        window: cashWindow(
-          businessDate,
-          roster[p.id] === WEEK_OFF ? WEEK_OFF : (shifts.get(p.id) ?? null),
-          reopenings.find((x) => x.userId === p.id)?.until ?? null,
-        ),
-        declaration: declarationOf.get(p.id) ?? null,
-        recon: r ? reconOf(r) : null,
-      };
-    })
-    .sort((a, b) => a.fullName.localeCompare(b.fullName));
+  return (
+    people
+      // Someone whose role doesn't declare cash is listed for the days they billed in Vista, and with records they already have.
+      .filter((p) => p.declaresCash || alsoIds.includes(p.id) || declarationOf.has(p.id) || recons.some((r) => r.userId === p.id))
+      .map((p) => {
+        const r = recons.find((x) => x.userId === p.id);
+        return {
+          userId: p.id,
+          fullName: p.fullName,
+          username: p.username,
+          officer: !p.onRoster,
+          roleName: p.roleName,
+          noCash: noCash.has(p.id),
+          shift: shifts.get(p.id) ?? null,
+          weekOff: roster[p.id] === WEEK_OFF,
+          window: cashWindow(
+            businessDate,
+            roster[p.id] === WEEK_OFF ? WEEK_OFF : (shifts.get(p.id) ?? null),
+            reopenings.find((x) => x.userId === p.id)?.until ?? null,
+          ),
+          declaration: declarationOf.get(p.id) ?? null,
+          recon: r ? reconOf(r) : null,
+        };
+      })
+      .sort((a, b) => a.fullName.localeCompare(b.fullName))
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -351,7 +370,7 @@ export async function getDayCash(businessDate: string, alsoIds: string[] = []): 
 /* ------------------------------------------------------------------ */
 
 /** The Cashier Shift Summary the admin saved for a date, or null. */
-export async function getVistaReport(businessDate: string): Promise<VistaReportView | null> {
+async function getVistaReport(businessDate: string): Promise<VistaReportView | null> {
   const { cashVistaReports } = await dataTables();
   const [r] = await db
     .select({
@@ -392,9 +411,7 @@ export async function getCashBoard(businessDate: string, { everyone = false } = 
     return { report, rows: rows.map((r) => ({ ...r, vista: null })), unmatched: [] };
   }
   const lineOf = (userId: string) => report.lines.find((l) => l.userId === userId) ?? null;
-  const rows = all
-    .filter((r) => must.has(r.userId) || r.declaration)
-    .map((r) => ({ ...r, vista: must.has(r.userId) ? lineOf(r.userId) : null }));
+  const rows = all.filter((r) => must.has(r.userId) || r.declaration).map((r) => ({ ...r, vista: must.has(r.userId) ? lineOf(r.userId) : null }));
   return { report, rows, unmatched: report.lines.filter((l) => l.userId === null) };
 }
 
@@ -469,7 +486,12 @@ export const getNoCashPeople = cache(async (businessDate: string): Promise<Set<s
   if (sections.every((s) => s.declaresCash) || (await isTestMode())) return new Set();
   const people = await getSectionPeople(businessDate);
   const cash = new Set(sections.filter((s) => s.declaresCash).flatMap((s) => people.get(s.id) ?? []));
-  return new Set(sections.filter((s) => !s.declaresCash).flatMap((s) => people.get(s.id) ?? []).filter((id) => !cash.has(id)));
+  return new Set(
+    sections
+      .filter((s) => !s.declaresCash)
+      .flatMap((s) => people.get(s.id) ?? [])
+      .filter((id) => !cash.has(id)),
+  );
 });
 
 async function hasDeclared(userId: string, businessDate: string): Promise<boolean> {
@@ -515,7 +537,12 @@ async function notInVista(userId: string, businessDate: string): Promise<boolean
  * them billing, or something about an earlier declaration still waits for them.
  */
 export const hasOwnCash = (person: Person, home: CashHome) =>
-  person.access.declaresCash || home.day.state !== "NOT_IN_ROLE" || home.status !== null || home.waiting !== null || home.lockedNotice !== null || home.rejectedVoucher;
+  person.access.declaresCash ||
+  home.day.state !== "NOT_IN_ROLE" ||
+  home.status !== null ||
+  home.waiting !== null ||
+  home.lockedNotice !== null ||
+  home.rejectedVoucher;
 
 export type CashHome = {
   day: CashWindow;
@@ -542,10 +569,7 @@ export async function getCashHome(person: Person): Promise<CashHome> {
       .where(
         and(
           eq(cashDeclarations.userId, userId),
-          or(
-            eq(cashDeclarations.businessDate, day.businessDate),
-            inArray(cashDeclarations.status, ["EDIT_PENDING", "LOCK_PENDING"]),
-          ),
+          or(eq(cashDeclarations.businessDate, day.businessDate), inArray(cashDeclarations.status, ["EDIT_PENDING", "LOCK_PENDING"])),
         ),
       ),
     db
@@ -641,8 +665,7 @@ export async function getCashHistory({
           .from(users)
           .innerJoin(roles, eq(roles.id, users.roleId))
           .where(inArray(users.id, ids))
-      )
-        .sort((a, b) => a.fullName.localeCompare(b.fullName))
+      ).sort((a, b) => a.fullName.localeCompare(b.fullName))
     : [];
   const known = new Set(people.map((p) => p.userId));
   return {
@@ -658,6 +681,16 @@ export async function getCashPeople(): Promise<HistoryPerson[]> {
     .select({ userId: users.id, fullName: users.fullName, username: users.username, isActive: users.isActive, roleName: roles.name })
     .from(users)
     .innerJoin(roles, eq(roles.id, users.roleId))
-    .where(or(isCashAccount(), exists(db.select({ one: sql`1` }).from(cashDeclarations).where(eq(cashDeclarations.userId, users.id)))));
+    .where(
+      or(
+        isCashAccount(),
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(cashDeclarations)
+            .where(eq(cashDeclarations.userId, users.id)),
+        ),
+      ),
+    );
   return rows.sort((a, b) => Number(b.isActive) - Number(a.isActive) || a.fullName.localeCompare(b.fullName));
 }

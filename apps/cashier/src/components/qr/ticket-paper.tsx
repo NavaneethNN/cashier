@@ -1,7 +1,7 @@
 "use client";
 
 import { createPortal } from "react-dom";
-import { type PaperWidth, PAPER_COLUMNS, type TicketLine, ticketLines } from "@/lib/qr/ticket";
+import { type PaperWidth, PAPER_COLUMNS, type TicketLine } from "@/lib/qr/ticket";
 import type { BrowserJob } from "./use-ticket-printer";
 
 /** A ticket as the printer prints it: sized in character widths, so lines break in the same places. */
@@ -11,7 +11,13 @@ export function TicketPaper({ lines, paper, className }: { lines: TicketLine[]; 
       {lines.map((l, i) => (
         <div
           key={i}
-          style={{ textAlign: l.center ? "center" : "left", fontWeight: l.bold ? 700 : 400, whiteSpace: "pre-wrap", overflowWrap: "anywhere", ...(l.large && { fontSize: "2em", lineHeight: 1.15 }) }}
+          style={{
+            textAlign: l.center ? "center" : "left",
+            fontWeight: l.bold ? 700 : 400,
+            whiteSpace: "pre-wrap",
+            overflowWrap: "anywhere",
+            ...(l.large && { fontSize: "2em", lineHeight: 1.15 }),
+          }}
         >
           {l.text || " "}
         </div>
@@ -38,7 +44,7 @@ function printCss({ paper, page }: BrowserJob) {
 }
 
 /**
- * The ticket for the browser's print window. It sits directly in <body>, so everything else can be
+ * The ticket (or KOT) for the browser's print window. It sits directly in <body>, so everything else can be
  * taken out of the printed page and the paper is only as long as the ticket.
  */
 export function TicketPrintArea({ job }: { job: BrowserJob | null }) {
@@ -47,7 +53,7 @@ export function TicketPrintArea({ job }: { job: BrowserJob | null }) {
     <div id="qr-ticket-print">
       {/* Made from two fixed choices: nothing anyone typed gets in here. */}
       <style dangerouslySetInnerHTML={{ __html: printCss(job) }} />
-      <TicketPaper lines={ticketLines(job.ticket, job.paper, { ascii: false })} paper={job.paper} />
+      <TicketPaper lines={job.render(job.paper, { ascii: false })} paper={job.paper} />
     </div>,
     document.body,
   );

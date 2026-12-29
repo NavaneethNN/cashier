@@ -1,18 +1,17 @@
-"use client"
+"use client";
 
-import { useState } from "react"
-import { LockOpen, Undo2 } from "lucide-react"
-import { openEveningEarly, undoEveningEarly } from "@/actions/evening-gate"
-import { AutoRefresh } from "@/components/auto-refresh"
-import { ConfirmDialog } from "@/components/confirm-dialog"
-import { usePermit } from "@/components/permit"
-import { Button } from "@kg/ui/button"
-import { useAction } from "@/hooks/use-action"
-import type { EveningGate } from "@/lib/evening-gate"
-import { eveningWaitingText } from "@/lib/evening-gate"
+import { useState } from "react";
+import { LockOpen, Undo2 } from "lucide-react";
+import { openEveningEarly, undoEveningEarly } from "@/actions/evening-gate";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { usePermit } from "@/components/permit";
+import { Button } from "@kg/ui/button";
+import { useAction } from "@/hooks/use-action";
+import type { EveningGate } from "@/lib/evening-gate";
+import { eveningWaitingText } from "@/lib/evening-gate";
 
-const time = (iso: string) =>
-  new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" })
+const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
 
 /**
  * Today's Evening closing in Settings (the only place it can be opened early): waiting for which Morning closings, open, or
@@ -20,23 +19,21 @@ const time = (iso: string) =>
  * section is not counted, and undo that until an Evening count has started.
  */
 export function EveningGateSetting({ businessDate, gate }: { businessDate: string; gate: EveningGate }) {
-  const [confirm, setConfirm] = useState<"open" | "undo" | null>(null)
-  const { canEdit } = usePermit()
-  const open = useAction(openEveningEarly)
-  const undo = useAction(undoEveningEarly)
-  const busy = open.pending || undo.pending
-  const waiting = !gate.open
-  const early = gate.override !== null && gate.pending.length > 0
+  const [confirm, setConfirm] = useState<"open" | "undo" | null>(null);
+  const { canEdit } = usePermit();
+  const open = useAction(openEveningEarly);
+  const undo = useAction(undoEveningEarly);
+  const busy = open.pending || undo.pending;
+  const waiting = !gate.open;
+  const early = gate.override !== null && gate.pending.length > 0;
   // Opened early, then taken back after staff had started: it stays open for the day.
-  const startedEarly = !waiting && gate.override === null && gate.pending.length > 0
+  const startedEarly = !waiting && gate.override === null && gate.pending.length > 0;
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5" data-testid="evening-gate">
       {waiting && <AutoRefresh seconds={15} paused={busy || confirm !== null} />}
       <div className="min-w-0">
-        <p className="text-sm font-medium">
-          {waiting ? "Locked for staff today" : early || startedEarly ? "Opened early today" : "Open today"}
-        </p>
+        <p className="text-sm font-medium">{waiting ? "Locked for staff today" : early || startedEarly ? "Opened early today" : "Open today"}</p>
         <p className="text-sm text-muted-foreground">
           {waiting
             ? `${eveningWaitingText(gate.pending)}. It opens on its own once they are submitted.`
@@ -45,8 +42,8 @@ export function EveningGateSetting({ businessDate, gate }: { businessDate: strin
               : startedEarly
                 ? `Evening counting has started before the morning closing of ${gate.pending.map((s) => s.name).join(", ")}, so it stays open today.`
                 : gate.override
-                ? `Every morning closing is in (also opened early by ${gate.override.byName}).`
-                : "Every section's morning closing is in."}
+                  ? `Every morning closing is in (also opened early by ${gate.override.byName}).`
+                  : "Every section's morning closing is in."}
         </p>
       </div>
       {canEdit && waiting && (
@@ -69,8 +66,8 @@ export function EveningGateSetting({ businessDate, gate }: { businessDate: strin
         confirmLabel="Open evening closing"
         pending={open.pending}
         onConfirm={async () => {
-          await open.run({ businessDate })
-          setConfirm(null)
+          await open.run({ businessDate });
+          setConfirm(null);
         }}
       />
       <ConfirmDialog
@@ -81,10 +78,10 @@ export function EveningGateSetting({ businessDate, gate }: { businessDate: strin
         confirmLabel="Lock again"
         pending={undo.pending}
         onConfirm={async () => {
-          await undo.run({ businessDate })
-          setConfirm(null)
+          await undo.run({ businessDate });
+          setConfirm(null);
         }}
       />
     </div>
-  )
+  );
 }

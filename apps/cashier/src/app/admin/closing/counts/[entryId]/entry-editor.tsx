@@ -30,8 +30,7 @@ type Item = {
   closingCountedBy?: string | null;
 };
 
-const By = ({ name }: { name?: string | null }) =>
-  name ? <span className="block text-xs font-normal text-muted-foreground">by {name}</span> : null;
+const By = ({ name }: { name?: string | null }) => (name ? <span className="block text-xs font-normal text-muted-foreground">by {name}</span> : null);
 type EntryView = {
   id: string;
   status: StockEntryStatus;
@@ -107,8 +106,7 @@ export function EntryEditor({ entry, live: version }: { entry: EntryView; live: 
               <tr key={item.id}>
                 <td className="px-4 py-2.5 text-muted-foreground tabular-nums">{i + 1}</td>
                 <td className="px-4 py-2.5">
-                  <span className="font-medium">{item.productName}</span>{" "}
-                  {item.unit && <span className="text-xs text-muted-foreground">({item.unit})</span>}
+                  <span className="font-medium">{item.productName}</span> {item.unit && <span className="text-xs text-muted-foreground">({item.unit})</span>}
                 </td>
                 <td className="px-4 py-2.5 text-right tabular-nums">
                   {formatQuantity(item.opening)}
@@ -136,9 +134,7 @@ export function EntryEditor({ entry, live: version }: { entry: EntryView; live: 
 
 function initialCorrection(entry: EntryView): Correction {
   return {
-    drafts: Object.fromEntries(
-      entry.items.map((i) => [i.id, { opening: toText(i.opening), adjustment: toText(i.adjustment), closing: toText(i.closing) }]),
-    ),
+    drafts: Object.fromEntries(entry.items.map((i) => [i.id, { opening: toText(i.opening), adjustment: toText(i.adjustment), closing: toText(i.closing) }])),
     openingStaffName: entry.openingStaffName,
     closingStaffName: entry.closingStaffName,
     reason: "",
@@ -174,8 +170,7 @@ function Editor({ entry, changed, onDone }: { entry: EntryView; changed: boolean
   const errors = action.fieldErrors;
   const completing = entry.status === "OPENING_COMPLETED";
 
-  const set = (id: string, field: keyof Draft, value: string) =>
-    setDrafts((d) => ({ ...d, [id]: { ...d[id], [field]: value } }));
+  const set = (id: string, field: keyof Draft, value: string) => setDrafts((d) => ({ ...d, [id]: { ...d[id], [field]: value } }));
 
   async function save() {
     const ok = await action.run({
@@ -256,8 +251,7 @@ function Editor({ entry, changed, onDone }: { entry: EntryView; changed: boolean
               return (
                 <tr key={item.id} className={cn(rowError && "bg-destructive/5")}>
                   <td className="px-3 py-2">
-                    <span className="font-medium">{item.productName}</span>{" "}
-                    {item.unit && <span className="text-xs text-muted-foreground">({item.unit})</span>}
+                    <span className="font-medium">{item.productName}</span> {item.unit && <span className="text-xs text-muted-foreground">({item.unit})</span>}
                     {rowError && <span className="block text-xs text-destructive">{rowError}</span>}
                   </td>
                   <td className="px-3 py-2">
@@ -269,7 +263,9 @@ function Editor({ entry, changed, onDone }: { entry: EntryView; changed: boolean
                   <td className="px-3 py-2">
                     <div className="flex justify-end">{numberInput(item.id, "closing", `Closing for ${item.productName}`)}</div>
                   </td>
-                  <td className={cn("px-3 py-2 text-right font-semibold tabular-nums", reduction !== null && reduction < 0 ? "text-destructive" : "text-primary")}>
+                  <td
+                    className={cn("px-3 py-2 text-right font-semibold tabular-nums", reduction !== null && reduction < 0 ? "text-destructive" : "text-primary")}
+                  >
                     {reduction === null ? "—" : formatQuantity(reduction)}
                   </td>
                 </tr>

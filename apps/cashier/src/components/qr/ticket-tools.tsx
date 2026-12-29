@@ -7,6 +7,7 @@ import { claimQrTicket, releaseQrTicket } from "@/actions/qr-orders";
 import { Button } from "@kg/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@kg/ui/dialog";
 import { NativeSelect } from "@kg/ui/native-select";
+import { type Kot, kotLines } from "@/lib/qr/batch-kot";
 import { printerFor } from "@/lib/qr/printer-settings";
 import { type TicketJob, ticketLines } from "@/lib/qr/ticket";
 import type { SectionOption } from "@kg/qr/section-people";
@@ -25,6 +26,10 @@ type TicketActions = {
   toPrint: (orderId: string, partNos: readonly number[]) => TicketJob[];
   /** Prints them, each on one screen only. */
   printNew: (jobs: readonly TicketJob[]) => Promise<void>;
+  /** Prints an Interval Mode group's KOTs, one after the other, on the printer of the section's tickets (else this computer's main one). */
+  printKots: (kots: readonly Kot[], sectionKey: string) => Promise<void>;
+  /** This computer prints the section's tickets by itself, and its printer is ready now. */
+  printsByItself: (sectionKey: string) => boolean;
   setup: () => void;
   offline: string[];
   autoPrint: boolean;
@@ -63,6 +68,14 @@ export function TicketTools({ jobs, sections, children }: { jobs: TicketJob[]; s
         }
       }
     },
+    printKots: async (kots, sectionKey) => {
+      const route = printerFor(printer.settings, sectionKey) ?? printer.settings.main;
+      for (const k of kots) await printer.printLines((paper, options) => kotLines(k, paper, options), route);
+    },
+    printsByItself: (sectionKey) => {
+      const route = printerFor(printer.settings, sectionKey);
+      return printer.loaded && printer.settings.autoPrint && printer.printers.some((p) => p.id === route && p.state === "ready");
+    },
     setup: () => setSetup(true),
     offline: printer.offline.map((p) => p.name),
     autoPrint: printer.settings.autoPrint,
@@ -75,7 +88,9 @@ export function TicketTools({ jobs, sections, children }: { jobs: TicketJob[]; s
         <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">{setup && <PrinterSetup printer={printer} sections={sections} />}</DialogContent>
       </Dialog>
       <Dialog open={picked.length > 0} onOpenChange={(o) => !o && setShown(null)}>
-        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-md">{picked.length > 0 && <TicketWindow jobs={picked} printer={printer} onClose={() => setShown(null)} />}</DialogContent>
+        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-md">
+          {picked.length > 0 && <TicketWindow jobs={picked} printer={printer} onClose={() => setShown(null)} />}
+        </DialogContent>
       </Dialog>
       <TicketPrintArea job={printer.job} />
     </Tickets.Provider>
@@ -115,7 +130,7 @@ function useAutoPrint(jobs: TicketJob[], { settings, loaded, printers, print }: 
       const route = printerFor(settings, j.sectionKey);
       return printers.some((p) => p.id === route && p.state === "ready");
     };
-    const next = jobs.find((j) => j.waiting && !j.printed && j.createdAt > oldest && !done.current.has(jobKey(j)) && ready(j));
+    const next = jobs.find((j) => j.waiting && !j.printed && !j.batched && j.createdAt > oldest && !done.current.has(jobKey(j)) && ready(j));
     if (!next) return;
     const key = jobKey(next);
     busy.current = true;
@@ -191,7 +206,11 @@ function TicketWindow({ jobs, printer, onClose }: { jobs: TicketJob[]; printer: 
         const paper = target?.paper ?? "80mm";
         return (
           <section key={jobKey(j)} className="grid gap-2">
-            <NativeSelect aria-label={`Printer for ${j.ticket.section ?? "this ticket"}`} value={target?.id ?? ""} onChange={(e) => setChosen((c) => ({ ...c, [jobKey(j)]: e.target.value }))}>
+            <NativeSelect
+              aria-label={`Printer for ${j.ticket.section ?? "this ticket"}`}
+              value={target?.id ?? ""}
+              onChange={(e) => setChosen((c) => ({ ...c, [jobKey(j)]: e.target.value }))}
+            >
               {printer.printers.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}

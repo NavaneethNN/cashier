@@ -1,5 +1,5 @@
 {
-  "id": "8f17a288-082c-41a6-9190-dacc91adcf23",
+  "id": "a3cb830e-8c5a-471e-92ad-267ce8624e19",
   "prevId": "aafbcdcb-e646-4167-ae25-434c603c5095",
   "version": "7",
   "dialect": "postgresql",
@@ -2243,6 +2243,244 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.qr_batch_prints": {
+      "name": "qr_batch_prints",
+      "schema": "",
+      "columns": {
+        "run_id": {
+          "name": "run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "window_no": {
+          "name": "window_no",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "printed_at": {
+          "name": "printed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "printed_by": {
+          "name": "printed_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "qr_batch_prints_run_id_qr_batch_runs_id_fk": {
+          "name": "qr_batch_prints_run_id_qr_batch_runs_id_fk",
+          "tableFrom": "qr_batch_prints",
+          "tableTo": "qr_batch_runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "qr_batch_prints_printed_by_users_id_fk": {
+          "name": "qr_batch_prints_printed_by_users_id_fk",
+          "tableFrom": "qr_batch_prints",
+          "tableTo": "users",
+          "columnsFrom": [
+            "printed_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "qr_batch_prints_run_id_window_no_pk": {
+          "name": "qr_batch_prints_run_id_window_no_pk",
+          "columns": [
+            "run_id",
+            "window_no"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "qr_batch_prints_window_range": {
+          "name": "qr_batch_prints_window_range",
+          "value": "\"qr_batch_prints\".\"window_no\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.qr_batch_runs": {
+      "name": "qr_batch_runs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "section_id": {
+          "name": "section_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mode": {
+          "name": "mode",
+          "type": "varchar(10)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "minutes": {
+          "name": "minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "ends_at": {
+          "name": "ends_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "stopped_at": {
+          "name": "stopped_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "started_by": {
+          "name": "started_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stopped_by": {
+          "name": "stopped_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "qr_batch_runs_section_idx": {
+          "name": "qr_batch_runs_section_idx",
+          "columns": [
+            {
+              "expression": "section_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "started_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "qr_batch_runs_one_open": {
+          "name": "qr_batch_runs_one_open",
+          "columns": [
+            {
+              "expression": "section_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"qr_batch_runs\".\"stopped_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "qr_batch_runs_section_id_sections_id_fk": {
+          "name": "qr_batch_runs_section_id_sections_id_fk",
+          "tableFrom": "qr_batch_runs",
+          "tableTo": "sections",
+          "columnsFrom": [
+            "section_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "qr_batch_runs_started_by_users_id_fk": {
+          "name": "qr_batch_runs_started_by_users_id_fk",
+          "tableFrom": "qr_batch_runs",
+          "tableTo": "users",
+          "columnsFrom": [
+            "started_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "qr_batch_runs_stopped_by_users_id_fk": {
+          "name": "qr_batch_runs_stopped_by_users_id_fk",
+          "tableFrom": "qr_batch_runs",
+          "tableTo": "users",
+          "columnsFrom": [
+            "stopped_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "qr_batch_runs_mode_valid": {
+          "name": "qr_batch_runs_mode_valid",
+          "value": "\"qr_batch_runs\".\"mode\" IN ('interval', 'timer')"
+        },
+        "qr_batch_runs_minutes_range": {
+          "name": "qr_batch_runs_minutes_range",
+          "value": "\"qr_batch_runs\".\"minutes\" >= 1 AND \"qr_batch_runs\".\"minutes\" <= 60"
+        },
+        "qr_batch_runs_ends_after_start": {
+          "name": "qr_batch_runs_ends_after_start",
+          "value": "\"qr_batch_runs\".\"ends_at\" > \"qr_batch_runs\".\"started_at\""
+        }
+      },
       "isRLSEnabled": false
     },
     "public.qr_categories": {
@@ -7918,6 +8156,245 @@
         "physical_openings_shift_check": {
           "name": "physical_openings_shift_check",
           "value": "\"test\".\"physical_openings\".\"shift\" IN ('MORNING', 'EVENING')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "test.qr_batch_prints": {
+      "name": "qr_batch_prints",
+      "schema": "test",
+      "columns": {
+        "run_id": {
+          "name": "run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "window_no": {
+          "name": "window_no",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "printed_at": {
+          "name": "printed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "printed_by": {
+          "name": "printed_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "qr_batch_prints_run_id_qr_batch_runs_id_fk": {
+          "name": "qr_batch_prints_run_id_qr_batch_runs_id_fk",
+          "tableFrom": "qr_batch_prints",
+          "tableTo": "qr_batch_runs",
+          "schemaTo": "test",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "qr_batch_prints_printed_by_users_id_fk": {
+          "name": "qr_batch_prints_printed_by_users_id_fk",
+          "tableFrom": "qr_batch_prints",
+          "tableTo": "users",
+          "columnsFrom": [
+            "printed_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "qr_batch_prints_run_id_window_no_pk": {
+          "name": "qr_batch_prints_run_id_window_no_pk",
+          "columns": [
+            "run_id",
+            "window_no"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "qr_batch_prints_window_range": {
+          "name": "qr_batch_prints_window_range",
+          "value": "\"test\".\"qr_batch_prints\".\"window_no\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "test.qr_batch_runs": {
+      "name": "qr_batch_runs",
+      "schema": "test",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "section_id": {
+          "name": "section_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mode": {
+          "name": "mode",
+          "type": "varchar(10)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "minutes": {
+          "name": "minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "ends_at": {
+          "name": "ends_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "stopped_at": {
+          "name": "stopped_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "started_by": {
+          "name": "started_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stopped_by": {
+          "name": "stopped_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "qr_batch_runs_section_idx": {
+          "name": "qr_batch_runs_section_idx",
+          "columns": [
+            {
+              "expression": "section_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "started_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "qr_batch_runs_one_open": {
+          "name": "qr_batch_runs_one_open",
+          "columns": [
+            {
+              "expression": "section_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"test\".\"qr_batch_runs\".\"stopped_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "qr_batch_runs_section_id_sections_id_fk": {
+          "name": "qr_batch_runs_section_id_sections_id_fk",
+          "tableFrom": "qr_batch_runs",
+          "tableTo": "sections",
+          "columnsFrom": [
+            "section_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "qr_batch_runs_started_by_users_id_fk": {
+          "name": "qr_batch_runs_started_by_users_id_fk",
+          "tableFrom": "qr_batch_runs",
+          "tableTo": "users",
+          "columnsFrom": [
+            "started_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "qr_batch_runs_stopped_by_users_id_fk": {
+          "name": "qr_batch_runs_stopped_by_users_id_fk",
+          "tableFrom": "qr_batch_runs",
+          "tableTo": "users",
+          "columnsFrom": [
+            "stopped_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "qr_batch_runs_mode_valid": {
+          "name": "qr_batch_runs_mode_valid",
+          "value": "\"test\".\"qr_batch_runs\".\"mode\" IN ('interval', 'timer')"
+        },
+        "qr_batch_runs_minutes_range": {
+          "name": "qr_batch_runs_minutes_range",
+          "value": "\"test\".\"qr_batch_runs\".\"minutes\" >= 1 AND \"test\".\"qr_batch_runs\".\"minutes\" <= 60"
+        },
+        "qr_batch_runs_ends_after_start": {
+          "name": "qr_batch_runs_ends_after_start",
+          "value": "\"test\".\"qr_batch_runs\".\"ends_at\" > \"test\".\"qr_batch_runs\".\"started_at\""
         }
       },
       "isRLSEnabled": false

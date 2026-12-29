@@ -113,10 +113,7 @@ test("edit request message", () => {
   assert.equal(youHave(-3000), "you have ₹30 shortage");
   assert.equal(youHave(2050), "you have ₹20.50 excess");
   assert.equal(youHave(0), "you have no shortage");
-  assert.equal(
-    editRequestMessage(-3000),
-    "An edit in cash denomination has been done. After the edits you have ₹30 shortage. Do you approve this?",
-  );
+  assert.equal(editRequestMessage(-3000), "An edit in cash denomination has been done. After the edits you have ₹30 shortage. Do you approve this?");
 });
 
 test("declaration: parsed on the server, totals computed (never trusted)", () => {

@@ -10,15 +10,7 @@ import { getBusinessDate } from "@kg/core/dates";
  * any dates, and see the shortage and excess they add up to. Used by staff
  * (/staff/cash/history) and people not on the roster (My Cash → History).
  */
-export async function OwnHistory({
-  session,
-  path,
-  params,
-}: {
-  session: Session;
-  path: string;
-  params: Record<string, string | string[] | undefined>;
-}) {
+export async function OwnHistory({ session, path, params }: { session: Session; path: string; params: Record<string, string | string[] | undefined> }) {
   const range = historyRange(params, getBusinessDate());
   const { days } = await getCashHistory({ from: range.from, to: range.to, userId: session.userId });
   const mine = ownDays(days);

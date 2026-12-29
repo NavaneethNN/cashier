@@ -46,7 +46,8 @@ async function Screens({ searchParams }: Pick<PageProps<"/admin/screens">, "sear
     guestOrigin(),
     isTestMode(),
   ]);
-  const codes: Record<string, string> = origin === null ? {} : Object.fromEntries(await Promise.all(screens.map(async (s) => [s.id, await qrSvg(origin + guestPath(s.token))] as const)));
+  const codes: Record<string, string> =
+    origin === null ? {} : Object.fromEntries(await Promise.all(screens.map(async (s) => [s.id, await qrSvg(origin + guestPath(s.token))] as const)));
   // Guests can't order while test mode is on; staff who test open the page with a pass instead.
   const pass = origin !== null && mode && can(session.access, "test_mode") ? makeTestPass() : null;
   return (
@@ -60,7 +61,12 @@ async function Screens({ searchParams }: Pick<PageProps<"/admin/screens">, "sear
               .filter((s) => s.isActive)
               .map((s) => (
                 <li key={s.id}>
-                  <a href={`${origin}${guestPath(s.token)}?test=${pass}`} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", size: "lg" })}>
+                  <a
+                    href={`${origin}${guestPath(s.token)}?test=${pass}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={buttonVariants({ variant: "outline", size: "lg" })}
+                  >
                     <ExternalLink /> Order in {s.name}
                   </a>
                 </li>

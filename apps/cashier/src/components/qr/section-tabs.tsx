@@ -20,7 +20,12 @@ export function SectionTabs({ sections, section, all }: { sections: SectionOptio
     start(() => router.refresh());
   };
   return (
-    <div role="radiogroup" aria-label="Section" className={cn("-mx-3 flex gap-2 overflow-x-auto px-3 py-0.5 sm:mx-0 sm:px-0", pending && "opacity-60")} data-testid="qr-section-tabs">
+    <div
+      role="radiogroup"
+      aria-label="Section"
+      className={cn("-mx-3 flex gap-2 overflow-x-auto px-3 py-0.5 sm:mx-0 sm:px-0", pending && "opacity-60")}
+      data-testid="qr-section-tabs"
+    >
       {[...(all ? [{ id: "all", name: "All sections" }] : []), ...sections].map((s) => {
         const on = (section ?? "all") === s.id;
         return (
@@ -30,7 +35,10 @@ export function SectionTabs({ sections, section, all }: { sections: SectionOptio
             role="radio"
             aria-checked={on}
             onClick={() => pick(s.id)}
-            className={cn("h-10 shrink-0 rounded-full border px-4 text-sm font-medium", on ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted")}
+            className={cn(
+              "h-10 shrink-0 rounded-full border px-4 text-sm font-medium",
+              on ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted",
+            )}
             data-testid={`qr-section-${s.name}`}
           >
             {s.name}

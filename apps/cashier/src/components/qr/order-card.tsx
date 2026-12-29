@@ -17,10 +17,12 @@ import { RequestChip } from "./request-chip";
 import { useTickets } from "./ticket-tools";
 import { WaitTime } from "./wait-time";
 
-const BIG = "flex min-h-16 flex-1 items-center justify-center gap-3 rounded-lg px-4 text-xl font-bold text-white shadow-sm transition active:scale-[0.99] disabled:opacity-60 [&_svg]:size-7 [&_svg]:shrink-0";
+const BIG =
+  "flex min-h-16 flex-1 items-center justify-center gap-3 rounded-lg px-4 text-xl font-bold text-white shadow-sm transition active:scale-[0.99] disabled:opacity-60 [&_svg]:size-7 [&_svg]:shrink-0";
 const BLUE = "bg-primary hover:bg-primary/90";
 const GREEN = "bg-emerald-600 hover:bg-emerald-700";
-const SIDE = "flex min-h-16 w-20 flex-col items-center justify-center rounded-lg border-2 bg-card text-sm font-semibold text-muted-foreground hover:bg-muted [&_svg]:size-6";
+const SIDE =
+  "flex min-h-16 w-20 flex-col items-center justify-center rounded-lg border-2 bg-card text-sm font-semibold text-muted-foreground hover:bg-muted [&_svg]:size-6";
 
 const sectionOf = (id: string | null, sections: Record<string, string>) => (id && sections[id]) || "another section";
 
@@ -45,7 +47,13 @@ export function QrOrderCard({ card, caps, sections }: { card: OrderCard<OrderVie
   const accepted = isNew ? null : acceptedOf(o, makes);
   const printed = shown.filter((p) => makes.includes(p.partNo) && p.printedAt);
   return (
-    <li className={cn("overflow-hidden rounded-lg border-2 bg-card shadow-sm", isNew ? "border-amber-400" : card.step === "pickup" ? "border-emerald-500 ring-2 ring-emerald-500/30" : "border-primary/40")} data-testid={`qr-order-${o.number}${partNo === null ? "" : `-part-${partNo}`}`}>
+    <li
+      className={cn(
+        "overflow-hidden rounded-lg border-2 bg-card shadow-sm",
+        isNew ? "border-amber-400" : card.step === "pickup" ? "border-emerald-500 ring-2 ring-emerald-500/30" : "border-primary/40",
+      )}
+      data-testid={`qr-order-${o.number}${partNo === null ? "" : `-part-${partNo}`}`}
+    >
       <div className="flex items-start justify-between gap-3 px-4 pt-4">
         <div className="min-w-0">
           <p className="text-sm font-medium text-muted-foreground">{to.label}</p>
@@ -61,7 +69,9 @@ export function QrOrderCard({ card, caps, sections }: { card: OrderCard<OrderVie
       <ul className="mx-4 mt-4 divide-y rounded-md border">
         {items.map((i) => (
           <li key={i.id} className="flex items-center gap-3 px-3 py-2.5">
-            <span className="flex h-9 min-w-9 items-center justify-center rounded-md bg-foreground px-2 text-lg font-bold text-background tabular-nums">{i.quantity}</span>
+            <span className="flex h-9 min-w-9 items-center justify-center rounded-md bg-foreground px-2 text-lg font-bold text-background tabular-nums">
+              {i.quantity}
+            </span>
             <span className="min-w-0 text-lg leading-tight font-semibold">
               {i.name}
               {requested
@@ -70,7 +80,9 @@ export function QrOrderCard({ card, caps, sections }: { card: OrderCard<OrderVie
                   <RequestChip key={p.partNo} part={p} section={sectionOf(p.sectionId, sections)} className="mt-1" />
                 ))}
               {several && partNo === null && requested.length === 0 && i.prepSectionId && (
-                <span className="ml-2 rounded bg-muted px-1.5 py-0.5 align-middle text-xs font-semibold whitespace-nowrap text-muted-foreground">{sectionOf(i.prepSectionId, sections)}</span>
+                <span className="ml-2 rounded bg-muted px-1.5 py-0.5 align-middle text-xs font-semibold whitespace-nowrap text-muted-foreground">
+                  {sectionOf(i.prepSectionId, sections)}
+                </span>
               )}
               {i.notes && <span className="block text-sm font-medium text-amber-800">“{i.notes}”</span>}
             </span>
@@ -89,7 +101,8 @@ export function QrOrderCard({ card, caps, sections }: { card: OrderCard<OrderVie
         {o.notes && <p className="rounded-md bg-amber-50 px-2 py-1 font-medium text-amber-900">Note: {o.notes}</p>}
         {printed.map((p) => (
           <p key={p.partNo} className="flex items-center gap-1.5 font-semibold text-emerald-700">
-            <Check className="size-4 shrink-0" aria-hidden /> {several ? `${sectionOf(p.sectionId, sections)} ticket` : "Ticket"} printed {formatTime(p.printedAt!)}
+            <Check className="size-4 shrink-0" aria-hidden /> {several ? `${sectionOf(p.sectionId, sections)} ticket` : "Ticket"} printed{" "}
+            {formatTime(p.printedAt!)}
           </p>
         ))}
       </div>
@@ -99,7 +112,12 @@ export function QrOrderCard({ card, caps, sections }: { card: OrderCard<OrderVie
           <StepButton card={card} caps={caps} sections={sections} />
           {hands && caps.cancels && (
             <div className="mt-2 flex justify-end">
-              <button type="button" onClick={() => setCancelling(true)} className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm font-semibold text-red-700 hover:bg-red-50" data-testid={`qr-order-${o.number}${partNo === null ? "" : `-part-${partNo}`}-cancel`}>
+              <button
+                type="button"
+                onClick={() => setCancelling(true)}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm font-semibold text-red-700 hover:bg-red-50"
+                data-testid={`qr-order-${o.number}${partNo === null ? "" : `-part-${partNo}`}-cancel`}
+              >
                 <Ban className="size-4" /> {partNo === null ? "Cancel order" : "Cancel these items"}
               </button>
             </div>
@@ -112,8 +130,21 @@ export function QrOrderCard({ card, caps, sections }: { card: OrderCard<OrderVie
   );
 }
 
-/** The card's one big button. Delivering asks once more. */
-function StepButton({ card, caps, sections }: { card: OrderCard<OrderView>; caps: QrCapabilities; sections: Record<string, string> }) {
+/**
+ * The card's one big button. Delivering asks once more. `printButton` false leaves out the side
+ * button for the order's own ticket (an Interval Mode group prints its orders on its KOTs).
+ */
+export function StepButton({
+  card,
+  caps,
+  sections,
+  printButton = true,
+}: {
+  card: OrderCard<OrderView>;
+  caps: QrCapabilities;
+  sections: Record<string, string>;
+  printButton?: boolean;
+}) {
   const { order: o, partNo, makes, step, stepParts } = card;
   const tickets = useTickets();
   const accept = useAction(acceptQrOrder);
@@ -133,14 +164,23 @@ function StepButton({ card, caps, sections }: { card: OrderCard<OrderView>; caps
   if (step === "wait") {
     const names = card.waitingOn.map((s) => sectionOf(s, sections)).join(", ");
     return (
-      <p className="flex min-h-16 items-center justify-center gap-2 rounded-lg border-2 border-dashed bg-card px-3 text-center text-base font-semibold text-muted-foreground" data-testid={`${id}-wait`}>
+      <p
+        className="flex min-h-16 items-center justify-center gap-2 rounded-lg border-2 border-dashed bg-card px-3 text-center text-base font-semibold text-muted-foreground"
+        data-testid={`${id}-wait`}
+      >
         <Hourglass className="size-5 shrink-0" aria-hidden /> {card.hands ? `Waiting for ${names}` : `Delivered by ${names}`}
       </p>
     );
   }
   if (!caps.changes || step === null) return null;
-  const print = tickets && makes.length > 0 && (
-    <button type="button" className={SIDE} onClick={() => tickets.open(o.id, makes)} aria-label={`Print the ticket of order ${o.number}`} data-testid={`${id}-ticket`}>
+  const print = printButton && tickets && makes.length > 0 && (
+    <button
+      type="button"
+      className={SIDE}
+      onClick={() => tickets.open(o.id, makes)}
+      aria-label={`Print the ticket of order ${o.number}`}
+      data-testid={`${id}-ticket`}
+    >
       <Printer aria-hidden /> Print
     </button>
   );
@@ -165,7 +205,13 @@ function StepButton({ card, caps, sections }: { card: OrderCard<OrderView>; caps
   }
   if (step === "pickup") {
     return (
-      <button type="button" disabled={pickUp.pending} onClick={() => pickUp.run({ id: o.id })} className={cn(BIG, GREEN, "w-full")} data-testid={`${id}-pickup`}>
+      <button
+        type="button"
+        disabled={pickUp.pending}
+        onClick={() => pickUp.run({ id: o.id })}
+        className={cn(BIG, GREEN, "w-full")}
+        data-testid={`${id}-pickup`}
+      >
         <PackageCheck aria-hidden />
         <span className="text-left leading-tight">
           {pickUp.pending ? "Saving…" : "Order ready"}
@@ -176,10 +222,19 @@ function StepButton({ card, caps, sections }: { card: OrderCard<OrderView>; caps
   }
   if (step === "done" || step === "call") {
     // With every section on screen, say whose part is finished.
-    const whose = card.hands && step === "done" ? `${[...new Set(o.parts.filter((p) => stepParts.includes(p.partNo)).map((p) => sectionOf(p.sectionId, sections)))].join(", ")} ready` : null;
+    const whose =
+      card.hands && step === "done"
+        ? `${[...new Set(o.parts.filter((p) => stepParts.includes(p.partNo)).map((p) => sectionOf(p.sectionId, sections)))].join(", ")} ready`
+        : null;
     return (
       <div className="flex gap-2">
-        <button type="button" disabled={finish.pending} onClick={() => finish.run({ id: o.id, partNos: stepParts })} className={cn(BIG, step === "call" ? GREEN : BLUE)} data-testid={`${id}-${step}`}>
+        <button
+          type="button"
+          disabled={finish.pending}
+          onClick={() => finish.run({ id: o.id, partNos: stepParts })}
+          className={cn(BIG, step === "call" ? GREEN : BLUE)}
+          data-testid={`${id}-${step}`}
+        >
           <Check aria-hidden /> {finish.pending ? "Saving…" : (whose ?? (step === "call" ? "Ready to collect" : "Ready"))}
         </button>
         {print}
@@ -212,7 +267,12 @@ function StepButton({ card, caps, sections }: { card: OrderCard<OrderView>; caps
         >
           {deliver.pending ? "Saving…" : collect ? "Yes, collected" : "Yes, delivered"}
         </button>
-        <button type="button" disabled={deliver.pending} onClick={() => setConfirming(false)} className="min-h-16 flex-1 rounded-lg border-2 bg-card px-4 text-xl font-bold text-muted-foreground hover:bg-muted">
+        <button
+          type="button"
+          disabled={deliver.pending}
+          onClick={() => setConfirming(false)}
+          className="min-h-16 flex-1 rounded-lg border-2 bg-card px-4 text-xl font-bold text-muted-foreground hover:bg-muted"
+        >
           No
         </button>
       </div>

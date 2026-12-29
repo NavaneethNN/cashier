@@ -18,14 +18,7 @@ import { accessAuditValue, loadSectionNames } from "@/lib/data/access-audit";
 import { accessVersion, getStaffAccounts } from "@/lib/data/accounts";
 import { type Access, canManageRole, changesFrom, cleanAccess, cleanChanges, countChanges, pinSetByAdmin } from "@/lib/permissions";
 import { autoStaffIds, staffIdClashes } from "@/lib/staff-ids";
-import {
-  fieldErrorsOf,
-  pinSchema,
-  roleIdSchema,
-  staffIdSchema,
-  staffNameSchema,
-  uuidSchema,
-} from "@/lib/validation";
+import { fieldErrorsOf, pinSchema, roleIdSchema, staffIdSchema, staffNameSchema, uuidSchema } from "@/lib/validation";
 
 function parse<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
   const result = schema.safeParse(input);
@@ -49,7 +42,12 @@ async function accountOf(userId: string) {
 
 /** That account, only while its role and own permissions are still the ones that were checked. */
 const unchanged = (a: { id: string; roleId: string; stored: unknown }) =>
-  and(eq(users.id, a.id), notLoginAccount, eq(users.roleId, a.roleId), sql`${users.accessChanges} IS NOT DISTINCT FROM ${a.stored == null ? null : JSON.stringify(a.stored)}::jsonb`);
+  and(
+    eq(users.id, a.id),
+    notLoginAccount,
+    eq(users.roleId, a.roleId),
+    sql`${users.accessChanges} IS NOT DISTINCT FROM ${a.stored == null ? null : JSON.stringify(a.stored)}::jsonb`,
+  );
 
 /**
  * Refuses what this session may not do: change their own account, or (unless a super admin)
@@ -103,7 +101,10 @@ export async function addStaff(input: z.input<typeof addSchema>): Promise<Action
     }
     const typed = people.flatMap((p, i) => (p.username ? [{ i, id: p.username }] : []));
     const taken = new Set((await db.select({ username: users.username }).from(users)).map((t) => t.username));
-    const typedClashes = staffIdClashes(typed.map((t) => t.id), taken);
+    const typedClashes = staffIdClashes(
+      typed.map((t) => t.id),
+      taken,
+    );
     if (typedClashes.size > 0)
       throw new UserError(
         typedClashes.size === 1 ? "A Vista ID is already in use. Change it and try again." : "Some Vista IDs cannot be used. Change them and try again.",
@@ -129,10 +130,15 @@ export async function addStaff(input: z.input<typeof addSchema>): Promise<Action
       ),
     ]);
     refresh();
-    return { ok: true, data: { added: rows.map((r) => {
+    return {
+      ok: true,
+      data: {
+        added: rows.map((r) => {
           const role = roleOf.get(r.roleId)!;
           return { fullName: r.fullName, username: r.username, roleName: role.name, adminSetsPin: pinSetByAdmin(role.access) };
-        }) } };
+        }),
+      },
+    };
   });
 }
 
@@ -159,7 +165,11 @@ export async function updateStaff(input: z.input<typeof updateSchema>): Promise<
       const [saved] = await tx
         .update(users)
         // `role` is the old column, kept safe for the previous version; access comes from `roleId`, read on every request.
-        .set({ fullName: data.fullName, username, ...(current.roleId === role.id ? {} : { roleId: role.id, role: "ASSOCIATE" as const, ...(role.access.isSuper && { accessChanges: null }) }) })
+        .set({
+          fullName: data.fullName,
+          username,
+          ...(current.roleId === role.id ? {} : { roleId: role.id, role: "ASSOCIATE" as const, ...(role.access.isSuper && { accessChanges: null }) }),
+        })
         .where(unchanged(current))
         .returning({ id: users.id });
       if (!saved) return false;
@@ -210,11 +220,16 @@ export async function saveStaffAccess(input: z.input<typeof personAccessSchema>)
     const names = await loadSectionNames();
     if (wanted.orderSections.some((id) => !names.has(id))) throw new UserError("A section you picked no longer exists. Reload the page.");
     const saved = await withTransaction(async (tx) => {
-      const [person] = await tx.select().from(users).where(and(eq(users.id, userId), notLoginAccount)).for("update");
+      const [person] = await tx
+        .select()
+        .from(users)
+        .where(and(eq(users.id, userId), notLoginAccount))
+        .for("update");
       if (!person) throw new UserError("Staff member not found.");
       const [role] = await tx.select().from(roles).where(eq(roles.id, person.roleId)).for("share");
       if (role.isSuper) throw new UserError("A super admin already has full access.");
-      if (base !== accessVersion(person.updatedAt, role.updatedAt)) throw new UserError("This person or their role was just changed. Reload the page and try again.");
+      if (base !== accessVersion(person.updatedAt, role.updatedAt))
+        throw new UserError("This person or their role was just changed. Reload the page and try again.");
       const ofRole = cleanAccess(role);
       const changes = changesFrom(ofRole, cleanAccess({ ...wanted, isSuper: false, onRoster: ofRole.onRoster }));
       const before = cleanAccess({ ...role, changes: person.accessChanges });
@@ -262,7 +277,10 @@ async function clearPins(adminId: string, where: ReturnType<typeof and>) {
       .where(where)
       .returning({ id: users.id, username: users.username, fullName: users.fullName });
     if (reset.length > 0) {
-      await signOutEverywhere(tx, reset.map((r) => r.id));
+      await signOutEverywhere(
+        tx,
+        reset.map((r) => r.id),
+      );
       await audit(
         reset.map((r) => ({
           userId: adminId,
@@ -319,7 +337,13 @@ export async function setStaffPin(input: z.input<typeof staffPinSchema>): Promis
       if (!account) return null;
       await signOutEverywhere(tx, [account.id]);
       await audit(
-        { userId: session.userId, action: "PIN_RESET", entityType: "user", entityId: account.id, newValue: { fullName: account.fullName, username: account.username, setByAdmin: true } },
+        {
+          userId: session.userId,
+          action: "PIN_RESET",
+          entityType: "user",
+          entityId: account.id,
+          newValue: { fullName: account.fullName, username: account.username, setByAdmin: true },
+        },
         tx,
       );
       return account;
@@ -335,7 +359,9 @@ export async function setStaffPin(input: z.input<typeof staffPinSchema>): Promis
 export async function resetAllStaffPins(): Promise<ActionResult> {
   return runAction(async () => {
     const session = await assertPermission("staff");
-    const own = (await getStaffAccounts()).filter((s) => s.hasPin && s.id !== session.userId && !pinSetByAdmin(s.access) && canManageRole(session.access, s.access)).map((s) => s.id);
+    const own = (await getStaffAccounts())
+      .filter((s) => s.hasPin && s.id !== session.userId && !pinSetByAdmin(s.access) && canManageRole(session.access, s.access))
+      .map((s) => s.id);
     const reset = own.length === 0 ? [] : await clearPins(session.userId, and(notLoginAccount, inArray(users.id, own), isNotNull(users.passwordHash)));
     refresh();
     if (reset.length === 0) return { ok: true, message: "Nobody had a PIN to reset." };

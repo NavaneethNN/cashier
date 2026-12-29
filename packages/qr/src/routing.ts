@@ -13,16 +13,25 @@
  */
 import { QrInputError } from "./errors";
 import { type OrderStatus } from "./order-status";
-import type { Delivery, SeatRow } from "./seats";
+import { compareRows, ROW_NAME, splitSeat, type Delivery, type SeatRow } from "./seats";
 
 export const WORKFLOWS = ["parts", "single", "separate"] as const;
 export type Workflow = (typeof WORKFLOWS)[number];
 export const isWorkflow = (v: unknown): v is Workflow => typeof v === "string" && (WORKFLOWS as readonly string[]).includes(v);
 
 export const WORKFLOW_LABEL: Record<Workflow, { title: string; text: string }> = {
-  parts: { title: "The section serving the seat delivers everything", text: "Items made elsewhere are sent to that section, like pizza to the Lobby. It marks them ready, and the serving section picks them up and delivers the whole order." },
-  single: { title: "One status for the whole order", text: "Each section gets its own ticket, but accepting moves the whole order, and the section serving the seat delivers it." },
-  separate: { title: "Each section delivers its own part", text: "Every section makes its items and hands them to the guest itself. The guest can get two deliveries." },
+  parts: {
+    title: "The section serving the seat delivers everything",
+    text: "Items made elsewhere are sent to that section, like pizza to the Lobby. It marks them ready, and the serving section picks them up and delivers the whole order.",
+  },
+  single: {
+    title: "One status for the whole order",
+    text: "Each section gets its own ticket, but accepting moves the whole order, and the section serving the seat delivers it.",
+  },
+  separate: {
+    title: "Each section delivers its own part",
+    text: "Every section makes its items and hands them to the guest itself. The guest can get two deliveries.",
+  },
 };
 
 /* ---------------- rows → section ---------------- */
@@ -30,37 +39,40 @@ export const WORKFLOW_LABEL: Record<Workflow, { title: string; text: string }> =
 /** Rows `from` to `to` of a screen are served by a section. */
 export type RowSection = { from: string; to: string; sectionId: string };
 
-const ROW = /^[A-Z]$/;
+const rowsInOrder = (from: unknown, to: unknown) =>
+  typeof from === "string" && typeof to === "string" && ROW_NAME.test(from) && ROW_NAME.test(to) && compareRows(from, to) <= 0;
+/** `row` is one of rows `r.from` to `r.to`. */
+const inRange = (row: string, r: RowSection) => compareRows(row, r.from) >= 0 && compareRows(row, r.to) <= 0;
 
 /** Stored JSON ranges, with anything malformed dropped. */
 export function cleanRowSections(raw: unknown): RowSection[] {
   if (!Array.isArray(raw)) return [];
   return raw
-    .filter((r): r is RowSection => ROW.test(r?.from ?? "") && ROW.test(r?.to ?? "") && r.from <= r.to && typeof r?.sectionId === "string" && r.sectionId !== "")
+    .filter((r): r is RowSection => rowsInOrder(r?.from, r?.to) && typeof r?.sectionId === "string" && r.sectionId !== "")
     .map((r) => ({ from: r.from, to: r.to, sectionId: r.sectionId }));
 }
 
 /** Checks ranges typed for a screen: rows it has, in order, and no row twice. Sorted by row. */
 export function checkRowSections(ranges: readonly RowSection[], rows: readonly SeatRow[]): RowSection[] {
   const names = new Set(rows.map((r) => r.row));
-  const sorted = [...ranges].sort((a, b) => a.from.localeCompare(b.from));
+  const sorted = [...ranges].sort((a, b) => compareRows(a.from, b.from));
   for (const [i, r] of sorted.entries()) {
     const label = r.from === r.to ? `Row ${r.from}` : `Rows ${r.from} to ${r.to}`;
     if (!names.has(r.from) || !names.has(r.to)) throw new QrInputError(`${label}: this screen has no row ${names.has(r.from) ? r.to : r.from}.`);
-    if (r.from > r.to) throw new QrInputError(`${label} goes backwards.`);
+    if (compareRows(r.from, r.to) > 0) throw new QrInputError(`${label} goes backwards.`);
     if (!r.sectionId) throw new QrInputError(`${label}: pick the section.`);
     const before = sorted[i - 1];
-    if (before && r.from <= before.to) throw new QrInputError(`Row ${r.from} is in two ranges.`);
+    if (before && compareRows(r.from, before.to) <= 0) throw new QrInputError(`Row ${r.from} is in two ranges.`);
   }
   return sorted.map((r) => ({ from: r.from, to: r.to, sectionId: r.sectionId }));
 }
 
 export type ScreenServing = { rowSections: readonly RowSection[]; serveSectionId: string | null };
 
-/** The section serving a seat ("F12"), or the screen's main section (also for orders collected at the counter). */
+/** The section serving a seat ("F12", "AA3"), or the screen's main section (also for orders collected at the counter). */
 export function servingSection(screen: ScreenServing, seat: string | null, active: ReadonlySet<string>): string | null {
-  const row = seat?.[0];
-  const range = row ? screen.rowSections.find((r) => row >= r.from && row <= r.to && active.has(r.sectionId)) : undefined;
+  const row = seat ? splitSeat(seat)?.row : undefined;
+  const range = row ? screen.rowSections.find((r) => inRange(row, r) && active.has(r.sectionId)) : undefined;
   if (range) return range.sectionId;
   return screen.serveSectionId && active.has(screen.serveSectionId) ? screen.serveSectionId : null;
 }
@@ -85,20 +97,25 @@ export type HandledBy = Record<string, string>;
 /** Stored choices, sorted, without anything malformed and without chains (the Kitchen through the Lobby through the Lounge) or sections without deliveries. */
 export function cleanHandledBy(raw: unknown, noDeliveries: readonly string[] = []): HandledBy {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-  const pairs = Object.entries(raw).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== "" && e[0] !== e[1] && !noDeliveries.includes(e[0]) && !noDeliveries.includes(e[1]));
+  const pairs = Object.entries(raw).filter(
+    (e): e is [string, string] => typeof e[1] === "string" && e[1] !== "" && e[0] !== e[1] && !noDeliveries.includes(e[0]) && !noDeliveries.includes(e[1]),
+  );
   const from = new Set(pairs.map(([id]) => id));
   return Object.fromEntries(pairs.filter(([, to]) => !from.has(to)).sort(([a], [b]) => a.localeCompare(b)));
 }
 
 /** A stored list of section ids: each once, sorted. */
-export const cleanSectionIds = (raw: unknown): string[] => (Array.isArray(raw) ? [...new Set(raw.filter((id): id is string => typeof id === "string" && id !== ""))].sort() : []);
+export const cleanSectionIds = (raw: unknown): string[] =>
+  Array.isArray(raw) ? [...new Set(raw.filter((id): id is string => typeof id === "string" && id !== ""))].sort() : [];
 
 /** Where a role's own order sections are kept, inside its `permissions`. */
 export const ORDER_SECTIONS_KEY = "qr_order_sections";
 
 /** The sections a role is tied to for QR orders (Admin → Roles), from its stored permissions. None: the person's section that day, or every section for the office. */
 export const roleOrderSections = (permissions: unknown): string[] =>
-  permissions && typeof permissions === "object" && (permissions as Record<string, unknown>).qr_orders ? cleanSectionIds((permissions as Record<string, unknown>)[ORDER_SECTIONS_KEY]) : [];
+  permissions && typeof permissions === "object" && (permissions as Record<string, unknown>).qr_orders
+    ? cleanSectionIds((permissions as Record<string, unknown>)[ORDER_SECTIONS_KEY])
+    : [];
 
 /** The same for one person: their own choice (`users.access_changes`), else their role's. */
 export function personOrderSections(permissions: unknown, changes: unknown): string[] {
@@ -110,7 +127,8 @@ export function personOrderSections(permissions: unknown, changes: unknown): str
  * The sections someone gets orders for: the ones their role is tied to, whatever the Duty Roster
  * says, else where they are today. `placed` is empty on a week off (no orders), undefined for someone not on the roster.
  */
-export const ownSections = (tied: readonly string[], placed: readonly string[] | undefined): readonly string[] => (tied.length > 0 && placed?.length !== 0 ? tied : (placed ?? []));
+export const ownSections = (tied: readonly string[], placed: readonly string[] | undefined): readonly string[] =>
+  tied.length > 0 && placed?.length !== 0 ? tied : (placed ?? []);
 
 /** The section whose Orders screen shows a section's items. */
 export const handlerOf = (sectionId: string | null, handledBy: HandledBy, active?: ReadonlySet<string>): string | null => {
@@ -119,7 +137,10 @@ export const handlerOf = (sectionId: string | null, handledBy: HandledBy, active
 };
 
 /** Numbers the parts of an order: one per section, the section serving the seat first. */
-export function splitParts<T extends { sectionId: string | null }>(lines: readonly T[], serving: string | null): { lines: (T & { partNo: number })[]; parts: { partNo: number; sectionId: string | null }[] } {
+export function splitParts<T extends { sectionId: string | null }>(
+  lines: readonly T[],
+  serving: string | null,
+): { lines: (T & { partNo: number })[]; parts: { partNo: number; sectionId: string | null }[] } {
   const ids = [...new Set(lines.map((l) => l.sectionId))].sort((a, b) => Number(b === serving) - Number(a === serving));
   const no = new Map(ids.map((id, i) => [id, i + 1]));
   return {
@@ -184,10 +205,28 @@ export type Stage = "new" | "making" | "elsewhere" | "done";
  * `makes`: the parts this section prepares. `hands`: it delivers this to the guest.
  * `stepParts`: the parts its button moves.
  */
-export type OrderCard<O> = { order: O; partNo: number | null; makes: number[]; hands: boolean; stage: Stage; step: Step | null; stepParts: number[]; waitingOn: (string | null)[] };
+export type OrderCard<O> = {
+  order: O;
+  partNo: number | null;
+  makes: number[];
+  hands: boolean;
+  stage: Stage;
+  step: Step | null;
+  stepParts: number[];
+  waitingOn: (string | null)[];
+};
 
 function cardOf<O extends Routed>(o: O, partNo: number | null, makes: number[], hands: boolean, pickupStep: boolean): OrderCard<O> {
-  const card = (stage: Stage, step: Step | null, parts: readonly Part[] = [], waitingOn: (string | null)[] = []) => ({ order: o, partNo, makes, hands, stage, step, stepParts: parts.map((p) => p.partNo), waitingOn });
+  const card = (stage: Stage, step: Step | null, parts: readonly Part[] = [], waitingOn: (string | null)[] = []) => ({
+    order: o,
+    partNo,
+    makes,
+    hands,
+    stage,
+    step,
+    stepParts: parts.map((p) => p.partNo),
+    waitingOn,
+  });
   if (o.status === "served" || o.status === "cancelled") return card("done", null);
   const own = o.parts.filter((p) => makes.includes(p.partNo));
   const placed = (o.workflow === "single" ? o.parts : own).filter((p) => p.status === "placed");
@@ -220,7 +259,9 @@ export function orderCards<O extends Routed>(orders: readonly O[], section: stri
     const makes = o.parts.filter((p) => mine(p.sectionId, section)).map((p) => p.partNo);
     if (o.workflow === "separate") {
       if (o.parts.length < 2) return makes.length ? [cardOf(o, null, makes, true, pickupStep)] : [];
-      return o.parts.filter((p) => makes.includes(p.partNo) && p.status !== "served" && p.status !== "cancelled").map((p) => cardOf(o, p.partNo, [p.partNo], true, pickupStep));
+      return o.parts
+        .filter((p) => makes.includes(p.partNo) && p.status !== "served" && p.status !== "cancelled")
+        .map((p) => cardOf(o, p.partNo, [p.partNo], true, pickupStep));
     }
     if (mine(o.serveSectionId, section)) return [cardOf(o, null, makes, true, pickupStep)];
     if (o.parts.length < 2) return makes.length ? [cardOf(o, null, makes, false, pickupStep)] : [];
@@ -230,6 +271,7 @@ export function orderCards<O extends Routed>(orders: readonly O[], section: stri
 
 /** Where items requested from another section stand, as the delivering section sees it. */
 export type RequestState = "sent" | "making" | "ready" | "fetched";
-export const requestState = (p: Part): RequestState => (p.status === "placed" ? "sent" : !isDone(p.status) ? "making" : p.pickedUpAt || p.status === "served" ? "fetched" : "ready");
+export const requestState = (p: Part): RequestState =>
+  p.status === "placed" ? "sent" : !isDone(p.status) ? "making" : p.pickedUpAt || p.status === "served" ? "fetched" : "ready";
 export const requestText = (state: RequestState, section: string) =>
   ({ sent: `Sent to ${section}`, making: `${section} is preparing`, ready: `Ready: pick up at ${section}`, fetched: `Picked up from ${section}` })[state];

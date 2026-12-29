@@ -37,11 +37,7 @@ async function EntryDetail({ params }: Pick<PageProps<"/admin/closing/counts/[en
   if (!uuidSchema.safeParse(entryId).success) notFound();
   // The live version first, then the data (see src/lib/data/live-version.ts).
   const live = await stockEntryVersion(entryId);
-  const [entry, sections, history] = await Promise.all([
-    getEntryById(entryId),
-    getSections(),
-    getEntityHistory("stock_entry", entryId),
-  ]);
+  const [entry, sections, history] = await Promise.all([getEntryById(entryId), getSections(), getEntityHistory("stock_entry", entryId)]);
   if (!entry) notFound();
   const section = sections.find((s) => s.id === entry.sectionId);
   const status = dayStatus(entry);

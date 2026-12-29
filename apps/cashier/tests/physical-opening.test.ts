@@ -1,24 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import JSZip from "jszip";
-import {
-  adjustmentKey,
-  applyAdjustments,
-  combineLocations,
-  computeRow,
-  physicalToneOf,
-  readSnapshot,
-  rowSource,
-} from "../src/lib/closing-sheet";
+import { adjustmentKey, applyAdjustments, combineLocations, computeRow, physicalToneOf, readSnapshot, rowSource } from "../src/lib/closing-sheet";
 import { closingShifts, openingShifts, openingSource, periodsUsingOpening, previousPeriod } from "../src/lib/operation-mode";
-import {
-  carriedFrom,
-  mergeShiftEntries,
-  physicalVarianceOf,
-  readOpeningFigures,
-  sectionOpening,
-  sheetOpening,
-} from "../src/lib/physical-opening";
+import { carriedFrom, mergeShiftEntries, physicalVarianceOf, readOpeningFigures, sectionOpening, sheetOpening } from "../src/lib/physical-opening";
 import { buildStockSheet, FIRST_ROW, physicalVarianceFormula } from "../src/lib/stock-sheet";
 import { previousShift } from "../src/lib/vista-period";
 import { VISTA_PRODUCTS } from "../src/lib/vista-products";
@@ -83,8 +68,16 @@ test("an opening is fixed once any sheet that uses it is locked", () => {
 test("physical variance: Physical closing − (Physical opening + Received − Sales − Wastage), exact", () => {
   // 9 − (10 + 6 − 4 − 1) = −2
   assert.equal(physicalVarianceOf({ physical: 9, physicalOpening: 10, received: 6, sales: 4, wastage: 1, vistaIn: true }), -2);
-  assert.equal(physicalVarianceOf({ physical: 0.3, physicalOpening: 0.1, received: 0.2, sales: null, wastage: null, vistaIn: true }), 0, "0.3 − (0.1 + 0.2) is exactly 0");
-  assert.equal(physicalVarianceOf({ physical: 12, physicalOpening: 10, received: null, sales: null, wastage: null, vistaIn: true }), 2, "blank movements count as 0");
+  assert.equal(
+    physicalVarianceOf({ physical: 0.3, physicalOpening: 0.1, received: 0.2, sales: null, wastage: null, vistaIn: true }),
+    0,
+    "0.3 − (0.1 + 0.2) is exactly 0",
+  );
+  assert.equal(
+    physicalVarianceOf({ physical: 12, physicalOpening: 10, received: null, sales: null, wastage: null, vistaIn: true }),
+    2,
+    "blank movements count as 0",
+  );
 });
 
 test("physical variance is blank, never a fake shortage, without an opening, a closing or the Vista report", () => {
@@ -133,7 +126,10 @@ test("the overall sheet adds the locations' physical openings and variances; bla
   assert.equal(missing[0].physicalVariance, null, "a location with a closing but no opening blanks the overall");
   const notHeld = combineLocations([at(10, 9), at(null, null)], { withVista: true, ready: true });
   assert.equal(notHeld[0].physicalVariance, null, "Vista moved stock at a location nobody counted: blank");
-  const empty = applyAdjustments([vistaRow({ physical: null, received: 0, sales: 0, wastage: 0, transfers: 0 })], {}, true, new Map(), { figures: null, vistaIn: true });
+  const empty = applyAdjustments([vistaRow({ physical: null, received: 0, sales: 0, wastage: 0, transfers: 0 })], {}, true, new Map(), {
+    figures: null,
+    vistaIn: true,
+  });
   const quiet = combineLocations([at(10, 9), empty], { withVista: true, ready: true });
   assert.equal(quiet[0].physicalVariance, -2, "a location holding none of the product changes nothing");
 });
@@ -147,21 +143,44 @@ test("a sheet's opening adds its sections (Lobby + Lounge); any section without 
     { id: "lobby", name: "Lobby" },
     { id: "lounge", name: "Lounge" },
   ];
-  const entered = sectionOpening({ figures: new Map([["p1", 5], ["p2", 1.5]]), by: "Store", at: new Date(0) }, null);
-  const carried = sectionOpening(null, { figures: new Map([["p1", 2], ["px", 9]]), by: "Raj", at: null });
+  const entered = sectionOpening(
+    {
+      figures: new Map([
+        ["p1", 5],
+        ["p2", 1.5],
+      ]),
+      by: "Store",
+      at: new Date(0),
+    },
+    null,
+  );
+  const carried = sectionOpening(null, {
+    figures: new Map([
+      ["p1", 2],
+      ["px", 9],
+    ]),
+    by: "Raj",
+    at: null,
+  });
   const sets = new Map([
     ["lobby:MORNING", entered],
     ["lounge:MORNING", carried],
   ]);
   const sheet = sheetOpening({ sections, shifts: ["MORNING"], sets, productNames });
-  assert.deepEqual([...sheet.figures!], [
-    ["veg puff", 7],
-    ["egg puff", 1.5],
-  ]);
-  assert.deepEqual(sheet.parts.map((p) => [p.section, p.kind]), [
-    ["Lobby", "entered"],
-    ["Lounge", "carried"],
-  ]);
+  assert.deepEqual(
+    [...sheet.figures!],
+    [
+      ["veg puff", 7],
+      ["egg puff", 1.5],
+    ],
+  );
+  assert.deepEqual(
+    sheet.parts.map((p) => [p.section, p.kind]),
+    [
+      ["Lobby", "entered"],
+      ["Lounge", "carried"],
+    ],
+  );
   const half = sheetOpening({ sections, shifts: ["MORNING"], sets: new Map([["lobby:MORNING", entered]]), productNames });
   assert.equal(half.figures, null);
   assert.deepEqual(half.missing, ["Lounge"]);
@@ -179,10 +198,13 @@ test("what the store saved wins over the carried-forward closing; a closing carr
   ];
   assert.deepEqual([...carriedFrom({ status: "COMPLETED", items, closingStaffName: "Raj" })!], [["p1", 3]]);
   assert.equal(carriedFrom({ status: "PENDING", items, closingStaffName: null }), null);
-  assert.deepEqual([...readOpeningFigures({ p1: 2.0004, p2: -1, p3: "x", p4: 0 })], [
-    ["p1", 2],
-    ["p4", 0],
-  ]);
+  assert.deepEqual(
+    [...readOpeningFigures({ p1: 2.0004, p2: -1, p3: "x", p4: 0 })],
+    [
+      ["p1", 2],
+      ["p4", 0],
+    ],
+  );
 });
 
 test("day-wise full day: each section's Morning and Evening closings are added", () => {
@@ -225,8 +247,30 @@ test("locked sheets: old snapshots read the physical columns as blank, new ones 
 
 test("the download has Physical Opening (N) and Physical Variance (O) after Variance; blank stays blank", async () => {
   const rows = [
-    { name: "VEG PUFF", group: "Bakery Items", opening: 10, received: 6, sales: 4, wastage: 1, vistaClosing: 11, physical: 9, physicalOpening: 12, physicalVariance: -4 },
-    { name: "EGG PUFF", group: "Bakery Items", opening: 5, received: 0, sales: 1, wastage: 0, vistaClosing: 4, physical: 4, physicalOpening: null, physicalVariance: null },
+    {
+      name: "VEG PUFF",
+      group: "Bakery Items",
+      opening: 10,
+      received: 6,
+      sales: 4,
+      wastage: 1,
+      vistaClosing: 11,
+      physical: 9,
+      physicalOpening: 12,
+      physicalVariance: -4,
+    },
+    {
+      name: "EGG PUFF",
+      group: "Bakery Items",
+      opening: 5,
+      received: 0,
+      sales: 1,
+      wastage: 0,
+      vistaClosing: 4,
+      physical: 4,
+      physicalOpening: null,
+      physicalVariance: null,
+    },
   ];
   const buffer = await buildStockSheet({ sheetName: "Gold", location: "GOLD", date: "2026-12-25", staffNames: [], rows });
   const xml = await (await JSZip.loadAsync(buffer)).file("xl/worksheets/sheet1.xml")!.async("string");

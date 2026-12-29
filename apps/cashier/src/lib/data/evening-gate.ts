@@ -31,7 +31,7 @@ export async function getEveningOverrides(): Promise<Record<string, EveningOverr
 }
 
 /** The sections whose Morning closing the Evening waits for: active stock sections with products to count. */
-export async function getGateSections(): Promise<GateSection[]> {
+async function getGateSections(): Promise<GateSection[]> {
   const [sections, counts] = await Promise.all([getStockSections(), getCountableCounts()]);
   return sections.filter((s) => s.isActive && (counts.get(s.id) ?? 0) > 0).map(({ id, name, slug }) => ({ id, name, slug }));
 }

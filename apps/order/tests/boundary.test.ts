@@ -15,13 +15,22 @@ test("the ordering app never reads a staff session or imports the cashier app", 
 });
 
 test("it never uses the staff's order functions", () => {
-  for (const f of files) assert.doesNotMatch(read(f), /\b(changeOrder|giveRefund|getRefundsDue|getOpenOrders|getLeftOpen|getDayOrders|getOnlinePayments|getOrder|getPaymentSetup|makeTestPass)\b/, f);
+  for (const f of files)
+    assert.doesNotMatch(
+      read(f),
+      /\b(changeOrder|giveRefund|getRefundsDue|getOpenOrders|getLeftOpen|getDayOrders|getOnlinePayments|getOrder|getPaymentSetup|makeTestPass)\b/,
+      f,
+    );
 });
 
 test("the only POST route is the Razorpay webhook, which checks its signature", () => {
   const writers = files.filter((f) => /export (async )?function (POST|PUT|PATCH|DELETE)\b/.test(read(f)));
   assert.deepEqual(writers, [join("app", "api", "razorpay", "route.ts")]);
   assert.match(read(writers[0]!), /x-razorpay-signature/);
+});
+
+test("nothing here can call a checkout paid, or read the Razorpay keys", () => {
+  for (const f of files) assert.doesNotMatch(read(f), /\b(fulfil|collected|settledAs|capturePayment|loadPaymentKeys|qrOnlinePayments)\b/, f);
 });
 
 test("guests pay with Razorpay only: nothing here places an unpaid order", () => {

@@ -75,7 +75,11 @@ export async function deliveryNeeds(ids: readonly string[], noDeliveries: readon
   if (ids.length === 0) return null;
   const [all, screens, makers] = await Promise.all([
     activeSections(),
-    db.select({ name: qrScreens.name, main: qrScreens.serveSectionId, rows: qrScreens.rowSections }).from(qrScreens).where(eq(qrScreens.isActive, true)).orderBy(qrScreens.name),
+    db
+      .select({ name: qrScreens.name, main: qrScreens.serveSectionId, rows: qrScreens.rowSections })
+      .from(qrScreens)
+      .where(eq(qrScreens.isActive, true))
+      .orderBy(qrScreens.name),
     db
       .select({ itemId: qrMenuItems.id, name: qrMenuItems.name, sectionId: qrMenuItemSections.sectionId })
       .from(qrMenuItemSections)
@@ -109,6 +113,10 @@ export async function qrSections(): Promise<SectionOption[]> {
   ]);
   const active = new Set(all.map((x) => x.id));
   const via = (id: string | null) => handlerOf(id, handledBy, active);
-  const used = new Set([...makers.map((m) => via(m.id)), ...screens.flatMap((x) => [x.main, ...cleanRowSections(x.rows).map((r) => r.sectionId)]), ...open.flatMap((o) => [via(o.serve), via(o.part)])]);
+  const used = new Set([
+    ...makers.map((m) => via(m.id)),
+    ...screens.flatMap((x) => [x.main, ...cleanRowSections(x.rows).map((r) => r.sectionId)]),
+    ...open.flatMap((o) => [via(o.serve), via(o.part)]),
+  ]);
   return all.filter((x) => used.has(x.id));
 }

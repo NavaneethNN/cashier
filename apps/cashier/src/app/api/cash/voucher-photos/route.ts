@@ -1,8 +1,8 @@
-import { and, count, eq, gte, lt, sql } from "drizzle-orm";
+import { and, count, gte, lt } from "drizzle-orm";
 import type { NextRequest } from "next/server";
 import { db } from "@kg/db";
 import { getSession } from "@/lib/auth/dal";
-import { getCashHome, hasOwnCash } from "@/lib/data/cash";
+import { getCashHome, hasOwnCash, unusedPhotosOf } from "@/lib/data/cash";
 import { dataTables } from "@kg/core/test-mode";
 import { isSameOrigin } from "@/lib/same-origin";
 import { PHOTO_MAX_BYTES, PHOTO_MAX_SIDE, photoRefusal } from "@kg/core/vouchers";
@@ -37,11 +37,8 @@ export async function POST(request: NextRequest) {
   const height = Number(request.headers.get("x-photo-height"));
   const size = (n: number) => (Number.isInteger(n) && n > 0 && n <= PHOTO_MAX_SIDE ? n : null);
 
-  const { cashVoucherPhotos, cashVouchers } = await dataTables();
-  const loose = and(
-    eq(cashVoucherPhotos.uploadedBy, session.userId),
-    sql`NOT EXISTS (SELECT 1 FROM ${cashVouchers} v WHERE v.photo_id = ${cashVoucherPhotos.id} OR v.previous_photo_ids @> jsonb_build_array((${cashVoucherPhotos.id})::text))`,
-  );
+  const { cashVoucherPhotos } = await dataTables();
+  const loose = await unusedPhotosOf(session.userId);
   const now = Date.now();
   // Tidy this person's photos that never went on a voucher.
   await db.delete(cashVoucherPhotos).where(and(loose, lt(cashVoucherPhotos.createdAt, new Date(now - LOOSE_DAYS * 86_400_000))));

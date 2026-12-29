@@ -20,12 +20,18 @@ test("roles and payment settings are for super admins", () => {
   const settings = auditRules(role({ audit: "READ", settings: "EDIT" })).filter((r) => r.entity === "settings");
   assert.ok(settings.every((r) => !r.ids?.includes("qr_payment_settings")));
   assert.ok(superRules.some((r) => r.entity === "settings" && r.action === "QR_PAYMENTS_SET"));
-  assert.ok(settings.every((r) => r.ids !== undefined || r.notAction === "QR_PAYMENTS_SET"), "turning online payment on or off is not shown");
+  assert.ok(
+    settings.every((r) => r.ids !== undefined || r.notAction === "QR_PAYMENTS_SET"),
+    "turning online payment on or off is not shown",
+  );
   assert.ok(settings.some((r) => r.notIds?.includes("qr_payment_settings") && r.notIds.includes("test_mode")));
 });
 
 test("who works in a section every day is the roster's business, not the Sections page's", () => {
-  assert.deepEqual(auditRules(role({ sections: "READ" })).map((r) => r.notAction), ["SECTION_STAFF_UPDATED"]);
+  assert.deepEqual(
+    auditRules(role({ sections: "READ" })).map((r) => r.notAction),
+    ["SECTION_STAFF_UPDATED"],
+  );
   assert.ok(auditRules(role({ roster: "READ" })).some((r) => r.action === "SECTION_STAFF_UPDATED"));
 });
 

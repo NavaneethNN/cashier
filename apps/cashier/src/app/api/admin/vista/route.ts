@@ -28,8 +28,7 @@ export async function GET(request: NextRequest) {
 
   const params = request.nextUrl.searchParams;
   const date = params.get("date") ?? "";
-  if (!isIsoDate(date))
-    return Response.json({ error: "Provide a valid date (YYYY-MM-DD)" }, { status: 400 });
+  if (!isIsoDate(date)) return Response.json({ error: "Provide a valid date (YYYY-MM-DD)" }, { status: 400 });
   const period = params.get("period");
   if (!isVistaPeriod(period)) return Response.json({ error: "Unknown period" }, { status: 400 });
   const which = params.get("sheet");
@@ -45,13 +44,10 @@ export async function GET(request: NextRequest) {
   const title = loc ? `${info.title}: ${loc.title}` : `${info.title}: overall`;
   if (!hasVista && counted.length === 0) {
     const waiting = loc ? loc.waitingFor : data.locations.flatMap((l) => l.waitingFor);
-    return new Response(
-      `${title}: upload the Vista report${loc ? "" : "s"} or submit a closing count first (waiting for ${waiting.join(", ")}).`,
-      {
-        status: 409,
-        headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, no-store" },
-      },
-    );
+    return new Response(`${title}: upload the Vista report${loc ? "" : "s"} or submit a closing count first (waiting for ${waiting.join(", ")}).`, {
+      status: 409,
+      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, no-store" },
+    });
   }
 
   const buffer = await buildStockSheet({

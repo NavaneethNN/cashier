@@ -26,5 +26,7 @@ async function Roles() {
   const [roles, sections] = await Promise.all([getRoles(), activeSections()]);
   const { noDeliveries } = await getQrSetting();
   // One without deliveries stays only while a role is still tied to it, so it can be taken off.
-  return <RolesManager roles={roles} sections={sections.filter((s) => !noDeliveries.includes(s.id) || roles.some((r) => r.access.orderSections.includes(s.id)))} />;
+  return (
+    <RolesManager roles={roles} sections={sections.filter((s) => !noDeliveries.includes(s.id) || roles.some((r) => r.access.orderSections.includes(s.id)))} />
+  );
 }

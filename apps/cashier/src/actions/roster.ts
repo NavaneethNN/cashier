@@ -48,11 +48,7 @@ async function rosterSectionSlugs(): Promise<Map<string, string>> {
 
 /** Makes someone permanent Kitchen staff (when they are put in the Kitchen). Returns true when they were not yet. */
 async function makePermanent(adminId: string, userId: string, sectionId: string): Promise<boolean> {
-  const added = await db
-    .insert(sectionStaff)
-    .values({ sectionId, userId, addedBy: adminId })
-    .onConflictDoNothing()
-    .returning({ userId: sectionStaff.userId });
+  const added = await db.insert(sectionStaff).values({ sectionId, userId, addedBy: adminId }).onConflictDoNothing().returning({ userId: sectionStaff.userId });
   if (added.length === 0) return false;
   const [person] = await db.select({ fullName: users.fullName }).from(users).where(eq(users.id, userId));
   await audit({
@@ -130,9 +126,7 @@ export async function setShift(input: z.input<typeof setShiftSchema>): Promise<A
               target: [staffShifts.businessDate, staffShifts.userId],
               set: { shift, updatedBy: session.userId, updatedAt: new Date() },
             }),
-      ...(shift === WEEK_OFF
-        ? [db.delete(staffDayTeams).where(and(eq(staffDayTeams.businessDate, businessDate), eq(staffDayTeams.userId, userId)))]
-        : []),
+      ...(shift === WEEK_OFF ? [db.delete(staffDayTeams).where(and(eq(staffDayTeams.businessDate, businessDate), eq(staffDayTeams.userId, userId)))] : []),
       auditRoster(session.userId, businessDate),
     ]);
     return { ok: true };
@@ -164,9 +158,7 @@ export async function setTeams(input: z.input<typeof setTeamsSchema>): Promise<A
       ...(teams.length
         ? [
             db.insert(staffDayTeams).values(teams.map((sectionId) => ({ businessDate, userId, sectionId }))),
-            db
-              .delete(staffShifts)
-              .where(and(eq(staffShifts.businessDate, businessDate), eq(staffShifts.userId, userId), eq(staffShifts.shift, WEEK_OFF))),
+            db.delete(staffShifts).where(and(eq(staffShifts.businessDate, businessDate), eq(staffShifts.userId, userId), eq(staffShifts.shift, WEEK_OFF))),
           ]
         : []),
       auditRoster(session.userId, businessDate),
@@ -204,10 +196,10 @@ export async function copyRoster(input: z.input<typeof copySchema>): Promise<Act
 
 /** Copy previous day for one date; returns how many people were filled. */
 async function copyLastWorkingDay(adminId: string, businessDate: string): Promise<number> {
-    const since = addDays(businessDate, -COPY_DAYS);
-    // One statement (one snapshot): for each active person with nothing on this day, find their
-    // last working day (a team or a shift, not a week off) and copy that day's team(s) and shift.
-    const result = await db.execute(sql`
+  const since = addDays(businessDate, -COPY_DAYS);
+  // One statement (one snapshot): for each active person with nothing on this day, find their
+  // last working day (a team or a shift, not a week off) and copy that day's team(s) and shift.
+  const result = await db.execute(sql`
       WITH src AS (
         SELECT u.id AS user_id, (
           SELECT max(d.day) FROM (
@@ -253,7 +245,7 @@ async function copyLastWorkingDay(adminId: string, businessDate: string): Promis
       )
       SELECT user_id FROM teams UNION SELECT user_id FROM shifts
     `);
-    return new Set(result.rows.map((r) => String(r.user_id))).size;
+  return new Set(result.rows.map((r) => String(r.user_id))).size;
 }
 
 /* ------------------------------------------------------------------ */
@@ -354,7 +346,10 @@ async function copyDay(tx: Tx, adminId: string, source: string, target: string, 
     await tx.delete(staffDayTeams).where(and(eq(staffDayTeams.businessDate, target), inArray(staffDayTeams.userId, ids)));
     await tx.delete(staffShifts).where(and(eq(staffShifts.businessDate, target), inArray(staffShifts.userId, ids)));
   }
-  const idList = sql`ARRAY[${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)}]`;
+  const idList = sql`ARRAY[${sql.join(
+    ids.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )}]`;
   const teams = await tx.execute(sql`
     INSERT INTO ${staffDayTeams} (business_date, user_id, section_id)
     SELECT DISTINCT ON (t.user_id) ${target}::date, t.user_id, t.section_id
@@ -412,8 +407,14 @@ export async function rosterRangeTool(input: z.input<typeof rangeToolSchema>): P
       for (const d of dates) changed += await copyLastWorkingDay(session.userId, d);
     } else if (tool === "clear") {
       const [a, b] = (await atomic([
-        db.delete(staffDayTeams).where(and(gte(staffDayTeams.businessDate, from), lte(staffDayTeams.businessDate, to))).returning({ id: staffDayTeams.userId }),
-        db.delete(staffShifts).where(and(gte(staffShifts.businessDate, from), lte(staffShifts.businessDate, to))).returning({ id: staffShifts.userId }),
+        db
+          .delete(staffDayTeams)
+          .where(and(gte(staffDayTeams.businessDate, from), lte(staffDayTeams.businessDate, to)))
+          .returning({ id: staffDayTeams.userId }),
+        db
+          .delete(staffShifts)
+          .where(and(gte(staffShifts.businessDate, from), lte(staffShifts.businessDate, to)))
+          .returning({ id: staffShifts.userId }),
       ])) as { id: string }[][];
       changed = a.length + b.length;
     } else {

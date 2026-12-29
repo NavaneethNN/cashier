@@ -25,6 +25,7 @@ import {
   ScrollText,
   Settings,
   ShieldCheck,
+  Sparkles,
   Tags,
   Users,
   Wallet,
@@ -39,7 +40,7 @@ function NavIcon({ icon: Icon, className }: { icon: LucideIcon; className?: stri
   return pending ? <Loader2 className={cn(className, "animate-spin text-primary")} aria-hidden /> : <Icon className={className} aria-hidden />;
 }
 
-export const AREA_ICON: Record<Area, LucideIcon> = {
+const AREA_ICON: Record<Area, LucideIcon> = {
   roster: CalendarClock,
   shifts: Clock,
   staff: Users,
@@ -54,6 +55,7 @@ export const AREA_ICON: Record<Area, LucideIcon> = {
   qr_orders: ReceiptText,
   qr_sales: ChartColumn,
   qr_menu: QrCode,
+  qr_upsell: Sparkles,
   qr_screens: Clapperboard,
   settings: Settings,
 };
@@ -112,7 +114,9 @@ function SidebarLinks({ sections, isActive }: LinksProps) {
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     "flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm transition-colors",
-                    active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
+                    active
+                      ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                      : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
                   )}
                 >
                   <NavIcon icon={MENU_ICON[icon]} className={cn("size-4", active && "text-primary")} />

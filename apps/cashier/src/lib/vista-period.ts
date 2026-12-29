@@ -34,8 +34,7 @@ export const VISTA_PERIODS: PeriodInfo[] = [
   { key: "day", title: "Full day (overall)", shift: "EVENING", movementShifts: ["MORNING", "EVENING"], label: "Full Day" },
 ];
 
-export const isVistaPeriod = (v: unknown): v is VistaPeriod =>
-  v === "morning" || v === "evening" || v === "day";
+export const isVistaPeriod = (v: unknown): v is VistaPeriod => v === "morning" || v === "evening" || v === "day";
 
 export const periodInfo = (p: VistaPeriod) => VISTA_PERIODS.find((x) => x.key === p)!;
 
@@ -152,9 +151,7 @@ export function kitchenFromLobby(opts: {
 export function splitReport(rows: StoredFigures[], toKitchen: Set<string>): { lobby: StoredFigures[]; kitchen: StoredFigures[] } {
   const moved = (f: StoredFigures) => toKitchen.has(vistaKey(f.name));
   return {
-    lobby: rows.map((f) =>
-      moved(f) ? { name: f.name, inReport: false, opening: null, received: null, sales: null, wastage: null, vistaClosing: null } : f,
-    ),
+    lobby: rows.map((f) => (moved(f) ? { name: f.name, inReport: false, opening: null, received: null, sales: null, wastage: null, vistaClosing: null } : f)),
     kitchen: rows.filter(moved),
   };
 }
@@ -234,8 +231,7 @@ export function receiptCheck(
       staffRejection: mine?.rejection ?? 0,
       vistaWastage: row.wastage ?? 0,
     };
-    if (toMilli(d.staffReceipt) !== toMilli(d.vistaReceived) || toMilli(d.staffRejection) !== toMilli(d.vistaWastage))
-      out.push(d);
+    if (toMilli(d.staffReceipt) !== toMilli(d.vistaReceived) || toMilli(d.staffRejection) !== toMilli(d.vistaWastage)) out.push(d);
   }
   return out;
 }

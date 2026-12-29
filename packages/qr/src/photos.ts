@@ -20,11 +20,16 @@ export function photoMime(bytes: Uint8Array): "image/jpeg" | "image/webp" | null
 export async function menuPhotoResponse(id: string, { onMenu, cache }: { onMenu: boolean; cache: string }): Promise<Response> {
   const missing = () => new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
   if (!/^[0-9a-f-]{36}$/i.test(id)) return missing();
-  const used = db.select({ id: qrMenuItems.id }).from(qrMenuItems).where(and(eq(qrMenuItems.photoId, qrMenuPhotos.id), eq(qrMenuItems.isActive, true)));
+  const used = db
+    .select({ id: qrMenuItems.id })
+    .from(qrMenuItems)
+    .where(and(eq(qrMenuItems.photoId, qrMenuPhotos.id), eq(qrMenuItems.isActive, true)));
   const [photo] = await db
     .select({ mime: qrMenuPhotos.mime, data: qrMenuPhotos.data })
     .from(qrMenuPhotos)
     .where(and(eq(qrMenuPhotos.id, id), onMenu ? exists(used) : undefined));
   if (!photo) return missing();
-  return new Response(Buffer.from(photo.data, "base64"), { headers: { "Content-Type": photo.mime, "Cache-Control": cache, "X-Content-Type-Options": "nosniff" } });
+  return new Response(Buffer.from(photo.data, "base64"), {
+    headers: { "Content-Type": photo.mime, "Cache-Control": cache, "X-Content-Type-Options": "nosniff" },
+  });
 }

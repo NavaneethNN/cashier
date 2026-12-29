@@ -5,7 +5,19 @@ import { and, eq, inArray, max, ne, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { atomic, db } from "@kg/db";
-import { qrCategories, qrMenuItemProducts, qrMenuItems, qrMenuItemSections, qrMenuItemSizes, qrMenuPhotos, qrScreens, qrShows, REAL_TABLES, sections, TEST_TABLES } from "@kg/db/schema";
+import {
+  qrCategories,
+  qrMenuItemProducts,
+  qrMenuItems,
+  qrMenuItemSections,
+  qrMenuItemSizes,
+  qrMenuPhotos,
+  qrScreens,
+  qrShows,
+  REAL_TABLES,
+  sections,
+  TEST_TABLES,
+} from "@kg/db/schema";
 import { type ActionResult, runAction, UserError } from "@kg/core/action";
 import { auditStatement } from "@kg/core/audit";
 import { assertPermission } from "@/lib/auth/dal";
@@ -76,7 +88,12 @@ export async function setQrOrdering(input: { enabled: boolean }): Promise<Action
     const { enabled } = parsed(z.object({ enabled: z.boolean() }), input);
     const current = await getQrSetting();
     if (current.enabled === enabled) return { ok: true };
-    await atomic([...qrSettingWrite(current, { enabled, guestsCanOrder: enabled ? current.guestsCanOrder : false }, session, "QR_SETTING", { oldValue: { enabled: current.enabled }, newValue: { enabled } })]);
+    await atomic([
+      ...qrSettingWrite(current, { enabled, guestsCanOrder: enabled ? current.guestsCanOrder : false }, session, "QR_SETTING", {
+        oldValue: { enabled: current.enabled },
+        newValue: { enabled },
+      }),
+    ]);
     return done(enabled ? "QR ordering pages: on" : "QR ordering: off");
   });
 }
@@ -102,7 +119,14 @@ export async function saveQrCategory(input: z.input<typeof categorySchema>): Pro
       if (cur.name === v.name) throw new UserError("Nothing changed.");
       await atomic([
         db.update(qrCategories).set({ name: v.name }).where(eq(qrCategories.id, v.id)),
-        auditStatement({ userId: session.userId, action: "QR_CATEGORY_RENAMED", entityType: "qr_category", entityId: v.id, oldValue: { name: cur.name }, newValue: { name: v.name } }),
+        auditStatement({
+          userId: session.userId,
+          action: "QR_CATEGORY_RENAMED",
+          entityType: "qr_category",
+          entityId: v.id,
+          oldValue: { name: cur.name },
+          newValue: { name: v.name },
+        }),
       ]);
       return done("Category renamed.");
     }
@@ -128,7 +152,12 @@ export async function moveQrCategory(input: { id: string; direction: "up" | "dow
     if (j < 0 || j >= all.length) return { ok: true };
     [all[i], all[j]] = [all[j]!, all[i]!];
     await atomic([
-      ...all.map((c, n) => db.update(qrCategories).set({ displayOrder: n + 1 }).where(eq(qrCategories.id, c.id))),
+      ...all.map((c, n) =>
+        db
+          .update(qrCategories)
+          .set({ displayOrder: n + 1 })
+          .where(eq(qrCategories.id, c.id)),
+      ),
       auditStatement({ userId: session.userId, action: "QR_CATEGORIES_REORDERED", entityType: "qr_category", newValue: { order: all.map((c) => c.name) } }),
     ]);
     return done("Order saved.");
@@ -172,9 +201,15 @@ const itemSchema = z.object({
   /** The sections that make it; none ticked means every section does. */
   sectionIds: z.array(uuidSchema).max(30),
   /** Sizes with their own prices, in order. None: `price` is the item's price. */
-  sizes: z.array(z.object({ id: uuidSchema.optional(), name: z.string().trim().max(30, "At most 30 characters"), price: z.string(), stockFactor: z.string() })).max(8, "At most 8 sizes"),
+  sizes: z
+    .array(z.object({ id: uuidSchema.optional(), name: z.string().trim().max(30, "At most 30 characters"), price: z.string(), stockFactor: z.string() }))
+    .max(8, "At most 8 sizes"),
   /** Most sold by QR in a business day ("" for no limit); it shows as sold out after that. */
-  dailyLimit: z.string().trim().regex(/^\d{0,5}$/, "A whole number, or empty").optional(),
+  dailyLimit: z
+    .string()
+    .trim()
+    .regex(/^\d{0,5}$/, "A whole number, or empty")
+    .optional(),
   products: z.array(z.object({ productId: uuidSchema, quantity: z.string() })).max(10, "At most 10 products"),
 });
 export type QrItemInput = z.input<typeof itemSchema>;
@@ -213,7 +248,8 @@ export async function saveQrMenuItem(input: QrItemInput): Promise<ActionResult> 
     const sectionIds = [...new Set(v.sectionIds)].sort();
     await sectionsExist(sectionIds);
     const { noDeliveries } = await getQrSetting();
-    if (sectionIds.length > 0 && sectionIds.every((id) => noDeliveries.includes(id))) throw new UserError("Pick a section that takes QR orders: this one is set to No deliveries in Settings.");
+    if (sectionIds.length > 0 && sectionIds.every((id) => noDeliveries.includes(id)))
+      throw new UserError("Pick a section that takes QR orders: this one is set to No deliveries in Settings.");
     if (v.photoId) {
       const [photo] = await db.select({ id: qrMenuPhotos.id }).from(qrMenuPhotos).where(eq(qrMenuPhotos.id, v.photoId));
       if (!photo) throw new UserError("The photo is gone. Add it again.");
@@ -235,7 +271,13 @@ export async function saveQrMenuItem(input: QrItemInput): Promise<ActionResult> 
     };
     const after = { ...values, sectionIds, sizes, products: links };
     const sectionRows = (menuItemId: string) => sectionIds.map((sectionId) => ({ menuItemId, sectionId }));
-    const sizeRow = (menuItemId: string, n: number) => ({ ...sizes[n]!, menuItemId, stockFactor: toDbQuantity(sizes[n]!.stockFactor), displayOrder: n + 1, isActive: true });
+    const sizeRow = (menuItemId: string, n: number) => ({
+      ...sizes[n]!,
+      menuItemId,
+      stockFactor: toDbQuantity(sizes[n]!.stockFactor),
+      displayOrder: n + 1,
+      isActive: true,
+    });
     const linkRows = (menuItemId: string) => links.map((l) => ({ menuItemId, productId: l.productId, quantity: toDbQuantity(l.quantity) }));
 
     if (v.id) {
@@ -278,7 +320,10 @@ export async function saveQrMenuItem(input: QrItemInput): Promise<ActionResult> 
       ]);
       return done(`${v.name} saved.`);
     }
-    const [{ top }] = await db.select({ top: max(qrMenuItems.displayOrder) }).from(qrMenuItems).where(eq(qrMenuItems.categoryId, v.categoryId));
+    const [{ top }] = await db
+      .select({ top: max(qrMenuItems.displayOrder) })
+      .from(qrMenuItems)
+      .where(eq(qrMenuItems.categoryId, v.categoryId));
     const id = crypto.randomUUID();
     if (v.sizes.some((x) => x.id)) throw new UserError("Something went wrong with the sizes. Reload the page.");
     await atomic([
@@ -293,7 +338,10 @@ export async function saveQrMenuItem(input: QrItemInput): Promise<ActionResult> 
 }
 
 const madeInSchema = z.object({
-  changes: z.array(z.object({ itemId: uuidSchema, was: z.array(uuidSchema).max(30), sectionIds: z.array(uuidSchema).max(30) })).min(1).max(500),
+  changes: z
+    .array(z.object({ itemId: uuidSchema, was: z.array(uuidSchema).max(30), sectionIds: z.array(uuidSchema).max(30) }))
+    .min(1)
+    .max(500),
 });
 
 /** Admin → QR menu → Made in: where several items are made, at once. `was` is what the person saw, so nobody else's change is overwritten. */
@@ -317,8 +365,16 @@ export async function saveQrMadeIn(input: z.input<typeof madeInSchema>): Promise
       const now = makers.filter((m) => m.menuItemId === c.itemId).map((m) => m.sectionId);
       if (!sameSections(now, [...new Set(c.was)])) throw new UserError(`Someone else changed where ${item.name} is made. Reload the page and try again.`);
       if (c.sectionIds.some((id) => !sectionName.has(id))) throw new UserError("A section you picked no longer exists. Reload the page.");
-      if (c.sectionIds.length > 0 && c.sectionIds.every((id) => noDeliveries.includes(id))) throw new UserError(`${item.name}: pick a section that takes QR orders. This one is set to No deliveries in Settings.`);
-      return { userId: session.userId, action: "QR_ITEM_MADE_IN" as const, entityType: "qr_menu_item" as const, entityId: item.id, oldValue: { name: item.name, sections: names(now) }, newValue: { name: item.name, sections: names(c.sectionIds) } };
+      if (c.sectionIds.length > 0 && c.sectionIds.every((id) => noDeliveries.includes(id)))
+        throw new UserError(`${item.name}: pick a section that takes QR orders. This one is set to No deliveries in Settings.`);
+      return {
+        userId: session.userId,
+        action: "QR_ITEM_MADE_IN" as const,
+        entityType: "qr_menu_item" as const,
+        entityId: item.id,
+        oldValue: { name: item.name, sections: names(now) },
+        newValue: { name: item.name, sections: names(c.sectionIds) },
+      };
     });
     const rows = changes.flatMap((c) => [...new Set(c.sectionIds)].map((sectionId) => ({ menuItemId: c.itemId, sectionId })));
     await atomic([
@@ -340,7 +396,13 @@ export async function setQrItemAvailable(input: { id: string; available: boolean
     if (cur.isAvailable === v.available) return { ok: true };
     await atomic([
       db.update(qrMenuItems).set({ isAvailable: v.available }).where(eq(qrMenuItems.id, v.id)),
-      auditStatement({ userId: session.userId, action: v.available ? "QR_ITEM_BACK_IN_STOCK" : "QR_ITEM_SOLD_OUT", entityType: "qr_menu_item", entityId: v.id, newValue: { name: cur.name } }),
+      auditStatement({
+        userId: session.userId,
+        action: v.available ? "QR_ITEM_BACK_IN_STOCK" : "QR_ITEM_SOLD_OUT",
+        entityType: "qr_menu_item",
+        entityId: v.id,
+        newValue: { name: cur.name },
+      }),
     ]);
     return done(v.available ? `${cur.name} is available again.` : `${cur.name} is sold out.`);
   });
@@ -356,7 +418,13 @@ export async function setQrItemActive(input: { id: string; active: boolean }): P
     if (cur.isActive === v.active) return { ok: true };
     await atomic([
       db.update(qrMenuItems).set({ isActive: v.active }).where(eq(qrMenuItems.id, v.id)),
-      auditStatement({ userId: session.userId, action: v.active ? "QR_ITEM_RESTORED" : "QR_ITEM_ARCHIVED", entityType: "qr_menu_item", entityId: v.id, newValue: { name: cur.name } }),
+      auditStatement({
+        userId: session.userId,
+        action: v.active ? "QR_ITEM_RESTORED" : "QR_ITEM_ARCHIVED",
+        entityType: "qr_menu_item",
+        entityId: v.id,
+        newValue: { name: cur.name },
+      }),
     ]);
     return done(v.active ? `${cur.name} is back on the menu.` : `${cur.name} archived.`);
   });
@@ -377,7 +445,7 @@ const screenSchema = z.object({
   blocked: z.string().max(600, "Too long"),
   serveSectionId: uuidSchema.nullable(),
   /** Rows another section serves. */
-  rowSections: z.array(z.object({ from: z.string().max(1), to: z.string().max(1), sectionId: z.string().max(40) })).max(26),
+  rowSections: z.array(z.object({ from: z.string().max(2), to: z.string().max(2), sectionId: z.string().max(40) })).max(52),
 });
 export type QrScreenInput = z.input<typeof screenSchema>;
 
@@ -391,7 +459,8 @@ export async function saveQrScreen(input: QrScreenInput): Promise<ActionResult> 
     const serving = [v.serveSectionId, ...rowSections.map((r) => r.sectionId)];
     await sectionsExist(serving);
     const { noDeliveries } = await getQrSetting();
-    if (serving.some((id) => id !== null && noDeliveries.includes(id))) throw new UserError("A section you picked is set to No deliveries in Settings. Pick another one.");
+    if (serving.some((id) => id !== null && noDeliveries.includes(id)))
+      throw new UserError("A section you picked is set to No deliveries in Settings. Pick another one.");
     const [clash] = await db
       .select({ id: qrScreens.id })
       .from(qrScreens)
@@ -420,7 +489,9 @@ export async function saveQrScreen(input: QrScreenInput): Promise<ActionResult> 
     const [{ top }] = await db.select({ top: max(qrScreens.displayOrder) }).from(qrScreens);
     const id = crypto.randomUUID();
     await atomic([
-      db.insert(qrScreens).values({ id, name: v.name, token: newToken(), seatRows, blockedSeats, rowSections, serveSectionId: v.serveSectionId, displayOrder: (top ?? 0) + 1 }),
+      db
+        .insert(qrScreens)
+        .values({ id, name: v.name, token: newToken(), seatRows, blockedSeats, rowSections, serveSectionId: v.serveSectionId, displayOrder: (top ?? 0) + 1 }),
       auditStatement({ userId: session.userId, action: "QR_SCREEN_CREATED", entityType: "qr_screen", entityId: id, newValue: after }),
     ]);
     return done(`${v.name} added. Print its QR code from the screen card.`);
@@ -437,7 +508,13 @@ export async function setQrScreenActive(input: { id: string; active: boolean }):
     if (cur.isActive === v.active) return { ok: true };
     await atomic([
       db.update(qrScreens).set({ isActive: v.active }).where(eq(qrScreens.id, v.id)),
-      auditStatement({ userId: session.userId, action: v.active ? "QR_SCREEN_RESTORED" : "QR_SCREEN_ARCHIVED", entityType: "qr_screen", entityId: v.id, newValue: { name: cur.name } }),
+      auditStatement({
+        userId: session.userId,
+        action: v.active ? "QR_SCREEN_RESTORED" : "QR_SCREEN_ARCHIVED",
+        entityType: "qr_screen",
+        entityId: v.id,
+        newValue: { name: cur.name },
+      }),
     ]);
     return done(v.active ? `${cur.name} is back in use.` : `${cur.name} archived: its QR code no longer takes orders.`);
   });
@@ -506,7 +583,8 @@ export async function saveQrShow(input: QrShowInput): Promise<ActionResult> {
     if (!screen) throw new UserError("That screen no longer exists. Reload the page.");
     // A show already on a screen that was archived later can still be corrected.
     const [onScreen] = screen.isActive || !v.id ? [] : await db.select({ screenId: qrShows.screenId }).from(qrShows).where(eq(qrShows.id, v.id));
-    if (!screen.isActive && onScreen?.screenId !== v.screenId) throw new UserError("That screen is archived. Restore it to add shows.", { screenId: "Archived" });
+    if (!screen.isActive && onScreen?.screenId !== v.screenId)
+      throw new UserError("That screen is archived. Restore it to add shows.", { screenId: "Archived" });
     await assertNoOverlap(v.screenId, times.startsAt, times.endsAt, v.id);
     const values = { screenId: v.screenId, businessDate: v.businessDate, title: v.title, ...times };
     if (v.id) {
@@ -525,7 +603,13 @@ export async function saveQrShow(input: QrShowInput): Promise<ActionResult> {
     const id = crypto.randomUUID();
     await atomic([
       db.insert(qrShows).values({ id, ...values, createdBy: session.userId }),
-      auditStatement({ userId: session.userId, action: "QR_SHOW_ADDED", entityType: "qr_show", entityId: id, newValue: { screenId: v.screenId, businessDate: v.businessDate, ...describeShow(values) } }),
+      auditStatement({
+        userId: session.userId,
+        action: "QR_SHOW_ADDED",
+        entityType: "qr_show",
+        entityId: id,
+        newValue: { screenId: v.screenId, businessDate: v.businessDate, ...describeShow(values) },
+      }),
     ]);
     return done(`${v.title} added.`);
   });
@@ -542,7 +626,13 @@ export async function setQrShowCancelled(input: { id: string; cancelled: boolean
     if (!v.cancelled) await assertNoOverlap(cur.screenId, cur.startsAt, cur.endsAt, cur.id);
     await atomic([
       db.update(qrShows).set({ isCancelled: v.cancelled }).where(eq(qrShows.id, v.id)),
-      auditStatement({ userId: session.userId, action: v.cancelled ? "QR_SHOW_CANCELLED" : "QR_SHOW_RESTORED", entityType: "qr_show", entityId: v.id, newValue: describeShow(cur) }),
+      auditStatement({
+        userId: session.userId,
+        action: v.cancelled ? "QR_SHOW_CANCELLED" : "QR_SHOW_RESTORED",
+        entityType: "qr_show",
+        entityId: v.id,
+        newValue: describeShow(cur),
+      }),
     ]);
     return done(v.cancelled ? `${cur.title} cancelled: it takes no more orders.` : `${cur.title} is back on.`);
   });
@@ -555,11 +645,20 @@ export async function deleteQrShow(input: { id: string }): Promise<ActionResult>
     const v = parsed(z.object({ id: uuidSchema }), input);
     const [cur] = await db.select().from(qrShows).where(eq(qrShows.id, v.id));
     if (!cur) throw new UserError("This show no longer exists. Reload the page.");
-    const used = await Promise.all([REAL_TABLES, TEST_TABLES].map((t) => db.select({ id: t.qrOrders.id }).from(t.qrOrders).where(eq(t.qrOrders.showId, v.id)).limit(1)));
-    if (used.some((r) => r.length > 0)) throw new UserError("Guests already ordered for this show, so it stays on record. Cancel it instead: it then takes no more orders.");
+    const used = await Promise.all(
+      [REAL_TABLES, TEST_TABLES].map((t) => db.select({ id: t.qrOrders.id }).from(t.qrOrders).where(eq(t.qrOrders.showId, v.id)).limit(1)),
+    );
+    if (used.some((r) => r.length > 0))
+      throw new UserError("Guests already ordered for this show, so it stays on record. Cancel it instead: it then takes no more orders.");
     await atomic([
       db.delete(qrShows).where(eq(qrShows.id, v.id)),
-      auditStatement({ userId: session.userId, action: "QR_SHOW_DELETED", entityType: "qr_show", entityId: v.id, oldValue: { screenId: cur.screenId, businessDate: cur.businessDate, ...describeShow(cur) } }),
+      auditStatement({
+        userId: session.userId,
+        action: "QR_SHOW_DELETED",
+        entityType: "qr_show",
+        entityId: v.id,
+        oldValue: { screenId: cur.screenId, businessDate: cur.businessDate, ...describeShow(cur) },
+      }),
     ]);
     return done(`${cur.title} deleted.`);
   });
@@ -601,6 +700,8 @@ export async function copyPreviousDayShows(input: { businessDate: string }): Pro
       auditStatement({ userId: session.userId, action: "QR_SHOWS_COPIED", entityType: "qr_show", newValue: { from, to: businessDate, shows: copies.length } }),
     ]);
     const skipped = new Set(prev.filter((s) => busy.has(s.screenId)).map((s) => s.screenId)).size;
-    return done(`${copies.length} ${copies.length === 1 ? "show" : "shows"} copied${skipped ? `; ${skipped} ${skipped === 1 ? "screen was" : "screens were"} already set up and left as they are` : ""}.`);
+    return done(
+      `${copies.length} ${copies.length === 1 ? "show" : "shows"} copied${skipped ? `; ${skipped} ${skipped === 1 ? "screen was" : "screens were"} already set up and left as they are` : ""}.`,
+    );
   });
 }

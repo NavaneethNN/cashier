@@ -14,16 +14,7 @@ import { useAction } from "@/hooks/use-action";
 import { ROLE_NAME_MAX } from "@/lib/constants";
 import type { RoleView } from "@/lib/data/roles";
 import { clearDraft, loadDraft, saveDraft, useHasDraft } from "@/lib/drafts";
-import {
-  type Access,
-  type Area,
-  AREA_GROUPS,
-  AREAS,
-  can,
-  cleanAccess,
-  type Level,
-  openAreas,
-} from "@/lib/permissions";
+import { type Access, type Area, AREA_GROUPS, AREAS, can, cleanAccess, type Level, openAreas } from "@/lib/permissions";
 import type { SectionOption } from "@kg/qr/section-people";
 import { LevelPicker, OrderSections, sectionList, Summary, Toggle, WORK } from "./access-fields";
 
@@ -60,11 +51,13 @@ export function RolesManager({ roles, sections }: { roles: RoleView[]; sections:
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="max-w-2xl space-y-1 text-sm text-muted-foreground">
           <p>
-            <span className="font-medium text-foreground">No access</span> hides a page from someone&apos;s menu. <span className="font-medium text-foreground">Read only</span> lets
-            them look and download. <span className="font-medium text-foreground">Edit</span> lets them change it too.
+            <span className="font-medium text-foreground">No access</span> hides a page from someone&apos;s menu.{" "}
+            <span className="font-medium text-foreground">Read only</span> lets them look and download.{" "}
+            <span className="font-medium text-foreground">Edit</span> lets them change it too.
           </p>
           <p>
-            {roles.length} {roles.length === 1 ? "role" : "roles"}. A change applies to everyone with the role straight away, except what was set for one person. Give people their role, or permissions of their own, in Staff.
+            {roles.length} {roles.length === 1 ? "role" : "roles"}. A change applies to everyone with the role straight away, except what was set for one
+            person. Give people their role, or permissions of their own, in Staff.
           </p>
         </div>
         <Button size="lg" onClick={() => setEditing({ role: null, start: EMPTY, draftKey: NEW_DRAFT })} data-testid="role-add">
@@ -211,7 +204,12 @@ function RoleForm({ role, start, draftKey, sections, onClose }: Editing & { sect
       const permissions = { ...f.permissions };
       if (level) permissions[area] = level;
       else delete permissions[area];
-      return { ...f, permissions, locksStock: permissions.closing === "EDIT" && f.locksStock, cancelsOrders: permissions.qr_orders === "EDIT" && f.cancelsOrders };
+      return {
+        ...f,
+        permissions,
+        locksStock: permissions.closing === "EDIT" && f.locksStock,
+        cancelsOrders: permissions.qr_orders === "EDIT" && f.cancelsOrders,
+      };
     });
 
   // What will be stored: switches that need another one are off without it.
@@ -250,12 +248,22 @@ function RoleForm({ role, start, draftKey, sections, onClose }: Editing & { sect
       </DialogHeader>
 
       <Field label="Role name" error={action.fieldErrors.name}>
-        <Input className="h-10" value={form.name} maxLength={ROLE_NAME_MAX} onChange={(e) => setForm({ ...form, name: e.target.value })} autoComplete="off" required data-testid="role-name" />
+        <Input
+          className="h-10"
+          value={form.name}
+          maxLength={ROLE_NAME_MAX}
+          onChange={(e) => setForm({ ...form, name: e.target.value })}
+          autoComplete="off"
+          required
+          data-testid="role-name"
+        />
       </Field>
 
       <section className="grid gap-3" aria-labelledby="role-work">
         <div>
-          <h3 id="role-work" className="text-sm font-semibold">Floor work</h3>
+          <h3 id="role-work" className="text-sm font-semibold">
+            Floor work
+          </h3>
           <p className="text-xs text-muted-foreground">For people who work in the sections. Office staff usually need only Declares own cash.</p>
         </div>
         <div className="grid gap-4 rounded-xl border p-3">
@@ -323,9 +331,20 @@ function RoleForm({ role, start, draftKey, sections, onClose }: Editing & { sect
                     />
                   ) : a.key === "qr_orders" && form.permissions.qr_orders ? (
                     <>
-                      <OrderSections picked={form.orderSections} sections={sections} onRoster={form.onRoster} onChange={(orderSections) => setForm({ ...form, orderSections })} />
+                      <OrderSections
+                        picked={form.orderSections}
+                        sections={sections}
+                        onRoster={form.onRoster}
+                        onChange={(orderSections) => setForm({ ...form, orderSections })}
+                      />
                       {form.permissions.qr_orders === "EDIT" && (
-                        <Toggle label="Can cancel orders" hint={WORK.cancelsOrders} checked={form.cancelsOrders} onChange={(cancelsOrders) => setForm({ ...form, cancelsOrders })} testId="role-cancels-orders" />
+                        <Toggle
+                          label="Can cancel orders"
+                          hint={WORK.cancelsOrders}
+                          checked={form.cancelsOrders}
+                          onChange={(cancelsOrders) => setForm({ ...form, cancelsOrders })}
+                          testId="role-cancels-orders"
+                        />
                       )}
                     </>
                   ) : null
@@ -400,4 +419,3 @@ function LevelLine({ term, on, text }: { term: string; on: boolean; text: string
     </div>
   );
 }
-

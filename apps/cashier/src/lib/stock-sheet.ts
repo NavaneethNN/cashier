@@ -58,14 +58,13 @@ export const FIRST_ROW = 4;
 const PATTERN_ROWS = { first: 4, middle: 5, last: 9 } as const;
 const TEMPLATE_SHEET = "Lobby";
 
-const escapeXml = (s: string) =>
-  s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+const escapeXml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 // Characters not allowed in XML 1.0 text.
 const cleanText = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, "");
 
 const M = 1000;
 const milli = (n: number) => Math.round(n * M);
-export const numberText = (n: number) => {
+const numberText = (n: number) => {
   if (!Number.isFinite(n)) throw new Error(`Cannot write the quantity ${n}`);
   const s = String(milli(n) / M);
   if (!/^-?\d+(\.\d+)?$/.test(s)) throw new Error(`Cannot write the quantity ${s}`);
@@ -73,10 +72,7 @@ export const numberText = (n: number) => {
 };
 
 type Content =
-  | { kind: "empty" }
-  | { kind: "number"; value: number }
-  | { kind: "text"; value: string }
-  | { kind: "formula"; formula: string; value: number | "" };
+  { kind: "empty" } | { kind: "number"; value: number } | { kind: "text"; value: string } | { kind: "formula"; formula: string; value: number | "" };
 
 function findCell(xml: string, ref: string) {
   const re = new RegExp(`<c r="${ref}"([^>]*?)(/>|>([\\s\\S]*?)</c>)`);
@@ -121,7 +117,8 @@ const num = (n: number | null): Content => (n === null ? { kind: "empty" } : { k
 /** Received and Wastage stay blank when zero, like the sheet. */
 
 const colNumber = (letters: string) => [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
-const colLetters = (n: number): string => (n <= 26 ? String.fromCharCode(64 + n) : colLetters(Math.floor((n - 1) / 26)) + String.fromCharCode(65 + ((n - 1) % 26)));
+const colLetters = (n: number): string =>
+  n <= 26 ? String.fromCharCode(64 + n) : colLetters(Math.floor((n - 1) / 26)) + String.fromCharCode(65 + ((n - 1) % 26));
 /**
  * The template with a new column at `letter`, after the column before it: cells, column
  * widths, merges and the used range from `letter` on move one column right. Each row gets
@@ -143,10 +140,7 @@ function insertColumn(xml: string, letter: string, header: string, width: number
   out = out.replace(/<col ([^>]*?)min="(\d+)" max="(\d+)"\/>/g, (whole, attrs: string, min: string, max: string) =>
     Number(min) >= at ? `<col ${attrs}min="${Number(min) + 1}" max="${Number(max) + 1}"/>` : whole,
   );
-  out = out.replace(
-    new RegExp(`(<col [^>]*min="${at - 1}" max="${at - 1}"/>)`),
-    `$1<col width="${width}" customWidth="1" min="${at}" max="${at}"/>`,
-  );
+  out = out.replace(new RegExp(`(<col [^>]*min="${at - 1}" max="${at - 1}"/>)`), `$1<col width="${width}" customWidth="1" min="${at}" max="${at}"/>`);
   // The new cell in every row, after the column before it, styled as that cell.
   out = out.replace(new RegExp(`<c r="${before}(\\d+)"([^>]*?)(/>|>[\\s\\S]*?</c>)`, "g"), (cell: string, row: string, attrs: string) => {
     const style = /\ss="(\d+)"/.exec(attrs)?.[1];
@@ -215,7 +209,7 @@ function layoutRows(xml: string, groups: string[]): string {
   return out;
 }
 
-export const ddmmyyyy = (iso: string) => iso.split("-").reverse().join("-");
+const ddmmyyyy = (iso: string) => iso.split("-").reverse().join("-");
 
 /** A cell's figure as the template's formulas read it: a number, or a typed sum such as 10+2 (as its Total and Variance do). */
 const typedSum = (ref: string) => `SUMPRODUCT(--(0&amp;TRIM(MID(SUBSTITUTE(${ref},"+",REPT(" ",50)),(ROW($A$1:$A$10)-1)*50+1,50))))`;
@@ -227,7 +221,11 @@ export const physicalVarianceFormula = (r: number) =>
   `IF(OR(K${r}="",N${r}=""),"",${typedSum(`K${r}`)}-(${typedSum(`N${r}`)}+${vistaFigure(`E${r}`)}-${vistaFigure(`I${r}`)}-${vistaFigure(`G${r}`)}))`;
 
 /** Sheet (tab) names: no []:*?/\ and at most 31 characters. */
-const safeSheetName = (s: string) => s.replace(/[[\]:*?/\\]/g, " ").trim().slice(0, 31) || "Sheet1";
+const safeSheetName = (s: string) =>
+  s
+    .replace(/[[\]:*?/\\]/g, " ")
+    .trim()
+    .slice(0, 31) || "Sheet1";
 
 export async function buildStockSheet(opts: {
   /** Worksheet tab name, e.g. "Lobby". */
@@ -248,7 +246,10 @@ export async function buildStockSheet(opts: {
 
   const zip = await JSZip.loadAsync(Buffer.from(STOCK_SHEET_TEMPLATE_BASE64, "base64"));
   const path = "xl/worksheets/sheet1.xml";
-  let xml = layoutRows(extraColumns(await zip.file(path)!.async("string")), opts.rows.map((r) => r.group));
+  let xml = layoutRows(
+    extraColumns(await zip.file(path)!.async("string")),
+    opts.rows.map((r) => r.group),
+  );
 
   xml = setCell(xml, "C1", opts.shift ? { kind: "text", value: opts.shift } : { kind: "empty" });
   xml = setCell(xml, "G1", { kind: "text", value: ddmmyyyy(opts.date) });
@@ -293,13 +294,7 @@ export async function buildStockSheet(opts: {
     xml = setCell(xml, `M${r}`, { kind: "formula", formula, value: variance });
     // Physical Variance: written as a formula only where the sheet has one (opening, closing and Vista report in).
     const pv = row.physicalVariance ?? null;
-    xml = setCell(
-      xml,
-      `O${r}`,
-      pv === null
-        ? { kind: "empty" }
-        : { kind: "formula", formula: physicalVarianceFormula(r), value: pv },
-    );
+    xml = setCell(xml, `O${r}`, pv === null ? { kind: "empty" } : { kind: "formula", formula: physicalVarianceFormula(r), value: pv });
   });
   zip.file(path, xml);
 
@@ -308,9 +303,7 @@ export async function buildStockSheet(opts: {
   if (name !== TEMPLATE_SHEET) {
     const quoted = `'${name.replace(/'/g, "''")}'`;
     let wb = await zip.file("xl/workbook.xml")!.async("string");
-    wb = wb
-      .replace(`name="${TEMPLATE_SHEET}"`, `name="${escapeXml(name)}"`)
-      .replace(`'${TEMPLATE_SHEET}'!`, `${escapeXml(quoted)}!`);
+    wb = wb.replace(`name="${TEMPLATE_SHEET}"`, `name="${escapeXml(name)}"`).replace(`'${TEMPLATE_SHEET}'!`, `${escapeXml(quoted)}!`);
     zip.file("xl/workbook.xml", wb);
     const app = await zip.file("docProps/app.xml")?.async("string");
     if (app) zip.file("docProps/app.xml", app.replace(`>${TEMPLATE_SHEET}<`, `>${escapeXml(name)}<`));

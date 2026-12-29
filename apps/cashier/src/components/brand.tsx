@@ -1,5 +1,5 @@
-import Image from "next/image"
-import { cn } from "cn"
+import Image from "next/image";
+import { cn } from "cn";
 
 /** KG Cinemas logo badge (public/kg-cinemas-logo.png, transparent background). */
 export function BrandLogo({ className, eager = false }: { className?: string; eager?: boolean }) {
@@ -14,7 +14,7 @@ export function BrandLogo({ className, eager = false }: { className?: string; ea
       className={cn("size-9 shrink-0 select-none", className)}
       draggable={false}
     />
-  )
+  );
 }
 
 /** KG Cinemas wordmark: the logo badge with the app name beside it. */
@@ -29,5 +29,5 @@ export function Brand({ className, compact = false }: { className?: string; comp
         </span>
       )}
     </div>
-  )
+  );
 }

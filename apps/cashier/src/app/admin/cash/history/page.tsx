@@ -34,10 +34,7 @@ const PATH = "/admin/cash/history";
 export default function CashHistoryPage({ searchParams }: PageProps<"/admin/cash/history">) {
   return (
     <>
-      <PageHeader
-        title="Cash history"
-        description="Each person's shortages and excesses over a day, a month or any dates. Only locked days are added up."
-      />
+      <PageHeader title="Cash history" description="Each person's shortages and excesses over a day, a month or any dates. Only locked days are added up." />
       <Suspense fallback={<TableSkeleton rows={8} columns={7} />}>
         <History searchParams={searchParams} />
       </Suspense>
@@ -169,7 +166,9 @@ function PeopleTable({ days, people, range }: { days: HistoryDay[]; people: Hist
         </tbody>
         <tfoot className="border-t-2 bg-muted/30 font-medium">
           <tr>
-            <td className="px-3 py-2">Total · {rows.length} {rows.length === 1 ? "person" : "people"}</td>
+            <td className="px-3 py-2">
+              Total · {rows.length} {rows.length === 1 ? "person" : "people"}
+            </td>
             <td className="px-3 py-2 text-right">{total.declared}</td>
             <td className="px-3 py-2 text-right">{total.locked}</td>
             <Amount value={total.shortage} days={total.shortDays} tone="text-destructive" />

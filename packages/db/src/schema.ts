@@ -39,11 +39,7 @@ export const shift = pgEnum("shift", ["MORNING", "MID", "EVENING", "WEEK_OFF"]);
 
 export const countStage = pgEnum("count_stage", ["OPENING", "CLOSING"]);
 
-export const stockEntryStatus = pgEnum("stock_entry_status", [
-  "PENDING",
-  "OPENING_COMPLETED",
-  "COMPLETED",
-]);
+export const stockEntryStatus = pgEnum("stock_entry_status", ["PENDING", "OPENING_COMPLETED", "COMPLETED"]);
 
 /**
  * A staff member's cash & card declaration: Submitted → (admin correction →
@@ -77,7 +73,10 @@ export const sections = pgTable("sections", {
   /** People rostered here declare cash & card (if their role does): off for the Kitchen. */
   declaresCash: boolean("declares_cash").notNull().default(true),
   /** Staff-chosen order (product ids) for one-by-one counting; unlisted products follow in admin order. */
-  countOrder: uuid("count_order").array().notNull().default(sql`'{}'::uuid[]`),
+  countOrder: uuid("count_order")
+    .array()
+    .notNull()
+    .default(sql`'{}'::uuid[]`),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -109,7 +108,9 @@ export const roles = pgTable(
   },
   (t) => [
     uniqueIndex("roles_name_unique").on(sql`lower(${t.name})`),
-    uniqueIndex("roles_single_super").on(t.isSuper).where(sql`${t.isSuper}`),
+    uniqueIndex("roles_single_super")
+      .on(t.isSuper)
+      .where(sql`${t.isSuper}`),
     check("roles_floor_needs_roster", sql`${t.onRoster} OR NOT (${t.countsStock} OR ${t.teamLeader})`),
   ],
 );
@@ -141,7 +142,9 @@ export const users = pgTable(
   (t) => [
     index("users_role_id_idx").on(t.roleId),
     // Exactly one admin account.
-    uniqueIndex("users_single_admin").on(t.role).where(sql`${t.role} = 'ADMIN'`),
+    uniqueIndex("users_single_admin")
+      .on(t.role)
+      .where(sql`${t.role} = 'ADMIN'`),
     check("users_staff_id_format", sql`${t.role} = 'ADMIN' OR ${t.username} ~ '^[0-9]{4}$'`),
     check("users_admin_password", sql`${t.role} <> 'ADMIN' OR ${t.passwordHash} IS NOT NULL`),
   ],
@@ -247,10 +250,7 @@ export const staffDayTeams = pgTable(
       .notNull()
       .references(() => sections.id, { onDelete: "cascade" }),
   },
-  (t) => [
-    primaryKey({ columns: [t.businessDate, t.userId, t.sectionId] }),
-    index("staff_day_teams_date_section_idx").on(t.businessDate, t.sectionId),
-  ],
+  (t) => [primaryKey({ columns: [t.businessDate, t.userId, t.sectionId] }), index("staff_day_teams_date_section_idx").on(t.businessDate, t.sectionId)],
 );
 
 /**
@@ -344,10 +344,7 @@ export const sectionAssignments = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
   },
-  (t) => [
-    primaryKey({ columns: [t.businessDate, t.sheetId, t.sectionId, t.userId] }),
-    index("section_assignments_user_idx").on(t.userId, t.businessDate),
-  ],
+  (t) => [primaryKey({ columns: [t.businessDate, t.sheetId, t.sectionId, t.userId] }), index("section_assignments_user_idx").on(t.userId, t.businessDate)],
 );
 
 /**
@@ -524,6 +521,43 @@ export const qrMenuItemProducts = pgTable(
 );
 
 /**
+ * Upsell rules (Admin → Upsell; the rules themselves are in packages/qr/src/upsell.ts). `strategy` says
+ * which kind of rule it is: "upgrade" (when a guest adds the source item, or that size of it, suggest the
+ * target under it, with a Replace or an Add button) is the first; later strategies add their key to the
+ * check and keep their own choices in `settings`. A source without a size matches every size of the item.
+ * One rule per strategy and source line. `priority`: smaller first, for strategies that show several.
+ */
+export const qrUpsells = pgTable(
+  "qr_upsells",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    strategy: varchar("strategy", { length: 30 }).notNull().default("upgrade"),
+    sourceItemId: uuid("source_item_id")
+      .notNull()
+      .references(() => qrMenuItems.id, { onDelete: "cascade" }),
+    sourceSizeId: uuid("source_size_id").references(() => qrMenuItemSizes.id, { onDelete: "cascade" }),
+    targetItemId: uuid("target_item_id")
+      .notNull()
+      .references(() => qrMenuItems.id, { onDelete: "cascade" }),
+    targetSizeId: uuid("target_size_id").references(() => qrMenuItemSizes.id, { onDelete: "cascade" }),
+    action: varchar("action", { length: 10 }).notNull(),
+    /** Words over the suggestion ("Make it premium?"); null for the usual ones. */
+    headline: varchar("headline", { length: 60 }),
+    isActive: boolean("is_active").notNull().default(true),
+    priority: integer("priority").notNull().default(0),
+    settings: jsonb("settings").notNull().default({}),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("qr_upsells_source_unique").on(t.strategy, t.sourceItemId, sql`coalesce(${t.sourceSizeId}, '00000000-0000-0000-0000-000000000000'::uuid)`),
+    index("qr_upsells_source_idx").on(t.sourceItemId),
+    check("qr_upsells_strategy", sql`${t.strategy} IN ('upgrade')`),
+    check("qr_upsells_action", sql`${t.action} IN ('replace', 'add')`),
+  ],
+);
+
+/**
  * A screen guests order from. `token` is the random part of its QR code's address
  * (/q/<token>); changing it makes the old printed code stop working. `seat_rows` is the layout
  * ([{ row: "A", seats: 20 }, …]) and `blocked_seats` the seats nobody can sit in (["F12"]).
@@ -571,7 +605,10 @@ export const qrShows = pgTable(
   (t) => [
     index("qr_shows_date_screen_idx").on(t.businessDate, t.screenId, t.startsAt),
     uniqueIndex("qr_shows_screen_start_unique").on(t.screenId, t.startsAt),
-    check("qr_shows_times_order", sql`${t.endsAt} > ${t.startsAt} AND (${t.intervalAt} IS NULL OR (${t.intervalAt} > ${t.startsAt} AND ${t.intervalAt} < ${t.endsAt}))`),
+    check(
+      "qr_shows_times_order",
+      sql`${t.endsAt} > ${t.startsAt} AND (${t.intervalAt} IS NULL OR (${t.intervalAt} > ${t.startsAt} AND ${t.intervalAt} < ${t.endsAt}))`,
+    ),
   ],
 );
 
@@ -776,10 +813,7 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
       newValue: jsonb("new_value"),
       createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     },
-    (t) => [
-      index("audit_logs_created_at_idx").on(t.createdAt.desc()),
-      index("audit_logs_entity_idx").on(t.entityType, t.entityId),
-    ],
+    (t) => [index("audit_logs_created_at_idx").on(t.createdAt.desc()), index("audit_logs_entity_idx").on(t.entityType, t.entityId)],
   );
 
   /**
@@ -824,7 +858,9 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
       businessDate: date("business_date", { mode: "string" }).notNull(),
       period: varchar("period", { length: 10 }).notNull(),
       sheet: varchar("sheet", { length: 20 }).notNull(),
-      adjustments: jsonb("adjustments").notNull().default(sql`'{}'::jsonb`),
+      adjustments: jsonb("adjustments")
+        .notNull()
+        .default(sql`'{}'::jsonb`),
       /** Subtract the previous shift's difference from each product's variance (the sheet's checkbox). */
       carryShortage: boolean("carry_shortage").notNull().default(false),
       lockedAt: timestamp("locked_at", { withTimezone: true }),
@@ -856,7 +892,9 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
         .notNull()
         .references(() => sections.id, { onDelete: "restrict" }),
       shift: shift("shift").notNull(),
-      figures: jsonb("figures").notNull().default(sql`'{}'::jsonb`),
+      figures: jsonb("figures")
+        .notNull()
+        .default(sql`'{}'::jsonb`),
       enteredBy: uuid("entered_by").references(() => users.id, { onDelete: "set null" }),
       enteredByName: varchar("entered_by_name", { length: 80 }),
       ...timestamps,
@@ -905,10 +943,7 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
       check("cash_declarations_cash_nonneg", sql`${t.cashTotalPaise} >= 0`),
       check("cash_declarations_card_nonneg", sql`${t.cardTotalPaise} >= 0`),
       check("cash_declarations_change_nonneg", sql`${t.changeOutPaise} >= 0 AND ${t.changeOutPaise} <= ${t.cashTotalPaise}`),
-      check(
-        "cash_declarations_voucher_nonneg",
-        sql`${t.voucherPaise} >= 0 AND ${t.changeOutPaise} + ${t.voucherPaise} <= ${t.cashTotalPaise}`,
-      ),
+      check("cash_declarations_voucher_nonneg", sql`${t.voucherPaise} >= 0 AND ${t.changeOutPaise} + ${t.voucherPaise} <= ${t.cashTotalPaise}`),
     ],
   );
 
@@ -987,7 +1022,9 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     },
     (t) => [
       index("cash_requests_declaration_idx").on(t.declarationId),
-      uniqueIndex("cash_requests_one_pending").on(t.declarationId).where(sql`${t.status} = 'PENDING'`),
+      uniqueIndex("cash_requests_one_pending")
+        .on(t.declarationId)
+        .where(sql`${t.status} = 'PENDING'`),
       check("cash_requests_kind_check", sql`${t.kind} IN ('EDIT', 'LOCK')`),
       check("cash_requests_status_check", sql`${t.status} IN ('PENDING', 'APPROVED', 'CANCELLED')`),
     ],
@@ -1055,7 +1092,9 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
         .$onUpdate(() => new Date()),
     },
     (t) => [
-      uniqueIndex("cash_handovers_one_active").on(t.fromUserId, t.businessDate).where(sql`${t.status} <> 'REJECTED'`),
+      uniqueIndex("cash_handovers_one_active")
+        .on(t.fromUserId, t.businessDate)
+        .where(sql`${t.status} <> 'REJECTED'`),
       index("cash_handovers_to_idx").on(t.toUserId, t.businessDate),
       index("cash_handovers_date_idx").on(t.businessDate),
       check("cash_handovers_amount_pos", sql`${t.amountPaise} > 0`),
@@ -1167,12 +1206,12 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     (t) => [primaryKey({ columns: [t.userId, t.businessDate] })],
   );
 
-
   /**
    * QR orders (see packages/qr/src/). Numbered per business date (`qr_order_counters`); prices are
    * copied from the menu when the order is placed. `guest_key` is the secret in the guest's
-   * tracker link. Payment (`paid_*`) is taken at the counter, or online before the order is made
-   * (`payment_method` 'online', see qr_online_payments). `show_id` is null unless show times are used.
+   * tracker link. Payment (`paid_*`) is taken online before the order is made (`payment_method`
+   * 'online', see qr_online_payments): a trigger (migration 0041) refuses an order whose
+   * `idempotency_key` doesn't name a paid checkout of the same amount. `show_id` is null unless show times are used.
    * `workflow` is how its sections work together, copied from Settings when it is placed, and
    * `status` follows its parts (qr_order_parts, packages/qr/src/routing.ts). `serve_section_id` is
    * the section that brings it to the guest.
@@ -1283,6 +1322,55 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     ],
   );
 
+  /**
+   * Interval Mode and timer mode of a section's Orders screen (packages/qr/src/batches.ts): while a
+   * run is on, the section's new QR orders don't ring or print one by one; they are grouped by when
+   * they arrived and printed as one staff KOT and one group KOT. Interval Mode is one group that ends
+   * by itself `minutes` (20) after it starts; timer mode closes a group every `minutes` until it is
+   * turned off or the business day ends (`ends_at`). Nothing has to run for a run to end: it is over
+   * once `ends_at` (or `stopped_at`, when turned off early) has passed. At most one run per section
+   * is not stopped; starting another stops it.
+   */
+  const qrBatchRuns = pgTable(
+    "qr_batch_runs",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      sectionId: uuid("section_id")
+        .notNull()
+        .references(() => sections.id, { onDelete: "cascade" }),
+      mode: varchar("mode", { length: 10 }).notNull(),
+      minutes: integer("minutes").notNull(),
+      startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+      endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+      stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+      startedBy: uuid("started_by").references(() => users.id, { onDelete: "set null" }),
+      stoppedBy: uuid("stopped_by").references(() => users.id, { onDelete: "set null" }),
+    },
+    (t) => [
+      index("qr_batch_runs_section_idx").on(t.sectionId, t.startedAt),
+      uniqueIndex("qr_batch_runs_one_open")
+        .on(t.sectionId)
+        .where(sql`${t.stoppedAt} IS NULL`),
+      check("qr_batch_runs_mode_valid", sql`${t.mode} IN ('interval', 'timer')`),
+      check("qr_batch_runs_minutes_range", sql`${t.minutes} >= 1 AND ${t.minutes} <= 60`),
+      check("qr_batch_runs_ends_after_start", sql`${t.endsAt} > ${t.startedAt}`),
+    ],
+  );
+
+  /** A group's KOTs were printed (`window_no`: its place in the run, from 0). Claimed first, so automatic printing happens on one screen only. */
+  const qrBatchPrints = pgTable(
+    "qr_batch_prints",
+    {
+      runId: uuid("run_id")
+        .notNull()
+        .references(() => qrBatchRuns.id, { onDelete: "cascade" }),
+      windowNo: integer("window_no").notNull(),
+      printedAt: timestamp("printed_at", { withTimezone: true }).notNull().defaultNow(),
+      printedBy: uuid("printed_by").references(() => users.id, { onDelete: "set null" }),
+    },
+    (t) => [primaryKey({ columns: [t.runId, t.windowNo] }), check("qr_batch_prints_window_range", sql`${t.windowNo} >= 0`)],
+  );
+
   /** The last order number given on a business date (gap-free numbering). */
   const qrOrderCounters = pgTable("qr_order_counters", {
     businessDate: date("business_date", { mode: "string" }).primaryKey(),
@@ -1339,6 +1427,8 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     (t) => [
       uniqueIndex("qr_online_payments_idempotency_unique").on(t.idempotencyKey),
       uniqueIndex("qr_online_payments_rzp_order_unique").on(t.razorpayOrderId),
+      // One Razorpay payment pays for one checkout.
+      uniqueIndex("qr_online_payments_rzp_payment_unique").on(t.razorpayPaymentId),
       index("qr_online_payments_created_idx").on(t.createdAt),
       index("qr_online_payments_order_idx").on(t.orderId),
       check("qr_online_payments_status_valid", sql`${t.status} IN ('created', 'paid', 'refunded')`),
@@ -1372,8 +1462,12 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     },
     (t) => [
       // A late or second payment is recorded once, however often Razorpay reports it.
-      uniqueIndex("qr_refunds_payment_unique").on(t.razorpayPaymentId).where(sql`${t.kind} <> 'cancelled'`),
-      index("qr_refunds_open_idx").on(t.createdAt).where(sql`${t.givenAt} IS NULL`),
+      uniqueIndex("qr_refunds_payment_unique")
+        .on(t.razorpayPaymentId)
+        .where(sql`${t.kind} <> 'cancelled'`),
+      index("qr_refunds_open_idx")
+        .on(t.createdAt)
+        .where(sql`${t.givenAt} IS NULL`),
       index("qr_refunds_order_idx").on(t.orderId),
       index("qr_refunds_online_payment_idx").on(t.onlinePaymentId),
       check("qr_refunds_kind_valid", sql`${t.kind} IN ('cancelled', 'late', 'double')`),
@@ -1430,6 +1524,8 @@ function defineDataTables<S extends string | undefined>(pgTable: PgTableFn<S>) {
     qrOnlinePayments,
     qrRefunds,
     qrExtraPayments,
+    qrBatchRuns,
+    qrBatchPrints,
   };
 }
 
@@ -1461,6 +1557,8 @@ export const {
   qrOnlinePayments,
   qrRefunds,
   qrExtraPayments,
+  qrBatchRuns,
+  qrBatchPrints,
 } = realTables;
 
 /** Test mode's copy of the data tables. */
@@ -1493,6 +1591,8 @@ export const {
   qrOnlinePayments: testQrOnlinePayments,
   qrRefunds: testQrRefunds,
   qrExtraPayments: testQrExtraPayments,
+  qrBatchRuns: testQrBatchRuns,
+  qrBatchPrints: testQrBatchPrints,
 } = testTables;
 
 /** One set of data tables (real or test); both have the same columns. */

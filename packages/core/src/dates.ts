@@ -12,8 +12,7 @@ export const BUSINESS_TIMEZONE = "Asia/Kolkata";
 /** Vista's business day starts at 6 AM; keep the app's day the same unless configured. */
 export const DEFAULT_BUSINESS_DAY_START_HOUR = 6;
 const START_HOUR = Number(process.env.BUSINESS_DAY_START_HOUR || DEFAULT_BUSINESS_DAY_START_HOUR);
-export const BUSINESS_DAY_START_HOUR =
-  Number.isInteger(START_HOUR) && START_HOUR >= 0 && START_HOUR < 12 ? START_HOUR : DEFAULT_BUSINESS_DAY_START_HOUR;
+export const BUSINESS_DAY_START_HOUR = Number.isInteger(START_HOUR) && START_HOUR >= 0 && START_HOUR < 12 ? START_HOUR : DEFAULT_BUSINESS_DAY_START_HOUR;
 
 /** Maximum span (inclusive) for range reports and exports. */
 export const MAX_RANGE_DAYS = 93;

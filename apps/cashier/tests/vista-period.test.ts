@@ -135,10 +135,7 @@ test("combined sheet: physical adds only the given sections (Gold + Lobby + Loun
   assert.equal(sheet.title, "Morning shift");
   assert.equal(sheet.ready, true);
   assert.deepEqual(sheet.notClosed, ["Gold", "Lobby", "Lounge"]);
-  const rows = stockRows(
-    sheet,
-    combineFigures([[{ name: "VEG PUFF", inReport: true, opening: 4, received: 0, sales: 0, wastage: 0, vistaClosing: 4 }]]),
-  );
+  const rows = stockRows(sheet, combineFigures([[{ name: "VEG PUFF", inReport: true, opening: 4, received: 0, sales: 0, wastage: 0, vistaClosing: 4 }]]));
   const puff = rows.find((r) => r.name === "VEG PUFF")!;
   assert.equal(puff.physical, 3.75);
   assert.equal(puff.variance, -0.25);

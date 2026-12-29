@@ -56,10 +56,6 @@ export async function getStaffAccounts(): Promise<StaffAccount[]> {
 
 /** The admin's own password timestamp (for the settings page). */
 export async function getAdminPasswordChangedAt(userId: string): Promise<Date | null> {
-  const [row] = await db
-    .select({ at: users.passwordChangedAt })
-    .from(users)
-    .where(eq(users.id, userId))
-    .limit(1);
+  const [row] = await db.select({ at: users.passwordChangedAt }).from(users).where(eq(users.id, userId)).limit(1);
   return row?.at ?? null;
 }
