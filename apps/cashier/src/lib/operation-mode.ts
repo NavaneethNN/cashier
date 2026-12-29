@@ -17,7 +17,7 @@ import { VISTA_PRODUCTS, vistaKey } from "./vista-products";
 export type OperationMode = "shift" | "day";
 
 export const OPERATION_MODE_KEY = "stock_operation_mode";
-export const DEFAULT_OPERATION_MODE: OperationMode = "shift";
+const DEFAULT_OPERATION_MODE: OperationMode = "shift";
 
 export const isOperationMode = (v: unknown): v is OperationMode => v === "shift" || v === "day";
 

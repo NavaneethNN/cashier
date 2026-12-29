@@ -88,7 +88,7 @@ const LOCATION_GROUPS = VISTA_GROUPS.map((g) => ({
 }));
 
 /** The Kitchen's Stock Closing Sheet, in its order. */
-export const KITCHEN_GROUPS: { title: string; products: string[] }[] = [
+const KITCHEN_GROUPS: { title: string; products: string[] }[] = [
   {
     title: "Packing Items",
     products: [

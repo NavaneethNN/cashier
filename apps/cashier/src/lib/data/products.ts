@@ -16,7 +16,7 @@ export type CatalogItem = {
  * Products currently assigned to a section, in admin-defined order.
  * Includes globally deactivated products (flagged) so admin can see them.
  */
-export async function getSectionCatalog(sectionId: string): Promise<CatalogItem[]> {
+async function getSectionCatalog(sectionId: string): Promise<CatalogItem[]> {
   return db
     .select({
       productId: products.id,

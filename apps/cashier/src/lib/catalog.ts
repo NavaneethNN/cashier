@@ -26,7 +26,7 @@ export type Catalog = {
 };
 
 /** The sections each location's sheet holds. */
-export const SHEET_SLUGS: Record<Exclude<SheetListKey, "overall">, string[]> = {
+const SHEET_SLUGS: Record<Exclude<SheetListKey, "overall">, string[]> = {
   gold: ["gold"],
   "lobby-lounge": ["lobby", "lounge"],
   kitchen: ["kitchen"],

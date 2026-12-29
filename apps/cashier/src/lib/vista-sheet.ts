@@ -17,7 +17,7 @@ import { vistaKey } from "./vista-products";
 
 export type VistaSheetKey = "kitchen" | "gold" | "lobby-lounge";
 
-export const VISTA_SHEETS: {
+const VISTA_SHEETS: {
   key: VistaSheetKey;
   title: string;
   slugs: string[];
@@ -39,9 +39,6 @@ export const isUploadSheet = (v: unknown): v is UploadSheet => (UPLOAD_SHEETS as
 
 /** How the admin pages name each sheet ("Gold", "Lobby + Lounge", "Kitchen"). */
 export const sheetTitle = (key: VistaSheetKey) => VISTA_SHEETS.find((s) => s.key === key)!.title;
-
-export const isVistaSheetKey = (v: unknown): v is VistaSheetKey =>
-  VISTA_SHEETS.some((s) => s.key === v);
 
 /** The part of a stock entry the sheet needs. */
 export type VistaEntry = {

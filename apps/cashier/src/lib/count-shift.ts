@@ -22,7 +22,7 @@ export const parseShiftParam = (v: unknown): CountShift | null =>
 export const shiftParam = (s: CountShift) => (s === "MORNING" ? "morning" : "evening");
 
 /** The hour (Asia/Kolkata) from which a count without a roster shift is the evening closing. */
-export const EVENING_FROM_HOUR = 18;
+const EVENING_FROM_HOUR = 18;
 
 const hourFormatter = new Intl.DateTimeFormat("en-GB", {
   timeZone: BUSINESS_TIMEZONE,

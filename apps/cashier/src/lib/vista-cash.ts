@@ -26,8 +26,7 @@ export class ShiftSummaryError extends Error {
   }
 }
 
-export const CASH_TYPES = ["cash"];
-export const CARD_TYPES = ["credit card", "paytmedcwl"];
+const CASH_TYPES = ["cash"];
 
 export type VistaCashier = {
   /** Vista user number, as text (matches a Staff ID). */
@@ -67,7 +66,7 @@ const rupees = (p: number) =>
   `₹${(p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** An amount cell, exactly, in paise. */
-export function paiseOf(v: CellValue, where: string): number {
+function paiseOf(v: CellValue, where: string): number {
   if (typeof v !== "number" || !Number.isFinite(v)) throw new ShiftSummaryError(`${where}: the amount is missing or not a number.`);
   const p = Math.round(v * 100);
   if (Math.abs(v * 100 - p) > 1e-4) throw new ShiftSummaryError(`${where}: ${v} is not an amount in rupees and paise.`);

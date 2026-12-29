@@ -205,7 +205,7 @@ function readPart(zip: JSZip, path: string, budget: { left: number }): Promise<s
   });
 }
 
-export async function readXlsx(file: Uint8Array): Promise<Grid[]> {
+async function readXlsx(file: Uint8Array): Promise<Grid[]> {
   const budget = { left: MAX_UNZIPPED };
   let zip: JSZip;
   try {

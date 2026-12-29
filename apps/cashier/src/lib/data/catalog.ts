@@ -8,7 +8,7 @@ import { buildCatalog, type Catalog } from "@/lib/catalog";
 export type CategoryInfo = { id: string; name: string; displayOrder: number };
 
 /** The product categories, in order. */
-export async function getCategories(): Promise<CategoryInfo[]> {
+async function getCategories(): Promise<CategoryInfo[]> {
   return db
     .select({ id: productCategories.id, name: productCategories.name, displayOrder: productCategories.displayOrder })
     .from(productCategories)

@@ -21,7 +21,7 @@ export const rosterOnly = (businessDate: string) => businessDate >= ROSTER_ONLY_
 const ROSTER_SLUG_ORDER = ["lobby", "lounge", "gold", "box-office", "kitchen"];
 
 /** Section chip colours on the roster and in the who-is-where table (by slug; others get grey). */
-export const SECTION_TONES: Record<string, { chip: string; on: string; dot: string; soft: string }> = {
+const SECTION_TONES: Record<string, { chip: string; on: string; dot: string; soft: string }> = {
   lobby: { chip: "text-sky-700", on: "border-sky-500 bg-sky-500 text-white", dot: "bg-sky-500", soft: "border-sky-200 bg-sky-50" },
   lounge: { chip: "text-violet-700", on: "border-violet-500 bg-violet-500 text-white", dot: "bg-violet-500", soft: "border-violet-200 bg-violet-50" },
   gold: { chip: "text-amber-700", on: "border-amber-500 bg-amber-500 text-white", dot: "bg-amber-500", soft: "border-amber-200 bg-amber-50" },

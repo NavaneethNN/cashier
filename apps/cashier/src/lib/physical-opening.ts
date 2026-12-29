@@ -10,9 +10,6 @@ import { MILLI, type VistaEntry } from "./vista-sheet";
  * Pure (client-safe) and unit-tested; sums are exact in thousandths.
  */
 
-/** The figures of one section and shift, by product id. */
-export type OpeningFigures = Record<string, number>;
-
 /** Where a section's opening for a shift comes from. */
 export type OpeningSet = {
   kind: "entered" | "carried";

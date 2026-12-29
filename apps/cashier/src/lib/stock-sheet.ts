@@ -65,7 +65,7 @@ const cleanText = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u0
 
 const M = 1000;
 const milli = (n: number) => Math.round(n * M);
-export const numberText = (n: number) => {
+const numberText = (n: number) => {
   if (!Number.isFinite(n)) throw new Error(`Cannot write the quantity ${n}`);
   const s = String(milli(n) / M);
   if (!/^-?\d+(\.\d+)?$/.test(s)) throw new Error(`Cannot write the quantity ${s}`);
@@ -215,7 +215,7 @@ function layoutRows(xml: string, groups: string[]): string {
   return out;
 }
 
-export const ddmmyyyy = (iso: string) => iso.split("-").reverse().join("-");
+const ddmmyyyy = (iso: string) => iso.split("-").reverse().join("-");
 
 /** A cell's figure as the template's formulas read it: a number, or a typed sum such as 10+2 (as its Total and Variance do). */
 const typedSum = (ref: string) => `SUMPRODUCT(--(0&amp;TRIM(MID(SUBSTITUTE(${ref},"+",REPT(" ",50)),(ROW($A$1:$A$10)-1)*50+1,50))))`;

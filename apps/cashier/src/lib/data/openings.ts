@@ -43,7 +43,7 @@ import { getCatalog } from "@/lib/data/catalog";
 import type { UploadSheet } from "@/lib/vista-sheet";
 
 /** The sections of each location's sheet (as the Stock Closing adds them). */
-export const OPENING_LOCATIONS: { key: UploadSheet; slugs: string[] }[] = [
+const OPENING_LOCATIONS: { key: UploadSheet; slugs: string[] }[] = [
   { key: "gold", slugs: ["gold"] },
   { key: "lobby-lounge", slugs: ["lobby", "lounge"] },
   { key: "kitchen", slugs: ["kitchen"] },
@@ -218,7 +218,7 @@ export async function getPeriodOpenings(date: string, period: VistaPeriod, plan:
 }
 
 /** A section and shift's opening is fixed once a closing sheet that uses it is locked. */
-export async function lockedOpeningSheets(date: string, plan: StockPlan): Promise<Set<string>> {
+async function lockedOpeningSheets(date: string, plan: StockPlan): Promise<Set<string>> {
   const { closingSheets } = await dataTables();
   const rows = await db
     .select({ sheet: closingSheets.sheet, period: closingSheets.period })

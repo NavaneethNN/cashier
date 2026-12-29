@@ -40,7 +40,7 @@ export type EveningGate = {
 };
 
 /** Morning closing statuses that count as done: submitted by staff (a count the admin closed stays COMPLETED). */
-export const MORNING_DONE_STATUSES: readonly string[] = ["COMPLETED"];
+const MORNING_DONE_STATUSES: readonly string[] = ["COMPLETED"];
 
 export const isMorningDone = (status: string | null | undefined) => !!status && MORNING_DONE_STATUSES.includes(status);
 
@@ -96,7 +96,7 @@ export function readEveningOverrides(value: unknown): Record<string, EveningOver
 }
 
 /** Days of early openings kept (older ones are dropped when the setting is written). */
-export const OVERRIDE_KEEP_DAYS = 31;
+const OVERRIDE_KEEP_DAYS = 31;
 
 const daysBefore = (date: string, days: number) => {
   const d = new Date(`${date}T00:00:00Z`);

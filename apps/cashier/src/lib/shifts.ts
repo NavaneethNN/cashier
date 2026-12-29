@@ -155,8 +155,3 @@ export function countShiftClosesAt(shifts: WorkShift[], countShift: "MORNING" | 
 export function sortShifts<T extends Pick<WorkShift, "startMinute" | "name">>(list: T[]): T[] {
   return [...list].sort((a, b) => dayMinute(a.startMinute) - dayMinute(b.startMinute) || a.name.localeCompare(b.name));
 }
-
-/** Time until `to`, e.g. "1 h 20 min". */
-export function timeLeft(to: Date, now: Date = new Date()): string {
-  return formatDuration(Math.max(0, Math.ceil((to.getTime() - now.getTime()) / 60_000)));
-}

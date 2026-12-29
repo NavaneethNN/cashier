@@ -185,8 +185,6 @@ export const assertPermission = (area: Area, level: Level = "EDIT") => assertTha
 export const assertSuper = () => assertThat((s) => s.access.isSuper, "Only a super admin can do this.");
 /** For actions: locks, unlocks, closes and reopens stock counts and sheets. */
 export const assertStockLocker = () => assertThat((s) => canLockStock(s.access), "Your role cannot lock or unlock the stock closing.");
-/** For actions of someone on the Duty Roster. */
-export const assertStaff = () => assertThat((s) => s.access.onRoster);
 /** For the cash settings: how declaring and locking work. */
 export const assertCashRules = () => assertThat((s) => canSetCashRules(s.access), "Changing cash settings needs Edit on Cash & Card too.");
 /** For answering something that is one's own (the caller checks whose it is): anyone signed in. */

@@ -11,7 +11,7 @@ import { QrOrderCard } from "./order-card";
 
 type Tab = "new" | "making";
 type Card = OrderCard<OrderView>;
-export const cardKey = (c: Card) => `${c.order.id}:${c.partNo ?? 0}`;
+const cardKey = (c: Card) => `${c.order.id}:${c.partNo ?? 0}`;
 
 const COLUMN = {
   new: { no: 1, title: "New orders", tab: "New", text: "Tap Accept, then make the food", empty: "No new orders", hint: "You will hear a sound when an order comes." },

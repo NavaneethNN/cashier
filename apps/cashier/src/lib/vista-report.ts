@@ -37,7 +37,7 @@ import type { CellValue, Grid } from "./xls-read";
  * thousandths, so nothing is rounded.
  */
 
-export const MILLI = 1000;
+const MILLI = 1000;
 
 export type ReportItem = {
   name: string;
@@ -254,7 +254,7 @@ const STOCK_FIELDS = [
   "stocktake",
   "preMade",
 ] as const;
-export const isStockRecord = (item: ReportItem) => STOCK_FIELDS.some((f) => item[f] !== 0);
+const isStockRecord = (item: ReportItem) => STOCK_FIELDS.some((f) => item[f] !== 0);
 
 /** The guide's tolerance for its closing check: 0.02. */
 const TOLERANCE = 20;

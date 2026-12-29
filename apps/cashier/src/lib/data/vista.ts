@@ -115,7 +115,7 @@ const LOCATIONS: { key: UploadSheet; title: string; slugs: string[] }[] = [
 ];
 
 /** In a sheet's Remarks: a Lobby report product shown on the Kitchen sheet instead. */
-export const ON_KITCHEN_SHEET = "On the Kitchen sheet";
+const ON_KITCHEN_SHEET = "On the Kitchen sheet";
 
 /**
  * A period's Stock Closing Sheets (Morning shift, Evening shift or Full day), one per
