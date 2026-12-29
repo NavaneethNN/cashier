@@ -117,7 +117,7 @@ export async function saveUpsell(input: UpsellInput): Promise<ActionResult> {
       db.insert(qrUpsells).values({ id, ...values, priority: Number(top) + 1, createdBy: session.userId }),
       auditStatement({ userId: session.userId, action: "QR_UPSELL_CREATED", entityType: "qr_upsell", entityId: id, newValue: values }),
     ]);
-    return done("Upsell rule added. Guests see it from their next tap.");
+    return done("Upsell rule added. Guests see it the next time they open the menu.");
   });
 }
 

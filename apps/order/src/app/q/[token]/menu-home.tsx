@@ -425,7 +425,7 @@ export function MenuHome({
               cart={cart}
               onChange={inSheet}
               onClose={() => setItem(null)}
-              below={offerFor("sheet", item.id, "left")}
+              below={offer?.place === "sheet" && <div className="mt-3">{offerFor("sheet", item.id, "none")}</div>}
             />
           )}
         </DialogContent>

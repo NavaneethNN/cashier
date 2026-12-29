@@ -79,7 +79,7 @@ export function UpsellOffer({
               aria-hidden
             />
           )}
-          <div className="offer-card rounded-2xl p-3.5" role="region" aria-label={upsellHeadline(rule)}>
+          <div className="offer-card relative rounded-2xl p-3.5" role="region" aria-label={upsellHeadline(rule)}>
             {taken ? (
               <p role="status" className="flex min-h-[4.25rem] items-center gap-3 font-display text-[15px] font-bold" data-testid="guest-upsell-done">
                 <span className="gold flex size-8 shrink-0 items-center justify-center rounded-full">
@@ -115,11 +115,7 @@ export function UpsellOffer({
                     <span className="font-display line-clamp-2 text-[15px] leading-snug font-bold">{name}</span>
                     <span className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-[13px] tabular-nums">
                       {toPaise !== null && <span className="font-semibold text-foreground/85">{formatRupeesShort(toPaise)}</span>}
-                      {extra !== null && extra > 0 && (
-                        <span className="font-bold text-(--highlight)">
-                          {replace ? `only ${formatRupeesShort(extra)} more` : `+ ${formatRupeesShort(extra)}`}
-                        </span>
-                      )}
+                      {replace && extra !== null && extra > 0 && <span className="font-bold text-(--highlight)">only {formatRupeesShort(extra)} more</span>}
                     </span>
                   </span>
                   <button
