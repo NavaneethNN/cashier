@@ -1,0 +1,4 @@
+# Written by drizzle-kit
+packages/db/drizzle/
+# Written by Next.js
+next-env.d.ts

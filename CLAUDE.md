@@ -22,6 +22,7 @@ Read README.md first: it describes every feature, the data model and the busines
 ```bash
 npm run typecheck   # every workspace (one: npm run typecheck -- --filter=@kg/order)
 npm run lint
+npm run format      # Prettier; CI fails when a file isn't formatted
 npm test            # unit tests in each workspace's tests/ (pure modules only)
 npm run build
 ```
