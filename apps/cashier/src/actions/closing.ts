@@ -55,7 +55,8 @@ export async function adjustClosing(input: ClosingTarget & { product: string; fi
   return runAction(async () => {
     const session = await assertPermission("closing");
     const t = target(input);
-    const product = (await getCatalog()).products.find((p) => p === input?.product);
+    const [catalog, { closingSheets, auditLogs }] = await Promise.all([getCatalog(), dataTables()]);
+    const product = catalog.products.find((p) => p === input?.product);
     if (!product) throw new UserError("This product is not on the Stock Closing Sheet.");
     if (!isAdjustField(input.field)) throw new UserError("Invalid request. Reload the page and try again.");
     const field = input.field;
@@ -67,7 +68,6 @@ export async function adjustClosing(input: ClosingTarget & { product: string; fi
       value = parsed.value;
     }
     const key = adjustmentKey(field, product);
-    const { closingSheets } = await dataTables();
 
     const [before] = await db
       .select({ adjustments: closingSheets.adjustments, lockedAt: closingSheets.lockedAt })
@@ -79,40 +79,31 @@ export async function adjustClosing(input: ClosingTarget & { product: string; fi
     if (reset && !hadAdjustment) return { ok: true };
     if (!reset && hadAdjustment && old[key] === value) return { ok: true };
 
+    const oldValue = { [field]: hadAdjustment ? old[key] : ORIGINAL_FIGURE[field] };
+    const newValue = {
+      businessDate: t.date,
+      period: periodInfo(t.period).title,
+      sheet: SHEET_TITLE[t.sheet],
+      product,
+      [field]: reset ? ORIGINAL_FIGURE[field] : value,
+    };
+    // One statement: the change and its audit row are saved together, and neither once the sheet is locked.
     const patch = JSON.stringify(reset ? {} : { [key]: value });
-    await withTransaction(async (tx) => {
-      const rows = await tx
-        .insert(closingSheets)
-        .values({ businessDate: t.date, period: t.period, sheet: t.sheet, adjustments: reset ? {} : { [key]: value } })
-        .onConflictDoUpdate({
-          target: [closingSheets.businessDate, closingSheets.period, closingSheets.sheet],
-          set: {
-            adjustments: reset ? sql`${closingSheets.adjustments} - ${key}::text` : sql`${closingSheets.adjustments} || ${patch}::jsonb`,
-            updatedAt: new Date(),
-          },
-          setWhere: isNull(closingSheets.lockedAt),
-        })
-        .returning({ id: closingSheets.id });
-      if (rows.length === 0) throw lockedError(t);
-
-      await dataAudit(
-        {
-          userId: session.userId,
-          action: "CLOSING_ADJUSTED",
-          entityType: "closing_sheet",
-          entityId: rows[0].id,
-          oldValue: { [field]: hadAdjustment ? old[key] : ORIGINAL_FIGURE[field] },
-          newValue: {
-            businessDate: t.date,
-            period: periodInfo(t.period).title,
-            sheet: SHEET_TITLE[t.sheet],
-            product,
-            [field]: reset ? ORIGINAL_FIGURE[field] : value,
-          },
-        },
-        tx,
-      );
-    });
+    const { rows } = await db.execute(sql`
+      WITH saved AS (
+        INSERT INTO ${closingSheets} AS c (business_date, period, sheet, adjustments)
+        VALUES (${t.date}::date, ${t.period}, ${t.sheet}, ${patch}::jsonb)
+        ON CONFLICT (business_date, period, sheet) DO UPDATE
+        SET adjustments = ${reset ? sql`c.adjustments - ${key}::text` : sql`c.adjustments || ${patch}::jsonb`}, updated_at = now()
+        WHERE c.locked_at IS NULL
+        RETURNING id
+      )
+      INSERT INTO ${auditLogs} (user_id, action, entity_type, entity_id, old_value, new_value)
+      SELECT ${session.userId}::uuid, 'CLOSING_ADJUSTED', 'closing_sheet', saved.id::text, ${JSON.stringify(oldValue)}::jsonb, ${JSON.stringify(newValue)}::jsonb
+      FROM saved
+      RETURNING entity_id
+    `);
+    if (rows.length === 0) throw lockedError(t);
     refresh();
     return { ok: true };
   });

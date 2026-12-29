@@ -71,7 +71,7 @@ async function readyDay(): Promise<string> {
 }
 
 const lock = (date: string, sheet: UploadSheet, by = officer) => by.does(() => lockClosingSheet({ date, period: "morning", sheet }));
-const adjust = (date: string, sheet: UploadSheet, value: string) =>
+const adjust = (date: string, sheet: UploadSheet, value: string | null) =>
   officer.does(() => adjustClosing({ date, period: "morning", sheet, product: PRODUCT, field: "physical", value }));
 const sheetsOf = (date: string) => db.select().from(closingSheets).where(eq(closingSheets.businessDate, date));
 const rowOf = async (date: string, sheet: UploadSheet) =>
@@ -173,6 +173,43 @@ test("a figure saved just as the sheet gets locked is refused, not dropped", asy
     () => adjust(date, "gold", "4"),
   );
   await refused(result, /is locked/);
+});
+
+test("each change to a figure is in the audit log once, and a refused one is not", async () => {
+  const date = await readyDay();
+  await ok(adjust(date, "gold", "9"));
+  await ok(adjust(date, "gold", "9")); // the same figure again changes nothing
+  await ok(adjust(date, "gold", ""));
+  await ok(adjust(date, "gold", null));
+  await ok(lock(date, "gold"));
+  await refused(adjust(date, "gold", "3"), /is locked/);
+
+  const [sheet] = await sheetsOf(date);
+  assert.deepEqual(sheet!.adjustments, {});
+  const logs = await db
+    .select()
+    .from(auditLogs)
+    .where(and(eq(auditLogs.entityId, sheet!.id), eq(auditLogs.action, "CLOSING_ADJUSTED")))
+    .orderBy(auditLogs.createdAt);
+  assert.deepEqual(
+    logs.map((l) => [(l.oldValue as { physical: unknown }).physical, (l.newValue as { physical: unknown }).physical]),
+    [
+      ["staff count", 9],
+      [9, null],
+      [null, "staff count"],
+    ],
+  );
+  assert.equal(logs[0]!.userId, officer.id);
+  assert.deepEqual(logs[0]!.newValue, { businessDate: date, period: "Morning shift", sheet: "Gold", product: PRODUCT, physical: 9 });
+});
+
+test("two figures of a sheet changed at the same moment are both kept", async () => {
+  const date = await readyDay();
+  const change = (field: "physical" | "sales", value: string) =>
+    officer.does(() => adjustClosing({ date, period: "morning", sheet: "gold", product: PRODUCT, field, value }));
+  await Promise.all([ok(change("physical", "9")), ok(change("sales", "11"))]);
+  const [sheet] = await sheetsOf(date);
+  assert.deepEqual(Object.values(sheet!.adjustments as object).sort(), [11, 9]);
 });
 
 test("unlocking lets the sheet be changed again", async () => {
