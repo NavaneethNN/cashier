@@ -22,7 +22,9 @@ async function settle(t: DataTables, keys: RazorpayKeys, row: Row, guestIsHere =
   if (row.status === "paid" && row.razorpayPaymentId) {
     // Without an order: saving it failed at the time.
     const settled = (await settledAs(t, row)) ?? (await fulfil(t, row.id, { id: row.razorpayPaymentId, at: row.paidAt }, guestIsHere));
-    const others = row.razorpayOrderId ? (await orderPayments(keys, row.razorpayOrderId)).filter((p) => p.status === "captured" && p.id !== row.razorpayPaymentId) : [];
+    const others = row.razorpayOrderId
+      ? (await orderPayments(keys, row.razorpayOrderId)).filter((p) => p.status === "captured" && p.id !== row.razorpayPaymentId)
+      : [];
     for (const p of others) await fulfil(t, row.id, { id: p.id, at: paidAt(p) }, false);
     return settled;
   }
@@ -135,7 +137,7 @@ export async function checkAllPayments(budgetMs = 45_000): Promise<number> {
   const until = Date.now() + budgetMs;
   let checked = 0;
   for (const t of BOTH_TABLES) {
-    for (let n = 1; n > 0 && Date.now() < until; ) checked += n = await findLostPayments(t, 25);
+    for (let n = 1; n > 0 && Date.now() < until;) checked += n = await findLostPayments(t, 25);
   }
   return checked;
 }
@@ -149,7 +151,10 @@ export async function findGuestPayment(idempotencyKey: string): Promise<Settled 
   const keys = await loadPaymentKeys();
   for (const t of BOTH_TABLES) {
     const p = t.qrOnlinePayments;
-    const [row] = await db.select({ ...columns(t), checkedAt: p.checkedAt }).from(p).where(and(eq(p.idempotencyKey, idempotencyKey), gt(p.createdAt, sql`now() - interval '3 days'`)));
+    const [row] = await db
+      .select({ ...columns(t), checkedAt: p.checkedAt })
+      .from(p)
+      .where(and(eq(p.idempotencyKey, idempotencyKey), gt(p.createdAt, sql`now() - interval '3 days'`)));
     if (!row) continue;
     if (row.status !== "created") {
       const known = await settledAs(t, row);
@@ -167,13 +172,25 @@ export async function findGuestPayment(idempotencyKey: string): Promise<Settled 
   return null;
 }
 
-export type UnsettledPayment = { id: string; razorpayPaymentId: string | null; amountPaise: number; paidAt: Date | null; guestName: string | null; where: string };
+export type UnsettledPayment = {
+  id: string;
+  razorpayPaymentId: string | null;
+  amountPaise: number;
+  paidAt: Date | null;
+  guestName: string | null;
+  where: string;
+};
 
 /** Admin → Payments: money taken with neither an order nor cash put down to give back. Normally none; checked again by themselves. */
 export async function getUnsettledPayments(): Promise<UnsettledPayment[]> {
   const t = await dataTables();
   const p = t.qrOnlinePayments;
-  const rows = await db.select({ id: p.id, razorpayPaymentId: p.razorpayPaymentId, amountPaise: p.amountPaise, paidAt: p.paidAt, request: p.request }).from(p).where(unsettled(t)).orderBy(asc(p.paidAt)).limit(100);
+  const rows = await db
+    .select({ id: p.id, razorpayPaymentId: p.razorpayPaymentId, amountPaise: p.amountPaise, paidAt: p.paidAt, request: p.request })
+    .from(p)
+    .where(unsettled(t))
+    .orderBy(asc(p.paidAt))
+    .limit(100);
   return rows.map(({ request, ...r }) => {
     const c = request as { screenName?: string; seat?: string | null; guestName?: string };
     return { ...r, guestName: c.guestName ?? null, where: [c.screenName, c.seat && `Seat ${c.seat}`].filter(Boolean).join(" · ") };
@@ -183,6 +200,9 @@ export async function getUnsettledPayments(): Promise<UnsettledPayment[]> {
 /** Checkouts started in the last 3 days that aren't known to be paid, and when Razorpay was last asked about one. */
 export async function getOpenCheckouts(): Promise<{ count: number; checkedAt: Date | null }> {
   const t = await dataTables();
-  const [row] = await db.select({ count: sql<number>`count(*)::int`, checkedAt: sql<string | null>`max(${t.qrOnlinePayments.checkedAt})` }).from(t.qrOnlinePayments).where(unconfirmed(t));
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int`, checkedAt: sql<string | null>`max(${t.qrOnlinePayments.checkedAt})` })
+    .from(t.qrOnlinePayments)
+    .where(unconfirmed(t));
   return { count: row?.count ?? 0, checkedAt: row?.checkedAt ? new Date(row.checkedAt) : null };
 }

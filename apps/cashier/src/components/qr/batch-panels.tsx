@@ -41,7 +41,8 @@ export type BatchView = {
 const AUTO_PRINT_DELAY_MS = 3000;
 const cardKey = (c: Card) => `${c.order.id}:${c.partNo ?? 0}`;
 /** Where an order goes, in a word or two: the seat, Collect, or the section it is made for. */
-const placeOf = (o: OrderView) => (o.guestName === "" ? `For ${o.serveSectionName ?? "another section"}` : o.delivery === "collect" ? "Collect" : (o.seat ?? "-"));
+const placeOf = (o: OrderView) =>
+  o.guestName === "" ? `For ${o.serveSectionName ?? "another section"}` : o.delivery === "collect" ? "Collect" : (o.seat ?? "-");
 
 /**
  * The groups of Interval Mode and timer mode, apart from the orders that came in one by one. A
@@ -49,7 +50,17 @@ const placeOf = (o: OrderView) => (o.guestName === "" ? `For ${o.serveSectionNam
  * prints this section's tickets, else with a tap) and its orders are accepted together. Its orders
  * stay in it until they are delivered.
  */
-export function BatchPanels({ batches, caps, sections, showSection }: { batches: BatchView[]; caps: QrCapabilities; sections: Record<string, string>; showSection: boolean }) {
+export function BatchPanels({
+  batches,
+  caps,
+  sections,
+  showSection,
+}: {
+  batches: BatchView[];
+  caps: QrCapabilities;
+  sections: Record<string, string>;
+  showSection: boolean;
+}) {
   const tickets = useTickets();
   const [busy, setBusy] = useState<string | null>(null);
   const [preview, setPreview] = useState<BatchView | null>(null);
@@ -93,7 +104,17 @@ export function BatchPanels({ batches, caps, sections, showSection }: { batches:
   return (
     <section aria-label="Interval groups" className="grid gap-3" data-testid="qr-batches">
       {batches.map((b) => (
-        <BatchPanel key={b.key} batch={b} caps={caps} sections={sections} showSection={showSection} busy={busy === b.key} canPrint={!!tickets && b.state !== "collecting"} onPrint={() => print(b, false)} onPreview={() => setPreview(b)} />
+        <BatchPanel
+          key={b.key}
+          batch={b}
+          caps={caps}
+          sections={sections}
+          showSection={showSection}
+          busy={busy === b.key}
+          canPrint={!!tickets && b.state !== "collecting"}
+          onPrint={() => print(b, false)}
+          onPreview={() => setPreview(b)}
+        />
       ))}
       <Dialog open={preview !== null} onOpenChange={(o) => !o && setPreview(null)}>
         <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-xl">
@@ -103,7 +124,9 @@ export function BatchPanels({ batches, caps, sections, showSection }: { batches:
                 <DialogTitle>
                   KOTs for {preview.from} to {preview.to}
                 </DialogTitle>
-                <DialogDescription>{preview.state === "collecting" ? "The group is still taking orders, so these may grow." : "This is what prints."}</DialogDescription>
+                <DialogDescription>
+                  {preview.state === "collecting" ? "The group is still taking orders, so these may grow." : "This is what prints."}
+                </DialogDescription>
               </DialogHeader>
               <div className="grid gap-3 sm:grid-cols-2">
                 {[preview.preview.staff, preview.preview.group].map((k) => (
@@ -187,7 +210,9 @@ function BatchPanel({
         <ul className="flex flex-wrap gap-2 px-3 pt-3 sm:px-4" aria-label="To make" data-testid="qr-batch-items">
           {items.map((i) => (
             <li key={i.name} className="flex items-center gap-2 rounded-md border bg-muted/40 py-1 pr-2.5 pl-1">
-              <span className="flex h-8 min-w-8 items-center justify-center rounded bg-foreground px-1.5 text-lg font-bold text-background tabular-nums">{i.quantity}</span>
+              <span className="flex h-8 min-w-8 items-center justify-center rounded bg-foreground px-1.5 text-lg font-bold text-background tabular-nums">
+                {i.quantity}
+              </span>
               <span className="font-semibold">{i.name}</span>
             </li>
           ))}
@@ -262,7 +287,9 @@ function BatchRow({ card: c, caps, sections, onMore }: { card: Card; caps: QrCap
         <span className="w-12 shrink-0 text-lg font-bold text-muted-foreground tabular-nums">#{o.number}</span>
         <span className="min-w-0">
           <span className="block text-2xl leading-tight font-bold break-words">{placeOf(o)}</span>
-          <span className="block truncate text-sm text-muted-foreground">{[o.guestName && o.screenName, items.map((i) => `${i.quantity} ${i.name}`).join(", ")].filter(Boolean).join(" · ")}</span>
+          <span className="block truncate text-sm text-muted-foreground">
+            {[o.guestName && o.screenName, items.map((i) => `${i.quantity} ${i.name}`).join(", ")].filter(Boolean).join(" · ")}
+          </span>
         </span>
         <MoreHorizontal className="ml-auto size-5 shrink-0 text-muted-foreground" aria-hidden />
       </button>

@@ -57,7 +57,10 @@ export async function saveRole(input: z.input<typeof saveSchema>): Promise<Actio
       if (!id) {
         const newId = randomUUID();
         await tx.insert(roles).values({ id: newId, ...values });
-        await audit({ userId: session.userId, action: "ROLE_CREATED", entityType: "role", entityId: newId, newValue: accessAuditValue(name, access, names) }, tx);
+        await audit(
+          { userId: session.userId, action: "ROLE_CREATED", entityType: "role", entityId: newId, newValue: accessAuditValue(name, access, names) },
+          tx,
+        );
         return 0;
       }
       const [current] = await tx.select().from(roles).where(eq(roles.id, id)).for("update");
@@ -65,15 +68,28 @@ export async function saveRole(input: z.input<typeof saveSchema>): Promise<Actio
       if (current.isSuper) throw new UserError(FIXED);
       if (base !== current.updatedAt.toISOString()) throw new UserError("This role was changed by someone else. Reload the page and try again.");
       const before = accessAuditValue(current.name, cleanAccess(current), names);
-      await tx.update(roles).set({ ...values, updatedAt: new Date() }).where(eq(roles.id, id));
-      await audit({ userId: session.userId, action: "ROLE_UPDATED", entityType: "role", entityId: id, oldValue: before, newValue: accessAuditValue(name, access, names) }, tx);
-      const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(users).where(and(eq(users.roleId, id), eq(users.isActive, true)));
+      await tx
+        .update(roles)
+        .set({ ...values, updatedAt: new Date() })
+        .where(eq(roles.id, id));
+      await audit(
+        { userId: session.userId, action: "ROLE_UPDATED", entityType: "role", entityId: id, oldValue: before, newValue: accessAuditValue(name, access, names) },
+        tx,
+      );
+      const [{ n }] = await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(users)
+        .where(and(eq(users.roleId, id), eq(users.isActive, true)));
       return n;
     });
     refresh();
     return {
       ok: true,
-      message: !id ? `${name} created. Give it to people in Staff.` : people > 0 ? `${name} saved. It applies to ${people} ${people === 1 ? "person" : "people"} now.` : `${name} saved.`,
+      message: !id
+        ? `${name} created. Give it to people in Staff.`
+        : people > 0
+          ? `${name} saved. It applies to ${people} ${people === 1 ? "person" : "people"} now.`
+          : `${name} saved.`,
     };
   });
 }
@@ -89,10 +105,22 @@ export async function deleteRole(input: { id: string }): Promise<ActionResult> {
       const [current] = await tx.select().from(roles).where(eq(roles.id, id.data)).for("update");
       if (!current) throw new UserError("This role is already deleted. Reload the page.");
       if (current.isSuper) throw new UserError(FIXED);
-      const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(users).where(eq(users.roleId, current.id));
+      const [{ n }] = await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(users)
+        .where(eq(users.roleId, current.id));
       if (n > 0) throw new UserError(`${n} ${n === 1 ? "person has" : "people have"} this role (disabled accounts count). Give them another role first.`);
       await tx.delete(roles).where(eq(roles.id, current.id));
-      await audit({ userId: session.userId, action: "ROLE_DELETED", entityType: "role", entityId: current.id, oldValue: accessAuditValue(current.name, cleanAccess(current), names) }, tx);
+      await audit(
+        {
+          userId: session.userId,
+          action: "ROLE_DELETED",
+          entityType: "role",
+          entityId: current.id,
+          oldValue: accessAuditValue(current.name, cleanAccess(current), names),
+        },
+        tx,
+      );
       return current.name;
     });
     refresh();

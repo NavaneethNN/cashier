@@ -20,7 +20,11 @@ test("production CSP keeps everything to this site and blocks framing, plugins a
 });
 
 test("dev CSP allows eval for React's dev tools; preview CSP allows only Vercel's toolbar", () => {
-  assert.ok(directives(contentSecurityPolicy({ dev: true })).get("script-src")!.includes("'unsafe-eval'"));
+  assert.ok(
+    directives(contentSecurityPolicy({ dev: true }))
+      .get("script-src")!
+      .includes("'unsafe-eval'"),
+  );
   const preview = directives(contentSecurityPolicy({ preview: true }));
   assert.ok(preview.get("script-src")!.includes("https://vercel.live"));
   assert.ok(!preview.get("script-src")!.includes("'unsafe-eval'"));
@@ -29,7 +33,15 @@ test("dev CSP allows eval for React's dev tools; preview CSP allows only Vercel'
 
 test("every response gets the security headers", () => {
   const keys = securityHeaders().map((x) => x.key);
-  for (const k of ["Content-Security-Policy", "X-Frame-Options", "X-Content-Type-Options", "Referrer-Policy", "Permissions-Policy", "Strict-Transport-Security", "Cross-Origin-Opener-Policy"]) {
+  for (const k of [
+    "Content-Security-Policy",
+    "X-Frame-Options",
+    "X-Content-Type-Options",
+    "Referrer-Policy",
+    "Permissions-Policy",
+    "Strict-Transport-Security",
+    "Cross-Origin-Opener-Policy",
+  ]) {
     assert.ok(keys.includes(k), k);
   }
 });

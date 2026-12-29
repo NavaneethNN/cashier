@@ -1,11 +1,5 @@
 import JSZip from "jszip";
-import {
-  type CellValue,
-  type Grid,
-  isCompoundFile,
-  readXls,
-  SpreadsheetError,
-} from "./xls-read";
+import { type CellValue, type Grid, isCompoundFile, readXls, SpreadsheetError } from "./xls-read";
 
 /**
  * Reads the cell values of an uploaded spreadsheet: Excel .xlsx/.xlsm (read here, at
@@ -220,8 +214,7 @@ async function readXlsx(file: Uint8Array): Promise<Grid[]> {
   for (const m of rels.matchAll(/<(?:\w+:)?Relationship\b([^>]*)\/?>/g)) {
     const id = attr(m[1], "Id");
     const target = attr(m[1], "Target");
-    if (id && target)
-      targets.set(id, target.startsWith("/") ? target.slice(1) : `xl/${target}`.replace(/\/\.\//g, "/"));
+    if (id && target) targets.set(id, target.startsWith("/") ? target.slice(1) : `xl/${target}`.replace(/\/\.\//g, "/"));
   }
   const shared = sharedStrings(await readPart(zip, "xl/sharedStrings.xml", budget));
   const grids: Grid[] = [];
@@ -240,9 +233,7 @@ async function readXlsx(file: Uint8Array): Promise<Grid[]> {
 export async function readSpreadsheet(file: Uint8Array): Promise<Grid[]> {
   if (isCompoundFile(file)) return readXls(file);
   if (file[0] === 0x50 && file[1] === 0x4b) return readXlsx(file);
-  throw new SpreadsheetError(
-    "This file is not an Excel workbook. Upload the report exported from Vista (.xls or .xlsx).",
-  );
+  throw new SpreadsheetError("This file is not an Excel workbook. Upload the report exported from Vista (.xls or .xlsx).");
 }
 
 export { SpreadsheetError, type Grid, type CellValue };

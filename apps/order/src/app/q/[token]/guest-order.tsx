@@ -49,7 +49,8 @@ function deviceId(): string | null {
     return null;
   }
 }
-const refundText = (paise: number) => `Your payment of ${formatRupees(paise)} reached us too late to make the order. Please collect it back in cash at the counter and show this message.`;
+const refundText = (paise: number) =>
+  `Your payment of ${formatRupees(paise)} reached us too late to make the order. Please collect it back in cash at the counter and show this message.`;
 
 const scrollHere = (el: HTMLElement | null) => el?.scrollIntoView({ block: "center" });
 
@@ -58,7 +59,21 @@ const scrollHere = (el: HTMLElement | null) => el?.scrollIntoView({ block: "cent
  * Top to bottom: header (screen; later the show line, 8, and a Tamil/English switch, 9), notices, menu
  * (MenuList, whose comment lists the ideas that go above and inside it), and the cart bar at the bottom.
  */
-export function GuestOrder({ token, screen, shows, deliveries, menu, test }: { token: string; screen: { name: string; rows: SeatRow[]; blocked: string[] }; shows: Show[] | null; deliveries: Delivery[]; menu: GuestMenu; test: string | null }) {
+export function GuestOrder({
+  token,
+  screen,
+  shows,
+  deliveries,
+  menu,
+  test,
+}: {
+  token: string;
+  screen: { name: string; rows: SeatRow[]; blocked: string[] };
+  shows: Show[] | null;
+  deliveries: Delivery[];
+  menu: GuestMenu;
+  test: string | null;
+}) {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [checkout, setCheckout] = useState(false);
   const [refund, setRefund] = useState<number | null>(null);
@@ -69,7 +84,10 @@ export function GuestOrder({ token, screen, shows, deliveries, menu, test }: { t
       new Map(
         items.flatMap((i) =>
           i.sizes.length
-            ? i.sizes.map((z) => [lineKey({ itemId: i.id, sizeId: z.id }), { name: itemLabel(i.name, z.name), pricePaise: z.pricePaise, available: i.isAvailable }] as const)
+            ? i.sizes.map(
+                (z) =>
+                  [lineKey({ itemId: i.id, sizeId: z.id }), { name: itemLabel(i.name, z.name), pricePaise: z.pricePaise, available: i.isAvailable }] as const,
+              )
             : [[i.id, { name: i.name, pricePaise: i.pricePaise, available: i.isAvailable }] as const],
         ),
       ),
@@ -113,12 +131,19 @@ export function GuestOrder({ token, screen, shows, deliveries, menu, test }: { t
       <header className="space-y-1 pt-1">
         <p className="text-xs font-medium tracking-[0.2em] text-primary/80 uppercase">KG Cinemas</p>
         <h1 className="font-display text-[26px] leading-tight font-bold">{screen.name}</h1>
-        <p className="text-[15px] text-muted-foreground">{deliveries.every((d) => d === "collect") ? "Order here and collect at the counter." : "Order snacks and we'll bring them to you."}</p>
+        <p className="text-[15px] text-muted-foreground">
+          {deliveries.every((d) => d === "collect") ? "Order here and collect at the counter." : "Order snacks and we'll bring them to you."}
+        </p>
       </header>
       {test && <p className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-sm font-medium text-amber-200">Test mode: this is a test order.</p>}
       {refund !== null && (
         // The page may reopen scrolled down the menu, where the guest was.
-        <p ref={scrollHere} role="alert" className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-sm font-medium text-amber-200" data-testid="guest-late-refund">
+        <p
+          ref={scrollHere}
+          role="alert"
+          className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-sm font-medium text-amber-200"
+          data-testid="guest-late-refund"
+        >
           {refundText(refund)}
         </p>
       )}
@@ -129,9 +154,15 @@ export function GuestOrder({ token, screen, shows, deliveries, menu, test }: { t
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border/60 bg-background/90 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur">
           <div className="mx-auto max-w-lg">
             {/* The one filled amber button on the page: easy to find without lighting up the screen. */}
-            <Button size="lg" className="font-display h-13 w-full justify-between rounded-2xl px-4 text-[17px] font-semibold" onClick={() => setCheckout(true)} data-testid="guest-checkout">
+            <Button
+              size="lg"
+              className="font-display h-13 w-full justify-between rounded-2xl px-4 text-[17px] font-semibold"
+              onClick={() => setCheckout(true)}
+              data-testid="guest-checkout"
+            >
               <span className="flex items-center gap-2">
-                <ShoppingBag className="size-5" /> {count} {count === 1 ? "item" : "items"} · <span className="tabular-nums">{formatRupees(subtotalPaise)}</span>
+                <ShoppingBag className="size-5" /> {count} {count === 1 ? "item" : "items"} ·{" "}
+                <span className="tabular-nums">{formatRupees(subtotalPaise)}</span>
               </span>
               <span className="flex items-center gap-0.5">
                 Continue <ChevronRight className="size-5" />
@@ -261,7 +292,13 @@ function Checkout({
         };
         let paid: Awaited<ReturnType<typeof payWithRazorpay>>;
         try {
-          paid = await payWithRazorpay({ keyId: start.data.keyId, razorpayOrderId: start.data.razorpayOrderId, amountPaise: start.data.amountPaise, payee: "KG Cinemas", name: name.trim() });
+          paid = await payWithRazorpay({
+            keyId: start.data.keyId,
+            razorpayOrderId: start.data.razorpayOrderId,
+            amountPaise: start.data.amountPaise,
+            payee: "KG Cinemas",
+            name: name.trim(),
+          });
         } catch (err) {
           return fail(err instanceof Error ? err.message : offline);
         }
@@ -273,9 +310,7 @@ function Checkout({
     >
       <DialogHeader>
         <DialogTitle className="font-display text-xl font-semibold">Your order · {formatRupees(total)}</DialogTitle>
-        <DialogDescription>
-          Pay now with UPI or card. Your order is placed once it is paid.
-        </DialogDescription>
+        <DialogDescription>Pay now with UPI or card. Your order is placed once it is paid.</DialogDescription>
       </DialogHeader>
       {soldOut && <p className="rounded-lg bg-destructive/10 p-2 text-sm text-destructive">Something in your order just sold out. Remove it to continue.</p>}
       <ul className="divide-y divide-border/70 rounded-xl border border-border/70 bg-card" data-testid="guest-cart">
@@ -288,11 +323,24 @@ function Checkout({
                 {line?.name}
                 {line?.available === false && <span className="block text-xs font-medium text-destructive">Sold out</span>}
               </span>
-              <Button type="button" variant="outline" size="icon" aria-label={`One less ${line?.name}`} onClick={() => onCart(setQuantity(cart, key, line?.available === false ? 0 : l.quantity - 1))}>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label={`One less ${line?.name}`}
+                onClick={() => onCart(setQuantity(cart, key, line?.available === false ? 0 : l.quantity - 1))}
+              >
                 <Minus />
               </Button>
               <span className="w-5 text-center font-semibold tabular-nums">{l.quantity}</span>
-              <Button type="button" variant="outline" size="icon" disabled={line?.available === false} aria-label={`One more ${line?.name}`} onClick={() => onCart(setQuantity(cart, key, l.quantity + 1))}>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                disabled={line?.available === false}
+                aria-label={`One more ${line?.name}`}
+                onClick={() => onCart(setQuantity(cart, key, l.quantity + 1))}
+              >
                 <Plus />
               </Button>
               <span className="w-20 text-right tabular-nums">{formatRupees((line?.pricePaise ?? 0) * l.quantity)}</span>
@@ -325,21 +373,41 @@ function Checkout({
               role="radio"
               aria-checked={chosen === d}
               onClick={() => setDelivery(d)}
-              className={cn("min-h-12 rounded-xl border p-3 text-left text-sm", chosen === d ? "border-primary/60 bg-primary/10" : "border-border bg-card hover:bg-muted")}
+              className={cn(
+                "min-h-12 rounded-xl border p-3 text-left text-sm",
+                chosen === d ? "border-primary/60 bg-primary/10" : "border-border bg-card hover:bg-muted",
+              )}
               data-testid={`guest-delivery-${d}`}
             >
               <span className="font-medium">{DELIVERY_LABEL[d]}</span>
-              {d === "interval" && show?.intervalAt && <span className="block text-xs text-muted-foreground">Interval at {zonedClock(new Date(show.intervalAt))}</span>}
+              {d === "interval" && show?.intervalAt && (
+                <span className="block text-xs text-muted-foreground">Interval at {zonedClock(new Date(show.intervalAt))}</span>
+              )}
             </button>
           ))}
         </div>
       )}
       {needsSeat && <SeatPicker rows={screen.rows} blocked={screen.blocked} value={seat} onChange={setSeat} />}
       <Field label="Your name">
-        <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoComplete="given-name" className="h-12 rounded-xl text-base" data-testid="guest-name" />
+        <Input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={60}
+          autoComplete="given-name"
+          className="h-12 rounded-xl text-base"
+          data-testid="guest-name"
+        />
       </Field>
       <Field label="Mobile (optional)" hint="Only if we need to reach you about this order">
-        <Input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} inputMode="tel" autoComplete="tel" className="h-12 rounded-xl text-base" data-testid="guest-phone" />
+        <Input
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+          maxLength={20}
+          inputMode="tel"
+          autoComplete="tel"
+          className="h-12 rounded-xl text-base"
+          data-testid="guest-phone"
+        />
       </Field>
       <Field label="Anything we should know? (optional)">
         <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={200} rows={2} className="rounded-xl text-base" />

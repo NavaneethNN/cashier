@@ -168,11 +168,7 @@ async function choosePin(
   });
   if (!saved) return { username, error: "This Staff ID already has a PIN. Sign in with it, or ask the admin to reset it." };
 
-  await Promise.all([
-    clearFailures(buckets),
-    startSession(saved.id),
-    audit({ userId: saved.id, action: "LOGIN", entityType: "user", entityId: saved.id }),
-  ]);
+  await Promise.all([clearFailures(buckets), startSession(saved.id), audit({ userId: saved.id, action: "LOGIN", entityType: "user", entityId: saved.id })]);
   redirect(homePath(access));
 }
 
@@ -182,7 +178,11 @@ export async function logout(alertsEndpoint?: string): Promise<void> {
   await Promise.all([
     endSession(),
     session ? audit({ userId: session.userId, action: "LOGOUT", entityType: "user", entityId: session.userId }) : null,
-    session && typeof alertsEndpoint === "string" ? db.delete(qrPushSubscriptions).where(and(eq(qrPushSubscriptions.endpoint, alertsEndpoint.slice(0, 1000)), eq(qrPushSubscriptions.userId, session.userId))) : null,
+    session && typeof alertsEndpoint === "string"
+      ? db
+          .delete(qrPushSubscriptions)
+          .where(and(eq(qrPushSubscriptions.endpoint, alertsEndpoint.slice(0, 1000)), eq(qrPushSubscriptions.userId, session.userId)))
+      : null,
   ]);
   redirect("/login");
 }

@@ -1,11 +1,43 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { batchOf, type BatchRun, closedCount, currentWindow, groupBySection, isRunning, nextBoundary, nextDayStart, plannedEnd, runEnd, runningRun, windowAt, windowByNo } from "../src/batches";
+import {
+  batchOf,
+  type BatchRun,
+  closedCount,
+  currentWindow,
+  groupBySection,
+  isRunning,
+  nextBoundary,
+  nextDayStart,
+  plannedEnd,
+  runEnd,
+  runningRun,
+  windowAt,
+  windowByNo,
+} from "../src/batches";
 
 // 8:00 pm in India.
 const at = (hhmm: string, day = "2026-12-29") => new Date(`${day}T${hhmm}:00+05:30`);
-const interval = (more: Partial<BatchRun> = {}): BatchRun => ({ id: "r1", sectionId: "lobby", mode: "interval", minutes: 20, startedAt: at("20:00"), endsAt: at("20:20"), stoppedAt: null, ...more });
-const timer = (more: Partial<BatchRun> = {}): BatchRun => ({ id: "t1", sectionId: "lobby", mode: "timer", minutes: 5, startedAt: at("20:00"), endsAt: at("06:00", "2026-12-30"), stoppedAt: null, ...more });
+const interval = (more: Partial<BatchRun> = {}): BatchRun => ({
+  id: "r1",
+  sectionId: "lobby",
+  mode: "interval",
+  minutes: 20,
+  startedAt: at("20:00"),
+  endsAt: at("20:20"),
+  stoppedAt: null,
+  ...more,
+});
+const timer = (more: Partial<BatchRun> = {}): BatchRun => ({
+  id: "t1",
+  sectionId: "lobby",
+  mode: "timer",
+  minutes: 5,
+  startedAt: at("20:00"),
+  endsAt: at("06:00", "2026-12-30"),
+  stoppedAt: null,
+  ...more,
+});
 
 test("Interval Mode is one group from the start until 20 minutes later", () => {
   const r = interval();
@@ -83,8 +115,18 @@ test("cards are split into groups in the order they arrived, and the rest", () =
   type C = { id: string; at: Date; isNew: boolean };
   const c = (id: string, hhmm: string, isNew = true): C => ({ id, at: at(hhmm), isNew });
   const cards = [c("late", "20:08"), c("early", "20:01"), c("before", "19:50"), c("next", "20:12"), c("after", "20:30")];
-  const { batches, rest } = groupBySection(cards, [timer({ stoppedAt: at("20:15") })], "lobby", at("20:13"), (x) => x.at, (x) => x.isNew);
-  assert.deepEqual(rest.map((x) => x.id), ["before", "after"]);
+  const { batches, rest } = groupBySection(
+    cards,
+    [timer({ stoppedAt: at("20:15") })],
+    "lobby",
+    at("20:13"),
+    (x) => x.at,
+    (x) => x.isNew,
+  );
+  assert.deepEqual(
+    rest.map((x) => x.id),
+    ["before", "after"],
+  );
   assert.deepEqual(
     batches.map((b) => [b.window.no, b.state, b.cards.map((x) => x.id)]),
     [
@@ -93,8 +135,25 @@ test("cards are split into groups in the order they arrived, and the rest", () =
       [2, "collecting", ["next"]],
     ],
   );
-  const one = groupBySection([c("b", "20:09"), c("a", "20:02"), c("c", "20:15")], [interval()], "lobby", at("20:21"), (x) => x.at, (x) => x.isNew);
-  assert.deepEqual(one.batches[0]!.cards.map((x) => x.id), ["a", "b", "c"]);
-  const accepted = groupBySection([c("a", "20:01", false)], [interval()], "lobby", at("20:30"), (x) => x.at, (x) => x.isNew);
+  const one = groupBySection(
+    [c("b", "20:09"), c("a", "20:02"), c("c", "20:15")],
+    [interval()],
+    "lobby",
+    at("20:21"),
+    (x) => x.at,
+    (x) => x.isNew,
+  );
+  assert.deepEqual(
+    one.batches[0]!.cards.map((x) => x.id),
+    ["a", "b", "c"],
+  );
+  const accepted = groupBySection(
+    [c("a", "20:01", false)],
+    [interval()],
+    "lobby",
+    at("20:30"),
+    (x) => x.at,
+    (x) => x.isNew,
+  );
   assert.equal(accepted.batches[0]!.state, "accepted");
 });

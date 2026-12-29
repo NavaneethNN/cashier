@@ -1,4 +1,4 @@
-import { cn } from "cn"
+import { cn } from "cn";
 
 /** Placeholder block with a soft light sweep (no motion when the user asks for reduced motion). */
 function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
@@ -12,7 +12,7 @@ function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
       )}
       {...props}
     />
-  )
+  );
 }
 
-export { Skeleton }
+export { Skeleton };

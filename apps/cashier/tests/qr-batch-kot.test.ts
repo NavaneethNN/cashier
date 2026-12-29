@@ -7,8 +7,10 @@ import { groupKot, kotLines, staffKot } from "../src/lib/qr/batch-kot";
 import { PAPER_COLUMNS } from "../src/lib/qr/ticket";
 
 const at = (hhmm: string) => new Date(`2026-12-29T${hhmm}:00+05:30`);
-const part = (partNo: number, sectionId: string, status: OrderPart["status"] = "placed") => ({ partNo, sectionId, status, printedAt: null, pickedUpAt: null }) as OrderPart;
-const line = (name: string, quantity: number, partNo = 1, notes: string | null = null) => ({ id: `${name}-${partNo}-${quantity}`, name, quantity, notes, partNo, pricePaise: 100, prepSectionId: null }) as OrderLine;
+const part = (partNo: number, sectionId: string, status: OrderPart["status"] = "placed") =>
+  ({ partNo, sectionId, status, printedAt: null, pickedUpAt: null }) as OrderPart;
+const line = (name: string, quantity: number, partNo = 1, notes: string | null = null) =>
+  ({ id: `${name}-${partNo}-${quantity}`, name, quantity, notes, partNo, pricePaise: 100, prepSectionId: null }) as OrderLine;
 const order = (number: number, hhmm: string, items: OrderLine[], parts: OrderPart[], more: Partial<OrderView> = {}) =>
   ({
     id: `o${number}`,
@@ -39,7 +41,11 @@ const orders = [
   order(14, "20:09", [line("Paneer sandwich", 1), line("Coke", 2)], [part(1, "lobby")]),
   order(11, "20:01", [line("Paneer sandwich", 1, 1, "no onion"), line("Popcorn (Large)", 1)], [part(1, "lobby")]),
   order(12, "20:03", [line("Paneer sandwich", 1)], [part(1, "lobby")], { delivery: "collect", seat: null }),
-  order(13, "20:05", [line("Popcorn (Large)", 2, 1), line("Paneer sandwich", 1, 2)], [part(1, "ground"), part(2, "lobby")], { serveSectionId: "ground", serveSectionName: "Ground Floor", seat: "D4" }),
+  order(13, "20:05", [line("Popcorn (Large)", 2, 1), line("Paneer sandwich", 1, 2)], [part(1, "ground"), part(2, "lobby")], {
+    serveSectionId: "ground",
+    serveSectionName: "Ground Floor",
+    seat: "D4",
+  }),
 ];
 const lobbyCards = floorCards(orders, "lobby", options);
 
@@ -54,9 +60,15 @@ test("the staff KOT lists the orders in the order they arrived, with their seats
       [14, "SEAT F14"],
     ],
   );
-  assert.deepEqual(k.orders[0]!.items.map((i) => `${i.quantity} x ${i.name}${i.notes ? ` (${i.notes})` : ""}`), ["1 x Paneer sandwich (no onion)", "1 x Popcorn (Large)"]);
+  assert.deepEqual(
+    k.orders[0]!.items.map((i) => `${i.quantity} x ${i.name}${i.notes ? ` (${i.notes})` : ""}`),
+    ["1 x Paneer sandwich (no onion)", "1 x Popcorn (Large)"],
+  );
   // Made for Ground Floor: only what the Lobby makes, without the guest.
-  assert.deepEqual(k.orders[2]!.items.map((i) => i.name), ["Paneer sandwich"]);
+  assert.deepEqual(
+    k.orders[2]!.items.map((i) => i.name),
+    ["Paneer sandwich"],
+  );
   assert.equal(k.orders[2]!.screen, "");
 });
 
@@ -71,7 +83,10 @@ test("the group KOT adds up each item across the orders, popcorn and drinks incl
   assert.equal(k.itemCount, 7);
   // Ground Floor's own popcorn is on Ground Floor's group KOT, not the Lobby's.
   const ground = groupKot(floorCards(orders, "ground", options), { ...meta, section: "Ground Floor" });
-  assert.deepEqual(ground.items.map((i) => `${i.quantity} x ${i.name}`), ["2 x Popcorn (Large)"]);
+  assert.deepEqual(
+    ground.items.map((i) => `${i.quantity} x ${i.name}`),
+    ["2 x Popcorn (Large)"],
+  );
 });
 
 test("on the delivering section's staff KOT, items made elsewhere say where to fetch them", () => {
@@ -88,8 +103,14 @@ test("on the delivering section's staff KOT, items made elsewhere say where to f
 test("cancelled items are left off both KOTs, and a fully cancelled order with them", () => {
   const cancelled = [...orders, order(15, "20:10", [line("Veg puff", 3)], [part(1, "lobby", "cancelled")], { status: "cancelled" })];
   const cards = floorCards(cancelled, "lobby", options);
-  assert.equal(staffKot(cards, meta, names).orders.some((o) => o.number === 15), false);
-  assert.equal(groupKot(cards, meta).items.some((i) => i.name === "Veg puff"), false);
+  assert.equal(
+    staffKot(cards, meta, names).orders.some((o) => o.number === 15),
+    false,
+  );
+  assert.equal(
+    groupKot(cards, meta).items.some((i) => i.name === "Veg puff"),
+    false,
+  );
 });
 
 test("both KOTs fit the paper and keep their titles", () => {
@@ -106,13 +127,25 @@ test("both KOTs fit the paper and keep their titles", () => {
   assert.ok(text({ ...staffKot(lobbyCards, meta, names), mode: "timer" }).includes("TIMER KOT"));
 });
 
-const run = (more: Partial<BatchRun> = {}): BatchRun => ({ id: "r1", sectionId: "lobby", mode: "interval", minutes: 20, startedAt: at("20:00"), endsAt: at("20:20"), stoppedAt: null, ...more });
+const run = (more: Partial<BatchRun> = {}): BatchRun => ({
+  id: "r1",
+  sectionId: "lobby",
+  mode: "interval",
+  minutes: 20,
+  startedAt: at("20:00"),
+  endsAt: at("20:20"),
+  stoppedAt: null,
+  ...more,
+});
 const late = order(20, "20:25", [line("Coke", 1)], [part(1, "lobby")]);
 
 test("during Interval Mode the section's orders don't ring one by one; the closed group counts once", () => {
   const open = [...orders, late];
   const during = attentionFor(orders, ["lobby"], options, { runs: [run()], now: at("20:10") });
-  assert.deepEqual(during.map((a) => a.kind), []);
+  assert.deepEqual(
+    during.map((a) => a.kind),
+    [],
+  );
   const closed = attentionFor(open, ["lobby"], options, { runs: [run()], now: at("20:26") });
   assert.deepEqual(
     closed.map((a) => [a.kind, a.number]),
@@ -123,13 +156,22 @@ test("during Interval Mode the section's orders don't ring one by one; the close
   );
   // Another section's orders, and orders outside the mode, ring as before.
   const groundOnly = attentionFor(orders, ["ground"], options, { runs: [run()], now: at("20:10") });
-  assert.deepEqual(groundOnly.map((a) => `${a.kind} #${a.number}`), ["new #13"]);
+  assert.deepEqual(
+    groundOnly.map((a) => `${a.kind} #${a.number}`),
+    ["new #13"],
+  );
 });
 
 test("the board keeps grouped orders apart from the rest, and an order arriving late rings the group again", () => {
   const { batches, rest } = boardBatches([...orders, late], "lobby", options, { runs: [run()], now: at("20:26") });
-  assert.deepEqual(rest.map((c) => c.order.number), [20]);
-  assert.deepEqual(batches[0]!.cards.map((c) => c.order.number), [11, 12, 13, 14]);
+  assert.deepEqual(
+    rest.map((c) => c.order.number),
+    [20],
+  );
+  assert.deepEqual(
+    batches[0]!.cards.map((c) => c.order.number),
+    [11, 12, 13, 14],
+  );
   assert.equal(batches[0]!.state, "ready");
   const before = attentionFor(orders, ["lobby"], options, { runs: [run()], now: at("20:26") })[0]!.key;
   const more = [...orders, order(16, "20:19", [line("Coke", 1)], [part(1, "lobby")])];
@@ -141,8 +183,14 @@ test("the board keeps grouped orders apart from the rest, and an order arriving 
 
 test("the office sees each section's groups, and grouped orders aren't shown twice", () => {
   const { batches, rest } = boardBatches([...orders, late], null, options, { runs: [run()], now: at("20:26") });
-  assert.deepEqual(batches.map((b) => b.sectionId), ["lobby"]);
-  assert.deepEqual(rest.map((c) => c.order.number), [20]);
+  assert.deepEqual(
+    batches.map((b) => b.sectionId),
+    ["lobby"],
+  );
+  assert.deepEqual(
+    rest.map((c) => c.order.number),
+    [20],
+  );
 });
 
 test("without any mode on, the screen is as it was", () => {

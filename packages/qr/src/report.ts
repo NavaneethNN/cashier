@@ -40,7 +40,13 @@ export type QrDayReport = {
   prep: { acceptMedian: number | null; acceptMax: number | null; deliverMedian: number | null; deliverMax: number | null; count: number };
 };
 
-const METHOD_LABEL: Record<string, string> = { online: "Paid online", cash: "Cash at counter", card: "Card at counter", upi: "UPI at counter", unpaid: "Not paid" };
+const METHOD_LABEL: Record<string, string> = {
+  online: "Paid online",
+  cash: "Cash at counter",
+  card: "Card at counter",
+  upi: "UPI at counter",
+  unpaid: "Not paid",
+};
 const DELIVERY_LABELS: Record<Delivery, string> = { seat: "To the seat", interval: "At the interval", collect: "Collect at counter" };
 
 function median(values: number[]): number | null {
@@ -59,7 +65,10 @@ function add(map: Map<string, Count>, label: string, paise: number) {
 
 export async function getQrDayReport(businessDate: string): Promise<QrDayReport> {
   const t = await dataTables();
-  const cancelledPaise = sql<number>`coalesce((select sum(${t.qrRefunds.amountPaise}) from ${t.qrRefunds} where ${t.qrRefunds.orderId} = ${t.qrOrders.id} and ${t.qrRefunds.kind} = 'cancelled'), 0)`.mapWith(Number);
+  const cancelledPaise =
+    sql<number>`coalesce((select sum(${t.qrRefunds.amountPaise}) from ${t.qrRefunds} where ${t.qrRefunds.orderId} = ${t.qrOrders.id} and ${t.qrRefunds.kind} = 'cancelled'), 0)`.mapWith(
+      Number,
+    );
   const refundsOfDay = db
     .select({
       count: sql<number>`count(*)::int`,
@@ -68,7 +77,9 @@ export async function getQrDayReport(businessDate: string): Promise<QrDayReport>
     })
     .from(t.qrRefunds)
     .leftJoin(t.qrOrders, eq(t.qrOrders.id, t.qrRefunds.orderId))
-    .where(sql`coalesce(${t.qrOrders.businessDate}, (${t.qrRefunds.createdAt} at time zone 'Asia/Kolkata' - make_interval(hours => ${BUSINESS_DAY_START_HOUR}))::date) = ${businessDate}`);
+    .where(
+      sql`coalesce(${t.qrOrders.businessDate}, (${t.qrRefunds.createdAt} at time zone 'Asia/Kolkata' - make_interval(hours => ${BUSINESS_DAY_START_HOUR}))::date) = ${businessDate}`,
+    );
   const ordersOfDay = db
     .select({
       id: t.qrOrders.id,
@@ -173,14 +184,25 @@ export async function getQrDayReport(businessDate: string): Promise<QrDayReport>
     const s = l.section ?? "No section";
     secs.set(s, (secs.get(s) ?? 0) + l.quantity);
   }
-  report.items = [...items.values()].map(({ name, quantity, paise }) => ({ name, quantity, paise })).sort((a, b) => b.quantity - a.quantity || a.name.localeCompare(b.name));
+  report.items = [...items.values()]
+    .map(({ name, quantity, paise }) => ({ name, quantity, paise }))
+    .sort((a, b) => b.quantity - a.quantity || a.name.localeCompare(b.name));
   report.sections = [...secs.entries()].map(([label, quantity]) => ({ label, quantity })).sort((a, b) => b.quantity - a.quantity);
 
-  const links = qtyByItem.size === 0 ? [] : await db
-    .select({ menuItemId: qrMenuItemProducts.menuItemId, productId: products.id, name: products.productName, unit: products.unit, quantity: qrMenuItemProducts.quantity })
-    .from(qrMenuItemProducts)
-    .innerJoin(products, eq(products.id, qrMenuItemProducts.productId))
-    .where(inArray(qrMenuItemProducts.menuItemId, [...qtyByItem.keys()]));
+  const links =
+    qtyByItem.size === 0
+      ? []
+      : await db
+          .select({
+            menuItemId: qrMenuItemProducts.menuItemId,
+            productId: products.id,
+            name: products.productName,
+            unit: products.unit,
+            quantity: qrMenuItemProducts.quantity,
+          })
+          .from(qrMenuItemProducts)
+          .innerJoin(products, eq(products.id, qrMenuItemProducts.productId))
+          .where(inArray(qrMenuItemProducts.menuItemId, [...qtyByItem.keys()]));
   for (const l of links) {
     count({ ...l, quantity: Number(l.quantity) }, qtyByItem.get(l.menuItemId) ?? 0);
     linked.add(l.menuItemId);
@@ -191,7 +213,13 @@ export async function getQrDayReport(businessDate: string): Promise<QrDayReport>
   const events = await db
     .select({ orderId: t.qrOrderEvents.orderId, toStatus: t.qrOrderEvents.toStatus, at: t.qrOrderEvents.createdAt })
     .from(t.qrOrderEvents)
-    .where(and(inArray(t.qrOrderEvents.orderId, liveIds), isNull(t.qrOrderEvents.partNo), inArray(t.qrOrderEvents.toStatus, ["placed", "accepted", "preparing", "served"])))
+    .where(
+      and(
+        inArray(t.qrOrderEvents.orderId, liveIds),
+        isNull(t.qrOrderEvents.partNo),
+        inArray(t.qrOrderEvents.toStatus, ["placed", "accepted", "preparing", "served"]),
+      ),
+    )
     .orderBy(t.qrOrderEvents.createdAt);
   const times = new Map<string, Partial<Record<string, number>>>();
   for (const e of events) {
@@ -207,6 +235,12 @@ export async function getQrDayReport(businessDate: string): Promise<QrDayReport>
     if (m.placed && m.served) deliver.push((m.served - m.placed) / 60_000);
   }
   const slowest = (list: number[]) => (list.length ? Math.round(Math.max(...list)) : null);
-  report.prep = { acceptMedian: median(accept), acceptMax: slowest(accept), deliverMedian: median(deliver), deliverMax: slowest(deliver), count: deliver.length };
+  report.prep = {
+    acceptMedian: median(accept),
+    acceptMax: slowest(accept),
+    deliverMedian: median(deliver),
+    deliverMax: slowest(deliver),
+    count: deliver.length,
+  };
   return report;
 }

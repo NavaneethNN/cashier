@@ -21,13 +21,7 @@ export function unassignStatement<TQueryResult extends PgQueryResultHKT, TSchema
   return db
     .update(sectionProducts)
     .set({ isActive: false })
-    .where(
-      and(
-        eq(sectionProducts.sectionId, sectionId),
-        eq(sectionProducts.productId, productId),
-        eq(sectionProducts.isActive, true),
-      ),
-    )
+    .where(and(eq(sectionProducts.sectionId, sectionId), eq(sectionProducts.productId, productId), eq(sectionProducts.isActive, true)))
     .returning({
       displayOrder: sectionProducts.displayOrder,
       // Written out in full: drizzle drops table names from columns in a

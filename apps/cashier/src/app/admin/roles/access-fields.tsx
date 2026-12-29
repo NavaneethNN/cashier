@@ -56,10 +56,21 @@ export function LevelPicker({ area: a, level, onLevel }: { area: (typeof AREAS)[
   );
 }
 
-export const sectionList = (ids: readonly string[], sections: readonly SectionOption[]) => ids.map((id) => sections.find((s) => s.id === id)?.name ?? "a section not in use").join(", ");
+export const sectionList = (ids: readonly string[], sections: readonly SectionOption[]) =>
+  ids.map((id) => sections.find((s) => s.id === id)?.name ?? "a section not in use").join(", ");
 
 /** Whose QR orders a role gets: by itself (the roster's section, or all for the office), or only the sections picked. */
-export function OrderSections({ picked, sections, onRoster, onChange }: { picked: string[]; sections: SectionOption[]; onRoster: boolean; onChange: (ids: string[]) => void }) {
+export function OrderSections({
+  picked,
+  sections,
+  onRoster,
+  onChange,
+}: {
+  picked: string[];
+  sections: SectionOption[];
+  onRoster: boolean;
+  onChange: (ids: string[]) => void;
+}) {
   // One no longer in use is still listed, so it can be taken off.
   const gone = picked.filter((id) => !sections.some((s) => s.id === id)).map((id) => ({ id, name: "Section not in use" }));
   const choices = [{ id: null, name: onRoster ? "Their section that day" : "Every section" }, ...sections, ...gone];
@@ -100,7 +111,13 @@ export function OrderSections({ picked, sections, onRoster, onChange }: { picked
   );
 }
 
-const HOME_LABEL: Record<string, string> = { "/staff": "My duties", "/admin": "the Dashboard", [ORDERS_PATH]: "the Orders screen", [MY_CASH_PATH]: "My Cash", [NO_ACCESS_PATH]: "a page saying nothing is open yet" };
+const HOME_LABEL: Record<string, string> = {
+  "/staff": "My duties",
+  "/admin": "the Dashboard",
+  [ORDERS_PATH]: "the Orders screen",
+  [MY_CASH_PATH]: "My Cash",
+  [NO_ACCESS_PATH]: "a page saying nothing is open yet",
+};
 
 /** Everything the role will allow, read back in plain words before it is saved. */
 export function Summary({ access, sections, title = "People with this role" }: { access: Access; sections: SectionOption[]; title?: string }) {
@@ -129,7 +146,12 @@ export function Summary({ access, sections, title = "People with this role" }: {
         {can(access, "qr_orders") && (
           <SummaryLine icon={<ReceiptText className="size-3.5" />}>
             {can(access, "qr_orders", "EDIT") ? "Receive" : "See"} QR orders of{" "}
-            {access.orderSections.length > 0 ? `${sectionList(access.orderSections, sections)} only` : access.onRoster ? "the section they are in that day" : "every section"}.
+            {access.orderSections.length > 0
+              ? `${sectionList(access.orderSections, sections)} only`
+              : access.onRoster
+                ? "the section they are in that day"
+                : "every section"}
+            .
           </SummaryLine>
         )}
         <SummaryLine icon={<KeyRound className="size-3.5" />}>

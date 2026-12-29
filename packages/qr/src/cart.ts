@@ -55,7 +55,12 @@ export function parseCart(raw: string | null): CartLine[] {
     if (!Array.isArray(data)) return [];
     return data
       .filter((l): l is CartLine => typeof l?.itemId === "string" && Number.isInteger(l?.quantity) && l.quantity > 0)
-      .map((l) => ({ itemId: l.itemId, ...(typeof l.sizeId === "string" && { sizeId: l.sizeId }), quantity: Math.min(l.quantity, MAX_QUANTITY), notes: typeof l.notes === "string" ? l.notes : undefined }))
+      .map((l) => ({
+        itemId: l.itemId,
+        ...(typeof l.sizeId === "string" && { sizeId: l.sizeId }),
+        quantity: Math.min(l.quantity, MAX_QUANTITY),
+        notes: typeof l.notes === "string" ? l.notes : undefined,
+      }))
       .slice(0, MAX_LINES);
   } catch {
     return [];

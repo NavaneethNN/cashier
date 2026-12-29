@@ -59,8 +59,7 @@ export function eveningGate(
   return { open: pending.length === 0 || override !== null || started, pending, override, started };
 }
 
-const listNames = (names: string[]) =>
-  names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+const listNames = (names: string[]) => (names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 
 /** What staff are told when the Evening closing is still locked. */
 export function eveningLockedMessage(pending: readonly GateSection[]): string {

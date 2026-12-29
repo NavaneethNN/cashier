@@ -14,7 +14,17 @@ import {
   withoutPrinter,
 } from "@/lib/qr/printer-settings";
 import { encodeEscPos, type PaperWidth, type Ticket, type TicketLine, ticketLines } from "@/lib/qr/ticket";
-import { choosePrinter, describeUsbDevice, findPrinters, isUsbPrintingSupported, printBytes, type UsbDevice, usbPrinterId, UsbPrinterError, watchUsbDevices } from "@/lib/qr/usb-printer";
+import {
+  choosePrinter,
+  describeUsbDevice,
+  findPrinters,
+  isUsbPrintingSupported,
+  printBytes,
+  type UsbDevice,
+  usbPrinterId,
+  UsbPrinterError,
+  watchUsbDevices,
+} from "@/lib/qr/usb-printer";
 
 /** ready: can print now · searching: looking for the saved USB printer · unplugged · unsupported: no USB in this browser */
 export type PrinterState = "ready" | "searching" | "unplugged" | "unsupported";
@@ -101,9 +111,11 @@ export function useTicketPrinter() {
   const printers = useMemo<PrinterInfo[]>(
     () => [
       { id: BROWSER_PRINTER, kind: "browser", name: "Print window", paper: settings.browser.paper, state: "ready" },
-      ...settings.usb.map(
-        (p): PrinterInfo => ({ ...p, kind: "usb", state: !usbSupported ? "unsupported" : devices[p.id] ? "ready" : searchedFor !== saved ? "searching" : "unplugged" }),
-      ),
+      ...settings.usb.map((p): PrinterInfo => ({
+        ...p,
+        kind: "usb",
+        state: !usbSupported ? "unsupported" : devices[p.id] ? "ready" : searchedFor !== saved ? "searching" : "unplugged",
+      })),
     ],
     [settings.browser.paper, settings.usb, usbSupported, devices, searchedFor, saved],
   );
@@ -117,7 +129,8 @@ export function useTicketPrinter() {
       const identity = usbPrinterId(device);
       const id = usbPrinterKey(identity);
       const existing = settings.usb.find((p) => p.id === id);
-      if (!existing && settings.usb.length >= MAX_USB_PRINTERS) throw new UsbPrinterError(`This computer already has ${MAX_USB_PRINTERS} USB printers. Remove one first.`);
+      if (!existing && settings.usb.length >= MAX_USB_PRINTERS)
+        throw new UsbPrinterError(`This computer already has ${MAX_USB_PRINTERS} USB printers. Remove one first.`);
       setDevices((d) => ({ ...d, [id]: device }));
       if (existing) {
         // Two printers of one model without serial numbers look the same to the browser.
@@ -156,7 +169,10 @@ export function useTicketPrinter() {
     },
     [settings.browser, settings.usb, devices],
   );
-  const print = useCallback((ticket: Ticket, printerId: string) => printLines((paper, options) => ticketLines(ticket, paper, options), printerId), [printLines]);
+  const print = useCallback(
+    (ticket: Ticket, printerId: string) => printLines((paper, options) => ticketLines(ticket, paper, options), printerId),
+    [printLines],
+  );
 
   const inUse = new Set([settings.main, ...Object.values(settings.sections)]);
   return {

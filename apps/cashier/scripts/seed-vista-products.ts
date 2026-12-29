@@ -20,17 +20,12 @@ async function main() {
     .onConflictDoNothing();
 
   const names = VISTA_PRODUCTS.map((name) => name.toLowerCase());
-  const rows = await db
-    .select({ id: schema.products.id, name: schema.products.productName })
-    .from(schema.products);
+  const rows = await db.select({ id: schema.products.id, name: schema.products.productName }).from(schema.products);
   const idOf = new Map(rows.map((r) => [r.name.toLowerCase(), r.id]));
   const missing = names.filter((n) => !idOf.has(n));
-  if (missing.length)
-    throw new Error(`Products not found after insert: ${missing.join(", ")}`);
+  if (missing.length) throw new Error(`Products not found after insert: ${missing.join(", ")}`);
 
-  const sections = await db
-    .select({ id: schema.sections.id, slug: schema.sections.slug, countsStock: schema.sections.countsStock })
-    .from(schema.sections);
+  const sections = await db.select({ id: schema.sections.id, slug: schema.sections.slug, countsStock: schema.sections.countsStock }).from(schema.sections);
   // Sections that count no stock (the Box Office), so they get no products.
   for (const section of sections.filter((s) => s.countsStock)) {
     const assigned = await db
@@ -42,24 +37,17 @@ async function main() {
       .where(eq(schema.sectionProducts.sectionId, section.id));
     const have = new Set(assigned.map((a) => a.productId));
     let order = assigned.reduce((max, a) => Math.max(max, a.order), 0);
-    const forSection = VISTA_PRODUCTS.filter(
-      (name) => section.slug === "kitchen" || !KITCHEN_ONLY_PRODUCTS.includes(name),
-    );
-    const values = forSection.map((name) => idOf.get(name.toLowerCase())!)
+    const forSection = VISTA_PRODUCTS.filter((name) => section.slug === "kitchen" || !KITCHEN_ONLY_PRODUCTS.includes(name));
+    const values = forSection
+      .map((name) => idOf.get(name.toLowerCase())!)
       .filter((id) => !have.has(id))
       .map((productId) => ({
         sectionId: section.id,
         productId,
         displayOrder: ++order,
       }));
-    if (values.length)
-      await db
-        .insert(schema.sectionProducts)
-        .values(values)
-        .onConflictDoNothing();
-    console.log(
-      `${section.slug}: ${values.length} added, ${forSection.length - values.length} already there`,
-    );
+    if (values.length) await db.insert(schema.sectionProducts).values(values).onConflictDoNothing();
+    console.log(`${section.slug}: ${values.length} added, ${forSection.length - values.length} already there`);
   }
   console.log(`Vista products ready: ${VISTA_PRODUCTS.length}`);
 }

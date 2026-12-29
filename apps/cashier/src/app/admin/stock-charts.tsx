@@ -7,20 +7,13 @@ import { cn } from "@kg/ui/utils";
  * bar has a tooltip.
  */
 
-const fmt = (n: number) =>
-  n.toLocaleString("en-IN", { maximumFractionDigits: 3 });
+const fmt = (n: number) => n.toLocaleString("en-IN", { maximumFractionDigits: 3 });
 const signed = (n: number) => (n > 0 ? `+${fmt(n)}` : fmt(n));
 
 export type VarianceItem = { name: string; variance: number; note?: string };
 
 /** Diverging bars around zero: shortage left in red, excess right in blue. */
-export function VarianceChart({
-  items,
-  testId,
-}: {
-  items: VarianceItem[];
-  testId?: string;
-}) {
+export function VarianceChart({ items, testId }: { items: VarianceItem[]; testId?: string }) {
   const max = Math.max(...items.map((i) => Math.abs(i.variance)), 0);
   if (items.length === 0) return null;
   const sorted = [...items].sort((a, b) => a.variance - b.variance);
@@ -56,26 +49,12 @@ export function VarianceChart({
                 <span className="absolute inset-y-0 left-1/2 w-px bg-muted-foreground/40" />
                 {item.variance !== 0 && (
                   <span
-                    className={cn(
-                      "absolute inset-y-0.5",
-                      item.variance < 0
-                        ? "rounded-l bg-destructive"
-                        : "rounded-r bg-primary",
-                    )}
-                    style={
-                      item.variance < 0
-                        ? { right: "50%", width: `max(${pct}%, 2px)` }
-                        : { left: "50%", width: `max(${pct}%, 2px)` }
-                    }
+                    className={cn("absolute inset-y-0.5", item.variance < 0 ? "rounded-l bg-destructive" : "rounded-r bg-primary")}
+                    style={item.variance < 0 ? { right: "50%", width: `max(${pct}%, 2px)` } : { left: "50%", width: `max(${pct}%, 2px)` }}
                   />
                 )}
               </span>
-              <span
-                className={cn(
-                  "text-right font-medium tabular-nums",
-                  item.variance < 0 && "text-destructive",
-                )}
-              >
+              <span className={cn("text-right font-medium tabular-nums", item.variance < 0 && "text-destructive")}>
                 {item.variance === 0 ? "OK" : signed(item.variance)}
               </span>
             </li>

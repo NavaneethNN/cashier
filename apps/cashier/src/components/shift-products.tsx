@@ -100,7 +100,12 @@ export function ShiftProducts({ data }: { data: ShiftProductsData }) {
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a product" className="h-9 pr-8 pl-8" aria-label="Find a product" />
           {query && (
-            <button type="button" aria-label="Clear search" onClick={() => setQuery("")} className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground">
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setQuery("")}
+              className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground"
+            >
               <X className="size-4" />
             </button>
           )}
@@ -136,15 +141,17 @@ export function ShiftProducts({ data }: { data: ShiftProductsData }) {
             </button>
           ))}
         </div>
-        {canEdit && <div className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
-          <span>Set all to</span>
-          <Button type="button" size="sm" variant="outline" onClick={() => update(new Set(all))} disabled={save.pending}>
-            Common
-          </Button>
-          <Button type="button" size="sm" variant="outline" onClick={() => update(new Set())} disabled={save.pending}>
-            Separate
-          </Button>
-        </div>}
+        {canEdit && (
+          <div className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span>Set all to</span>
+            <Button type="button" size="sm" variant="outline" onClick={() => update(new Set(all))} disabled={save.pending}>
+              Common
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => update(new Set())} disabled={save.pending}>
+              Separate
+            </Button>
+          </div>
+        )}
       </div>
 
       {canEdit && hasDraft && !typed && (

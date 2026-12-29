@@ -40,7 +40,12 @@ export function QrAlertsButton() {
   }, []);
 
   if (state === "checking" || state === "unsupported") return null;
-  if (state === "blocked") return <p className="hidden shrink-0 text-xs sm:block text-muted-foreground" title="Allow notifications for this site in the browser's settings to get alerts.">Alerts blocked</p>;
+  if (state === "blocked")
+    return (
+      <p className="hidden shrink-0 text-xs sm:block text-muted-foreground" title="Allow notifications for this site in the browser's settings to get alerts.">
+        Alerts blocked
+      </p>
+    );
 
   return (
     <Button

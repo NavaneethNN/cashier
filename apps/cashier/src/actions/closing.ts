@@ -7,15 +7,7 @@ import { sections } from "@kg/db/schema";
 import { type ActionResult, runAction, UserError } from "@kg/core/action";
 import { dataAudit } from "@kg/core/audit";
 import { assertPermission, assertStockLocker } from "@/lib/auth/dal";
-import {
-  type AdjustField,
-  type Adjustments,
-  adjustmentKey,
-  changedByAdmin,
-  type ClosingSnapshot,
-  isAdjustField,
-  readFigure,
-} from "@/lib/closing-sheet";
+import { type AdjustField, type Adjustments, adjustmentKey, changedByAdmin, type ClosingSnapshot, isAdjustField, readFigure } from "@/lib/closing-sheet";
 import { closingStamp, getClosingPeriod, LOCATION_SLUGS, serializeClosingPeriod, SHEET_TITLE } from "@/lib/data/closing";
 import { dataTables } from "@kg/core/test-mode";
 import type { UploadSheet } from "@/lib/data/vista";
@@ -59,9 +51,7 @@ const ORIGINAL_FIGURE: Record<AdjustField, string> = {
  * counts and entries and the uploaded Vista report are not changed. Refused once the
  * sheet is locked.
  */
-export async function adjustClosing(
-  input: ClosingTarget & { product: string; field: AdjustField; value: string | null },
-): Promise<ActionResult> {
+export async function adjustClosing(input: ClosingTarget & { product: string; field: AdjustField; value: string | null }): Promise<ActionResult> {
   return runAction(async () => {
     const session = await assertPermission("closing");
     const t = target(input);
@@ -107,18 +97,18 @@ export async function adjustClosing(
 
       await dataAudit(
         {
-        userId: session.userId,
-        action: "CLOSING_ADJUSTED",
-        entityType: "closing_sheet",
-        entityId: rows[0].id,
-        oldValue: { [field]: hadAdjustment ? old[key] : ORIGINAL_FIGURE[field] },
-        newValue: {
-          businessDate: t.date,
-          period: periodInfo(t.period).title,
-          sheet: SHEET_TITLE[t.sheet],
-          product,
-          [field]: reset ? ORIGINAL_FIGURE[field] : value,
-        },
+          userId: session.userId,
+          action: "CLOSING_ADJUSTED",
+          entityType: "closing_sheet",
+          entityId: rows[0].id,
+          oldValue: { [field]: hadAdjustment ? old[key] : ORIGINAL_FIGURE[field] },
+          newValue: {
+            businessDate: t.date,
+            period: periodInfo(t.period).title,
+            sheet: SHEET_TITLE[t.sheet],
+            product,
+            [field]: reset ? ORIGINAL_FIGURE[field] : value,
+          },
         },
         tx,
       );
@@ -151,11 +141,11 @@ export async function setClosingCarry(input: ClosingTarget & { carry: boolean })
       if (rows.length === 0) throw lockedError(t);
       await dataAudit(
         {
-        userId: session.userId,
-        action: "CLOSING_CARRY",
-        entityType: "closing_sheet",
-        entityId: rows[0].id,
-        newValue: { businessDate: t.date, period: periodInfo(t.period).title, sheet: SHEET_TITLE[t.sheet], carry: input.carry },
+          userId: session.userId,
+          action: "CLOSING_CARRY",
+          entityType: "closing_sheet",
+          entityId: rows[0].id,
+          newValue: { businessDate: t.date, period: periodInfo(t.period).title, sheet: SHEET_TITLE[t.sheet], carry: input.carry },
         },
         tx,
       );
@@ -163,9 +153,7 @@ export async function setClosingCarry(input: ClosingTarget & { carry: boolean })
     refresh();
     return {
       ok: true,
-      message: input.carry
-        ? "Previous shift difference applied"
-        : "Previous shift difference removed",
+      message: input.carry ? "Previous shift difference applied" : "Previous shift difference removed",
     };
   });
 }
@@ -211,14 +199,15 @@ export async function setOverallCarry(input: { date: string; period: VistaPeriod
       }
       return done;
     });
-    if (changed.length === 0)
-      throw new UserError(`Every ${periodInfo(period).title.toLowerCase()} sheet is locked. Unlock a sheet to change it.`);
+    if (changed.length === 0) throw new UserError(`Every ${periodInfo(period).title.toLowerCase()} sheet is locked. Unlock a sheet to change it.`);
     refresh();
     const skipped = sheets.filter((s) => !changed.includes(s)).map((s) => SHEET_TITLE[s]);
     const base = carry ? "Previous shift difference applied" : "Previous shift difference removed";
     return {
       ok: true,
-      message: skipped.length ? `${base}. ${skipped.join(" and ")} ${skipped.length === 1 ? "is locked, so it stays as it was" : "are locked, so they stay as they were"}.` : `${base} on every sheet`,
+      message: skipped.length
+        ? `${base}. ${skipped.join(" and ")} ${skipped.length === 1 ? "is locked, so it stays as it was" : "are locked, so they stay as they were"}.`
+        : `${base} on every sheet`,
     };
   });
 }
@@ -255,9 +244,7 @@ export async function lockClosingSheet(input: ClosingTarget): Promise<ActionResu
       // The products the sheet lists, under their categories, so it keeps them.
       sheet: loc.groups,
     };
-    const sectionIds = (await db.select({ id: sections.id }).from(sections).where(inArray(sections.slug, LOCATION_SLUGS[t.sheet]))).map(
-      (s) => s.id,
-    );
+    const sectionIds = (await db.select({ id: sections.id }).from(sections).where(inArray(sections.slug, LOCATION_SLUGS[t.sheet]))).map((s) => s.id);
     const { closingSheets, stockEntries } = await dataTables();
 
     const closed = await withTransaction(async (tx) => {
@@ -282,12 +269,7 @@ export async function lockClosingSheet(input: ClosingTarget): Promise<ActionResu
         .update(closingSheets)
         .set({ lockedAt: new Date(), lockedBy: session.userId, snapshot, updatedAt: new Date() })
         .where(
-          and(
-            eq(closingSheets.businessDate, t.date),
-            eq(closingSheets.period, t.period),
-            eq(closingSheets.sheet, t.sheet),
-            isNull(closingSheets.lockedAt),
-          ),
+          and(eq(closingSheets.businessDate, t.date), eq(closingSheets.period, t.period), eq(closingSheets.sheet, t.sheet), isNull(closingSheets.lockedAt)),
         )
         .returning({ id: closingSheets.id });
       if (locked.length === 0) throw new UserError(`${name} closing is already locked.`);
@@ -360,22 +342,17 @@ export async function unlockClosingSheet(input: ClosingTarget): Promise<ActionRe
         .update(closingSheets)
         .set({ lockedAt: null, lockedBy: null, snapshot: null, updatedAt: new Date() })
         .where(
-          and(
-            eq(closingSheets.businessDate, t.date),
-            eq(closingSheets.period, t.period),
-            eq(closingSheets.sheet, t.sheet),
-            isNotNull(closingSheets.lockedAt),
-          ),
+          and(eq(closingSheets.businessDate, t.date), eq(closingSheets.period, t.period), eq(closingSheets.sheet, t.sheet), isNotNull(closingSheets.lockedAt)),
         )
         .returning({ id: closingSheets.id });
       if (rows.length === 0) throw new UserError("This closing is not locked.");
       await dataAudit(
         {
-        userId: session.userId,
-        action: "CLOSING_UNLOCKED",
-        entityType: "closing_sheet",
-        entityId: rows[0].id,
-        newValue: { businessDate: t.date, period: periodInfo(t.period).title, sheet: SHEET_TITLE[t.sheet] },
+          userId: session.userId,
+          action: "CLOSING_UNLOCKED",
+          entityType: "closing_sheet",
+          entityId: rows[0].id,
+          newValue: { businessDate: t.date, period: periodInfo(t.period).title, sheet: SHEET_TITLE[t.sheet] },
         },
         tx,
       );

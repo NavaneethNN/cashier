@@ -1,17 +1,6 @@
 import { CheckCircle2, Clock, Lock, Send } from "lucide-react";
 import { cn } from "cn";
-import {
-  CASH_STATUS_LABEL,
-  type CashStatus,
-  COINS,
-  formatRupees,
-  lineAmount,
-  NOTES,
-  noteLabel,
-  type Outcome,
-  outcome,
-  reconcile,
-} from "@kg/core/cash";
+import { CASH_STATUS_LABEL, type CashStatus, COINS, formatRupees, lineAmount, NOTES, noteLabel, type Outcome, outcome, reconcile } from "@kg/core/cash";
 
 const OUTCOME_STYLE: Record<Outcome, string> = {
   short: "border-destructive/30 bg-destructive/10 text-destructive",
@@ -24,11 +13,7 @@ export function OutcomeBadge({ diff, className }: { diff: number; className?: st
   const o = outcome(diff);
   return (
     <span
-      className={cn(
-        "inline-flex h-6 items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap tabular-nums",
-        OUTCOME_STYLE[o],
-        className,
-      )}
+      className={cn("inline-flex h-6 items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap tabular-nums", OUTCOME_STYLE[o], className)}
     >
       {o === "balanced" ? "Balanced" : `${formatRupees(Math.abs(diff))} ${o}`}
     </span>
@@ -48,13 +33,7 @@ export function CashStatusBadge({ status, className }: { status: CashStatus | nu
   const key = status ?? "NONE";
   const Icon = STATUS_ICON[key];
   return (
-    <span
-      className={cn(
-        "inline-flex h-6 items-center gap-1 rounded-full border px-2.5 text-xs font-medium whitespace-nowrap",
-        STATUS_STYLE[key],
-        className,
-      )}
-    >
+    <span className={cn("inline-flex h-6 items-center gap-1 rounded-full border px-2.5 text-xs font-medium whitespace-nowrap", STATUS_STYLE[key], className)}>
       <Icon className="size-3.5" aria-hidden />
       {status ? CASH_STATUS_LABEL[status] : "Not submitted"}
     </span>
@@ -83,9 +62,7 @@ export function Breakdown({
   className?: string;
 }) {
   const cash = NOTES.reduce((s, d) => s + lineAmount(d, counts[d] ?? 0), 0) + (counts[COINS] ?? 0) + change + voucher;
-  const before = compare
-    ? NOTES.reduce((s, d) => s + lineAmount(d, compare.counts[d] ?? 0), 0) + (compare.counts[COINS] ?? 0) + change + voucher
-    : 0;
+  const before = compare ? NOTES.reduce((s, d) => s + lineAmount(d, compare.counts[d] ?? 0), 0) + (compare.counts[COINS] ?? 0) + change + voucher : 0;
   const changed = (a: number, b: number) => compare !== undefined && a !== b;
   return (
     <table className={cn("w-full text-sm tabular-nums [&_td+td]:pl-3 [&_th+th]:pl-3", className)}>
@@ -119,9 +96,7 @@ export function Breakdown({
         </tr>
         {change > 0 && (
           <tr className="border-b border-dashed" data-testid="breakdown-change">
-            <td className="py-1.5">
-              Change cash{changeTo && <span className="text-muted-foreground"> → {changeTo}</span>}
-            </td>
+            <td className="py-1.5">Change cash{changeTo && <span className="text-muted-foreground"> → {changeTo}</span>}</td>
             {compare && <td className="py-1.5 text-right text-muted-foreground">{formatRupees(change)}</td>}
             <td className="py-1.5 text-right" />
             <td className="py-1.5 text-right">{formatRupees(change)}</td>
@@ -178,7 +153,11 @@ export function ResultTable({
   // block per line (label and result, then Declared and Vista); wider spaces get the table.
   return (
     <div className={cn("@container space-y-2", className)} data-testid={testId}>
-      <div role="table" aria-label="Declared and Vista figures" className="text-sm tabular-nums @[26rem]:grid @[26rem]:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto] @[26rem]:gap-x-4">
+      <div
+        role="table"
+        aria-label="Declared and Vista figures"
+        className="text-sm tabular-nums @[26rem]:grid @[26rem]:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto] @[26rem]:gap-x-4"
+      >
         <div role="row" className="hidden border-b text-xs text-muted-foreground @[26rem]:col-span-4 @[26rem]:grid @[26rem]:grid-cols-subgrid">
           <span role="columnheader" className="py-1.5 font-medium">
             <span className="sr-only">Figure</span>

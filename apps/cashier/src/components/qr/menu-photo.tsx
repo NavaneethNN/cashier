@@ -51,14 +51,24 @@ export function MenuPhotoField({ value, name, onChange }: { value: string | null
       if (!res.ok || !body.id) throw new Error(body.error ?? "The photo could not be sent. Try again.");
       onChange(body.id);
     } catch (e) {
-      setError(e instanceof TypeError ? "Could not reach the server. Check your connection and try again." : e instanceof Error ? e.message : "The photo could not be sent.");
+      setError(
+        e instanceof TypeError
+          ? "Could not reach the server. Check your connection and try again."
+          : e instanceof Error
+            ? e.message
+            : "The photo could not be sent.",
+      );
     } finally {
       setBusy(false);
     }
   };
   return (
     <div className="flex flex-wrap items-center gap-3">
-      {value ? <MenuPhoto id={value} name={name || "Photo"} className="size-20 rounded-xl border object-cover" /> : <span className="flex size-20 items-center justify-center rounded-xl border border-dashed text-xs text-muted-foreground">No photo</span>}
+      {value ? (
+        <MenuPhoto id={value} name={name || "Photo"} className="size-20 rounded-xl border object-cover" />
+      ) : (
+        <span className="flex size-20 items-center justify-center rounded-xl border border-dashed text-xs text-muted-foreground">No photo</span>
+      )}
       <input
         ref={input}
         type="file"

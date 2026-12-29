@@ -213,9 +213,7 @@ const FIRST_COL = 1;
 const LAST_COL = COLUMNS.length + 1;
 const PHYSICAL_COL = COL.physical;
 /** The columns the admin can change, by column index. */
-const EDIT_FIELDS: Partial<Record<number, AdjustField>> = Object.fromEntries(
-  COLUMNS.flatMap((c, i) => (c.field ? [[i + 2, c.field]] : [])),
-);
+const EDIT_FIELDS: Partial<Record<number, AdjustField>> = Object.fromEntries(COLUMNS.flatMap((c, i) => (c.field ? [[i + 2, c.field]] : [])));
 
 /** Typed text that means the value already shown (12.50 for 12.5, 10+2 for 12) changes nothing. */
 function sameFigure(field: AdjustField, typed: string, shown: string): boolean {
@@ -287,15 +285,12 @@ export function ClosingSheetView({ data: served }: { data: SheetViewData }) {
   // Each edit is applied here at once, and every figure that follows from it (Received,
   // Total, Vista closing, Variance, the colours, the tiles and the chart) is worked out
   // again with the same formulas the server uses, while the change saves.
-  const [adjustments, applyEdit] = useOptimistic(
-    served.kind === "location" ? served.adjustments : NO_ADJUSTMENTS,
-    (current: Adjustments, edit: Edit) => {
-      const next = { ...current };
-      if (edit.reset) delete next[edit.key];
-      else next[edit.key] = edit.value;
-      return next;
-    },
-  );
+  const [adjustments, applyEdit] = useOptimistic(served.kind === "location" ? served.adjustments : NO_ADJUSTMENTS, (current: Adjustments, edit: Edit) => {
+    const next = { ...current };
+    if (edit.reset) delete next[edit.key];
+    else next[edit.key] = edit.value;
+    return next;
+  });
   // The checkbox moves the variances at once too, while it saves.
   const [carry, setCarry] = useOptimistic(served.kind === "location" ? served.carry : false);
   // The Overall checkbox ticks every open location sheet's box; it shows the new state while it saves.
@@ -371,43 +366,43 @@ export function ClosingSheetView({ data: served }: { data: SheetViewData }) {
 
   return (
     <ApplyEdit.Provider value={applyEdit}>
-    <CarryToggle.Provider value={{ pending: carryAction.pending, shown: overallCarry, set: (on) => void carryAction.run(on) }}>
-    <LiveFlash.Provider value={flash}>
-    <section className="space-y-4" data-testid="closing-sheet">
-      {data.kind === "location" ? <LocationHeader data={data} /> : <OverallHeader data={data} />}
+      <CarryToggle.Provider value={{ pending: carryAction.pending, shown: overallCarry, set: (on) => void carryAction.run(on) }}>
+        <LiveFlash.Provider value={flash}>
+          <section className="space-y-4" data-testid="closing-sheet">
+            {data.kind === "location" ? <LocationHeader data={data} /> : <OverallHeader data={data} />}
 
-      <SummaryTiles summary={summary} filter={filter} onFilter={setFilter} />
+            <SummaryTiles summary={summary} filter={filter} onFilter={setFilter} />
 
-      {fullScreen ? (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed bg-card p-3 text-sm text-muted-foreground">
-            The sheet is open in full screen.
-            <Button variant="outline" onClick={() => setFullScreen(false)}>
-              <Minimize2 /> Exit full screen
-            </Button>
-          </div>
-          <FullScreen label={`${sheetTitle(data)} closing sheet`} onOpenChange={setFullScreen}>
-            {table}
-          </FullScreen>
-        </>
-      ) : (
-        table
-      )}
+            {fullScreen ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed bg-card p-3 text-sm text-muted-foreground">
+                  The sheet is open in full screen.
+                  <Button variant="outline" onClick={() => setFullScreen(false)}>
+                    <Minimize2 /> Exit full screen
+                  </Button>
+                </div>
+                <FullScreen label={`${sheetTitle(data)} closing sheet`} onOpenChange={setFullScreen}>
+                  {table}
+                </FullScreen>
+              </>
+            ) : (
+              table
+            )}
 
-      {variance.length > 0 && (
-        <details className="rounded-2xl border bg-card p-3 sm:p-4">
-          <summary className="cursor-pointer text-sm font-medium">
-            <BarChart3 className="mr-1.5 inline size-4 text-primary" />
-            Variance chart
-          </summary>
-          <div className="mt-3">
-            <VarianceChart items={variance} />
-          </div>
-        </details>
-      )}
-    </section>
-    </LiveFlash.Provider>
-    </CarryToggle.Provider>
+            {variance.length > 0 && (
+              <details className="rounded-2xl border bg-card p-3 sm:p-4">
+                <summary className="cursor-pointer text-sm font-medium">
+                  <BarChart3 className="mr-1.5 inline size-4 text-primary" />
+                  Variance chart
+                </summary>
+                <div className="mt-3">
+                  <VarianceChart items={variance} />
+                </div>
+              </details>
+            )}
+          </section>
+        </LiveFlash.Provider>
+      </CarryToggle.Provider>
     </ApplyEdit.Provider>
   );
 }
@@ -497,21 +492,7 @@ type SheetTableProps = {
 };
 
 /** The sheet's toolbar, table and footer: in the page, or filling the window in full screen. */
-function SheetTable({
-  data,
-  rows,
-  search,
-  onSearch,
-  filter,
-  onFilter,
-  fullScreen,
-  onFullScreen,
-  active,
-  onActive,
-  editable,
-  locked,
-  maxAbs,
-}: SheetTableProps) {
+function SheetTable({ data, rows, search, onSearch, filter, onFilter, fullScreen, onFullScreen, active, onActive, editable, locked, maxAbs }: SheetTableProps) {
   const { canLock } = usePermit();
   return (
     <div className={fullScreen ? "flex min-h-0 flex-1 flex-col" : "overflow-hidden rounded-2xl border bg-card"}>
@@ -866,7 +847,9 @@ function headOf(c: (typeof COLUMNS)[number], data: SheetViewData): { sub?: strin
     return {
       sub: data.kind === "location" ? "difference" : on ? `taken off: ${data.carry.join(", ")}` : "difference",
       title: `Difference on ${from} (Physical − Vista closing: shortage −, excess +). Its Vista closing is this shift's Vista opening, so the same difference shows again here unless it is taken off. ${
-        data.kind === "location" ? "Tick to take it off each variance." : "Taken off where a sheet's box is ticked. Tick here to take it off on every open sheet."
+        data.kind === "location"
+          ? "Tick to take it off each variance."
+          : "Taken off where a sheet's box is ticked. Tick here to take it off on every open sheet."
       }`,
     };
   }
@@ -1018,14 +1001,7 @@ function Row({
   const rejectionOff = hasUpload && (row.inReport || row.staffRejection !== null) && milli(row.staffRejection) !== milli(row.wastage);
   const off = "font-semibold text-amber-700 underline decoration-amber-400 decoration-dotted underline-offset-2";
   /** A cell the admin can change: edited in place on an open location sheet, else shown as it is. */
-  const field = (
-    c: number,
-    f: AdjustField,
-    className: string | undefined,
-    valueClassName?: string,
-    title?: string,
-    extra?: ReactNode,
-  ) =>
+  const field = (c: number, f: AdjustField, className: string | undefined, valueClassName?: string, title?: string, extra?: ReactNode) =>
     td(
       c,
       cn(className, canEdit && data.kind === "location" && "p-0 sm:p-0"),
@@ -1093,7 +1069,10 @@ function Row({
         row.prevShortage === null ? (
           <span className="text-muted-foreground">—</span>
         ) : (
-          <span title={carrying(data) ? "Taken off the variance" : "Not taken off the variance"} className={cn(carrying(data) && cn("font-medium", row.prevShortage < 0 ? "text-red-700" : "text-emerald-700"))}>
+          <span
+            title={carrying(data) ? "Taken off the variance" : "Not taken off the variance"}
+            className={cn(carrying(data) && cn("font-medium", row.prevShortage < 0 ? "text-red-700" : "text-emerald-700"))}
+          >
             {q(row.prevShortage)}
           </span>
         ),
@@ -1128,20 +1107,20 @@ function Row({
         "text-foreground",
         undefined,
         (row.notCounted || row.remark || row.flags.length > 0 || receiptOff || rejectionOff) && (
-        <>
-          {row.notCounted && <span className="block font-medium text-warning">Not counted</span>}
-          {row.remark && <span className="block text-muted-foreground">{row.remark}</span>}
-          {row.flags.map((f) => (
-            <span key={f} className="flex items-start gap-1 text-warning">
-              <CircleAlert className="mt-0.5 size-3 shrink-0" /> {f}
-            </span>
-          ))}
-          {(receiptOff || rejectionOff) && (
-            <span className="block text-amber-700">
-              {[receiptOff && "Receipt", rejectionOff && "Rejection"].filter(Boolean).join(" and ")} differ from Vista
-            </span>
-          )}
-        </>
+          <>
+            {row.notCounted && <span className="block font-medium text-warning">Not counted</span>}
+            {row.remark && <span className="block text-muted-foreground">{row.remark}</span>}
+            {row.flags.map((f) => (
+              <span key={f} className="flex items-start gap-1 text-warning">
+                <CircleAlert className="mt-0.5 size-3 shrink-0" /> {f}
+              </span>
+            ))}
+            {(receiptOff || rejectionOff) && (
+              <span className="block text-amber-700">
+                {[receiptOff && "Receipt", rejectionOff && "Rejection"].filter(Boolean).join(" and ")} differ from Vista
+              </span>
+            )}
+          </>
         ),
       )}
     </tr>
@@ -1204,9 +1183,7 @@ function VarianceCell({ row, tone, maxAbs }: { row: ClosingRow; tone: Tone; maxA
   return (
     <span className="flex items-center justify-end gap-2" title={label}>
       <span className="hidden h-1.5 w-12 overflow-hidden rounded-full bg-black/5 sm:block" aria-hidden>
-        {tone !== "even" && (
-          <span className={cn("block h-full rounded-full", BAR_TONE[tone], tone === "short" && "ml-auto")} style={{ width: `${pct}%` }} />
-        )}
+        {tone !== "even" && <span className={cn("block h-full rounded-full", BAR_TONE[tone], tone === "short" && "ml-auto")} style={{ width: `${pct}%` }} />}
       </span>
       <span
         className={cn(
@@ -1499,15 +1476,7 @@ function Legend({ className }: { className?: string }) {
   );
 }
 
-function SummaryTiles({
-  summary,
-  filter,
-  onFilter,
-}: {
-  summary: ReturnType<typeof summarize>;
-  filter: Filter;
-  onFilter: (f: Filter) => void;
-}) {
+function SummaryTiles({ summary, filter, onFilter }: { summary: ReturnType<typeof summarize>; filter: Filter; onFilter: (f: Filter) => void }) {
   const tile = (f: Filter, label: string, value: number, sub: string | null, cls: string, active: string) => (
     <button
       type="button"
@@ -1529,7 +1498,14 @@ function SummaryTiles({
   return (
     <div className="space-y-2">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="closing-summary">
-        {tile("short", "Shortage", summary.short, summary.short ? `−${q(summary.shortQty)}` : null, "border-red-200 bg-red-50 text-red-900", "ring-2 ring-red-400")}
+        {tile(
+          "short",
+          "Shortage",
+          summary.short,
+          summary.short ? `−${q(summary.shortQty)}` : null,
+          "border-red-200 bg-red-50 text-red-900",
+          "ring-2 ring-red-400",
+        )}
         {tile("even", "Balanced", summary.even, null, "bg-white text-foreground", "ring-2 ring-slate-400")}
         {tile(
           "excess",
@@ -1704,9 +1680,7 @@ function Checks({ data }: { data: Extract<SheetViewData, { kind: "location" }> }
     return (
       <p className="flex items-center gap-1.5 text-xs text-success">
         <CheckCircle2 className="size-3.5" />
-        {data.receiptsEntered === 0
-          ? "No Vista warnings"
-          : "No Vista warnings · Receipt & Rejection match"}
+        {data.receiptsEntered === 0 ? "No Vista warnings" : "No Vista warnings · Receipt & Rejection match"}
       </p>
     );
   return (

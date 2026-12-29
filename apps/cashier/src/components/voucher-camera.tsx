@@ -76,9 +76,12 @@ export function VoucherCamera({
     };
   }, [open, start, stop]);
 
-  useEffect(() => () => {
-    if (shot) URL.revokeObjectURL(shot.url);
-  }, [shot]);
+  useEffect(
+    () => () => {
+      if (shot) URL.revokeObjectURL(shot.url);
+    },
+    [shot],
+  );
 
   const take = () => {
     const v = video.current;

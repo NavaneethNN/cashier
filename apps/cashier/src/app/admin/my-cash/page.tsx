@@ -10,7 +10,10 @@ export const metadata: Metadata = { title: "My cash" };
 export default function MyCashPage() {
   return (
     <>
-      <PageHeader title="My cash" description="Declare your own cash and card at the end of your duty. Someone else with Cash & Card access checks it against Vista and locks it." />
+      <PageHeader
+        title="My cash"
+        description="Declare your own cash and card at the end of your duty. Someone else with Cash & Card access checks it against Vista and locks it."
+      />
       {/* Room for the form's Submit bar, which sits beside the sidebar on wide screens. */}
       <div className="mx-auto w-full max-w-3xl space-y-5 pb-36 lg:[&_[data-cash-bar]]:left-60">
         <Suspense fallback={<CashSkeleton />}>

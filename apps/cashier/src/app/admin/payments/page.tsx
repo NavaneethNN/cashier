@@ -32,7 +32,15 @@ export default function PaymentsPage() {
 
 async function Payments() {
   await requireSuper();
-  const [setting, setup, origin, unsettled, checkouts, due, given] = await Promise.all([getQrSetting(), getPaymentSetup(), guestOrigin(), getUnsettledPayments(), getOpenCheckouts(), getRefundsDue(), getRefundsGiven()]);
+  const [setting, setup, origin, unsettled, checkouts, due, given] = await Promise.all([
+    getQrSetting(),
+    getPaymentSetup(),
+    guestOrigin(),
+    getUnsettledPayments(),
+    getOpenCheckouts(),
+    getRefundsDue(),
+    getRefundsGiven(),
+  ]);
   if (!setting.enabled) return <QrOffNote canOpenSettings />;
   after(paymentUpkeep);
   return (
@@ -42,7 +50,8 @@ async function Payments() {
         <div>
           <h2 className="font-semibold">Razorpay account</h2>
           <p className="text-sm text-muted-foreground">
-            Guests pay with UPI or card through Razorpay Checkout, before the order is placed. The money goes to this Razorpay account; the app never sees card details and never sends money back.
+            Guests pay with UPI or card through Razorpay Checkout, before the order is placed. The money goes to this Razorpay account; the app never sees card
+            details and never sends money back.
           </p>
         </div>
         {setup ? (
@@ -79,12 +88,15 @@ async function Payments() {
           </div>
           {!setup.webhook && (
             <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-900" data-testid="razorpay-webhook-warning">
-              Not set up. If a guest&apos;s phone loses its connection right after paying, the app may find the payment too late to make the order, and the guest must get cash back.
+              Not set up. If a guest&apos;s phone loses its connection right after paying, the app may find the payment too late to make the order, and the
+              guest must get cash back.
             </p>
           )}
           <WebhookForm on={setup.webhook} />
           <div className="space-y-1 rounded-xl bg-muted/50 p-3 text-sm">
-            <p className="text-muted-foreground">In Razorpay → Settings → Webhooks, add this address with the same secret, and tick payment.captured and order.paid.</p>
+            <p className="text-muted-foreground">
+              In Razorpay → Settings → Webhooks, add this address with the same secret, and tick payment.captured and order.paid.
+            </p>
             {origin === null ? (
               <GuestUrlNote />
             ) : (
@@ -101,7 +113,8 @@ async function Payments() {
           <div>
             <h2 className="font-semibold">Payment checks</h2>
             <p className="text-sm text-muted-foreground">
-              The app asks Razorpay about unfinished payments of the last 3 days: while people use it, and on a schedule. One paid in the last 15 minutes gets its order. One found later, or a second payment for the same order, is listed above as cash to give back.
+              The app asks Razorpay about unfinished payments of the last 3 days: while people use it, and on a schedule. One paid in the last 15 minutes gets
+              its order. One found later, or a second payment for the same order, is listed above as cash to give back.
             </p>
           </div>
           <p className="text-sm" data-testid="payment-checks-state">
@@ -131,7 +144,8 @@ async function Payments() {
           <div>
             <h2 className="font-semibold">Check a settlement</h2>
             <p className="text-sm text-muted-foreground">
-              Pick a day and choose Razorpay&apos;s settlement report (Reports → Settlements → CSV). The app matches it with that day&apos;s online payments. Nothing is saved.
+              Pick a day and choose Razorpay&apos;s settlement report (Reports → Settlements → CSV). The app matches it with that day&apos;s online payments.
+              Nothing is saved.
             </p>
           </div>
           <SettlementCheck today={getBusinessDate()} />

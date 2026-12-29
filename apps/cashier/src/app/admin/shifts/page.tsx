@@ -13,9 +13,7 @@ export const metadata: Metadata = { title: "Shifts" };
 export default function ShiftsPage() {
   return (
     <>
-      <PageHeader
-        title="Shifts"
-      />
+      <PageHeader title="Shifts" />
       <Suspense fallback={<TableSkeleton rows={5} columns={4} />}>
         <Shifts />
       </Suspense>

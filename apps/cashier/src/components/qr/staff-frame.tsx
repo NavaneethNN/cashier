@@ -8,7 +8,19 @@ import { formatTime } from "@kg/core/dates";
 import { useNow } from "./wait-time";
 
 /** The full-width frame of the staff Orders screen: back, live, clock, who is signed in, `tools`, sign out. */
-export function QrStaffFrame({ back, name, live = false, tools, children }: { back: string; name: string; live?: boolean; tools?: ReactNode; children: ReactNode }) {
+export function QrStaffFrame({
+  back,
+  name,
+  live = false,
+  tools,
+  children,
+}: {
+  back: string;
+  name: string;
+  live?: boolean;
+  tools?: ReactNode;
+  children: ReactNode;
+}) {
   const now = useNow();
   return (
     <div className="flex flex-1 flex-col bg-muted/50">

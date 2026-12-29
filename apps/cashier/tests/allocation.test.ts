@@ -23,11 +23,17 @@ const sections = [
 test("default Lobby layout: five shows, counters", () => {
   const d = defaultAllocation(sections);
   assert.equal(d.grid.sectionId, "lobby");
-  assert.deepEqual(d.grid.roles.map((r) => r.label), ["Beginning & Finishing", "Pass", "Backup"]);
+  assert.deepEqual(
+    d.grid.roles.map((r) => r.label),
+    ["Beginning & Finishing", "Pass", "Backup"],
+  );
   assert.equal(d.grid.rows.length, 11);
   // Interval rows have no "Beginning & Finishing" slot ("—").
   assert.equal(d.grid.rows[1].cells.bf, null);
-  assert.deepEqual(d.duties.map((x) => x.label), ["BMS & Viben", "Swiggy / Zomato"]);
+  assert.deepEqual(
+    d.duties.map((x) => x.label),
+    ["BMS & Viben", "Swiggy / Zomato"],
+  );
   assert.deepEqual(d.posts, []); // the Gold layout (Box Office, no counters) is tested in auto-allocation.test.ts
 });
 
@@ -54,7 +60,10 @@ test("counters: section team plus everyone in the grid's section", () => {
   const c = countersBySection(d);
   assert.deepEqual([...c.get("lounge")!], ["a"]);
   assert.deepEqual([...c.get("lobby")!].sort(), ["b", "c"]);
-  assert.equal([...c.values()].some((s) => s.has("e")), false);
+  assert.equal(
+    [...c.values()].some((s) => s.has("e")),
+    false,
+  );
   assert.deepEqual(dutiesOf(d, "b"), ["3. Noon Show – Beginning & Finishing — Backup"]);
   assert.deepEqual(dutiesOf(d, "e"), ["BMS & Viben"]);
 });
@@ -86,8 +95,14 @@ const four = [
 ];
 
 test("the Kitchen is staffed by the admin for every day, not on the daily sheets", () => {
-  assert.deepEqual(fixedSections(four).map((s) => s.id), ["kitchen"]);
-  assert.deepEqual(sheetSideSections("lobby", four).map((s) => s.id), ["lounge"]);
+  assert.deepEqual(
+    fixedSections(four).map((s) => s.id),
+    ["kitchen"],
+  );
+  assert.deepEqual(
+    sheetSideSections("lobby", four).map((s) => s.id),
+    ["lounge"],
+  );
   assert.deepEqual(sheetSideSections("gold", four), []);
   assert.deepEqual(sheetSectionIds("lobby", "lobby", four), ["lobby", "lounge"]);
   assert.deepEqual(sheetSectionIds("gold", "gold", four), ["gold"]);
@@ -97,7 +112,8 @@ test("the Kitchen is staffed by the admin for every day, not on the daily sheets
 });
 
 test("who may count: the Kitchen from the admin's list (not on a week off), the rest from the day's sheets", () => {
-  const rows = (onSheet: string[], fixedMember: string[]) => four.map((s) => ({ ...s, onSheet: onSheet.includes(s.id), fixedMember: fixedMember.includes(s.id) }));
+  const rows = (onSheet: string[], fixedMember: string[]) =>
+    four.map((s) => ({ ...s, onSheet: onSheet.includes(s.id), fixedMember: fixedMember.includes(s.id) }));
   const ids = (set: Set<string>) => [...set].sort();
   // In the admin's Kitchen list: the Kitchen every day, plus what the sheets give.
   assert.deepEqual(ids(countableSectionIds(rows(["lobby"], ["kitchen"]), false)), ["kitchen", "lobby"]);

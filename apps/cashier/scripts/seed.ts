@@ -40,10 +40,7 @@ async function main() {
   console.log(`Sections ready: ${sectionRows.map((s) => s.slug).join(", ")}`);
 
   // The single admin account. Staff are added by the admin in the app.
-  const [admin] = await db
-    .select({ id: schema.users.id })
-    .from(schema.users)
-    .where(eq(schema.users.role, "ADMIN"));
+  const [admin] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.role, "ADMIN"));
   if (admin && !resetPasswords) {
     console.log("Admin exists, unchanged.");
   } else if (admin) {

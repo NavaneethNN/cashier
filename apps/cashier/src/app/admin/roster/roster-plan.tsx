@@ -54,7 +54,15 @@ export function RosterPlan({ today, from, to, minDate, maxDate, range }: Props) 
   const sectionById = new Map(sections.map((s) => [s.id, s]));
   const shiftById = new Map(shifts.map((s) => [s.id, s]));
   const shared = useMemo(() => sharedNames(staff), [staff]);
-  const groups = useMemo(() => planGroups(staff, sections.map((s) => s.id), cells), [staff, sections, cells]);
+  const groups = useMemo(
+    () =>
+      planGroups(
+        staff,
+        sections.map((s) => s.id),
+        cells,
+      ),
+    [staff, sections, cells],
+  );
 
   // Per day: how many work, and how many still need a section or shift.
   const perDay = dates.map((_, i) => {
@@ -86,13 +94,7 @@ export function RosterPlan({ today, from, to, minDate, maxDate, range }: Props) 
       if (!res) return void toast.error("Could not reach the server. Try again.");
       if (!res.ok) return void toast.error(res.error);
       const n = res.data?.changed ?? 0;
-      toast.success(
-        name === "clear"
-          ? "Cleared"
-          : n === 0
-            ? "No changes"
-            : `${n} ${n === 1 ? "entry" : "entries"} filled`,
-      );
+      toast.success(name === "clear" ? "Cleared" : n === 0 ? "No changes" : `${n} ${n === 1 ? "entry" : "entries"} filled`);
       setTool(null);
       router.refresh();
     });
@@ -132,11 +134,23 @@ export function RosterPlan({ today, from, to, minDate, maxDate, range }: Props) 
           >
             <label className="grid gap-0.5 text-xs text-muted-foreground">
               From
-              <input type="date" value={fromText} onChange={(e) => setFromText(e.target.value)} className="h-9 rounded-lg border bg-background px-2 text-sm text-foreground" data-testid="plan-from" />
+              <input
+                type="date"
+                value={fromText}
+                onChange={(e) => setFromText(e.target.value)}
+                className="h-9 rounded-lg border bg-background px-2 text-sm text-foreground"
+                data-testid="plan-from"
+              />
             </label>
             <label className="grid gap-0.5 text-xs text-muted-foreground">
               To
-              <input type="date" value={toText} onChange={(e) => setToText(e.target.value)} className="h-9 rounded-lg border bg-background px-2 text-sm text-foreground" data-testid="plan-to" />
+              <input
+                type="date"
+                value={toText}
+                onChange={(e) => setToText(e.target.value)}
+                className="h-9 rounded-lg border bg-background px-2 text-sm text-foreground"
+                data-testid="plan-to"
+              />
             </label>
             <Button type="submit" variant="outline" className="h-9" data-testid="plan-show">
               Show
@@ -165,18 +179,30 @@ export function RosterPlan({ today, from, to, minDate, maxDate, range }: Props) 
       <section className="flex flex-wrap items-center gap-2" aria-label="Fill these days">
         {canEdit && (
           <>
-        <Button variant="outline" disabled={busy || editableDates.length === 0} onClick={() => runTool("previous-day")} data-testid="plan-previous-day" title="Fill unassigned staff from their last working day">
-          {busy ? <Loader2 className="animate-spin" /> : <CopyPlus />} Copy previous day
-        </Button>
-        <Button variant="outline" disabled={busy || editableDates.length === 0} onClick={() => setTool("repeat-week")} data-testid="plan-repeat-week" title="Copy the same weekday from the previous week">
-          <Repeat /> Repeat the week before
-        </Button>
-        <Button variant="outline" disabled={busy || editableDates.length === 0} onClick={() => setTool("copy-day")} data-testid="plan-copy-day">
-          <CalendarPlus /> Copy a day to all these days
-        </Button>
-        <Button variant="outline" disabled={busy || editableDates.length === 0} onClick={() => setTool("clear")} data-testid="plan-clear">
-          <Eraser /> Clear
-        </Button>
+            <Button
+              variant="outline"
+              disabled={busy || editableDates.length === 0}
+              onClick={() => runTool("previous-day")}
+              data-testid="plan-previous-day"
+              title="Fill unassigned staff from their last working day"
+            >
+              {busy ? <Loader2 className="animate-spin" /> : <CopyPlus />} Copy previous day
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy || editableDates.length === 0}
+              onClick={() => setTool("repeat-week")}
+              data-testid="plan-repeat-week"
+              title="Copy the same weekday from the previous week"
+            >
+              <Repeat /> Repeat the week before
+            </Button>
+            <Button variant="outline" disabled={busy || editableDates.length === 0} onClick={() => setTool("copy-day")} data-testid="plan-copy-day">
+              <CalendarPlus /> Copy a day to all these days
+            </Button>
+            <Button variant="outline" disabled={busy || editableDates.length === 0} onClick={() => setTool("clear")} data-testid="plan-clear">
+              <Eraser /> Clear
+            </Button>
           </>
         )}
         <a
@@ -206,7 +232,11 @@ export function RosterPlan({ today, from, to, minDate, maxDate, range }: Props) 
                 return (
                   <th
                     key={d}
-                    className={cn("min-w-[6.5rem] border-r px-2 py-1.5 text-center font-semibold", d === today && "bg-primary/15 text-primary", weekend && d !== today && "bg-muted")}
+                    className={cn(
+                      "min-w-[6.5rem] border-r px-2 py-1.5 text-center font-semibold",
+                      d === today && "bg-primary/15 text-primary",
+                      weekend && d !== today && "bg-muted",
+                    )}
                   >
                     <span className="block text-xs font-medium uppercase">{h.weekday}</span>
                     {h.day}
@@ -315,7 +345,12 @@ export function RosterPlan({ today, from, to, minDate, maxDate, range }: Props) 
         />
       )}
 
-      <RepeatWeekDialog open={tool === "repeat-week"} onClose={() => setTool(null)} pending={busy} onRun={(overwrite) => runTool("repeat-week", { overwrite })} />
+      <RepeatWeekDialog
+        open={tool === "repeat-week"}
+        onClose={() => setTool(null)}
+        pending={busy}
+        onRun={(overwrite) => runTool("repeat-week", { overwrite })}
+      />
       <CopyDayDialog
         open={tool === "copy-day"}
         onClose={() => setTool(null)}
@@ -370,7 +405,9 @@ function Cell({
         {cell.byDefault && <Pin className="size-3" aria-label="Every day" />}
         {cell.section ? sectionName(cell.section) : "? section"}
       </span>
-      <span className={cn("block text-xs", cell.shift ? "text-foreground/80" : "font-medium text-warning")}>{cell.shift ? shiftName(cell.shift) : "? shift"}</span>
+      <span className={cn("block text-xs", cell.shift ? "text-foreground/80" : "font-medium text-warning")}>
+        {cell.shift ? shiftName(cell.shift) : "? shift"}
+      </span>
     </>
   );
   const cls = cn(
@@ -453,7 +490,10 @@ function CellEditor({
                     aria-checked={on}
                     disabled={off}
                     onClick={() => setSection(on ? null : s.id)}
-                    className={cn("h-10 min-w-[5rem] rounded-lg border px-3 text-sm font-medium disabled:opacity-40", on ? tone.on : cn("bg-card hover:bg-muted", tone.chip))}
+                    className={cn(
+                      "h-10 min-w-[5rem] rounded-lg border px-3 text-sm font-medium disabled:opacity-40",
+                      on ? tone.on : cn("bg-card hover:bg-muted", tone.chip),
+                    )}
                   >
                     {s.name}
                   </button>
@@ -465,7 +505,14 @@ function CellEditor({
             <p className="mb-1.5 text-xs font-medium text-muted-foreground">Shift</p>
             <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Shift">
               {shifts.map((s) => (
-                <button key={s.id} type="button" role="radio" aria-checked={shift === s.id} onClick={() => setShift(shift === s.id ? null : s.id)} className={chip(shift === s.id)}>
+                <button
+                  key={s.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={shift === s.id}
+                  onClick={() => setShift(shift === s.id ? null : s.id)}
+                  className={chip(shift === s.id)}
+                >
                   {s.name} <span className="text-xs opacity-70">{shiftHours(s)}</span>
                 </button>
               ))}
@@ -474,7 +521,10 @@ function CellEditor({
                 role="radio"
                 aria-checked={off}
                 onClick={() => setShift(off ? null : WEEK_OFF)}
-                className={cn("h-10 rounded-lg border px-3 text-sm font-medium", off ? "border-destructive bg-destructive text-white" : "bg-card text-destructive hover:bg-muted")}
+                className={cn(
+                  "h-10 rounded-lg border px-3 text-sm font-medium",
+                  off ? "border-destructive bg-destructive text-white" : "bg-card text-destructive hover:bg-muted",
+                )}
               >
                 Week off
               </button>
@@ -508,7 +558,10 @@ function OverwriteChoice({ value, onChange }: { value: boolean; onChange: (v: bo
         { v: false, t: "Fill unassigned only" },
         { v: true, t: "Replace all" },
       ].map((o) => (
-        <label key={String(o.v)} className={cn("flex cursor-pointer items-start gap-2 rounded-lg border p-2.5", value === o.v && "border-primary bg-primary/5")}>
+        <label
+          key={String(o.v)}
+          className={cn("flex cursor-pointer items-start gap-2 rounded-lg border p-2.5", value === o.v && "border-primary bg-primary/5")}
+        >
           <input type="radio" className="mt-1" checked={value === o.v} onChange={() => onChange(o.v)} />
           <span>
             <span className="font-medium">{o.t}</span>
@@ -566,7 +619,15 @@ function CopyDayDialog({
     >
       <label className="grid gap-1 text-sm">
         <span className="text-xs font-medium text-muted-foreground">Day to copy</span>
-        <input type="date" value={source} min={minDate} max={maxDate} onChange={(e) => setSource(e.target.value)} className="h-10 rounded-lg border bg-background px-2" data-testid="plan-copy-source" />
+        <input
+          type="date"
+          value={source}
+          min={minDate}
+          max={maxDate}
+          onChange={(e) => setSource(e.target.value)}
+          className="h-10 rounded-lg border bg-background px-2"
+          data-testid="plan-copy-source"
+        />
       </label>
       <OverwriteChoice value={overwrite} onChange={setOverwrite} />
     </ConfirmDialog>

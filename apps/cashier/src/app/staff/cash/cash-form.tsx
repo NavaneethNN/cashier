@@ -29,7 +29,11 @@ type Props = {
 /** Today's cash and card declaration. Kept on this device as a draft until submitted. */
 export function CashForm(props: Props) {
   // Rendered again after hydration, with this device's draft.
-  const hydrated = useSyncExternalStore(subscribeNoop, () => true, () => false);
+  const hydrated = useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false,
+  );
   return <CashFormInner key={hydrated ? "client" : "server"} restore={hydrated} {...props} />;
 }
 
@@ -64,7 +68,8 @@ function CashFormInner({ userId, businessDate, restore, receivers, holding = [],
   const action = useAction(submitCash);
   const onKeypadChange = useCallback((open: boolean) => setKeypad(open), []);
 
-  const empty = Object.values(value.notes).every((t) => !t.trim()) && !value.coins.trim() && !value.card.trim() && !value.change?.trim() && !value.vouchers?.length;
+  const empty =
+    Object.values(value.notes).every((t) => !t.trim()) && !value.coins.trim() && !value.card.trim() && !value.change?.trim() && !value.vouchers?.length;
   useEffect(() => {
     if (!restore) return;
     try {
@@ -120,7 +125,10 @@ function CashFormInner({ userId, businessDate, restore, receivers, holding = [],
       />
 
       {!keypad && (
-        <div data-cash-bar className="fixed inset-x-0 bottom-(--work-bar) z-30 border-t bg-card/95 pb-[max(0px,calc(env(safe-area-inset-bottom)-var(--work-bar)))] backdrop-blur">
+        <div
+          data-cash-bar
+          className="fixed inset-x-0 bottom-(--work-bar) z-30 border-t bg-card/95 pb-[max(0px,calc(env(safe-area-inset-bottom)-var(--work-bar)))] backdrop-blur"
+        >
           <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
             <p className="min-w-0 text-sm">
               <span className="text-muted-foreground">Grand total </span>
@@ -164,8 +172,8 @@ function CashFormInner({ userId, businessDate, restore, receivers, holding = [],
             )}
             {parsed.figures.vouchers.length > 0 && (
               <p className="mt-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs" data-testid="cash-confirm-vouchers">
-                {parsed.figures.vouchers.length === 1 ? "1 voucher" : `${parsed.figures.vouchers.length} vouchers`} (
-                {formatRupees(parsed.figures.voucher)}) will be checked by the duty officer. A rejected voucher is taken off your cash.
+                {parsed.figures.vouchers.length === 1 ? "1 voucher" : `${parsed.figures.vouchers.length} vouchers`} ({formatRupees(parsed.figures.voucher)})
+                will be checked by the duty officer. A rejected voucher is taken off your cash.
               </p>
             )}
             <p className="mt-2 flex justify-between rounded-lg bg-muted px-3 py-2 font-semibold tabular-nums">

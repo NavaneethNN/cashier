@@ -17,8 +17,7 @@ export const SHIFT_LABEL: Record<CountShift, string> = {
 export const isCountShift = (v: unknown): v is CountShift => v === "MORNING" || v === "EVENING";
 
 /** From a URL value: "morning" | "evening". */
-export const parseShiftParam = (v: unknown): CountShift | null =>
-  v === "morning" ? "MORNING" : v === "evening" ? "EVENING" : null;
+export const parseShiftParam = (v: unknown): CountShift | null => (v === "morning" ? "MORNING" : v === "evening" ? "EVENING" : null);
 export const shiftParam = (s: CountShift) => (s === "MORNING" ? "morning" : "evening");
 
 /** The hour (Asia/Kolkata) from which a count without a roster shift is the evening closing. */

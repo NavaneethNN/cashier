@@ -157,7 +157,17 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
   const off = (p: RosterPerson) => shiftOf[p.id] === WEEK_OFF;
   /** Something is missing: no section or no shift (week off is complete). */
   const incomplete = (p: RosterPerson) => !off(p) && !((teamOf[p.id] ?? []).length > 0 && shiftOf[p.id]);
-  const table = useMemo(() => whoWhere(staff, sections.map((s) => s.id), shifts, teamOf, shiftOf), [staff, sections, shifts, teamOf, shiftOf]);
+  const table = useMemo(
+    () =>
+      whoWhere(
+        staff,
+        sections.map((s) => s.id),
+        shifts,
+        teamOf,
+        shiftOf,
+      ),
+    [staff, sections, shifts, teamOf, shiftOf],
+  );
   const tableShifts = shifts.filter((s) => s.isActive || table.shiftTotals[s.id] > 0);
   const anyNoShift = table.rows.some((r) => r.noShift.length > 0);
   const incompleteCount = staff.filter(incomplete).length;
@@ -167,9 +177,7 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
     const q = query.trim().toLowerCase();
     return staff
       .filter((p) => !q || p.fullName.toLowerCase().includes(q) || p.code.includes(q))
-      .filter((p) =>
-        filter === "all" ? true : filter === "unset" ? incomplete(p) : filter === WEEK_OFF ? off(p) : (teamOf[p.id] ?? []).includes(filter),
-      )
+      .filter((p) => (filter === "all" ? true : filter === "unset" ? incomplete(p) : filter === WEEK_OFF ? off(p) : (teamOf[p.id] ?? []).includes(filter)))
       .sort((a, b) => (a.role === b.role ? a.fullName.localeCompare(b.fullName) : a.role === "TL" ? -1 : 1));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `incomplete` and `off` read teamOf/shiftOf
   }, [staff, query, filter, teamOf, shiftOf]);
@@ -223,9 +231,15 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
               <span className="text-muted-foreground tabular-nums">/{staff.length} set</span>
             </span>
             <span className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-muted sm:block">
-              <span className="block h-full rounded-full bg-primary transition-all" style={{ width: `${staff.length ? (doneCount / staff.length) * 100 : 0}%` }} />
+              <span
+                className="block h-full rounded-full bg-primary transition-all"
+                style={{ width: `${staff.length ? (doneCount / staff.length) * 100 : 0}%` }}
+              />
             </span>
-            <span className={cn("flex items-center gap-1 border-l pl-2.5 text-xs whitespace-nowrap text-muted-foreground", !canEdit && "hidden")} aria-live="polite">
+            <span
+              className={cn("flex items-center gap-1 border-l pl-2.5 text-xs whitespace-nowrap text-muted-foreground", !canEdit && "hidden")}
+              aria-live="polite"
+            >
               {pending ? (
                 <>
                   <Loader2 className="size-3.5 animate-spin" /> Saving
@@ -238,10 +252,16 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
             </span>
           </div>
           <EditOnly>
-          <Button variant={emptyDay ? "default" : "outline"} disabled={copying || incompleteCount === 0} onClick={copy} data-testid="roster-copy" className="h-9">
-            {copying ? <Loader2 className="animate-spin" /> : <CopyPlus />} <span className="hidden sm:inline">Copy previous day</span>
-            <span className="sm:hidden">Copy</span>
-          </Button>
+            <Button
+              variant={emptyDay ? "default" : "outline"}
+              disabled={copying || incompleteCount === 0}
+              onClick={copy}
+              data-testid="roster-copy"
+              className="h-9"
+            >
+              {copying ? <Loader2 className="animate-spin" /> : <CopyPlus />} <span className="hidden sm:inline">Copy previous day</span>
+              <span className="sm:hidden">Copy</span>
+            </Button>
           </EditOnly>
         </div>
 
@@ -252,8 +272,22 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
           onChange={setView}
           className="mt-2.5 w-full sm:w-80 2xl:hidden"
           options={[
-            { value: "set" as const, label: <><LayoutList className="size-4" /> {canEdit ? "Assign" : "People"}</> },
-            { value: "table" as const, label: <><Table2 className="size-4" /> Who&apos;s where</> },
+            {
+              value: "set" as const,
+              label: (
+                <>
+                  <LayoutList className="size-4" /> {canEdit ? "Assign" : "People"}
+                </>
+              ),
+            },
+            {
+              value: "table" as const,
+              label: (
+                <>
+                  <Table2 className="size-4" /> Who&apos;s where
+                </>
+              ),
+            },
           ]}
         />
 
@@ -269,7 +303,9 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
                 data-testid={f.key === "unset" ? "roster-unset" : undefined}
                 className={cn(
                   "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium whitespace-nowrap transition-colors",
-                  filter === f.key ? "border-foreground/80 bg-foreground text-background" : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
+                  filter === f.key
+                    ? "border-foreground/80 bg-foreground text-background"
+                    : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
                   f.key === "unset" && f.n > 0 && filter !== f.key && "border-warning/50 text-warning",
                 )}
               >
@@ -282,9 +318,20 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
           </div>
           <div className="relative sm:ml-auto sm:w-56 sm:shrink-0">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find name or Staff ID" className="h-8 pr-8 pl-8" aria-label="Find staff" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Find name or Staff ID"
+              className="h-8 pr-8 pl-8"
+              aria-label="Find staff"
+            />
             {query && (
-              <button type="button" aria-label="Clear search" onClick={() => setQuery("")} className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground">
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setQuery("")}
+                className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground"
+              >
                 <X className="size-4" />
               </button>
             )}
@@ -360,14 +407,16 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
                               <span className="inline-flex flex-wrap items-center gap-x-1.5 text-emerald-700" data-testid="roster-permanent">
                                 <Pin className="size-3" /> {home.name} every day
                                 {!byDefault && mine[0] !== home.id && !isOff && <span className="text-muted-foreground">(moved for this day)</span>}
-                                {canEdit && <button
-                                  type="button"
-                                  onClick={() => stopPermanent(p)}
-                                  className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-                                  data-testid="roster-permanent-stop"
-                                >
-                                  Stop
-                                </button>}
+                                {canEdit && (
+                                  <button
+                                    type="button"
+                                    onClick={() => stopPermanent(p)}
+                                    className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                                    data-testid="roster-permanent-stop"
+                                  >
+                                    Stop
+                                  </button>
+                                )}
                               </span>
                             )}
                           </div>
@@ -377,10 +426,7 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
                         <div
                           role="radiogroup"
                           aria-label={`${p.fullName} section`}
-                          className={cn(
-                            "grid gap-0.5 rounded-lg border bg-muted/60 p-0.5 md:flex md:justify-self-end",
-                            isOff && "opacity-50",
-                          )}
+                          className={cn("grid gap-0.5 rounded-lg border bg-muted/60 p-0.5 md:flex md:justify-self-end", isOff && "opacity-50")}
                           style={{ gridTemplateColumns: `repeat(${sections.length}, minmax(0, 1fr))` }}
                         >
                           {sections.map((s) => {
@@ -394,10 +440,14 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
                                 aria-checked={on}
                                 disabled={!canEdit}
                                 onClick={() => tapSection(p, s.id)}
-                                title={on && byDefault ? `${s.name} (permanent)` : isPermanentSection(s.slug) && !on ? `Assign to ${s.name} permanently` : s.name}
+                                title={
+                                  on && byDefault ? `${s.name} (permanent)` : isPermanentSection(s.slug) && !on ? `Assign to ${s.name} permanently` : s.name
+                                }
                                 className={cn(
                                   "flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-md px-1.5 text-xs font-medium transition-colors md:px-2",
-                                  on ? cn("border font-semibold shadow-sm", tone.soft, tone.chip) : "border border-transparent text-muted-foreground hover:bg-card/70 hover:text-foreground",
+                                  on
+                                    ? cn("border font-semibold shadow-sm", tone.soft, tone.chip)
+                                    : "border border-transparent text-muted-foreground hover:bg-card/70 hover:text-foreground",
                                 )}
                               >
                                 <span className={cn("hidden size-2 shrink-0 rounded-full sm:block", tone.dot, !on && "opacity-60")} aria-hidden />
@@ -429,7 +479,9 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
                                 onClick={() => tapShift(p, s.id)}
                                 className={cn(
                                   "flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-md px-1.5 text-xs font-medium transition-colors md:px-2",
-                                  on ? "border border-primary/30 bg-primary/10 font-semibold text-primary shadow-sm" : "border border-transparent text-muted-foreground hover:bg-card/70 hover:text-foreground",
+                                  on
+                                    ? "border border-primary/30 bg-primary/10 font-semibold text-primary shadow-sm"
+                                    : "border border-transparent text-muted-foreground hover:bg-card/70 hover:text-foreground",
                                 )}
                               >
                                 <span className={cn("size-2 shrink-0 rounded-full", colorOf(s.color).dot, !on && "opacity-60")} aria-hidden />
@@ -446,7 +498,9 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
                             title="Week off"
                             className={cn(
                               "flex h-8 min-w-0 items-center justify-center rounded-md px-1.5 text-xs font-medium transition-colors md:px-2",
-                              isOff ? "border border-destructive/30 bg-destructive/10 font-semibold text-destructive shadow-sm" : "border border-transparent text-muted-foreground hover:bg-card/70 hover:text-foreground",
+                              isOff
+                                ? "border border-destructive/30 bg-destructive/10 font-semibold text-destructive shadow-sm"
+                                : "border border-transparent text-muted-foreground hover:bg-card/70 hover:text-foreground",
                             )}
                           >
                             Off
@@ -534,24 +588,17 @@ export function RosterBoard({ today, date, minDate, maxDate, sections, shifts, s
               <Group label="Week off" people={table.weekOff} name={name} onPick={jumpTo} empty="No one" />
             </div>
           </div>
-          <p className="mt-2 px-1 text-xs text-muted-foreground">Shift totals: {tableShifts.map((s) => `${s.name} ${table.shiftTotals[s.id]}`).join(" · ")}{anyNoShift ? " · some have no shift" : ""}</p>
+          <p className="mt-2 px-1 text-xs text-muted-foreground">
+            Shift totals: {tableShifts.map((s) => `${s.name} ${table.shiftTotals[s.id]}`).join(" · ")}
+            {anyNoShift ? " · some have no shift" : ""}
+          </p>
         </aside>
       </div>
     </div>
   );
 }
 
-function Names({
-  people,
-  name,
-  onPick,
-  warn,
-}: {
-  people: RosterPerson[];
-  name: (p: RosterPerson) => string;
-  onPick: (id: string) => void;
-  warn?: boolean;
-}) {
+function Names({ people, name, onPick, warn }: { people: RosterPerson[]; name: (p: RosterPerson) => string; onPick: (id: string) => void; warn?: boolean }) {
   if (people.length === 0) return <span className="text-muted-foreground/60">–</span>;
   return (
     <ul className="flex flex-col gap-0.5">

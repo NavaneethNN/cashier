@@ -104,14 +104,15 @@ function ProductForm({ onOpenChange, sections, units, defaultSectionIds = [], ca
             <legend className="mb-2 text-sm font-medium">Sections</legend>
             <div className="grid grid-cols-2 gap-2">
               {sections.map((s) => (
-                <label key={s.id} className="flex h-10 items-center gap-2 rounded-lg border px-3 text-sm has-checked:border-primary/50 has-checked:bg-primary/5">
+                <label
+                  key={s.id}
+                  className="flex h-10 items-center gap-2 rounded-lg border px-3 text-sm has-checked:border-primary/50 has-checked:bg-primary/5"
+                >
                   <input
                     type="checkbox"
                     className={checkboxClass}
                     checked={sectionIds.includes(s.id)}
-                    onChange={(e) =>
-                      setSectionIds((ids) => (e.target.checked ? [...ids, s.id] : ids.filter((x) => x !== s.id)))
-                    }
+                    onChange={(e) => setSectionIds((ids) => (e.target.checked ? [...ids, s.id] : ids.filter((x) => x !== s.id)))}
                   />
                   {s.name}
                 </label>
@@ -228,9 +229,7 @@ function AssignForm({ onOpenChange, section, candidates }: AssignProps) {
                   />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{p.productName}</span>
-                    <span className="block text-xs text-muted-foreground">
-                      {[p.unit, !p.isActive && "inactive"].filter(Boolean).join(" · ")}
-                    </span>
+                    <span className="block text-xs text-muted-foreground">{[p.unit, !p.isActive && "inactive"].filter(Boolean).join(" · ")}</span>
                   </span>
                 </label>
               </li>

@@ -10,7 +10,10 @@ export type QuantityParse = { ok: true; value: number } | { ok: false; error: st
 
 /** Normalises typed text: unicode minus/plus signs, spaces. */
 export function normalizeExpression(text: string): string {
-  return text.replace(/[\u2212\u2013\u2014]/g, "-").replace(/\uFF0B/g, "+").replace(/\s+/g, "");
+  return text
+    .replace(/[\u2212\u2013\u2014]/g, "-")
+    .replace(/\uFF0B/g, "+")
+    .replace(/\s+/g, "");
 }
 
 /** True when the text is a sum/difference (e.g. "10+2"), not a plain number. */

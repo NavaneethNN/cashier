@@ -52,8 +52,17 @@ export async function saveRazorpayKeys(input: z.input<typeof keysSchema>): Promi
     }
     const values = { keyId: v.keyId, keySecretEnc: seal(v.keySecret), updatedBy: session.userId, updatedAt: new Date() };
     await atomic([
-      db.insert(qrPaymentSettings).values({ id: 1, ...values }).onConflictDoUpdate({ target: qrPaymentSettings.id, set: values }),
-      auditStatement({ userId: session.userId, action: "QR_PAYMENT_KEYS_SAVED", entityType: "settings", entityId: "qr_payment_settings", newValue: { keyId: v.keyId, mode: keyMode(v.keyId) } }),
+      db
+        .insert(qrPaymentSettings)
+        .values({ id: 1, ...values })
+        .onConflictDoUpdate({ target: qrPaymentSettings.id, set: values }),
+      auditStatement({
+        userId: session.userId,
+        action: "QR_PAYMENT_KEYS_SAVED",
+        entityType: "settings",
+        entityId: "qr_payment_settings",
+        newValue: { keyId: v.keyId, mode: keyMode(v.keyId) },
+      }),
     ]);
     return done(`Razorpay ${keyMode(v.keyId) === "live" ? "live" : "test"} keys saved.`);
   });
@@ -70,7 +79,13 @@ export async function setRazorpayWebhook(input: { secret: string | null }): Prom
         .update(qrPaymentSettings)
         .set({ webhookSecretEnc: secret === null ? null : seal(secret) })
         .where(eq(qrPaymentSettings.id, 1)),
-      auditStatement({ userId: session.userId, action: "QR_PAYMENTS_SET", entityType: "settings", entityId: "qr_payment_settings", newValue: { webhook: secret !== null } }),
+      auditStatement({
+        userId: session.userId,
+        action: "QR_PAYMENTS_SET",
+        entityType: "settings",
+        entityId: "qr_payment_settings",
+        newValue: { webhook: secret !== null },
+      }),
     ]);
     return done(secret === null ? "The webhook is off. Remove it in Razorpay too." : "Webhook secret saved.");
   });
@@ -102,7 +117,12 @@ export async function setOnlinePayments(input: { enabled: boolean }): Promise<Ac
     if (!current.enabled) throw new UserError("Turn QR ordering on in Settings first.");
     if (enabled && !(await loadPaymentKeys())) throw new UserError("Save the Razorpay keys first.");
     if (current.onlinePayments === enabled) return { ok: true };
-    await atomic([...qrSettingWrite(current, { onlinePayments: enabled, ...(!enabled && { guestsCanOrder: false }) }, session, "QR_PAYMENTS_SET", { oldValue: { onlinePayments: current.onlinePayments }, newValue: { onlinePayments: enabled } })]);
+    await atomic([
+      ...qrSettingWrite(current, { onlinePayments: enabled, ...(!enabled && { guestsCanOrder: false }) }, session, "QR_PAYMENTS_SET", {
+        oldValue: { onlinePayments: current.onlinePayments },
+        newValue: { onlinePayments: enabled },
+      }),
+    ]);
     return done(enabled ? "Online payment is on. Let guests order in Settings → QR ordering." : "Online payment is off, so guests can't order.");
   });
 }

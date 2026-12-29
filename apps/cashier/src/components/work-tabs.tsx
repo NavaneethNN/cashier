@@ -58,7 +58,10 @@ export function WorkTabs({ tabs, orders, announce }: { tabs: WorkTab[]; orders: 
                     <span className="relative">
                       <Icon className="size-5" aria-hidden />
                       {count > 0 && (
-                        <span className="absolute -top-1.5 left-3 min-w-4.5 rounded-full bg-destructive px-1 text-center text-[11px] leading-4.5 font-bold text-white tabular-nums" data-testid="work-orders-count">
+                        <span
+                          className="absolute -top-1.5 left-3 min-w-4.5 rounded-full bg-destructive px-1 text-center text-[11px] leading-4.5 font-bold text-white tabular-nums"
+                          data-testid="work-orders-count"
+                        >
                           {count}
                           <span className="sr-only"> waiting</span>
                         </span>
@@ -144,10 +147,19 @@ function NewOrderBanner({ waiting, quiet, office }: { waiting: Attention[]; quie
   return (
     <aside
       role="status"
-      className={cn("fixed inset-x-2 z-50 mx-auto flex max-w-xl items-center gap-2.5 rounded-xl border-2 bg-card p-2.5 shadow-xl print:hidden", office ? "top-27 lg:top-2" : "top-18", isNew ? "border-amber-400" : "border-emerald-600")}
+      className={cn(
+        "fixed inset-x-2 z-50 mx-auto flex max-w-xl items-center gap-2.5 rounded-xl border-2 bg-card p-2.5 shadow-xl print:hidden",
+        office ? "top-27 lg:top-2" : "top-18",
+        isNew ? "border-amber-400" : "border-emerald-600",
+      )}
       data-testid="new-order-banner"
     >
-      <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-full", isNew ? "bg-amber-100 text-amber-700" : "bg-emerald-50 text-emerald-700")}>
+      <span
+        className={cn(
+          "flex size-10 shrink-0 items-center justify-center rounded-full",
+          isNew ? "bg-amber-100 text-amber-700" : "bg-emerald-50 text-emerald-700",
+        )}
+      >
         <Icon className="size-5" aria-hidden />
       </span>
       <p className="min-w-0 flex-1">
@@ -166,7 +178,12 @@ function NewOrderBanner({ waiting, quiet, office }: { waiting: Attention[]; quie
       >
         Open
       </Link>
-      <button type="button" onClick={() => markSeen(waiting)} aria-label="Close" className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted">
+      <button
+        type="button"
+        onClick={() => markSeen(waiting)}
+        aria-label="Close"
+        className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+      >
         <X className="size-5" />
       </button>
     </aside>

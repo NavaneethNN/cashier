@@ -117,11 +117,7 @@ export async function saveOpening(input: OpeningTarget & { figures: Record<strin
 
     const result = await withTransaction(async (tx) => {
       await assertOpen(tx, t);
-      const where = and(
-        eq(physicalOpenings.businessDate, t.date),
-        eq(physicalOpenings.sectionId, t.sectionId),
-        eq(physicalOpenings.shift, t.shift),
-      );
+      const where = and(eq(physicalOpenings.businessDate, t.date), eq(physicalOpenings.sectionId, t.sectionId), eq(physicalOpenings.shift, t.shift));
       const [current] = await tx
         .select({ id: physicalOpenings.id, figures: physicalOpenings.figures, at: physicalOpenings.updatedAt, by: physicalOpenings.enteredByName })
         .from(physicalOpenings)
@@ -175,9 +171,7 @@ export async function clearOpening(input: OpeningTarget & { base: string | null 
     const session = await assertPermission("opening");
     const t = await target(input);
     const { physicalOpenings } = await dataTables();
-    const named = new Map(
-      (await db.select({ id: products.id, name: products.productName }).from(products)).map((p) => [p.id, p.name]),
-    );
+    const named = new Map((await db.select({ id: products.id, name: products.productName }).from(products)).map((p) => [p.id, p.name]));
     const cleared = await withTransaction(async (tx) => {
       await assertOpen(tx, t);
       const [current] = await tx

@@ -21,11 +21,7 @@ export function EveningLocked({
   compact?: boolean;
 }) {
   return (
-    <section
-      className="space-y-3 rounded-2xl border border-warning/40 bg-warning/10 p-4"
-      data-testid="evening-locked"
-      aria-live="polite"
-    >
+    <section className="space-y-3 rounded-2xl border border-warning/40 bg-warning/10 p-4" data-testid="evening-locked" aria-live="polite">
       <AutoRefresh seconds={compact ? 15 : 5} />
       <div className="flex items-start gap-3">
         <Hourglass className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden />

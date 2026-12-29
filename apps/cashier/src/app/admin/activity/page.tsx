@@ -18,9 +18,7 @@ export const metadata: Metadata = { title: "Staff activity" };
 export default function ActivityPage({ searchParams }: PageProps<"/admin/activity">) {
   return (
     <>
-      <PageHeader
-        title="Staff Activity"
-      />
+      <PageHeader title="Staff Activity" />
       <Suspense fallback={<TableSkeleton rows={8} />}>
         <Activity searchParams={searchParams} />
       </Suspense>
@@ -61,7 +59,10 @@ async function Activity({ searchParams }: Pick<PageProps<"/admin/activity">, "se
         <div className="flex flex-wrap gap-2">
           {top.map(([staff, n]) => (
             <span key={staff} className="rounded-full border bg-card px-3 py-1 text-xs">
-              {staff} <span className="text-muted-foreground">· {n} count{n === 1 ? "" : "s"}</span>
+              {staff}{" "}
+              <span className="text-muted-foreground">
+                · {n} count{n === 1 ? "" : "s"}
+              </span>
             </span>
           ))}
         </div>

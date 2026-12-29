@@ -34,7 +34,9 @@ export function MenuList({ menu, cart, onChange }: { menu: GuestMenu; cart: Cart
     .map((c) => ({
       ...c,
       items: c.items.filter(
-        (i) => (filter === "all" || i.isVeg === (filter === "veg")) && (!query || [i.name, i.description ?? "", c.name, ...i.sizes.map((s) => s.name)].some((t) => t.toLowerCase().includes(query))),
+        (i) =>
+          (filter === "all" || i.isVeg === (filter === "veg")) &&
+          (!query || [i.name, i.description ?? "", c.name, ...i.sizes.map((s) => s.name)].some((t) => t.toLowerCase().includes(query))),
       ),
     }))
     .filter((c) => c.items.length > 0);
@@ -45,7 +47,15 @@ export function MenuList({ menu, cart, onChange }: { menu: GuestMenu; cart: Cart
         {items.length > 6 && (
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <Input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search the menu" aria-label="Search the menu" className="h-11 rounded-xl border-border bg-card pl-9 text-base dark:bg-card" data-testid="guest-search" />
+            <Input
+              type="search"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Search the menu"
+              aria-label="Search the menu"
+              className="h-11 rounded-xl border-border bg-card pl-9 text-base dark:bg-card"
+              data-testid="guest-search"
+            />
           </div>
         )}
         {(shown.length > 1 || mixed) && (
@@ -65,7 +75,13 @@ export function MenuList({ menu, cart, onChange }: { menu: GuestMenu; cart: Cart
               ))}
             {shown.length > 1 &&
               shown.map((c) => (
-                <button key={c.id} type="button" className={chip} onClick={() => document.getElementById(`c-${c.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" })} data-testid={`guest-category-${c.name}`}>
+                <button
+                  key={c.id}
+                  type="button"
+                  className={chip}
+                  onClick={() => document.getElementById(`c-${c.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                  data-testid={`guest-category-${c.name}`}
+                >
                   {c.name}
                 </button>
               ))}
@@ -108,7 +124,15 @@ export function MenuList({ menu, cart, onChange }: { menu: GuestMenu; cart: Cart
 function VegMark({ veg, className }: { veg: boolean; className?: string }) {
   return (
     // The usual veg and non-veg marks, on the dark page instead of a white square.
-    <span className={cn("flex size-4 shrink-0 items-center justify-center rounded-sm border-2 bg-background", veg ? "border-green-500" : "border-red-500", className)} role="img" aria-label={veg ? "Veg" : "Non-veg"}>
+    <span
+      className={cn(
+        "flex size-4 shrink-0 items-center justify-center rounded-sm border-2 bg-background",
+        veg ? "border-green-500" : "border-red-500",
+        className,
+      )}
+      role="img"
+      aria-label={veg ? "Veg" : "Non-veg"}
+    >
       <span className={cn("size-1.5 rounded-full", veg ? "bg-green-500" : "bg-red-500")} />
     </span>
   );
@@ -121,7 +145,12 @@ function Item({ item: i, cart, onChange }: { item: GuestMenuItem; cart: CartLine
         {i.photoId && (
           // Already small, and served from this site: next/image would only add a step.
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={`/api/photo/${i.photoId}`} alt="" loading="lazy" className={cn("size-22 shrink-0 rounded-xl bg-muted object-cover", !i.isAvailable && "grayscale")} />
+          <img
+            src={`/api/photo/${i.photoId}`}
+            alt=""
+            loading="lazy"
+            className={cn("size-22 shrink-0 rounded-xl bg-muted object-cover", !i.isAvailable && "grayscale")}
+          />
         )}
         <div className="min-w-0 flex-1">
           <p className="font-display flex items-start gap-2 text-[17px] leading-snug font-semibold">
@@ -129,7 +158,14 @@ function Item({ item: i, cart, onChange }: { item: GuestMenuItem; cart: CartLine
           </p>
           {i.description && <p className="mt-0.5 line-clamp-2 text-sm leading-snug text-muted-foreground">{i.description}</p>}
           {(!i.isAvailable || i.sizes.length === 0) && (
-            <p className={cn("mt-1 tabular-nums", i.isAvailable ? "font-display text-base font-semibold" : "text-xs font-semibold tracking-wide text-muted-foreground uppercase")}>{i.isAvailable ? formatRupees(i.pricePaise) : "Sold out"}</p>
+            <p
+              className={cn(
+                "mt-1 tabular-nums",
+                i.isAvailable ? "font-display text-base font-semibold" : "text-xs font-semibold tracking-wide text-muted-foreground uppercase",
+              )}
+            >
+              {i.isAvailable ? formatRupees(i.pricePaise) : "Sold out"}
+            </p>
           )}
         </div>
         {i.isAvailable && i.sizes.length === 0 && <Stepper name={i.name} id={lineKey({ itemId: i.id })} cart={cart} onChange={onChange} />}

@@ -71,8 +71,7 @@ export function combineCarried<M extends string>(
   const pending = parts.filter((p) => p.figures === null).map((p) => p.label);
   if (ready.length === 0) return { figures: null, by: null, at: null, pending };
   const figures = new Map<string, number>();
-  for (const part of ready)
-    for (const [id, qty] of part.figures!) if (parts.length === 1 || modeOf(id) === part.mode) figures.set(id, qty);
+  for (const part of ready) for (const [id, qty] of part.figures!) if (parts.length === 1 || modeOf(id) === part.mode) figures.set(id, qty);
   const names = [...new Set(ready.map((p) => p.by?.trim()).filter((n): n is string => Boolean(n)))];
   const times = ready.map((p) => p.at).filter((t): t is Date => t !== null);
   return {

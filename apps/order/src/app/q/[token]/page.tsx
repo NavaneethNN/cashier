@@ -25,17 +25,28 @@ async function Guest({ params, searchParams }: Pick<PageProps<"/q/[token]">, "pa
   if (!screen) return <Notice title="This QR code isn't in use" text="Please order at the counter." />;
   if ("closed" in access) return <Notice title={screen.name} text={CLOSED_TEXT[access.closed]} />;
   if (!setting.guestsCanOrder) return <Notice title={screen.name} text="Ordering from your seat isn't open right now. Please visit the counter." />;
-  if (setting.paused) return <Notice title={screen.name} text={setting.pauseNote ?? "We've stopped taking orders for a little while. Please try again soon, or visit the counter."} />;
-  const [shows, menu, pay] = await Promise.all([setting.useShows ? orderableShows(screen.id, setting.windows, setting.deliveries) : null, guestMenu(access.tables), canPayOnline(setting)]);
+  if (setting.paused)
+    return (
+      <Notice title={screen.name} text={setting.pauseNote ?? "We've stopped taking orders for a little while. Please try again soon, or visit the counter."} />
+    );
+  const [shows, menu, pay] = await Promise.all([
+    setting.useShows ? orderableShows(screen.id, setting.windows, setting.deliveries) : null,
+    guestMenu(access.tables),
+    canPayOnline(setting),
+  ]);
   if (!pay) return <Notice title={screen.name} text="Ordering from your seat isn't open right now. Please visit the counter." />;
-  if (shows?.length === 0) return <Notice title={screen.name} text="No show on this screen is taking orders right now. Orders open shortly before each show." />;
+  if (shows?.length === 0)
+    return <Notice title={screen.name} text="No show on this screen is taking orders right now. Orders open shortly before each show." />;
   if (menu.length === 0) return <Notice title={screen.name} text="The menu isn't ready yet. Please visit the counter." />;
   return (
     <GuestOrder
       token={token}
       screen={{ name: screen.name, rows: screen.seatRows, blocked: screen.blockedSeats }}
       deliveries={deliveriesNow(setting.deliveries, setting.useShows)}
-      shows={shows?.map((s) => ({ ...s, startsAt: s.startsAt.toISOString(), intervalAt: s.intervalAt?.toISOString() ?? null, endsAt: s.endsAt.toISOString() })) ?? null}
+      shows={
+        shows?.map((s) => ({ ...s, startsAt: s.startsAt.toISOString(), intervalAt: s.intervalAt?.toISOString() ?? null, endsAt: s.endsAt.toISOString() })) ??
+        null
+      }
       menu={menu}
       test={access.test ? pass : null}
     />

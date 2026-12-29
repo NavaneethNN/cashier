@@ -2,31 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import {
-  AlertTriangle,
-  ArrowDownUp,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  ListChecks,
-  Play,
-  SkipForward,
-  X,
-} from "lucide-react";
+import { AlertTriangle, ArrowDownUp, Check, ChevronLeft, ChevronRight, ListChecks, Play, SkipForward, X } from "lucide-react";
 import { cn } from "cn";
-import {
-  applyKey,
-  ExpressionHint,
-  Keypad,
-  useCoarsePointer,
-} from "@/components/keypad";
+import { applyKey, ExpressionHint, Keypad, useCoarsePointer } from "@/components/keypad";
 import { Button } from "@kg/ui/button";
-import {
-  available,
-  formatQuantity,
-  parseQuantity,
-  stockReduction,
-} from "@kg/core/quantity";
+import { available, formatQuantity, parseQuantity, stockReduction } from "@kg/core/quantity";
 import { WhoCounted, type CountMode, type CountRow } from "./count-form";
 import { useLive } from "./live-provider";
 
@@ -54,11 +34,8 @@ type Props = {
  * built-in keypad, so the phone keyboard never hides anything.
  */
 export function AutoCount(props: Props) {
-  const { rows, values, isCustomOrder, onCustomize, onSubmit, open, setOpen } =
-    props;
-  const entered = rows.filter(
-    (r) => (values[r.productId] ?? "").trim() !== "",
-  ).length;
+  const { rows, values, isCustomOrder, onCustomize, onSubmit, open, setOpen } = props;
+  const entered = rows.filter((r) => (values[r.productId] ?? "").trim() !== "").length;
   const allDone = entered === rows.length;
   const started = entered > 0;
 
@@ -76,11 +53,7 @@ export function AutoCount(props: Props) {
   function start(view: AutoView) {
     if (view === "count") {
       // Begin where nobody has counted yet (others may be counting too).
-      const free = rows.find(
-        (r) =>
-          (values[r.productId] ?? "").trim() === "" &&
-          !meta(r.productId).claimedBy,
-      );
+      const free = rows.find((r) => (values[r.productId] ?? "").trim() === "" && !meta(r.productId).claimedBy);
       if (free) props.setCursor(free.productId);
     }
     setOpen(view);
@@ -89,63 +62,33 @@ export function AutoCount(props: Props) {
   return (
     <>
       <div className="rounded-2xl border bg-card p-5 text-center">
-        <p className="text-lg font-semibold">
-          {started
-            ? `${entered} of ${rows.length} counted`
-            : "Count one product at a time"}
-        </p>
+        <p className="text-lg font-semibold">{started ? `${entered} of ${rows.length} counted` : "Count one product at a time"}</p>
         <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
-          {allDone
-            ? "All products counted"
-            : started
-              ? "Counting in progress"
-              : `${rows.length} products`}
+          {allDone ? "All products counted" : started ? "Counting in progress" : `${rows.length} products`}
         </p>
         <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
           {allDone ? (
-            <Button
-              size="lg"
-              className="h-14 text-base sm:px-8"
-              onClick={() => start("review")}
-            >
+            <Button size="lg" className="h-14 text-base sm:px-8" onClick={() => start("review")}>
               <ListChecks /> Review &amp; submit
             </Button>
           ) : (
             <>
-              <Button
-                size="lg"
-                className="h-14 text-base sm:px-8"
-                onClick={() => start("count")}
-              >
+              <Button size="lg" className="h-14 text-base sm:px-8" onClick={() => start("count")}>
                 <Play /> {started ? "Continue counting" : "Start counting"}
               </Button>
               {started && (
                 // Products this section does not have can stay blank.
-                <Button
-                  size="lg"
-                  variant="outline"
-                  className="h-14 text-base sm:px-8"
-                  onClick={() => start("review")}
-                >
+                <Button size="lg" variant="outline" className="h-14 text-base sm:px-8" onClick={() => start("review")}>
                   <ListChecks /> Review &amp; submit
                 </Button>
               )}
             </>
           )}
-          <Button
-            size="lg"
-            variant="outline"
-            className="h-14 text-base"
-            onClick={onCustomize}
-          >
+          <Button size="lg" variant="outline" className="h-14 text-base" onClick={onCustomize}>
             <ArrowDownUp /> Change order
           </Button>
         </div>
-        <p className="mt-3 text-xs text-muted-foreground">
-          {isCustomOrder
-            ? "Using your section's custom order."
-            : "Using the admin's product order."}
-        </p>
+        <p className="mt-3 text-xs text-muted-foreground">{isCustomOrder ? "Using your section's custom order." : "Using the admin's product order."}</p>
       </div>
 
       {open && (
@@ -195,17 +138,14 @@ function Overlay({
   const [arrival, setArrival] = useState<"auto" | "chosen">("auto");
   const [typedFor, setTypedFor] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const entered = rows.filter(
-    (r) => (values[r.productId] ?? "").trim() !== "",
-  ).length;
+  const entered = rows.filter((r) => (values[r.productId] ?? "").trim() !== "").length;
   const percent = rows.length ? Math.round((entered / rows.length) * 100) : 0;
 
   const error = value.trim() === "" ? null : errorOf(row, value);
   const shownError = hint ?? error ?? serverErrors[row.productId] ?? null;
 
   useEffect(() => {
-    if (view === "count" && !coarse)
-      input.current?.focus({ preventScroll: true });
+    if (view === "count" && !coarse) input.current?.focus({ preventScroll: true });
   }, [view, index, coarse]);
 
   // Tell other devices which product this person is counting, so they skip it.
@@ -229,20 +169,13 @@ function Overlay({
   // someone else has just counted, before typing anything here: move on
   // instead of counting it twice.
   const typedHere = typedFor === row.productId;
-  const takenBy =
-    view === "count" && arrival === "auto" && !typedHere
-      ? value.trim() === ""
-        ? claimedBy
-        : countedBy
-      : null;
+  const takenBy = view === "count" && arrival === "auto" && !typedHere ? (value.trim() === "" ? claimedBy : countedBy) : null;
   const blocked = Boolean(takenBy);
   useEffect(() => {
     if (!blocked) return;
     // A brief pause shows the "X is counting this" notice before moving on.
     const timer = setTimeout(() => {
-      toast.info(
-        `${takenBy} ${value.trim() === "" ? "is counting" : "counted"} ${row.productName} — moved to the next product.`,
-      );
+      toast.info(`${takenBy} ${value.trim() === "" ? "is counting" : "counted"} ${row.productName} — moved to the next product.`);
       setDirection(1);
       const to = nextFree(index);
       if (to >= rows.length) setView("review");
@@ -256,8 +189,7 @@ function Overlay({
   function nextFree(from: number): number {
     for (let i = from + 1; i < rows.length; i++) {
       const id = rows[i].productId;
-      if ((values[id] ?? "").trim() === "" && !live.meta(id).claimedBy)
-        return i;
+      if ((values[id] ?? "").trim() === "" && !live.meta(id).claimedBy) return i;
     }
     return rows.length;
   }
@@ -282,8 +214,7 @@ function Overlay({
     if (error) return;
     // Store the evaluated total so the review shows clean numbers.
     const parsed = parseQuantity(value);
-    if (parsed.ok && value !== String(parsed.value))
-      setValue(row.productId, String(parsed.value));
+    if (parsed.ok && value !== String(parsed.value)) setValue(row.productId, String(parsed.value));
     live.commit();
     go(nextFree(index), 1);
   }
@@ -302,71 +233,36 @@ function Overlay({
 
   const max = available(row.opening ?? 0, row.adjustment ?? 0);
   const parsed = parseQuantity(value);
-  const reduction =
-    mode === "closing" && row.opening != null && parsed.ok
-      ? stockReduction(row.opening, parsed.value, row.adjustment ?? 0)
-      : null;
+  const reduction = mode === "closing" && row.opening != null && parsed.ok ? stockReduction(row.opening, parsed.value, row.adjustment ?? 0) : null;
   const isLast = index === rows.length - 1;
 
   return (
-    <div
-      className="fixed inset-0 z-40 flex h-dvh flex-col bg-background"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Count products one by one"
-    >
+    <div className="fixed inset-0 z-40 flex h-dvh flex-col bg-background" role="dialog" aria-modal="true" aria-label="Count products one by one">
       {/* Top bar */}
       <div className="shrink-0 border-b pt-[env(safe-area-inset-top)]">
         <div className="mx-auto flex max-w-xl items-center gap-2 px-3 py-2">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Close"
-            onClick={onClose}
-          >
+          <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}>
             <X />
           </Button>
           <div className="min-w-0 flex-1">
             <div className="flex justify-between text-xs text-muted-foreground">
               <span>
-                {view === "count"
-                  ? `Product ${index + 1} of ${rows.length}`
-                  : "Review"}{" "}
-                · {mode === "opening" ? "Opening" : "Closing"}
+                {view === "count" ? `Product ${index + 1} of ${rows.length}` : "Review"} · {mode === "opening" ? "Opening" : "Closing"}
               </span>
               <span>
                 {entered}/{rows.length}
               </span>
             </div>
-            <div
-              className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted"
-              role="progressbar"
-              aria-valuenow={percent}
-              aria-valuemin={0}
-              aria-valuemax={100}
-            >
-              <div
-                className="h-full rounded-full bg-primary transition-[width]"
-                style={{ width: `${percent}%` }}
-              />
+            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+              <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${percent}%` }} />
             </div>
           </div>
           {view === "count" ? (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Show all products"
-              onClick={() => setView("review")}
-            >
+            <Button variant="ghost" size="icon" aria-label="Show all products" onClick={() => setView("review")}>
               <ListChecks />
             </Button>
           ) : (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Back to counting"
-              onClick={() => setView("count")}
-            >
+            <Button variant="ghost" size="icon" aria-label="Back to counting" onClick={() => setView("count")}>
               <ChevronLeft />
             </Button>
           )}
@@ -380,28 +276,18 @@ function Overlay({
               key={row.productId}
               className={cn(
                 "mx-auto flex min-h-full max-w-xl flex-col justify-center gap-4 px-4 py-4 animate-in fade-in duration-200",
-                direction === 1
-                  ? "slide-in-from-right-6"
-                  : "slide-in-from-left-6",
+                direction === 1 ? "slide-in-from-right-6" : "slide-in-from-left-6",
               )}
             >
               <div className="text-center">
-                <p className="text-sm text-muted-foreground tabular-nums">
-                  #{index + 1}
-                </p>
-                <h2 className="mt-1 text-3xl leading-tight font-bold tracking-tight text-balance break-words sm:text-4xl">
-                  {row.productName}
-                </h2>
+                <p className="text-sm text-muted-foreground tabular-nums">#{index + 1}</p>
+                <h2 className="mt-1 text-3xl leading-tight font-bold tracking-tight text-balance break-words sm:text-4xl">{row.productName}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
                   {row.unit}
                   {mode === "closing" && row.opening != null && (
                     <>
-                      {" · "}Opening{" "}
-                      <span className="font-medium text-foreground">
-                        {formatQuantity(row.opening)}
-                      </span>
-                      {(row.adjustment ?? 0) !== 0 &&
-                        ` (${row.adjustment! > 0 ? "+" : ""}${formatQuantity(row.adjustment)} adj. = ${formatQuantity(max)})`}
+                      {" · "}Opening <span className="font-medium text-foreground">{formatQuantity(row.opening)}</span>
+                      {(row.adjustment ?? 0) !== 0 && ` (${row.adjustment! > 0 ? "+" : ""}${formatQuantity(row.adjustment)} adj. = ${formatQuantity(max)})`}
                     </>
                   )}
                 </p>
@@ -413,10 +299,7 @@ function Overlay({
                   countedBy &&
                   value.trim() !== "" && (
                     <p className="mt-2 text-sm text-muted-foreground">
-                      Counted by{" "}
-                      <span className="font-medium text-foreground">
-                        {countedBy}
-                      </span>
+                      Counted by <span className="font-medium text-foreground">{countedBy}</span>
                     </p>
                   )
                 )}
@@ -424,8 +307,7 @@ function Overlay({
 
               <div>
                 <label htmlFor="auto-qty" className="sr-only">
-                  {mode === "opening" ? "Opening" : "Closing"} count for{" "}
-                  {row.productName}
+                  {mode === "opening" ? "Opening" : "Closing"} count for {row.productName}
                 </label>
                 <input
                   ref={input}
@@ -440,10 +322,7 @@ function Overlay({
                   onChange={(e) => {
                     setHint(null);
                     setTypedFor(row.productId);
-                    setValue(
-                      row.productId,
-                      e.target.value.replace(/[^0-9.+\-− ]/g, ""),
-                    );
+                    setValue(row.productId, e.target.value.replace(/[^0-9.+\-− ]/g, ""));
                   }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
@@ -454,16 +333,11 @@ function Overlay({
                   }}
                   className={cn(
                     "h-20 w-full rounded-2xl border-2 bg-card px-4 text-center text-4xl font-bold tabular-nums caret-primary outline-none transition-colors",
-                    shownError
-                      ? "border-destructive"
-                      : "border-primary/50 focus:border-primary",
+                    shownError ? "border-destructive" : "border-primary/50 focus:border-primary",
                   )}
                 />
                 <div className="mt-2 flex min-h-6 items-center justify-center gap-3 text-base">
-                  <ExpressionHint
-                    value={value}
-                    className="text-lg font-semibold"
-                  />
+                  <ExpressionHint value={value} className="text-lg font-semibold" />
                   {reduction !== null && !error && (
                     <span className="rounded-md bg-primary/10 px-2 py-0.5 text-sm font-semibold text-primary tabular-nums">
                       Sale {formatQuantity(reduction)}
@@ -471,10 +345,7 @@ function Overlay({
                   )}
                 </div>
                 {shownError && (
-                  <p
-                    className="mt-1 flex items-center justify-center gap-1 text-center text-sm text-destructive"
-                    role="alert"
-                  >
+                  <p className="mt-1 flex items-center justify-center gap-1 text-center text-sm text-destructive" role="alert">
                     <AlertTriangle className="size-4 shrink-0" /> {shownError}
                   </p>
                 )}
@@ -487,19 +358,10 @@ function Overlay({
             <div className="mx-auto max-w-xl space-y-2 px-3 pt-3 pb-3">
               <Keypad onKey={onKey} compact={!coarse} />
               <div className="grid grid-cols-[1fr_1fr_1.6fr] gap-2">
-                <Button
-                  variant="outline"
-                  className="h-14 text-base"
-                  disabled={index === 0}
-                  onClick={prev}
-                >
+                <Button variant="outline" className="h-14 text-base" disabled={index === 0} onClick={prev}>
                   <ChevronLeft /> Previous
                 </Button>
-                <Button
-                  variant="outline"
-                  className="h-14 text-base"
-                  onClick={skip}
-                >
+                <Button variant="outline" className="h-14 text-base" onClick={skip}>
                   <SkipForward /> Skip
                 </Button>
                 <Button className="h-14 text-base" onClick={next}>
@@ -545,16 +407,10 @@ function Review({
   mode,
   onPick,
   onSubmit,
-}: Pick<
-  Props,
-  "rows" | "values" | "errorOf" | "serverErrors" | "mode" | "onSubmit"
-> & { onPick: (productId: string) => void }) {
+}: Pick<Props, "rows" | "values" | "errorOf" | "serverErrors" | "mode" | "onSubmit"> & { onPick: (productId: string) => void }) {
   const status = rows.map((row) => {
     const value = (values[row.productId] ?? "").trim();
-    const error =
-      value === ""
-        ? null
-        : (errorOf(row, value) ?? serverErrors[row.productId] ?? null);
+    const error = value === "" ? null : (errorOf(row, value) ?? serverErrors[row.productId] ?? null);
     return { row, value, error, skipped: value === "" };
   });
   const skipped = status.filter((s) => s.skipped);
@@ -574,48 +430,23 @@ function Review({
           <ol className="divide-y rounded-2xl border bg-card">
             {status.map(({ row, value, error, skipped: isSkipped }, i) => {
               const parsed = parseQuantity(value);
-              const reduction =
-                mode === "closing" && row.opening != null && parsed.ok
-                  ? stockReduction(row.opening, parsed.value, row.adjustment ?? 0)
-                  : null;
+              const reduction = mode === "closing" && row.opening != null && parsed.ok ? stockReduction(row.opening, parsed.value, row.adjustment ?? 0) : null;
               return (
                 <li key={row.productId}>
-                  <button
-                    type="button"
-                    onClick={() => onPick(row.productId)}
-                    className="flex w-full items-center gap-3 px-3 py-3 text-left active:bg-muted/50"
-                  >
-                    <span className="w-6 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
-                      {i + 1}
-                    </span>
+                  <button type="button" onClick={() => onPick(row.productId)} className="flex w-full items-center gap-3 px-3 py-3 text-left active:bg-muted/50">
+                    <span className="w-6 shrink-0 text-right text-xs text-muted-foreground tabular-nums">{i + 1}</span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">
-                        {row.productName}
-                      </span>
-                      <span
-                        className={cn(
-                          "block text-xs",
-                          error ? "text-destructive" : "text-muted-foreground",
-                        )}
-                      >
+                      <span className="block truncate font-medium">{row.productName}</span>
+                      <span className={cn("block text-xs", error ? "text-destructive" : "text-muted-foreground")}>
                         {error ?? row.unit}
-                        {reduction !== null &&
-                          !error &&
-                          ` · Sale ${formatQuantity(reduction)}`}
+                        {reduction !== null && !error && ` · Sale ${formatQuantity(reduction)}`}
                       </span>
                       <WhoCounted productId={row.productId} />
                     </span>
                     {isSkipped ? (
-                      <span className="rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning">
-                        Not counted
-                      </span>
+                      <span className="rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning">Not counted</span>
                     ) : (
-                      <span
-                        className={cn(
-                          "text-lg font-semibold tabular-nums",
-                          error && "text-destructive",
-                        )}
-                      >
+                      <span className={cn("text-lg font-semibold tabular-nums", error && "text-destructive")}>
                         {parsed.ok ? formatQuantity(parsed.value) : value}
                       </span>
                     )}
@@ -630,20 +461,13 @@ function Review({
       <div className="shrink-0 border-t bg-card pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto flex max-w-xl gap-2 px-3 py-3">
           {firstInvalid ? (
-            <Button
-              className="h-14 flex-1 text-base"
-              onClick={() => onPick(firstInvalid.row.productId)}
-            >
+            <Button className="h-14 flex-1 text-base" onClick={() => onPick(firstInvalid.row.productId)}>
               <Play /> Fix next
             </Button>
           ) : (
             <>
               {skipped.length > 0 && (
-                <Button
-                  variant={nothing ? "default" : "outline"}
-                  className="h-14 flex-1 text-base"
-                  onClick={() => onPick(skipped[0].row.productId)}
-                >
+                <Button variant={nothing ? "default" : "outline"} className="h-14 flex-1 text-base" onClick={() => onPick(skipped[0].row.productId)}>
                   <Play /> Count remaining ({skipped.length})
                 </Button>
               )}

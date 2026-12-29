@@ -41,9 +41,7 @@ export function VouchersPanel({ rows }: { rows: AdminCashRow[] }) {
           <ReceiptText className="size-5 text-primary" /> Vouchers
         </h3>
         {toCheck > 0 && (
-          <span className="rounded-full border border-warning/40 bg-warning/10 px-2.5 py-0.5 text-xs font-medium text-warning">
-            {toCheck} to check
-          </span>
+          <span className="rounded-full border border-warning/40 bg-warning/10 px-2.5 py-0.5 text-xs font-medium text-warning">{toCheck} to check</span>
         )}
       </header>
       <ul className="divide-y">
@@ -96,7 +94,10 @@ function Row({ item: { v, row } }: { item: Item }) {
         {v.note && <p className="text-xs text-destructive">Reason: “{v.note}”</p>}
       </div>
       <span className="text-base font-semibold tabular-nums">{formatRupees(v.amount)}</span>
-      <span className={cn("inline-flex h-6 items-center rounded-full border px-2.5 text-xs font-medium whitespace-nowrap", TONE[v.status])} data-testid="admin-voucher-status">
+      <span
+        className={cn("inline-flex h-6 items-center rounded-full border px-2.5 text-xs font-medium whitespace-nowrap", TONE[v.status])}
+        data-testid="admin-voucher-status"
+      >
         {VOUCHER_LABEL[v.status].admin}
       </span>
       {canEdit && !row.own && v.status === "PENDING" && (

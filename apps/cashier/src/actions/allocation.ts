@@ -41,7 +41,10 @@ export async function saveAllocation(input: SaveAllocationInput): Promise<Action
     const sheetId = input.sheetId;
 
     const [staff, allSections, [stored], [mine], fixedStaff] = await Promise.all([
-      db.select({ id: users.id }).from(users).where(and(eq(users.isActive, true), isStaffAccount())),
+      db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.isActive, true), isStaffAccount())),
       db.select({ id: sections.id, slug: sections.slug, name: sections.name }).from(sections),
       db
         .select({ data: dutyAllocations.data })

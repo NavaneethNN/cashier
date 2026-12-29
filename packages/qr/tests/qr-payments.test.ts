@@ -51,7 +51,10 @@ test("web push matches the RFC 8291 example and VAPID tokens verify", () => {
   const [, token] = /^vapid t=(.+), k=(.+)$/.exec(header)!;
   const [h, p, s] = token!.split(".");
   const pub = Buffer.from(keys.publicKey, "base64url");
-  const key = createPublicKey({ format: "jwk", key: { kty: "EC", crv: "P-256", x: pub.subarray(1, 33).toString("base64url"), y: pub.subarray(33).toString("base64url") } });
+  const key = createPublicKey({
+    format: "jwk",
+    key: { kty: "EC", crv: "P-256", x: pub.subarray(1, 33).toString("base64url"), y: pub.subarray(33).toString("base64url") },
+  });
   assert.ok(verify("sha256", Buffer.from(`${h}.${p}`), { key, dsaEncoding: "ieee-p1363" }, Buffer.from(s!, "base64url")));
 });
 
@@ -83,7 +86,6 @@ test("Razorpay settlement report is matched with the day's online payments", () 
   assert.equal(parseSettlementCsv("name,amount\nfoo,1"), null);
 });
 
-
 import { createRazorpayOrder, paidAt } from "../src/razorpay";
 import * as razorpay from "../src/razorpay";
 
@@ -95,8 +97,16 @@ test("each Razorpay order asks for automatic capture, and nothing here can refun
   });
   await createRazorpayOrder({ keyId: "rzp_test_abcdef", keySecret: "secret" }, 25000, "row-1");
   assert.match(calls[0]!.url, /\/v1\/orders$/);
-  assert.deepEqual(calls[0]!.body, { amount: 25000, currency: "INR", receipt: "row-1", payment: { capture: "automatic", capture_options: { automatic_expiry_period: 15, refund_speed: "normal" } } });
-  assert.deepEqual(Object.keys(razorpay).filter((name) => /refund/i.test(name)), []);
+  assert.deepEqual(calls[0]!.body, {
+    amount: 25000,
+    currency: "INR",
+    receipt: "row-1",
+    payment: { capture: "automatic", capture_options: { automatic_expiry_period: 15, refund_speed: "normal" } },
+  });
+  assert.deepEqual(
+    Object.keys(razorpay).filter((name) => /refund/i.test(name)),
+    [],
+  );
   assert.equal(paidAt({ created_at: 1_766_000_000 })!.toISOString(), new Date(1_766_000_000_000).toISOString());
   assert.equal(paidAt({}), null);
 });

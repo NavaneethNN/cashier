@@ -24,9 +24,11 @@ export function workTabs(access: Access, { qrOn, counting }: { qrOn: boolean; co
   const jobs: WorkTab[] = [];
   if (qrOn && takesOrders(access)) jobs.push({ key: "orders", label: "Orders", href: ORDERS_PATH });
   // With several sections the person picks one on My duties.
-  if (access.countsStock && counting.length > 0) jobs.push({ key: "count", label: "Count", href: counting.length === 1 ? `/staff/${counting[0]}` : "/staff#count" });
+  if (access.countsStock && counting.length > 0)
+    jobs.push({ key: "count", label: "Count", href: counting.length === 1 ? `/staff/${counting[0]}` : "/staff#count" });
   if (access.declaresCash) jobs.push({ key: "cash", label: "Cash", href: access.onRoster ? "/staff/cash" : MY_CASH_PATH });
-  if (office.length === 1) jobs.push({ key: "office", label: office[0].key === "closing" ? "Closing" : office[0].label, href: office[0].href, area: office[0].key });
+  if (office.length === 1)
+    jobs.push({ key: "office", label: office[0].key === "closing" ? "Closing" : office[0].label, href: office[0].href, area: office[0].key });
   // Off the roster, Home is the office dashboard, which already lists them.
   else if (office.length > 1 && access.onRoster) jobs.push({ key: "office", label: "Office", href: "/admin" });
   return jobs.length > 1 || (jobs.length === 1 && office.length > 1) ? [{ key: "home", label: "Home", href: home }, ...jobs] : [];

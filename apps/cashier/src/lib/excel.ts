@@ -23,7 +23,11 @@ export const BORDER: Partial<ExcelJS.Borders> = {
 };
 
 function sheetName(name: string, used: Set<string>): string {
-  const base = name.replace(/[\\/*?:[\]]/g, " ").trim().slice(0, 31) || "Section";
+  const base =
+    name
+      .replace(/[\\/*?:[\]]/g, " ")
+      .trim()
+      .slice(0, 31) || "Section";
   let candidate = base;
   for (let i = 2; used.has(candidate.toLowerCase()); i++) candidate = `${base.slice(0, 28)} ${i}`;
   used.add(candidate.toLowerCase());
@@ -106,20 +110,9 @@ export async function buildClosingWorkbook(opts: {
     });
     // Closed twice a day: the morning shift and the evening shift.
     const entryOf = (date: string, shift: CountShift) =>
-      entries.find(
-        (e) => e.sectionId === section.id && e.businessDate === date && e.shift === shift && e.status === "COMPLETED",
-      );
+      entries.find((e) => e.sectionId === section.id && e.businessDate === date && e.shift === shift && e.status === "COMPLETED");
 
-    ws.columns = [
-      { width: 15 },
-      { width: 10 },
-      { width: 8 },
-      { width: 42 },
-      { width: 18 },
-      { width: 12 },
-      { width: 12 },
-      { width: 14 },
-    ];
+    ws.columns = [{ width: 15 }, { width: 10 }, { width: 8 }, { width: 42 }, { width: 18 }, { width: 12 }, { width: 12 }, { width: 14 }];
     const status = single
       ? COUNT_SHIFTS.map((shift) => {
           const entry = entryOf(from, shift);
@@ -143,26 +136,13 @@ export async function buildClosingWorkbook(opts: {
       ],
       8,
     );
-    const header = headerRow(ws, [
-      "Business Date",
-      "Shift",
-      "S.No",
-      "Product Name",
-      "Closing Balance",
-      "Receipt",
-      "Rejection",
-      "Unit",
-    ]);
+    const header = headerRow(ws, ["Business Date", "Shift", "S.No", "Product Name", "Closing Balance", "Receipt", "Rejection", "Unit"]);
     let band = false;
     for (const date of eachDay(from, to)) {
       for (const shift of COUNT_SHIFTS) {
         const entry = entryOf(date, shift);
         const shiftName = shift === "MORNING" ? "Morning" : "Evening";
-        const moves = new Map(
-          movements
-            .filter((m) => m.sectionId === section.id && m.businessDate === date && m.shift === shift)
-            .map((m) => [m.productId, m]),
-        );
+        const moves = new Map(movements.filter((m) => m.sectionId === section.id && m.businessDate === date && m.shift === shift).map((m) => [m.productId, m]));
         band = !band;
         if (!entry && moves.size === 0) {
           const row = noteRow(ws, [excelDate(date), shiftName, "No closing count submitted"], 3, 8);

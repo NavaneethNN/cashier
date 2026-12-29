@@ -32,7 +32,9 @@ const stepsFor = (collect: boolean) => [
 /** For a seat, a finished part waiting to be brought is still "being prepared". */
 const stepKey = (status: string, collect: boolean) => (status === "accepted" || (status === "ready" && !collect) ? "preparing" : status);
 const partLabel = (status: string, collect: boolean) =>
-  ({ placed: "Received", preparing: "Being prepared", ready: "Ready to collect", served: collect ? "Collected" : "Delivered", cancelled: "Cancelled" })[stepKey(status, collect)];
+  ({ placed: "Received", preparing: "Being prepared", ready: "Ready to collect", served: collect ? "Collected" : "Delivered", cancelled: "Cancelled" })[
+    stepKey(status, collect)
+  ];
 
 async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">, "params" | "searchParams">) {
   const { id } = await params;
@@ -75,7 +77,13 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
       ) : (
         <ol className="grid gap-2" data-testid="guest-status">
           {steps.map((s, i) => (
-            <li key={s.key} className={cn("flex min-h-12 items-center gap-3 rounded-xl border p-3", i === rank ? "border-primary/60 bg-primary/10" : i < rank ? "border-border bg-card" : "border-border/60 text-muted-foreground")}>
+            <li
+              key={s.key}
+              className={cn(
+                "flex min-h-12 items-center gap-3 rounded-xl border p-3",
+                i === rank ? "border-primary/60 bg-primary/10" : i < rank ? "border-border bg-card" : "border-border/60 text-muted-foreground",
+              )}
+            >
               <s.icon className={cn("size-5", i <= rank ? "text-primary" : "opacity-60")} />
               <span className={cn("text-base", i === rank && "font-display font-semibold")}>{s.label}</span>
             </li>
@@ -121,7 +129,9 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
           <span className="tabular-nums">{formatRupees(order.subtotalPaise)}</span>
         </p>
       </section>
-      {!finished && <p className="text-center text-xs text-muted-foreground">This page updates by itself. Keep it open, or show the order number at the counter.</p>}
+      {!finished && (
+        <p className="text-center text-xs text-muted-foreground">This page updates by itself. Keep it open, or show the order number at the counter.</p>
+      )}
     </div>
   );
 }

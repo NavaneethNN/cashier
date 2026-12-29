@@ -39,7 +39,10 @@ function paise(text: string | undefined): number {
 
 /** Null when the file has no header row with entity_id and type. */
 export function parseSettlementCsv(csv: string): SettlementRow[] | null {
-  const lines = csv.replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l.trim());
+  const lines = csv
+    .replace(/^\uFEFF/, "")
+    .split(/\r?\n/)
+    .filter((l) => l.trim());
   const headerAt = lines.findIndex((l) => {
     const h = cells(l).map((c) => c.toLowerCase());
     return h.includes("entity_id") && h.includes("type");
@@ -87,7 +90,17 @@ export type SettlementResult = {
 export function compareSettlement(rows: SettlementRow[], payments: AppPayment[]): SettlementResult {
   const reportPayments = new Map(rows.filter((r) => r.type === "payment").map((r) => [r.entityId, r]));
   const refunds = rows.filter((r) => r.type === "refund");
-  const result: SettlementResult = { matched: 0, matchedPaise: 0, feesPaise: 0, taxPaise: 0, refunds: refunds.length, refundsPaise: refunds.reduce((s, r) => s + r.amountPaise, 0), notSettled: [], amountMismatch: [], notInApp: [] };
+  const result: SettlementResult = {
+    matched: 0,
+    matchedPaise: 0,
+    feesPaise: 0,
+    taxPaise: 0,
+    refunds: refunds.length,
+    refundsPaise: refunds.reduce((s, r) => s + r.amountPaise, 0),
+    notSettled: [],
+    amountMismatch: [],
+    notInApp: [],
+  };
   const ours = new Set<string>();
   for (const p of payments) {
     if (!p.razorpayPaymentId || p.status === "created") continue;

@@ -52,22 +52,17 @@ async function OwnCash() {
 /** What the person's role opens: the day's stock counts (with Stock Closing), and a link to each area. */
 async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchParams">) {
   const { access } = await requireOffice();
-  if (!can(access, "closing")) return <AreaLinks areas={menuAreas(access, (await getQrSetting()).enabled).map(({ key, label, href, hint }) => ({ key, label, href, hint }))} />;
+  if (!can(access, "closing"))
+    return <AreaLinks areas={menuAreas(access, (await getQrSetting()).enabled).map(({ key, label, href, hint }) => ({ key, label, href, hint }))} />;
   const canLock = canLockStock(access);
   const today = getBusinessDate();
   const date = parseDate((await searchParams).date, today);
-  const [sections, summaries, counts] = await Promise.all([
-    getStockSections(),
-    getEntrySummaries(date, date),
-    getCountableCounts(),
-  ]);
-  const entryOf = (sectionId: string, shift: CountShift) =>
-    summaries.find((s) => s.sectionId === sectionId && s.shift === shift);
+  const [sections, summaries, counts] = await Promise.all([getStockSections(), getEntrySummaries(date, date), getCountableCounts()]);
+  const entryOf = (sectionId: string, shift: CountShift) => summaries.find((s) => s.sectionId === sectionId && s.shift === shift);
   const closed = summaries.filter((s) => s.closedAt).length;
   // Keeps today's page current while morning closings are still coming in.
   const morningPending =
-    date === today &&
-    sections.some((s) => s.isActive && (counts.get(s.id) ?? 0) > 0 && !["COMPLETED", "CLOSED"].includes(dayStatus(entryOf(s.id, "MORNING"))));
+    date === today && sections.some((s) => s.isActive && (counts.get(s.id) ?? 0) > 0 && !["COMPLETED", "CLOSED"].includes(dayStatus(entryOf(s.id, "MORNING"))));
   const awaitingClose = summaries.filter((s) => dayStatus(s) === "COMPLETED").length;
 
   return (
@@ -96,7 +91,12 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
         <h2 className="text-lg font-semibold">{formatDateLong(date)}</h2>
         <p className="text-sm text-muted-foreground">
           {closed} of {sections.length * COUNT_SHIFTS.length} shift counts closed
-          {awaitingClose > 0 && <span className="text-primary"> · {awaitingClose} waiting {canLock ? "for you to close" : "to be closed"}</span>}
+          {awaitingClose > 0 && (
+            <span className="text-primary">
+              {" "}
+              · {awaitingClose} waiting {canLock ? "for you to close" : "to be closed"}
+            </span>
+          )}
         </p>
       </div>
 
@@ -202,10 +202,7 @@ function SectionCard({
                   <CloseEntryButton entryId={summary!.id} sectionName={`${name} (${SHIFT_LABEL[shift].toLowerCase()})`} className="flex-1" />
                 )}
                 {summary && (
-                  <Link
-                    href={`/admin/closing/counts/${summary.id}`}
-                    className={buttonVariants({ variant: "outline", size: "sm", className: "flex-1" })}
-                  >
+                  <Link href={`/admin/closing/counts/${summary.id}`} className={buttonVariants({ variant: "outline", size: "sm", className: "flex-1" })}>
                     View count <ArrowRight />
                   </Link>
                 )}

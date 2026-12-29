@@ -1,8 +1,8 @@
-import { cloneElement, isValidElement, useId, type ReactElement, type ReactNode } from "react"
-import { cn } from "cn"
-import { Label } from "./label"
+import { cloneElement, isValidElement, useId, type ReactElement, type ReactNode } from "react";
+import { cn } from "cn";
+import { Label } from "./label";
 
-type ControlProps = { id?: string; "aria-invalid"?: boolean; "aria-describedby"?: string }
+type ControlProps = { id?: string; "aria-invalid"?: boolean; "aria-describedby"?: string };
 
 /**
  * Label + control + inline error/hint. The label, error and hint are wired to
@@ -16,18 +16,18 @@ export function Field({
   className,
   children,
 }: {
-  label: ReactNode
-  htmlFor?: string
-  error?: string
-  hint?: ReactNode
-  className?: string
-  children: ReactNode
+  label: ReactNode;
+  htmlFor?: string;
+  error?: string;
+  hint?: ReactNode;
+  className?: string;
+  children: ReactNode;
 }) {
-  const generated = useId()
-  const control = isValidElement<ControlProps>(children) ? (children as ReactElement<ControlProps>) : null
-  const id = htmlFor ?? control?.props.id ?? `field-${generated}`
-  const messageId = `${id}-message`
-  const hasMessage = Boolean(error || hint)
+  const generated = useId();
+  const control = isValidElement<ControlProps>(children) ? (children as ReactElement<ControlProps>) : null;
+  const id = htmlFor ?? control?.props.id ?? `field-${generated}`;
+  const messageId = `${id}-message`;
+  const hasMessage = Boolean(error || hint);
 
   return (
     <div className={cn("grid gap-1.5", className)}>
@@ -49,5 +49,5 @@ export function Field({
         </p>
       ) : null}
     </div>
-  )
+  );
 }

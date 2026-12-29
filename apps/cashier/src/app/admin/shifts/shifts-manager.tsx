@@ -49,8 +49,8 @@ export function ShiftsManager({ shifts, usage, today }: { shifts: WorkShift[]; u
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
-          {active.length} in use{archived.length ? ` · ${archived.length} archived` : ""}. Changes apply to every day the shift is on the roster,
-          today included.
+          {active.length} in use{archived.length ? ` · ${archived.length} archived` : ""}. Changes apply to every day the shift is on the roster, today
+          included.
         </p>
         <EditOnly>
           <Button onClick={() => setEditing("new")} data-testid="shift-add">
@@ -136,23 +136,25 @@ function ShiftCard({ shift: s, usage, today, onEdit }: { shift: WorkShift; usage
         <p className="text-xs text-muted-foreground">
           {usage ? `On the roster ${usage.days} time${usage.days === 1 ? "" : "s"}, last ${formatDate(usage.last ?? "")}` : "Not used on the roster yet"}
         </p>
-        <EditOnly><div className="flex gap-1">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={toggle.pending}
-            data-testid={`shift-${s.isActive ? "archive" : "restore"}-${slug}`}
-            onClick={() => toggle.run({ id: s.id, active: !s.isActive })}
-          >
-            {toggle.pending ? <Loader2 className="animate-spin" /> : s.isActive ? <Archive /> : <ArchiveRestore />}
-            {s.isActive ? "Archive" : "Bring back"}
-          </Button>
-          {!usage && (
-            <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setConfirm(true)} data-testid={`shift-delete-${slug}`}>
-              <Trash2 /> Delete
+        <EditOnly>
+          <div className="flex gap-1">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={toggle.pending}
+              data-testid={`shift-${s.isActive ? "archive" : "restore"}-${slug}`}
+              onClick={() => toggle.run({ id: s.id, active: !s.isActive })}
+            >
+              {toggle.pending ? <Loader2 className="animate-spin" /> : s.isActive ? <Archive /> : <ArchiveRestore />}
+              {s.isActive ? "Archive" : "Bring back"}
             </Button>
-          )}
-        </div></EditOnly>
+            {!usage && (
+              <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setConfirm(true)} data-testid={`shift-delete-${slug}`}>
+                <Trash2 /> Delete
+              </Button>
+            )}
+          </div>
+        </EditOnly>
       </div>
       <ConfirmDialog
         open={confirm}
@@ -181,7 +183,6 @@ function Rule({ icon: Icon, label, testId, children }: { icon: typeof Clock; lab
     </div>
   );
 }
-
 
 type FormState = {
   name: string;
@@ -219,7 +220,8 @@ function ShiftForm({ shift, onClose }: { shift: WorkShift | null; onClose: () =>
   const length = start !== null && end !== null && start !== end ? shiftLength({ startMinute: start, endMinute: end }) : null;
   const cashMinutes = minutesOf(f.cash);
   const stockMinutes = minutesOf(f.stock);
-  const choices = (current: number | null) => (current === null || CLOSE_MINUTES.includes(current) ? CLOSE_MINUTES : [...CLOSE_MINUTES, current].sort((a, b) => a - b));
+  const choices = (current: number | null) =>
+    current === null || CLOSE_MINUTES.includes(current) ? CLOSE_MINUTES : [...CLOSE_MINUTES, current].sort((a, b) => a - b);
 
   return (
     <form
@@ -326,11 +328,7 @@ function ShiftForm({ shift, onClose }: { shift: WorkShift | null; onClose: () =>
         </div>
       </fieldset>
 
-      <Field
-        label="Cash declaration closes"
-        error={e.cashCloseMinutes}
-        hint={preview(start, end, cashMinutes).trim() || undefined}
-      >
+      <Field label="Cash declaration closes" error={e.cashCloseMinutes} hint={preview(start, end, cashMinutes).trim() || undefined}>
         <NativeSelect value={f.cash} onChange={(ev) => set({ cash: ev.target.value })} className="[&>select]:h-10" data-testid="shift-cash-close">
           {choices(cashMinutes).map((m) => (
             <option key={m} value={String(m)}>
@@ -341,11 +339,7 @@ function ShiftForm({ shift, onClose }: { shift: WorkShift | null; onClose: () =>
         </NativeSelect>
       </Field>
 
-      <Field
-        label="Stock entry closes"
-        error={e.stockCloseMinutes}
-        hint={preview(start, end, stockMinutes).trim() || undefined}
-      >
+      <Field label="Stock entry closes" error={e.stockCloseMinutes} hint={preview(start, end, stockMinutes).trim() || undefined}>
         <NativeSelect value={f.stock} onChange={(ev) => set({ stock: ev.target.value })} className="[&>select]:h-10" data-testid="shift-stock-close">
           <option value="">{STOCK_NONE}</option>
           {choices(stockMinutes).map((m) => (
@@ -371,7 +365,12 @@ function ShiftForm({ shift, onClose }: { shift: WorkShift | null; onClose: () =>
 /** "M" from "Morning", "GEN" from "General", "LN" from "Late night". */
 function tagOf(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
-  if (words.length > 1) return words.map((w) => w[0]).join("").slice(0, 6).toUpperCase();
+  if (words.length > 1)
+    return words
+      .map((w) => w[0])
+      .join("")
+      .slice(0, 6)
+      .toUpperCase();
   return (words[0] ?? "").slice(0, 3).replace(/^./, (c) => c.toUpperCase());
 }
 

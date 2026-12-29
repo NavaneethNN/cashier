@@ -214,9 +214,7 @@ export function fillVistaSheet(opts: {
  * only some sections' counts, e.g. "LOBBY (Lounge not counted yet)".
  */
 export const sheetLocation = (location: string, sheet: Pick<FilledVistaSheet, "counted" | "waitingFor">) =>
-  sheet.counted.length > 0 && sheet.waitingFor.length > 0
-    ? `${location} (${sheet.waitingFor.join(", ")} not counted yet)`
-    : location;
+  sheet.counted.length > 0 && sheet.waitingFor.length > 0 ? `${location} (${sheet.waitingFor.join(", ")} not counted yet)` : location;
 
 /** The Vista figures of one product (see vista-report.ts); older uploads hold only vistaClosing. */
 export type StoredFigures = {
@@ -287,10 +285,7 @@ export function stockRows(sheet: FilledVistaSheet, figures: StoredFigures[] | nu
       wastage: inReport ? (f!.wastage ?? null) : null,
       vistaClosing,
       physical,
-      variance:
-        physical === null || !inReport || vistaClosing === null
-          ? null
-          : (toMilli(physical) - toMilli(vistaClosing)) / MILLI,
+      variance: physical === null || !inReport || vistaClosing === null ? null : (toMilli(physical) - toMilli(vistaClosing)) / MILLI,
       remark: figures && !inReport ? "Not in Vista report" : null,
       notCounted: sheet.ready && physical === null && (vistaClosing ?? 0) !== 0,
       flags: inReport ? (f!.flags ?? []) : [],

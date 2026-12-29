@@ -17,7 +17,9 @@ const placeSchema = z.object({
   guestName: z.string().max(80),
   guestPhone: z.string().max(20),
   notes: z.string().max(400),
-  lines: z.array(z.object({ itemId: z.string().max(40), sizeId: z.string().max(40).nullish(), quantity: z.number(), notes: z.string().max(200).optional() })).max(30),
+  lines: z
+    .array(z.object({ itemId: z.string().max(40), sizeId: z.string().max(40).nullish(), quantity: z.number(), notes: z.string().max(200).optional() }))
+    .max(30),
   idempotencyKey: z.string().max(64),
   device: z.string().max(64).nullable(),
   /** The staff's pass for a test order (packages/qr/src/test-pass.ts). */

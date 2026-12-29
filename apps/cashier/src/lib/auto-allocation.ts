@@ -99,7 +99,10 @@ function rowRoles(data: AllocationData, row: GridRow | undefined): Record<RoleKe
 
 /** Wanted sizes of a row by role key. */
 function rowWant(data: AllocationData, row: GridRow): Size {
-  const sizes = rowSize(row, data.grid.roles.map((r) => r.id));
+  const sizes = rowSize(
+    row,
+    data.grid.roles.map((r) => r.id),
+  );
   const out: Size = { bf: null, pass: null, backup: null };
   for (const [roleId, n] of Object.entries(sizes)) {
     const key = roleKey(data, roleId);
@@ -292,7 +295,12 @@ function solveRows(
         bf = take(bfCrew, bfN);
         const own = bf.length;
         // Short of B&F people: a TL from the rest first, then anyone in the rest, then POS.
-        for (const [pool, ok] of [[float, (i: number) => isTL[i]], [float, undefined], [pos, undefined]] as const) bf.push(...take(pool, bfN - bf.length, ok));
+        for (const [pool, ok] of [
+          [float, (i: number) => isTL[i]],
+          [float, undefined],
+          [pos, undefined],
+        ] as const)
+          bf.push(...take(pool, bfN - bf.length, ok));
         mixed += bf.length - own;
         extra += Math.max(0, bfCrew.length - bfN);
         const passN = want.pass ?? 0;
@@ -306,7 +314,12 @@ function solveRows(
         const rest = [...float, ...pos, ...bfCrew].filter((i) => !used.has(i));
         backup = want.backup === null ? [] : take(rest, rest.length);
         idle += rest.length - backup.length;
-        size = { bf: want.bf === null ? null : bf.length, pass: want.pass === null ? null : pass.length, backup: want.backup === null ? null : backup.length, short: (want.bf ?? 0) - bf.length };
+        size = {
+          bf: want.bf === null ? null : bf.length,
+          pass: want.pass === null ? null : pass.length,
+          backup: want.backup === null ? null : backup.length,
+          short: (want.bf ?? 0) - bf.length,
+        };
         short += size.short;
       } else {
         // Interval: everyone on the shift is in the cafe — POS and the rest on Pass, B&F people on Backup.
@@ -350,7 +363,7 @@ function solveRows(
     for (let start = 0; start < 24; start++) {
       const job = ids.map((_, i) => choices(i)[Math.floor(random() * choices(i).length)]);
       let current = consider(job);
-      for (let improved = true; improved; ) {
+      for (let improved = true; improved;) {
         improved = false;
         for (let i = 0; i < n; i++) {
           const keep = job[i];
@@ -420,11 +433,17 @@ export function suggestAreas(input: Omit<AutoInput, "areas">): Areas {
   for (const side of sheetSideSections(kind, sections)) {
     if (side.id === lounge?.id) continue;
     const before = new Set(previous?.teams[side.id] ?? []);
-    take(side.id, rest.filter((s) => before.has(s.id)));
+    take(
+      side.id,
+      rest.filter((s) => before.has(s.id)),
+    );
   }
   for (const post of current.posts ?? []) {
     const before = new Set(previous?.posts?.find((p) => p.id === post.id)?.userIds ?? []);
-    take(`post:${post.id}`, rest.filter((s) => before.has(s.id)));
+    take(
+      `post:${post.id}`,
+      rest.filter((s) => before.has(s.id)),
+    );
   }
 
   if (lounge) {
@@ -437,7 +456,13 @@ export function suggestAreas(input: Omit<AutoInput, "areas">): Areas {
     const ranked = [...pool].sort((a, b) => preference(b) - preference(a));
     const layout = layoutFor(kind, current, sections);
     // Never leave a show short of people when another choice would not.
-    const shortWithout = (out: StaffMember[]) => shortage(layout, rest.filter((s) => !out.includes(s)), shifts, other);
+    const shortWithout = (out: StaffMember[]) =>
+      shortage(
+        layout,
+        rest.filter((s) => !out.includes(s)),
+        shifts,
+        other,
+      );
     if (tls.length >= 2) {
       const tlRank = (t: StaffMember) => (prevLounge.has(t.id) ? 0 : 4) + (prevTable.has(t.id) ? 2 : 0) + Math.min(loungeDays(t.id), 30) / 100;
       // The swap rule comes first: a TL who was in the Lounge yesterday is not picked while another TL is here.
@@ -450,7 +475,14 @@ export function suggestAreas(input: Omit<AutoInput, "areas">): Areas {
         .slice(0, 4)
         .map((partner) => ({
           partner,
-          repeats: solveRows(layout, rest.filter((s) => s !== loungeTL && s !== partner), shifts, previous, other, random).repeats,
+          repeats: solveRows(
+            layout,
+            rest.filter((s) => s !== loungeTL && s !== partner),
+            shifts,
+            previous,
+            other,
+            random,
+          ).repeats,
         }));
       const partner = options.sort((a, b) => a.repeats - b.repeats)[0]?.partner;
       take(lounge.id, partner ? [loungeTL, partner] : [loungeTL]);
@@ -509,8 +541,7 @@ export function autoAllocate(input: AutoInput): AutoResult {
   let pair: [string, string] | null = null;
   // A TL filling only part of the day keeps counters already given out (to people still in the table).
   const given = COUNTERS.map((c) => counterHolders(current, c));
-  const keepCounters =
-    fixed.size > 0 && given.every((ids) => ids.length === 1 && tableAssociates.some((s) => s.id === ids[0])) && given[0][0] !== given[1][0];
+  const keepCounters = fixed.size > 0 && given.every((ids) => ids.length === 1 && tableAssociates.some((s) => s.id === ids[0])) && given[0][0] !== given[1][0];
   if (keepCounters) pair = [given[0][0], given[1][0]];
   else if (kind === "lobby") {
     const counterDays = (c: string, id: string) => daysSince(history, (d) => counterHolders(d, c), id);
@@ -643,7 +674,12 @@ export function checkRules({ kind, data, previous, members, shifts, sections, ot
         issues.push(`${rowLabel(r)}: ${ROLE_NAME[key]} takes at most ${want[key]} (has ${got}).`);
       } else if (key === "pass" && begin && got < want[key]! && idle.some((id) => !tl(id))) {
         // At a Beginning, Pass is smaller only when no associate on the shift is free for it.
-        issues.push(`${rowLabel(r)}: ${ROLE_NAME[key]} needs ${want[key]} (has ${got}) while ${idle.filter((id) => !tl(id)).map(name).join(", ")} is free.`);
+        issues.push(
+          `${rowLabel(r)}: ${ROLE_NAME[key]} needs ${want[key]} (has ${got}) while ${idle
+            .filter((id) => !tl(id))
+            .map(name)
+            .join(", ")} is free.`,
+        );
       }
       const ids = roles[key];
       for (const id of ids ?? []) {

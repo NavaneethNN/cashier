@@ -20,7 +20,14 @@ export async function getSections(): Promise<SectionInfo[]> {
   cacheTag(SECTIONS_TAG);
   cacheLife("days");
   const rows = await db
-    .select({ id: sections.id, name: sections.name, slug: sections.slug, isActive: sections.isActive, countsStock: sections.countsStock, declaresCash: sections.declaresCash })
+    .select({
+      id: sections.id,
+      name: sections.name,
+      slug: sections.slug,
+      isActive: sections.isActive,
+      countsStock: sections.countsStock,
+      declaresCash: sections.declaresCash,
+    })
     .from(sections);
   return rows.sort((a, b) => rank(a.slug) - rank(b.slug) || a.name.localeCompare(b.name));
 }

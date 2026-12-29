@@ -1,24 +1,10 @@
 "use client";
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CloudOff, Users } from "lucide-react";
-import type {
-  LiveEntry,
-  LiveRow,
-  LiveSnapshot,
-  LiveStage,
-} from "@/lib/live-types";
+import type { LiveEntry, LiveRow, LiveSnapshot, LiveStage } from "@/lib/live-types";
 import type { CountShift } from "@/lib/count-shift";
 import { parseQuantity } from "@kg/core/quantity";
 
@@ -78,12 +64,8 @@ function deviceId(): string {
   }
 }
 
-const byProduct = (rows: LiveRow[]) =>
-  Object.fromEntries(rows.map((r) => [r.productId, r]));
-const display = (row: LiveRow | undefined) =>
-  row?.quantity === null || row?.quantity === undefined
-    ? ""
-    : String(row.quantity);
+const byProduct = (rows: LiveRow[]) => Object.fromEntries(rows.map((r) => [r.productId, r]));
+const display = (row: LiveRow | undefined) => (row?.quantity === null || row?.quantity === undefined ? "" : String(row.quantity));
 
 export function LiveProvider({
   sectionId,
@@ -111,9 +93,7 @@ export function LiveProvider({
   children: ReactNode;
 }) {
   const router = useRouter();
-  const [rows, setRows] = useState<Record<string, LiveRow>>(() =>
-    byProduct(initial.rows),
-  );
+  const [rows, setRows] = useState<Record<string, LiveRow>>(() => byProduct(initial.rows));
   const [local, setLocalState] = useState<Record<string, string>>({});
   const [online, setOnline] = useState(true);
   const [activeNames, setActiveNames] = useState<string[]>([]);
@@ -130,9 +110,7 @@ export function LiveProvider({
   const device = useRef<string>("");
   const inFlight = useRef(false);
   const again = useRef(false);
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  );
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const recent = useRef(new Map<string, number>());
   const refreshedFor = useRef<string | null>(null);
   const storageKey = `kgc:live:${sectionSlug}:${businessDate}:${shift}:${stage}`;
@@ -141,23 +119,17 @@ export function LiveProvider({
     pageEntryRef.current = pageEntry;
   }, [pageEntry]);
 
-  const setLocal = useCallback(
-    (update: (prev: Record<string, string>) => Record<string, string>) => {
-      localRef.current = update(localRef.current);
-      setLocalState(localRef.current);
-    },
-    [],
-  );
+  const setLocal = useCallback((update: (prev: Record<string, string>) => Record<string, string>) => {
+    localRef.current = update(localRef.current);
+    setLocalState(localRef.current);
+  }, []);
 
   // Unsaved input survives reloads and lost connections.
   const persist = useCallback(() => {
     if (!stage) return;
     try {
-      const pending = Object.fromEntries(
-        [...dirty.current].map((id) => [id, localRef.current[id] ?? ""]),
-      );
-      if (Object.keys(pending).length)
-        localStorage.setItem(storageKey, JSON.stringify(pending));
+      const pending = Object.fromEntries([...dirty.current].map((id) => [id, localRef.current[id] ?? ""]));
+      if (Object.keys(pending).length) localStorage.setItem(storageKey, JSON.stringify(pending));
       else localStorage.removeItem(storageKey);
     } catch {}
   }, [stage, storageKey]);
@@ -225,8 +197,7 @@ export function LiveProvider({
       }
       const done = performance.now();
       for (const c of changes) {
-        if (localRef.current[c.productId] === sent.get(c.productId))
-          dirty.current.delete(c.productId);
+        if (localRef.current[c.productId] === sent.get(c.productId)) dirty.current.delete(c.productId);
         sentAt.current.set(c.productId, done);
       }
       // Show our own counts with our name straight away.
@@ -249,8 +220,7 @@ export function LiveProvider({
       });
       setOnline(true);
     } catch {
-      if (claim !== undefined && pendingClaim.current === undefined)
-        pendingClaim.current = claim;
+      if (claim !== undefined && pendingClaim.current === undefined) pendingClaim.current = claim;
       setOnline(false);
       saveTimer.current = setTimeout(() => void flushRef.current(), 4000);
     } finally {
@@ -270,12 +240,8 @@ export function LiveProvider({
   const checkEntry = useCallback(
     (entry: LiveEntry | null) => {
       const pageEntry = pageEntryRef.current;
-      const server = entry
-        ? `${entry.status}|${entry.version}|${entry.closed}`
-        : "none";
-      const page = pageEntry
-        ? `${pageEntry.status}|${pageEntry.version}`
-        : "none";
+      const server = entry ? `${entry.status}|${entry.version}|${entry.closed}` : "none";
+      const page = pageEntry ? `${pageEntry.status}|${pageEntry.version}` : "none";
       if (entry && pageEntry && entry.version === pageEntry.version) return;
       if (!entry && !pageEntry) return;
       if (refreshedFor.current === server) return;
@@ -284,17 +250,9 @@ export function LiveProvider({
         const by = entry?.status === "COMPLETED" ? entry.closingBy : entry?.openingBy;
         if (!pageEntry && entry && by !== nameRef.current) {
           // Opening is optional: the first submission of the day may be the closing.
-          toast.info(
-            `${entry.status === "COMPLETED" ? "Closing" : "Opening"} stock was submitted${by ? ` by ${by}` : ""}.`,
-          );
-        } else if (
-          pageEntry?.status === "OPENING_COMPLETED" &&
-          entry?.status === "COMPLETED" &&
-          entry.closingBy !== nameRef.current
-        ) {
-          toast.info(
-            `Closing stock was submitted${entry.closingBy ? ` by ${entry.closingBy}` : ""}.`,
-          );
+          toast.info(`${entry.status === "COMPLETED" ? "Closing" : "Opening"} stock was submitted${by ? ` by ${by}` : ""}.`);
+        } else if (pageEntry?.status === "OPENING_COMPLETED" && entry?.status === "COMPLETED" && entry.closingBy !== nameRef.current) {
+          toast.info(`Closing stock was submitted${entry.closingBy ? ` by ${entry.closingBy}` : ""}.`);
         }
         router.refresh();
       }
@@ -325,25 +283,14 @@ export function LiveProvider({
           }
           next[row.productId] = row;
           changed = true;
-          if (
-            row.countedBy &&
-            row.countedBy !== nameRef.current &&
-            old?.quantity !== row.quantity
-          )
-            recent.current.set(row.countedBy, now);
+          if (row.countedBy && row.countedBy !== nameRef.current && old?.quantity !== row.quantity) recent.current.set(row.countedBy, now);
         }
         rowsRef.current = next;
         if (changed) setRows(next);
         // Remote values replace local text only where this device is not editing.
         const drop = snap.rows
           .map((r) => r.productId)
-          .filter(
-            (id) =>
-              id in localRef.current &&
-              !dirty.current.has(id) &&
-              focus.current !== id &&
-              (sentAt.current.get(id) ?? 0) < startedAt,
-          );
+          .filter((id) => id in localRef.current && !dirty.current.has(id) && focus.current !== id && (sentAt.current.get(id) ?? 0) < startedAt);
         if (drop.length) {
           setLocal((l) => {
             const n = { ...l };
@@ -356,13 +303,7 @@ export function LiveProvider({
       const names = new Set<string>();
       const serverNow = Date.parse(snap.now);
       for (const r of Object.values(rowsRef.current)) {
-        if (
-          r.claimedBy &&
-          r.claimDevice !== device.current &&
-          r.claimedUntil &&
-          Date.parse(r.claimedUntil) > serverNow
-        )
-          names.add(r.claimedBy);
+        if (r.claimedBy && r.claimDevice !== device.current && r.claimedUntil && Date.parse(r.claimedUntil) > serverNow) names.add(r.claimedBy);
       }
       for (const [name, at] of recent.current) {
         if (now - at < RECENT_MS) names.add(name);
@@ -382,9 +323,7 @@ export function LiveProvider({
     device.current = deviceId();
     if (!stage) return;
     try {
-      const saved = JSON.parse(
-        localStorage.getItem(storageKey) ?? "null",
-      ) as Record<string, string> | null;
+      const saved = JSON.parse(localStorage.getItem(storageKey) ?? "null") as Record<string, string> | null;
       if (saved && typeof saved === "object") {
         for (const id of Object.keys(saved)) dirty.current.add(id);
         setLocal((l) => ({ ...saved, ...l }));
@@ -429,8 +368,7 @@ export function LiveProvider({
         if ((e as Error).name === "AbortError") return;
         setOnline(false);
       }
-      if (!stopped)
-        timer = setTimeout(tick, stage ? POLL_ACTIVE_MS : POLL_IDLE_MS);
+      if (!stopped) timer = setTimeout(tick, stage ? POLL_ACTIVE_MS : POLL_IDLE_MS);
     }
 
     const onVisible = () => {
@@ -524,17 +462,10 @@ export function LiveProvider({
       activeNames,
       meta: (productId) => {
         const r = rows[productId];
-        const claimLive =
-          r?.claimedUntil && Date.parse(r.claimedUntil) > Date.now() + skew;
+        const claimLive = r?.claimedUntil && Date.parse(r.claimedUntil) > Date.now() + skew;
         return {
-          countedBy:
-            r?.quantity !== null && r?.quantity !== undefined
-              ? r.countedBy
-              : null,
-          claimedBy:
-            claimLive && r.claimDevice !== device.current
-              ? (r.claimedBy ?? "Someone")
-              : null,
+          countedBy: r?.quantity !== null && r?.quantity !== undefined ? r.countedBy : null,
+          claimedBy: claimLive && r.claimDevice !== device.current ? (r.claimedBy ?? "Someone") : null,
         };
       },
       setValue,
@@ -542,18 +473,7 @@ export function LiveProvider({
       setFocus,
       claim,
     }),
-    [
-      stage,
-      online,
-      values,
-      activeNames,
-      rows,
-      skew,
-      setValue,
-      commit,
-      setFocus,
-      claim,
-    ],
+    [stage, online, values, activeNames, rows, skew, setValue, commit, setFocus, claim],
   );
 
   return <LiveContext.Provider value={api}>{children}</LiveContext.Provider>;
@@ -590,10 +510,7 @@ export function LivePeople() {
       {activeNames.length ? (
         <span className="min-w-0">
           <Users className="mr-1 inline size-4 align-[-3px]" />
-          Counting now:{" "}
-          <span className="font-medium text-foreground">
-            {activeNames.join(", ")}
-          </span>
+          Counting now: <span className="font-medium text-foreground">{activeNames.join(", ")}</span>
         </span>
       ) : (
         "Live"

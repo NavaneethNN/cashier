@@ -157,7 +157,10 @@ export async function getHandoverHome(userId: string): Promise<{ toAnswer: numbe
     .where(
       or(
         and(eq(cashHandovers.toUserId, userId), inArray(cashHandovers.status, ["PENDING", "ACCEPTED"])),
-        and(eq(cashHandovers.fromUserId, userId), or(eq(cashHandovers.status, "REJECTED"), and(eq(cashHandovers.status, "CONFIRMED"), isNull(cashHandovers.giverSeenAt)))),
+        and(
+          eq(cashHandovers.fromUserId, userId),
+          or(eq(cashHandovers.status, "REJECTED"), and(eq(cashHandovers.status, "CONFIRMED"), isNull(cashHandovers.giverSeenAt))),
+        ),
       ),
     );
   const rejected = await openRejections(

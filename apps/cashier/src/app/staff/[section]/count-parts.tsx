@@ -13,17 +13,7 @@ export type SummaryItem = {
   closing: number | null;
 };
 
-export function StepInfo({
-  label,
-  done,
-  pill,
-  detail,
-}: {
-  label: string;
-  done: boolean;
-  pill: string;
-  detail: ReactNode;
-}) {
+export function StepInfo({ label, done, pill, detail }: { label: string; done: boolean; pill: string; detail: ReactNode }) {
   return (
     <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border bg-background/40 px-3 py-2.5">
       <div className="min-w-0">
@@ -44,9 +34,7 @@ export function CompletedSummary({ items }: { items: SummaryItem[] }) {
             <th className="px-3 py-2.5 text-left font-medium">Product</th>
             <th className="px-3 py-2.5 text-right font-medium">Opening</th>
             <th className="px-3 py-2.5 text-right font-medium">Closing</th>
-            <th className="px-3 py-2.5 text-right font-medium">
-              Sale / Reduction
-            </th>
+            <th className="px-3 py-2.5 text-right font-medium">Sale / Reduction</th>
           </tr>
         </thead>
         <tbody className="divide-y">
@@ -65,13 +53,9 @@ export function CompletedSummary({ items }: { items: SummaryItem[] }) {
                   </span>
                 )}
               </td>
-              <td className="px-3 py-2.5 text-right tabular-nums">
-                {formatQuantity(item.closing)}
-              </td>
+              <td className="px-3 py-2.5 text-right tabular-nums">{formatQuantity(item.closing)}</td>
               <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-primary">
-                {formatQuantity(
-                  reductionOf(item.opening, item.closing, item.adjustment),
-                )}
+                {formatQuantity(reductionOf(item.opening, item.closing, item.adjustment))}
               </td>
             </tr>
           ))}

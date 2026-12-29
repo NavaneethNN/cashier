@@ -118,7 +118,13 @@ test("historyRange: one day and custom dates, never past today, ordered and capp
 
 test("rangeQuery reopens the same range", () => {
   const today = "2026-12-16";
-  for (const params of [{}, { range: "yesterday" }, { range: "last-month" }, { range: "day", date: "2026-12-03" }, { range: "custom", from: "2026-11-20", to: "2026-12-04" }]) {
+  for (const params of [
+    {},
+    { range: "yesterday" },
+    { range: "last-month" },
+    { range: "day", date: "2026-12-03" },
+    { range: "custom", from: "2026-11-20", to: "2026-12-04" },
+  ]) {
     const r = historyRange(params, today);
     const again = historyRange(rangeQuery(r), today);
     assert.deepEqual([again.preset, again.from, again.to], [r.preset, r.from, r.to]);

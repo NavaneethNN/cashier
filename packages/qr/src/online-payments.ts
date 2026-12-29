@@ -10,7 +10,16 @@ import { QrInputError } from "./errors";
 import { type Checked, checkCheckout, checkDailyLimits, insertOrder, orderByKey, type Placed, PaymentTooLate, type PlaceInput } from "./orders";
 import { loadPaymentKeys } from "./payment-keys";
 import { getQrSetting } from "./qr-setting";
-import { capturePayment, createRazorpayOrder, fetchPayment, paidAt, type RazorpayKeys, type RazorpayPayment, verifyPaymentSignature, verifyWebhookSignature } from "./razorpay";
+import {
+  capturePayment,
+  createRazorpayOrder,
+  fetchPayment,
+  paidAt,
+  type RazorpayKeys,
+  type RazorpayPayment,
+  verifyPaymentSignature,
+  verifyWebhookSignature,
+} from "./razorpay";
 import { addPaymentRefund } from "./refunds";
 import { BOTH_TABLES, CLOSED_TEXT, guestAccess } from "./test-pass";
 
@@ -103,7 +112,8 @@ export async function fulfil(t: DataTables, rowId: string, paid: { id: string; a
     .where(and(eq(p.id, rowId), eq(p.status, "created")));
   const [payment] = await db.select().from(p).where(eq(p.id, rowId));
   if (!payment?.razorpayPaymentId) throw new Error(`Online payment ${rowId} missing.`);
-  if (payment.razorpayPaymentId !== paid.id) await addPaymentRefund(t, "double", { amountPaise: payment.amountPaise, onlinePaymentId: payment.id, razorpayPaymentId: paid.id });
+  if (payment.razorpayPaymentId !== paid.id)
+    await addPaymentRefund(t, "double", { amountPaise: payment.amountPaise, onlinePaymentId: payment.id, razorpayPaymentId: paid.id });
 
   const before = await settledAs(t, payment);
   if (before) return before;
@@ -146,7 +156,10 @@ export async function confirmOnlinePayment(input: { razorpayOrderId: string; raz
   const keys = await loadPaymentKeys();
   if (!keys || !verifyPaymentSignature(keys.keySecret, input.razorpayOrderId, input.razorpayPaymentId, input.signature)) throw refuse();
   for (const t of BOTH_TABLES) {
-    const [row] = await db.select({ id: t.qrOnlinePayments.id, amountPaise: t.qrOnlinePayments.amountPaise }).from(t.qrOnlinePayments).where(eq(t.qrOnlinePayments.razorpayOrderId, input.razorpayOrderId));
+    const [row] = await db
+      .select({ id: t.qrOnlinePayments.id, amountPaise: t.qrOnlinePayments.amountPaise })
+      .from(t.qrOnlinePayments)
+      .where(eq(t.qrOnlinePayments.razorpayOrderId, input.razorpayOrderId));
     if (!row) continue;
     const payment = await collected(keys, await fetchPayment(keys, input.razorpayPaymentId), row.amountPaise);
     if (!payment) throw refuse();
@@ -191,10 +204,19 @@ export async function getOnlinePayments(businessDate: string): Promise<OnlinePay
   const t = await dataTables();
   const p = t.qrOnlinePayments;
   const rows = await db
-    .select({ id: p.id, createdAt: p.createdAt, amountPaise: p.amountPaise, status: p.status, razorpayPaymentId: p.razorpayPaymentId, orderNumber: t.qrOrders.number })
+    .select({
+      id: p.id,
+      createdAt: p.createdAt,
+      amountPaise: p.amountPaise,
+      status: p.status,
+      razorpayPaymentId: p.razorpayPaymentId,
+      orderNumber: t.qrOrders.number,
+    })
     .from(p)
     .leftJoin(t.qrOrders, eq(t.qrOrders.id, p.orderId))
-    .where(sql`coalesce(${t.qrOrders.businessDate}, (${p.createdAt} at time zone 'Asia/Kolkata' - make_interval(hours => ${BUSINESS_DAY_START_HOUR}))::date) = ${businessDate}`)
+    .where(
+      sql`coalesce(${t.qrOrders.businessDate}, (${p.createdAt} at time zone 'Asia/Kolkata' - make_interval(hours => ${BUSINESS_DAY_START_HOUR}))::date) = ${businessDate}`,
+    )
     .orderBy(desc(p.createdAt))
     .limit(5000);
   return rows.map((r) => ({ ...r, status: r.status as OnlinePaymentView["status"] }));
