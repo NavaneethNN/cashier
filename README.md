@@ -266,7 +266,12 @@ stock: its staff only declare cash & card.
   follows today's Morning), so a shortage or excess there shows again in this
   shift's variance. The column shows the previous shift's difference of the same
   sheet (its raw Physical − Vista closing: shortage −, excess +, from that sheet as
-  it is now; a note says when it is not locked yet). Raw, not that shift's final
+  it is now; a note says when it is not locked yet). A locked sheet keeps its own figures, but its Prev.
+  shift difference still follows the previous shift as it is now: when a past shift's
+  physical closing is entered or corrected later (a shift nobody counted, typed in the
+  Physical closing column by someone with Edit on Stock Closing), the next shift shows
+  the new difference, its variance moves with it when its checkbox was on, and the row
+  notes what the difference was when the sheet was locked. Raw, not that shift's final
   variance: it is the whole gap Vista does not know about, so it keeps carrying
   until Vista is corrected. One checkbox in its header, off by default, takes it
   off every variance of the sheet: Variance = Physical − Vista closing − Prev.
