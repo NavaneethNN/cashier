@@ -1,0 +1,94 @@
+/* The guest page's surfaces: raised buttons and chips, seams, banners, frames. Tokens and the overview: theme.css. */
+
+/* Looks that utilities may still change (a text colour, an opacity): in the components layer, under them. */
+@layer components {
+  /* Section titles in spaced capitals, the way the apps head a rail. */
+  .caps {
+    font-size: 0.8125rem;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+
+  /* The badge's gold, lit from above. */
+  .gold {
+    background-image: linear-gradient(180deg, #eed699, #dcbb6e 52%, #cda857);
+    color: var(--primary-foreground);
+  }
+  .gold-text {
+    color: transparent;
+    background: linear-gradient(180deg, #f6e6bb, #dcbb6e 60%, #b98f3f) text;
+  }
+  /* A raised dark surface: ADD, chips, the search bar. */
+  .raised {
+    background-color: var(--raised);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.06),
+      0 0 0 1px rgb(255 255 255 / 0.08);
+  }
+  /* Photos sit a step darker than they were taken, so they don't light up the row. */
+  .dim {
+    filter: brightness(0.88) saturate(1.05);
+  }
+  /* The dashed line between items on a menu. */
+  .dashed {
+    border-color: rgb(255 255 255 / 0.11);
+    border-style: dashed;
+  }
+
+  /* Rails that scroll sideways: they stop on each card and show no scrollbar. */
+  .rail {
+    display: flex;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 1rem;
+    scrollbar-width: none;
+  }
+  .rail::-webkit-scrollbar,
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .rail > * {
+    scroll-snap-align: start;
+  }
+
+  /* The banners: a photo under a dark wash that leaves the words readable. */
+  .banner-wash {
+    background:
+      linear-gradient(90deg, rgb(14 13 12 / 0.94) 0%, rgb(14 13 12 / 0.72) 46%, rgb(14 13 12 / 0.05) 100%),
+      radial-gradient(55% 110% at 0% 100%, rgb(176 34 27 / 0.3), transparent 70%),
+      radial-gradient(70% 120% at 30% 120%, rgb(220 187 110 / 0.14), transparent 70%);
+  }
+  .banner-plain {
+    background:
+      radial-gradient(90% 140% at 100% 0%, rgb(220 187 110 / 0.28), transparent 60%),
+      radial-gradient(60% 100% at 0% 100%, rgb(220 187 110 / 0.12), transparent 70%), #1a1714;
+  }
+  /* The price over a photo card, on a shade that rises from the bottom. */
+  .photo-shade {
+    background: linear-gradient(180deg, transparent 40%, rgb(10 9 8 / 0.4) 62%, rgb(10 9 8 / 0.94));
+  }
+  /* The header's faint warm light from above, like a hall before the film. */
+  .guest-light {
+    background-image:
+      radial-gradient(60rem 14rem at 50% -6rem, rgb(224 192 112 / 0.13), transparent),
+      radial-gradient(18rem 10rem at 0% 0%, rgb(176 34 27 / 0.14), transparent), radial-gradient(18rem 10rem at 100% 0%, rgb(176 34 27 / 0.1), transparent);
+  }
+  /* A seam of red and gold, like the badge's ring: under the header, on top of a card. */
+  .seam {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgb(176 34 27 / 0.75) 18%, #dcbb6e 50%, rgb(176 34 27 / 0.75) 82%, transparent);
+  }
+  /* A frame of red fading into gold: the order number. */
+  .kg-frame {
+    border: 1px solid transparent;
+    background:
+      linear-gradient(#1c1a17, #1c1a17) padding-box,
+      linear-gradient(135deg, rgb(176 34 27 / 0.85), rgb(220 187 110 / 0.55) 55%, rgb(176 34 27 / 0.35)) border-box;
+  }
+}

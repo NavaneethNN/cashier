@@ -3,7 +3,7 @@ import { ChevronRight, ShoppingBag } from "lucide-react";
 import { cn } from "cn";
 import { formatRupeesShort } from "@kg/core/cash";
 import { Roll } from "@/components/roll";
-import { photoUrl } from "./menu-item";
+import { photoUrl } from "@/lib/menu-items";
 
 /** How far each photo sticks out from behind the one before it. */
 const STEP = 16;

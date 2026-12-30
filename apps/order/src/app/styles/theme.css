@@ -1,0 +1,69 @@
+/*
+ * Guest ordering app: the layout of the big food-delivery apps (search on top, category circles, filter chips,
+ * photo cards, a list with ADD on each photo, a cart bar at the bottom), in a dark theme for phones used inside
+ * a dark hall. Only apps/order imports this file, so the staff app keeps its light theme.
+ *
+ * - KG Cinemas' own gold on a warm near-black. Not pure black (text smears on OLED) and never pure white text.
+ * - Surfaces step up softly: page, card, raised (buttons, chips). Hairlines and dashed lines, no bright borders.
+ * - Gold, filled, only for what is in the order or what the guest does next: the steppers, the cart bar, Pay.
+ *   ADD buttons are raised dark with gold letters, so a long list doesn't glow.
+ * - Photos are dimmed a little, so a phone held in a dark row doesn't light up the seats around it.
+ * - Motion answers the guest (motion.ts), plays once and rests. Nothing moves for guests who ask for less motion.
+ * - The red of the KG letters in the badge is a third colour, used thinly and away from the food: the seam of
+ *   red and gold under the header and on top of each sheet, a velvet glow in the corners of the light from above
+ *   and of the banners, the frame of the order number. Never on an item row, where red means non-veg.
+ * - Green and red otherwise stay only for the veg and non-veg marks.
+ */
+:root.dark {
+  color-scheme: dark;
+  --background: #0e0d0c;
+  --foreground: oklch(0.93 0.008 85);
+  --card: #181614;
+  --card-foreground: var(--foreground);
+  --popover: #171513;
+  --popover-foreground: var(--foreground);
+  --primary: #dcbb6e;
+  --primary-foreground: oklch(0.21 0.03 75);
+  --secondary: #24211d;
+  --secondary-foreground: var(--foreground);
+  --muted: #211e1b;
+  --muted-foreground: oklch(0.7 0.014 80);
+  --accent: oklch(0.29 0.02 80);
+  --accent-foreground: var(--foreground);
+  --destructive: oklch(0.72 0.16 22);
+  --success: oklch(0.7 0.13 155);
+  --warning: oklch(0.52 0.11 65);
+  --border: oklch(1 0 0 / 0.09);
+  --input: oklch(1 0 0 / 0.13);
+  --ring: oklch(0.8 0.1 85 / 65%);
+  --highlight: oklch(0.85 0.09 88);
+  --raised: #25221e;
+  /* The KG letters' red, a step brighter than in the badge so it reads on black. */
+  --kg-red: #b0221b;
+  --kg-red-text: oklch(0.68 0.16 27);
+  --ease-soft: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Type: Figtree for English, Noto Sans Tamil for Tamil letters (the shared font-sans reads this variable). See layout.tsx. */
+:root.dark {
+  --font-geist-sans: var(--font-english), var(--font-tamil), system-ui, sans-serif;
+}
+:root.dark body {
+  font-size: 16px;
+  line-height: 1.5;
+}
+.font-display {
+  letter-spacing: -0.012em;
+}
+.font-headline {
+  font-weight: 800;
+  letter-spacing: -0.026em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+/* The page colour is set before any content paints, so opening the link never flashes white. */
+:root.dark,
+:root.dark body {
+  background-color: var(--background);
+}
