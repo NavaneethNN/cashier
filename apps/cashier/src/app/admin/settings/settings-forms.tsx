@@ -4,11 +4,13 @@ import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { KeyRound, Loader2 } from "lucide-react";
 import { setCashLockApproval } from "@/actions/cash";
+import { setClosingColumn } from "@/actions/closing-columns";
 import { setChangeCash } from "@/actions/change-cash";
 import { setVoucherPhoto } from "@/actions/vouchers";
 import { setQrOrdering } from "@/actions/qr-setup";
 import { changeOwnPassword } from "@/actions/settings";
 import { setOperationMode } from "@/actions/openings";
+import { OPTIONAL_COLUMN_INFO, OPTIONAL_COLUMNS, type OptionalColumn } from "@/lib/closing-columns";
 import { OPERATION_MODE_HINT, OPERATION_MODE_LABEL, type OperationMode } from "@/lib/operation-mode";
 import { cn } from "cn";
 import { Field } from "@kg/ui/field";
@@ -197,5 +199,28 @@ export function OperationModePicker({ mode }: { mode: OperationMode }) {
         </button>
       ))}
     </div>
+  );
+}
+
+/**
+ * Admin → Settings → Stock: the Stock Closing table's optional columns, each shown or hidden
+ * for everyone (off by default: none of them had ever been filled). A sheet with a figure in a
+ * hidden column still shows it.
+ */
+export function ClosingColumnSwitches({ shown }: { shown: OptionalColumn[] }) {
+  return (
+    <>
+      {OPTIONAL_COLUMNS.map((column) => (
+        <SwitchRow
+          key={column}
+          enabled={shown.includes(column)}
+          save={(input) => setClosingColumn({ column, shown: input.enabled })}
+          title={OPTIONAL_COLUMN_INFO[column].label}
+          label={`Show ${OPTIONAL_COLUMN_INFO[column].label} on the closing sheets`}
+          description={OPTIONAL_COLUMN_INFO[column].description}
+          testId={`closing-column-${column}`}
+        />
+      ))}
+    </>
   );
 }

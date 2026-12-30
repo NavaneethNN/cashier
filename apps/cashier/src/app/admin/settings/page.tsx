@@ -10,6 +10,7 @@ import { getCashLockApproval, getVoucherPhotoSetting } from "@/lib/data/cash";
 import { getChangeCashSetting } from "@/lib/data/change-cash";
 import { getQrSetting } from "@kg/qr/qr-setting";
 import { getEveningGate } from "@/lib/data/evening-gate";
+import { getClosingColumns } from "@/lib/data/closing-columns";
 import { formatDateTime, getBusinessDate } from "@kg/core/dates";
 import { ChangePinButton } from "@/components/change-pin";
 import { getOperationMode } from "@/lib/data/openings";
@@ -17,7 +18,15 @@ import { EveningGateSetting } from "./evening-gate-setting";
 import { one } from "@/lib/search-params";
 import { QrOptionsForm } from "./qr-options";
 import { SettingGroup, SettingNote, SettingRow } from "./setting-layout";
-import { CashLockApprovalSwitch, ChangeCashSwitch, OperationModePicker, OwnPasswordForm, QrOrderingSwitch, VoucherPhotoSwitch } from "./settings-forms";
+import {
+  CashLockApprovalSwitch,
+  ChangeCashSwitch,
+  ClosingColumnSwitches,
+  OperationModePicker,
+  OwnPasswordForm,
+  QrOrderingSwitch,
+  VoucherPhotoSwitch,
+} from "./settings-forms";
 import { activeSections } from "@kg/qr/section-people";
 import { SettingsTabs } from "./settings-tabs";
 import { settingsTab } from "./tab-names";
@@ -50,7 +59,7 @@ function Changed({ at, by, more, testId }: { at: string | null | undefined; by: 
 async function Settings({ searchParams }: Pick<PageProps<"/admin/settings">, "searchParams">) {
   const session = await requirePermission("settings");
   const today = getBusinessDate();
-  const [changedAt, approval, operation, gate, changeCash, voucherPhoto, qr, qrSectionList, sp] = await Promise.all([
+  const [changedAt, approval, operation, gate, changeCash, voucherPhoto, qr, qrSectionList, closingColumns, sp] = await Promise.all([
     getAdminPasswordChangedAt(session.userId),
     getCashLockApproval(),
     getOperationMode(),
@@ -59,6 +68,7 @@ async function Settings({ searchParams }: Pick<PageProps<"/admin/settings">, "se
     getVoucherPhotoSetting(),
     getQrSetting(),
     activeSections(),
+    getClosingColumns(),
     searchParams,
   ]);
 
@@ -84,6 +94,17 @@ async function Settings({ searchParams }: Pick<PageProps<"/admin/settings">, "se
       </SettingGroup>
       <SettingGroup title="Evening closing" description="Opens for staff once every section's morning closing is submitted." testId="evening-gate-setting">
         <EveningGateSetting businessDate={today} gate={gate} />
+      </SettingGroup>
+      <SettingGroup
+        title="Closing sheet columns"
+        description="Columns of the Stock Closing table that were never used. Turn one on to show it on every sheet."
+        changed={<Changed at={closingColumns.since} by={closingColumns.byName} testId="closing-columns-changed" />}
+        testId="closing-columns-setting"
+      >
+        <ClosingColumnSwitches shown={closingColumns.shown} />
+        <SettingNote>
+          <p>A hidden column still shows on any sheet that has a figure in it. Totals, variances and the downloaded sheet stay the same either way.</p>
+        </SettingNote>
       </SettingGroup>
     </>
   );

@@ -60,18 +60,48 @@ export const COLUMNS: { key: string; label: string; sub?: string; staff?: boolea
   { key: "remarks", label: "Remarks", className: "min-w-44 text-left", field: "note" },
 ];
 
-/** Column index of each key in COLUMNS (after Sl. and Item description). */
-export const COL: Record<string, number> = Object.fromEntries(COLUMNS.map((c, i) => [c.key, i + 2]));
+export type SheetColumn = (typeof COLUMNS)[number];
+
+/**
+ * The table's columns as one sheet shows them: COLUMNS without the hidden ones (see
+ * src/lib/closing-columns.ts), each with its index in the grid (0 = Sl., 1 = Item
+ * description, then the columns shown). Hiding a column never changes a figure.
+ */
+export type ColumnLayout = {
+  columns: SheetColumn[];
+  /** Index of each shown column (a hidden column has none). */
+  col: Partial<Record<string, number>>;
+  lastCol: number;
+  physicalCol: number;
+  /** The columns the admin can change, by index. */
+  editFields: Partial<Record<number, AdjustField>>;
+  /** The column at an index ("sl", "item", a column key), or null outside the table. */
+  keyAt: (col: number) => string | null;
+  shows: (key: string) => boolean;
+};
 
 /** Cells the keyboard moves between: Item description to Remarks (Sl. is skipped; phones hide it). */
 export const FIRST_COL = 1;
 
-export const LAST_COL = COLUMNS.length + 1;
+export function columnLayout(hidden: ReadonlySet<string> = new Set()): ColumnLayout {
+  const columns = COLUMNS.filter((c) => !hidden.has(c.key));
+  const col: Partial<Record<string, number>> = Object.fromEntries(columns.map((c, i) => [c.key, i + 2]));
+  return {
+    columns,
+    col,
+    lastCol: columns.length + 1,
+    physicalCol: col.physical!,
+    editFields: Object.fromEntries(columns.flatMap((c, i) => (c.field ? [[i + 2, c.field]] : []))),
+    keyAt: (c) => (c === 0 ? "sl" : c === 1 ? "item" : (columns[c - 2]?.key ?? null)),
+    shows: (key) => key in col,
+  };
+}
 
-export const PHYSICAL_COL = COL.physical;
+/** Every column shown. */
+export const FULL_LAYOUT = columnLayout();
 
-/** The columns the admin can change, by column index. */
-export const EDIT_FIELDS: Partial<Record<number, AdjustField>> = Object.fromEntries(COLUMNS.flatMap((c, i) => (c.field ? [[i + 2, c.field]] : [])));
+/** Where a column key is in a layout (falls back to Item description when that column is hidden). */
+export const colOf = (layout: ColumnLayout, key: string): number => (key === "sl" ? 0 : key === "item" ? FIRST_COL : (layout.col[key] ?? FIRST_COL));
 
 export const FIELD_LABEL: Record<AdjustField, string> = {
   opening: "Opening stock",

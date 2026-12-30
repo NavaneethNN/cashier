@@ -2,6 +2,7 @@
 
 import { createContext } from "react";
 import type { Flash } from "@/lib/closing-live";
+import { type ColumnLayout, FULL_LAYOUT } from "./columns";
 import type { Edit } from "./types";
 
 /** Applies an edit to the table at once (inside the transition that saves it). */
@@ -16,3 +17,6 @@ export const CarryToggle = createContext<{ pending: boolean; shown: boolean | nu
   shown: null,
   set: () => {},
 });
+
+/** The columns this sheet shows (the admin can hide some in Settings), with their grid indices. */
+export const SheetLayout = createContext<ColumnLayout>(FULL_LAYOUT);

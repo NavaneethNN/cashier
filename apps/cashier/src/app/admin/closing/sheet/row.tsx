@@ -8,8 +8,8 @@ import { type AdjustField, type ClosingRow, physicalToneOf, toneOf } from "@/lib
 import type { GridMove } from "@/lib/sheet-grid";
 import { vistaKey } from "@/lib/vista-products";
 import { FieldValue, PhysicalVarianceCell, VarianceBreakdown, VarianceCell } from "./cells";
-import { ACTIVE_CELL, BAR_TONE, carrying, CELL_TONE, COL, FIELD_FLASH, FIRST_COL, LIVE_FIELDS, PHYSICAL_COL, ROW_TONE } from "./columns";
-import { LiveFlash } from "./contexts";
+import { ACTIVE_CELL, BAR_TONE, carrying, CELL_TONE, FIELD_FLASH, FIRST_COL, LIVE_FIELDS, ROW_TONE } from "./columns";
+import { LiveFlash, SheetLayout } from "./contexts";
 import { EditableCell } from "./editable-cell";
 import { milli, q } from "./format";
 import type { Editing, SheetViewData } from "./types";
@@ -51,6 +51,10 @@ export function Row({
 }) {
   const tone = toneOf(row);
   const flash = useContext(LiveFlash);
+  const layout = useContext(SheetLayout);
+  /** A column's index, for a column this sheet shows. */
+  const COL = layout.col as Record<string, number>;
+  const shows = layout.shows;
   /** The number of the change that just moved this figure of the row (for its highlight), or null. */
   const flashed = (f: LiveField) => flash?.cells.get(flashKey(row.name, f)) ?? null;
   // The product's name is highlighted with any of its figures (it stays in view while the table scrolls sideways).
@@ -65,10 +69,12 @@ export function Row({
     </td>
   );
   const staffCell = "bg-sky-500/[0.06] text-sky-950";
-  // The staff's Receipt and Rejection are checked against Vista's Received and Wastage (blank counts as 0).
+  // The staff's Receipt and Rejection are checked against Vista's Received and Wastage (blank counts as 0),
+  // where the sheet shows them (a hidden column has nothing in it to check).
   const hasUpload = data.kind === "overall" ? data.withVista : data.vistaIn;
-  const receiptOff = hasUpload && (row.inReport || row.staffReceipt !== null) && milli(row.staffReceipt) !== milli(row.received);
-  const rejectionOff = hasUpload && (row.inReport || row.staffRejection !== null) && milli(row.staffRejection) !== milli(row.wastage);
+  const receiptOff = hasUpload && shows("staffReceipt") && (row.inReport || row.staffReceipt !== null) && milli(row.staffReceipt) !== milli(row.received);
+  const rejectionOff =
+    hasUpload && shows("staffRejection") && (row.inReport || row.staffRejection !== null) && milli(row.staffRejection) !== milli(row.wastage);
   const off = "font-semibold text-amber-700 underline decoration-amber-400 decoration-dotted underline-offset-2";
   /** A cell the admin can change: edited in place on an open location sheet, else shown as it is. */
   const field = (c: number, f: AdjustField, className: string | undefined, valueClassName?: string, title?: string, extra?: ReactNode) =>
@@ -124,15 +130,17 @@ export function Row({
       )}
       {field(COL.opening, "opening", undefined)}
       {field(COL.transfers, "transfers", undefined, undefined, `Received ${q(row.received ?? 0)}`)}
-      {field(COL.adjustments, "adjustments", undefined)}
-      {field(COL.staffReceipt, "receipt", staffCell, cn(receiptOff && off), receiptOff ? `Vista received ${q(row.received ?? 0)}` : undefined)}
-      {field(COL.complimentary, "complimentary", undefined)}
+      {shows("adjustments") && field(COL.adjustments, "adjustments", undefined)}
+      {shows("staffReceipt") &&
+        field(COL.staffReceipt, "receipt", staffCell, cn(receiptOff && off), receiptOff ? `Vista received ${q(row.received ?? 0)}` : undefined)}
+      {shows("complimentary") && field(COL.complimentary, "complimentary", undefined)}
       {field(COL.wastage, "wastage", undefined)}
-      {field(COL.staffRejection, "rejection", staffCell, cn(rejectionOff && off), rejectionOff ? `Vista wastage ${q(row.wastage ?? 0)}` : undefined)}
+      {shows("staffRejection") &&
+        field(COL.staffRejection, "rejection", staffCell, cn(rejectionOff && off), rejectionOff ? `Vista wastage ${q(row.wastage ?? 0)}` : undefined)}
       {td(COL.total, "bg-muted/40 font-medium", <span title="Opening + Received">{q(row.total)}</span>)}
       {field(COL.sales, "sales", undefined)}
       {field(COL.vistaClosing, "vistaClosing", undefined, "font-medium")}
-      {field(PHYSICAL_COL, "physical", CELL_TONE[tone], "font-semibold")}
+      {field(layout.physicalCol, "physical", CELL_TONE[tone], "font-semibold")}
       {td(
         COL.prevShortage,
         cn("bg-muted/40", !carrying(data) && "text-muted-foreground"),
@@ -169,7 +177,7 @@ export function Row({
         flashed("opening"),
       )}
       {td(COL.physicalVariance, CELL_TONE[physicalToneOf(row)], <PhysicalVarianceCell row={row} />)}
-      {field(COL.returnToStore, "returnToStore", undefined)}
+      {shows("returnToStore") && field(COL.returnToStore, "returnToStore", undefined)}
       {field(
         COL.remarks,
         "note",
@@ -187,7 +195,7 @@ export function Row({
             ))}
             {(receiptOff || rejectionOff) && (
               <span className="block text-amber-700">
-                {[receiptOff && "Receipt", rejectionOff && "Rejection"].filter(Boolean).join(" and ")} differ from Vista
+                {receiptOff && rejectionOff ? "Receipt and Rejection differ" : receiptOff ? "Receipt differs" : "Rejection differs"} from Vista
               </span>
             )}
           </>

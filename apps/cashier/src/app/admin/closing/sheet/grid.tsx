@@ -15,8 +15,8 @@ import { usePermit } from "@/components/permit";
 import type { ClosingRow } from "@/lib/closing-sheet";
 import { saveDraft } from "@/lib/drafts";
 import { type GridBounds, type GridMove, keyMove, moveCell, typesCharacter } from "@/lib/sheet-grid";
-import { COL, COLUMNS, EDIT_FIELDS, FIRST_COL, headOf, LAST_COL, PHYSICAL_COL } from "./columns";
-import { CarryToggle } from "./contexts";
+import { FIRST_COL, headOf } from "./columns";
+import { CarryToggle, SheetLayout } from "./contexts";
 import { draftBase, draftKey } from "./drafts";
 import { Row } from "./row";
 import type { ActiveCell, Editing, SheetViewData } from "./types";
@@ -47,6 +47,7 @@ export function Grid({
   className?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const layout = useContext(SheetLayout);
   const [editing, setEditing] = useState<Editing | null>(null);
   const canEdit = editable && data.kind === "location";
   const index = new Map(rows.map((r, i) => [r.name, i]));
@@ -66,13 +67,13 @@ export function Grid({
     if (autoFocus) box.current?.focus({ preventScroll: true });
   }, [autoFocus]);
 
-  const bounds = (): GridBounds => ({ rows: rows.length, firstCol: FIRST_COL, lastCol: LAST_COL, page: pageRows(box.current) });
+  const bounds = (): GridBounds => ({ rows: rows.length, firstCol: FIRST_COL, lastCol: layout.lastCol, page: pageRows(box.current) });
   const select = (row: number, col: number) => {
     const r = rows[row];
     if (r) onActive({ name: r.name, col });
   };
 
-  const fieldAt = (col: number) => (canEdit ? EDIT_FIELDS[col] : undefined);
+  const fieldAt = (col: number) => (canEdit ? layout.editFields[col] : undefined);
 
   const startEdit = (row: ClosingRow, col: number, seed: string | null) => {
     const field = fieldAt(col);
@@ -99,7 +100,7 @@ export function Grid({
     if (!at) {
       if (rows.length > 0 && (move || e.key === "F2")) {
         e.preventDefault();
-        select(0, canEdit ? PHYSICAL_COL : FIRST_COL);
+        select(0, canEdit ? layout.physicalCol : FIRST_COL);
       }
       return;
     }
@@ -122,7 +123,7 @@ export function Grid({
       }
     }
     // Enter (or Space) on an Overall variance opens where it comes from.
-    if ((e.key === "Enter" || e.key === " ") && at.col === COL.variance && data.kind === "overall") {
+    if ((e.key === "Enter" || e.key === " ") && at.col === layout.col.variance && data.kind === "overall") {
       const trigger = box.current?.querySelector<HTMLElement>(`td[data-r="${at.row}"][data-c="${at.col}"] [data-variance-breakdown]`);
       if (trigger) {
         e.preventDefault();
@@ -176,14 +177,14 @@ export function Grid({
             <Th className="sticky left-0 z-30 min-w-32 text-left sm:left-10 sm:min-w-44" active={atCol === FIRST_COL} stickyEnd>
               Item description
             </Th>
-            {COLUMNS.map((c) => {
+            {layout.columns.map((c) => {
               const head = headOf(c, data);
               return (
                 <Th
                   key={c.key}
                   sub={head.sub}
                   title={head.title}
-                  active={atCol === COL[c.key]}
+                  active={atCol === layout.col[c.key]}
                   className={cn(c.staff && "bg-sky-100/95 text-sky-900", c.formula && "italic", c.className)}
                 >
                   {c.key === "prevShortage" ? <CarryHead data={data} /> : c.label}
@@ -196,7 +197,7 @@ export function Grid({
           {groupRows(rows).map(({ group, rows: inGroup }) => (
             <Fragment key={group}>
               <tr>
-                <td colSpan={COLUMNS.length + 2} className="border-b bg-muted px-3 py-1 text-xs font-semibold text-muted-foreground">
+                <td colSpan={layout.columns.length + 2} className="border-b bg-muted px-3 py-1 text-xs font-semibold text-muted-foreground">
                   {/* The row spans the whole table, so its label sticks on its own to stay in view. */}
                   <span className="sticky left-3 inline-block">{group}</span>
                 </td>
@@ -222,7 +223,7 @@ export function Grid({
           ))}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={COLUMNS.length + 2} className="px-3 py-10 text-center text-sm text-muted-foreground">
+              <td colSpan={layout.columns.length + 2} className="px-3 py-10 text-center text-sm text-muted-foreground">
                 No products match.
               </td>
             </tr>

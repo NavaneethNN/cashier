@@ -1,13 +1,14 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
 import { cn } from "cn";
 import { ArrowRight, CheckCircle2, CircleAlert, CircleDashed, Clock, Lock, LockOpen } from "lucide-react";
 import Link from "next/link";
 import { AreaLink, usePermit } from "@/components/permit";
 import type { DayStatus } from "@/lib/constants";
 import { VistaUpload } from "../../vista-upload";
-import { q } from "./format";
+import { SheetLayout } from "./contexts";
+import { milli, q } from "./format";
 import type { SheetViewData } from "./types";
 
 /** A section's count status; opens the count (to view, correct, close or reopen it) once there is one. */
@@ -137,16 +138,25 @@ function OpeningNote({ data }: { data: Extract<SheetViewData, { kind: "location"
   );
 }
 
-/** Staff Receipt & Rejection against Vista, and the report's own warnings. */
+/**
+ * Staff Receipt & Rejection against Vista, and the report's own warnings. Only the staff
+ * columns the sheet shows are checked: a hidden one has nothing in it (see closing-columns.ts).
+ */
 function Checks({ data }: { data: Extract<SheetViewData, { kind: "location" }> }) {
+  const layout = useContext(SheetLayout);
   if (!data.vistaIn) return null;
+  const receipt = layout.shows("staffReceipt");
+  const rejection = layout.shows("staffRejection");
+  const what = receipt && rejection ? "Receipt & Rejection" : receipt ? "Receipt" : "Rejection";
   const flagged = data.rows.filter((r) => r.flags.length > 0);
-  const diffs = data.receiptDiffs;
+  const receiptOff = (d: (typeof data.receiptDiffs)[number]) => milli(d.staffReceipt) !== milli(d.vistaReceived);
+  const rejectionOff = (d: (typeof data.receiptDiffs)[number]) => milli(d.staffRejection) !== milli(d.vistaWastage);
+  const diffs = data.receiptDiffs.filter((d) => (receipt && receiptOff(d)) || (rejection && rejectionOff(d)));
   if (flagged.length === 0 && diffs.length === 0)
     return (
       <p className="flex items-center gap-1.5 text-xs text-success">
         <CheckCircle2 className="size-3.5" />
-        {data.receiptsEntered === 0 ? "No Vista warnings" : "No Vista warnings · Receipt & Rejection match"}
+        {data.receiptsEntered === 0 || (!receipt && !rejection) ? "No Vista warnings" : `No Vista warnings · ${what} match${receipt && rejection ? "" : "es"}`}
       </p>
     );
   return (
@@ -155,7 +165,7 @@ function Checks({ data }: { data: Extract<SheetViewData, { kind: "location" }> }
         <CircleAlert className="mr-1 inline size-3.5" />
         {[
           flagged.length && `${flagged.length} Vista warning${flagged.length === 1 ? "" : "s"}`,
-          diffs.length && `Receipt & Rejection differ for ${diffs.length} product${diffs.length === 1 ? "" : "s"}`,
+          diffs.length && `${what} differ${receipt && rejection ? "" : "s"} for ${diffs.length} product${diffs.length === 1 ? "" : "s"}`,
         ]
           .filter(Boolean)
           .join(" · ")}
@@ -174,20 +184,24 @@ function Checks({ data }: { data: Extract<SheetViewData, { kind: "location" }> }
           <thead className="text-muted-foreground">
             <tr>
               <th className="py-0.5 text-left font-medium">Product</th>
-              <th className="py-0.5 text-right font-medium">Receipt staff / Vista</th>
-              <th className="py-0.5 text-right font-medium">Rejection staff / Vista</th>
+              {receipt && <th className="py-0.5 text-right font-medium">Receipt staff / Vista</th>}
+              {rejection && <th className="py-0.5 text-right font-medium">Rejection staff / Vista</th>}
             </tr>
           </thead>
           <tbody>
             {diffs.map((d) => (
               <tr key={d.name}>
                 <td className="py-0.5">{d.name}</td>
-                <td className={cn("py-0.5 text-right tabular-nums", d.staffReceipt !== d.vistaReceived && "text-destructive")}>
-                  {q(d.staffReceipt)} / {q(d.vistaReceived)}
-                </td>
-                <td className={cn("py-0.5 text-right tabular-nums", d.staffRejection !== d.vistaWastage && "text-destructive")}>
-                  {q(d.staffRejection)} / {q(d.vistaWastage)}
-                </td>
+                {receipt && (
+                  <td className={cn("py-0.5 text-right tabular-nums", receiptOff(d) && "text-destructive")}>
+                    {q(d.staffReceipt)} / {q(d.vistaReceived)}
+                  </td>
+                )}
+                {rejection && (
+                  <td className={cn("py-0.5 text-right tabular-nums", rejectionOff(d) && "text-destructive")}>
+                    {q(d.staffRejection)} / {q(d.vistaWastage)}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

@@ -136,6 +136,7 @@ const LABELS: Record<string, string> = {
   CASH_LOCK_SETTING: "Cash lock setting",
   CHANGE_CASH_SETTING: "Change cash setting",
   VOUCHER_PHOTO_SETTING: "Voucher photo setting",
+  CLOSING_COLUMNS_SETTING: "Closing sheet columns",
   CASH_REOPENED: "Cash reopened",
   CHANGE_CASH_SENT: "Change cash handed over",
   CHANGE_CASH_ACCEPTED: "Change cash accepted",
@@ -285,6 +286,8 @@ function summarize(row: AuditRow): string {
       return `Change cash: ${n.enabled ? "on" : "off"}`;
     case "VOUCHER_PHOTO_SETTING":
       return `Voucher photo: ${n.enabled ? "on" : "off"}`;
+    case "CLOSING_COLUMNS_SETTING":
+      return `${n.column}: ${n.shown ? "shown" : "hidden"}`;
     case "CASH_REOPENED":
       return `${n.staff} · ${day(n.businessDate)} · open for ${n.for}`;
     case "CHANGE_CASH_SENT":

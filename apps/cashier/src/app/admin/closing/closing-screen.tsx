@@ -4,6 +4,7 @@ import { cn } from "cn";
 import { AreaLink } from "@/components/permit";
 import { sheetRows } from "@/lib/closing-sheet";
 import { getClosingPeriod, type ClosingLocation } from "@/lib/data/closing";
+import { getClosingColumns } from "@/lib/data/closing-columns";
 import { closingPageVersion } from "@/lib/data/live-version";
 import { formatDateTime, getBusinessDate } from "@kg/core/dates";
 import { OPERATION_MODE_LABEL, type PreviousSheet } from "@/lib/operation-mode";
@@ -41,7 +42,7 @@ export async function ClosingScreen({ searchParams: sp, access }: { access: Acce
   const sheet: SheetTab = tabs.some((t) => t.key === sheetParam) ? (sheetParam as SheetTab) : "gold";
   // The version first, then the data: a change made meanwhile is in the data and makes the next live check refresh once more, never the other way round.
   const version = await closingPageVersion(date, period);
-  const data = await getClosingPeriod(date, period);
+  const [data, columns] = await Promise.all([getClosingPeriod(date, period), getClosingColumns()]);
   const href = (p: Partial<{ date: string; period: VistaPeriod; sheet: SheetTab }>) => `${basePath}${toQuery({ date, period, sheet, ...p })}`;
 
   const view: SheetViewData | null =
@@ -157,7 +158,11 @@ export async function ClosingScreen({ searchParams: sp, access }: { access: Acce
         })}
       </nav>
 
-      {view ? <ClosingSheetView key={`${date}:${period}:${sheet}`} data={view} /> : <StaffCounts date={date} shifts={periodInfo(period).movementShifts} />}
+      {view ? (
+        <ClosingSheetView key={`${date}:${period}:${sheet}`} data={view} shownColumns={columns.shown} />
+      ) : (
+        <StaffCounts date={date} shifts={periodInfo(period).movementShifts} />
+      )}
     </div>
   );
 }
