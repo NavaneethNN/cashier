@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ArrowRight, Download, FileSpreadsheet } from "lucide-react";
+import { ArrowRight, Download, FileSpreadsheet, UserX } from "lucide-react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { DateInput, FilterForm } from "@/components/filters";
 import { PageHeader } from "@/components/page-header";
@@ -18,6 +18,9 @@ import { getQrSetting } from "@kg/qr/qr-setting";
 import { dayStatus } from "@/lib/constants";
 import { COUNT_SHIFTS, type CountShift, SHIFT_LABEL } from "@/lib/count-shift";
 import { getCountableCounts } from "@/lib/data/products";
+import { getSectionPeople } from "@/lib/data/roster";
+import { getRosterShifts } from "@/lib/data/shifts";
+import { noEveningCloserText, sectionsWithoutEveningCloser } from "@/lib/evening-roster";
 import { getStockSections } from "@/lib/data/sections";
 import { getEntrySummaries, type EntrySummary } from "@/lib/data/stock";
 import { formatDateLong, formatDateTime, getBusinessDate } from "@kg/core/dates";
@@ -64,6 +67,9 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
   const morningPending =
     date === today && sections.some((s) => s.isActive && (counts.get(s.id) ?? 0) > 0 && !["COMPLETED", "CLOSED"].includes(dayStatus(entryOf(s.id, "MORNING"))));
   const awaitingClose = summaries.filter((s) => dayStatus(s) === "COMPLETED").length;
+  // Today only: a section whose team has nobody who may do the Evening closing (29 Dec 2026: no
+  // Evening staff on the roster, so a closer signing in would have found nothing to count).
+  const noCloser = date === today ? await eveningCloserGaps(today, sections, counts, summaries) : [];
 
   return (
     <>
@@ -102,6 +108,24 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
 
       {morningPending && <AutoRefresh seconds={15} />}
 
+      {noCloser.length > 0 && (
+        <div className="flex items-start gap-3 rounded-2xl border border-warning/40 bg-warning/10 p-4" data-testid="no-evening-closer" role="status">
+          <UserX className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden />
+          <div className="min-w-0 space-y-1">
+            <p className="font-medium">{noEveningCloserText(noCloser)}</p>
+            <p className="text-sm text-muted-foreground">
+              Closers can count only the sections they are on today&apos;s roster for. Put them on the Duty Roster with an Evening shift and their section
+              before they close.
+            </p>
+            {can(access, "roster") && (
+              <Link href="/admin/roster" className={buttonVariants({ variant: "outline", size: "sm", className: "mt-1" })}>
+                Open Duty Roster <ArrowRight />
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {sections.map((section) => (
           <SectionCard
@@ -129,6 +153,19 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
       </Link>
     </>
   );
+}
+
+/** Today's sections that close stock but have nobody on the roster who may do their Evening closing. */
+async function eveningCloserGaps(
+  today: string,
+  sections: { id: string; name: string; isActive: boolean }[],
+  counts: Map<string, number>,
+  summaries: EntrySummary[],
+) {
+  const [people, shifts] = await Promise.all([getSectionPeople(today), getRosterShifts(today)]);
+  const required = sections.filter((s) => s.isActive && (counts.get(s.id) ?? 0) > 0);
+  const done = new Set(summaries.filter((s) => s.shift === "EVENING" && ["COMPLETED", "CLOSED"].includes(dayStatus(s))).map((s) => s.sectionId));
+  return sectionsWithoutEveningCloser(required, people, (userId) => shifts[userId]?.worksAs, done);
 }
 
 /** The dashboard of a role without Stock Closing: a card for each area it opens. */

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { CalendarClock, ChevronRight, ClipboardCheck, Info, FlaskConical, PackagePlus, Ticket, Wallet } from "lucide-react";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { CashStatusBadge } from "@/components/cash";
 import { getCashHome, hasOwnCash } from "@/lib/data/cash";
 import { getHandoverHome } from "@/lib/data/change-cash";
@@ -224,7 +225,15 @@ async function StaffHome() {
               <Info className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
               <div>
                 <p className="font-medium">{weekOff ? "Week off" : "No section assigned today"}</p>
+                {!weekOff && (
+                  <p className="mt-1 text-sm text-muted-foreground" data-testid="not-on-roster">
+                    You can count only the sections you are on today&apos;s Duty Roster for. Ask the duty officer to add you with your shift and section; this
+                    page opens it as soon as they do.
+                  </p>
+                )}
               </div>
+              {/* Picks up a roster change without a reload, so a closer added late can start at once. */}
+              {!weekOff && <AutoRefresh seconds={20} />}
             </div>
           ) : (
             <ul className="grid gap-2">
