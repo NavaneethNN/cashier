@@ -10,6 +10,7 @@ import { getMovementsForDate, lastEntry, type Movement } from "@/lib/data/moveme
 import { getStockSections } from "@/lib/data/sections";
 import { getEntrySummaries, type EntrySummary } from "@/lib/data/stock";
 import { addDays, formatTime } from "@kg/core/dates";
+import { timeBeside } from "@/lib/closing-edits";
 import { formatQuantity } from "@kg/core/quantity";
 import { toQuery } from "@/lib/search-params";
 
@@ -77,6 +78,11 @@ function CountCell({ entry }: { entry?: EntrySummary }) {
       {done && (
         <span className="text-xs text-muted-foreground">
           {entry.closingStaffName} · {formatTime(entry.closingSubmittedAt)}
+        </span>
+      )}
+      {done && entry.lastEdit && (
+        <span className="text-xs text-muted-foreground" data-testid="closing-edited">
+          Edited by <span className="text-foreground">{entry.lastEdit.by ?? "someone"}</span> · {timeBeside(entry.lastEdit.at, entry.closingSubmittedAt)}
         </span>
       )}
       <Link href={`/admin/closing/counts/${entry.id}`} className="inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline">

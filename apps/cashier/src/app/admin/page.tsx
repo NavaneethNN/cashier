@@ -23,6 +23,7 @@ import { getRosterShifts } from "@/lib/data/shifts";
 import { noEveningCloserText, sectionsWithoutEveningCloser } from "@/lib/evening-roster";
 import { getStockSections } from "@/lib/data/sections";
 import { getEntrySummaries, type EntrySummary } from "@/lib/data/stock";
+import { type CountEdit, timeBeside } from "@/lib/closing-edits";
 import { formatDateLong, formatDateTime, getBusinessDate } from "@kg/core/dates";
 import { parseDate, toQuery } from "@/lib/search-params";
 
@@ -231,6 +232,7 @@ function SectionCard({
                   done={closingDone}
                   by={closingDone ? summary?.closingStaffName : null}
                   at={closingDone ? summary?.closingSubmittedAt : null}
+                  edit={closingDone ? summary?.lastEdit : null}
                   status={<StatusBadge status={status} />}
                 />
               </div>
@@ -267,6 +269,7 @@ function Step({
   total,
   by,
   at,
+  edit,
   missing = "Not submitted",
   done = false,
   status,
@@ -276,6 +279,8 @@ function Step({
   total: number;
   by?: string | null;
   at?: Date | null;
+  /** The latest change after submitting: shown first, with the submission under it. */
+  edit?: CountEdit | null;
   /** What to say when nothing is submitted. */
   missing?: string;
   /** Submitted: products left blank were simply not counted (the section does not stock them). */
@@ -294,15 +299,26 @@ function Step({
       <div className="h-1.5 overflow-hidden rounded-full bg-muted">
         <div className={pct === 100 || done ? "h-full bg-success" : "h-full bg-primary"} style={{ width: `${done ? 100 : pct}%` }} />
       </div>
-      <p className="truncate text-xs text-muted-foreground">
-        {by ? (
-          <>
-            <span className="text-foreground">{by}</span> · {formatDateTime(at)}
-          </>
-        ) : (
-          missing
-        )}
-      </p>
+      {by && edit ? (
+        <div className="space-y-0.5 text-xs text-muted-foreground" data-testid="closing-edited">
+          <p className="truncate">
+            Edited by <span className="text-foreground">{edit.by ?? "someone"}</span> · <span className="text-foreground">{formatDateTime(edit.at)}</span>
+          </p>
+          <p className="truncate">
+            Submitted by {by} · {timeBeside(at, edit.at)}
+          </p>
+        </div>
+      ) : (
+        <p className="truncate text-xs text-muted-foreground">
+          {by ? (
+            <>
+              <span className="text-foreground">{by}</span> · {formatDateTime(at)}
+            </>
+          ) : (
+            missing
+          )}
+        </p>
+      )}
     </div>
   );
 }

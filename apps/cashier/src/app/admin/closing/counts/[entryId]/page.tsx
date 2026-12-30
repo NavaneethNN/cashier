@@ -14,7 +14,8 @@ import { dayStatus } from "@/lib/constants";
 import { getEntityHistory } from "@/lib/data/audit";
 import { stockEntryVersion } from "@/lib/data/live-version";
 import { getSections } from "@/lib/data/sections";
-import { getEntryById } from "@/lib/data/stock";
+import { getEntryById, getLatestCountEdits } from "@/lib/data/stock";
+import { lastEditAfterSubmit } from "@/lib/closing-edits";
 import { SHIFT_LABEL } from "@/lib/count-shift";
 import { formatDateLong, formatDateTime } from "@kg/core/dates";
 import { toQuery } from "@/lib/search-params";
@@ -37,8 +38,15 @@ async function EntryDetail({ params }: Pick<PageProps<"/admin/closing/counts/[en
   if (!uuidSchema.safeParse(entryId).success) notFound();
   // The live version first, then the data (see src/lib/data/live-version.ts).
   const live = await stockEntryVersion(entryId);
-  const [entry, sections, history] = await Promise.all([getEntryById(entryId), getSections(), getEntityHistory("stock_entry", entryId)]);
+  const [entry, sections, history, edits] = await Promise.all([
+    getEntryById(entryId),
+    getSections(),
+    getEntityHistory("stock_entry", entryId),
+    getLatestCountEdits([entryId]),
+  ]);
   if (!entry) notFound();
+  const latest = edits.get(entryId);
+  const lastEdit = entry.status === "COMPLETED" ? lastEditAfterSubmit(entry.closingSubmittedAt, latest ? [latest] : []) : null;
   const section = sections.find((s) => s.id === entry.sectionId);
   const status = dayStatus(entry);
   const sectionName = section?.name ?? "section";
@@ -94,6 +102,13 @@ async function EntryDetail({ params }: Pick<PageProps<"/admin/closing/counts/[en
           <dd className="font-medium">{entry.status === "COMPLETED" ? entry.closingStaffName : <span className="text-warning">Not submitted</span>}</dd>
           <dd className="text-xs text-muted-foreground">{formatDateTime(entry.closingSubmittedAt)}</dd>
         </div>
+        {lastEdit && (
+          <div className="sm:col-span-2" data-testid="closing-edited">
+            <dt className="text-xs text-muted-foreground">Last edited by</dt>
+            <dd className="font-medium">{lastEdit.by ?? "Unknown"}</dd>
+            <dd className="text-xs text-muted-foreground">{formatDateTime(lastEdit.at)}</dd>
+          </div>
+        )}
       </dl>
 
       <EntryEditor
