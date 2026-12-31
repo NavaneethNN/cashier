@@ -31,3 +31,13 @@ export function firstName(fullName: string | null | undefined): string {
   if (!/\p{L}/u.test(word)) return "";
   return word.charAt(0).toLocaleUpperCase("en-IN") + word.slice(1).toLocaleLowerCase("en-IN");
 }
+
+/** Pages with their own bar or grid at the bottom, where the floating "open again" button would cover a button or a cell. */
+const BUTTON_HIDDEN_ON = ["/admin/closing", "/admin/opening", "/admin/my-cash", "/admin/roster", "/allocation"];
+
+/** Does the floating New Year button show on this page? The staff home and the office pages, not the forms. */
+export function newYearButtonOn(path: string): boolean {
+  if (path === "/staff") return true;
+  if (path !== "/admin" && !path.startsWith("/admin/")) return false;
+  return !BUTTON_HIDDEN_ON.some((p) => path === p || path.startsWith(`${p}/`));
+}
