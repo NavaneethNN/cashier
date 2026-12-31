@@ -1,30 +1,34 @@
 "use client";
 
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { Dices } from "lucide-react";
-import { cn } from "cn";
 import type { CartLine } from "@kg/qr/cart";
 import type { GuestMenu, GuestMenuItem } from "@kg/qr/orders";
-import { Dialog, DialogContent } from "@kg/ui/dialog";
-import { SHEET } from "@/components/sheet";
+import { whenIdle } from "@/lib/later";
 import type { Found } from "@/lib/menu";
 import { budgetLine, canPickFrom, type Only, type Sort, shownMenu, topPicks } from "@/lib/menu-layout";
 import { Banners } from "./menu/banners";
 import { CategoryCircles } from "./menu/category-circles";
 import { FilterChips } from "./menu/filter-chips";
-import { ItemSheet } from "./menu/item-sheet";
 import { MenuButton } from "./menu/menu-button";
 import { MenuHeader } from "./menu/menu-header";
 import { MenuSections } from "./menu/menu-sections";
 import { QuickPicks } from "./menu/quick-picks";
 import { goTo } from "./menu/scroll";
 import { SearchBar } from "./menu/search-bar";
-import { SearchPage } from "./menu/search-page";
-import { JumpSheet, SortSheet } from "./menu/sheets";
 import type { Category, ChangeCart } from "./menu/types";
-import { QuickPick } from "./quick-pick";
 import { type Offer, type Place, UpsellOffer } from "./upsell-offer";
 import { useBackClose } from "./use-back-close";
+
+// Open only on a tap: fetched once the menu works (lib/later.ts).
+const sheets = () => import("./menu/menu-dialogs");
+const searchPage = () => import("./menu/search-page");
+const SortSheet = dynamic(() => sheets().then((m) => m.SortSheet), { ssr: false });
+const JumpSheet = dynamic(() => sheets().then((m) => m.JumpSheet), { ssr: false });
+const PickDialog = dynamic(() => sheets().then((m) => m.PickDialog), { ssr: false });
+const ItemDialog = dynamic(() => sheets().then((m) => m.ItemDialog), { ssr: false });
+const SearchPage = dynamic(() => searchPage().then((m) => m.SearchPage), { ssr: false });
 
 /**
  * The menu as the big food-delivery apps lay out their home and restaurant pages, top to bottom:
@@ -65,6 +69,8 @@ export function MenuHome({
   const [open, setOpen] = useState<null | "search" | "sort" | "menu" | "pick">(null);
   const [item, setItem] = useState<GuestMenuItem | null>(null);
   const close = () => setOpen(null);
+  // The search page is drawn only once it is opened: fetched ahead, so it opens at once.
+  useEffect(() => whenIdle(() => void searchPage()), []);
   useBackClose(open !== null, close);
   useBackClose(item !== null, () => setItem(null));
 
@@ -204,26 +210,16 @@ export function MenuHome({
         }}
       />
 
-      <Dialog open={open === "pick"} onOpenChange={(o) => !o && close()}>
-        <DialogContent className={SHEET} showCloseButton={false}>
-          {open === "pick" && <QuickPick menu={shown} cart={cart} onAdd={(next) => onChange(next, { kind: "more" })} onClose={close} />}
-        </DialogContent>
-      </Dialog>
+      <PickDialog open={open === "pick"} onClose={close} menu={shown} cart={cart} onAdd={(next) => onChange(next, { kind: "more" })} />
 
-      <Dialog open={item !== null} onOpenChange={(o) => !o && setItem(null)}>
-        <DialogContent className={cn(SHEET, "max-h-[90dvh]")} showCloseButton={false}>
-          {item && (
-            <ItemSheet
-              item={item}
-              category={categoryOf(item)}
-              cart={cart}
-              onChange={inSheet}
-              onClose={() => setItem(null)}
-              below={offer?.place === "sheet" && <div className="mt-3">{offerFor("sheet", item.id, "none")}</div>}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+      <ItemDialog
+        item={item}
+        onClose={() => setItem(null)}
+        category={item ? categoryOf(item) : ""}
+        cart={cart}
+        onChange={inSheet}
+        below={item && offer?.place === "sheet" && <div className="mt-3">{offerFor("sheet", item.id, "none")}</div>}
+      />
     </div>
   );
 }

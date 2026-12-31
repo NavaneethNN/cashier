@@ -5,6 +5,7 @@ import { cn } from "cn";
 import { SHEET } from "@/components/sheet";
 import { CategoryIcon } from "@/components/category-icon";
 import { type Sort, SORTS } from "@/lib/menu-layout";
+import { useArrived } from "@/lib/later";
 import { countOf } from "@/lib/menu-items";
 import type { CartLine } from "@kg/qr/cart";
 import type { GuestMenu } from "@kg/qr/orders";
@@ -13,8 +14,9 @@ import type { Category } from "./types";
 
 /** The Sort sheet: the office's order, or by price. */
 export function SortSheet({ open, onClose, sort, onSort }: { open: boolean; onClose: () => void; sort: Sort; onSort: (sort: Sort) => void }) {
+  const shown = useArrived() && open;
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={shown} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className={SHEET} showCloseButton={false}>
         <SheetTitle title="Sort by" onClose={onClose} />
         <ul className="px-3 pb-[max(1rem,env(safe-area-inset-bottom))]" role="radiogroup">
@@ -58,8 +60,9 @@ export function JumpSheet({
   cart: CartLine[];
   onJump: (c: Category) => void;
 }) {
+  const shown = useArrived() && open;
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={shown} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className={SHEET} showCloseButton={false}>
         <SheetTitle title="Menu" onClose={onClose} />
         <ul className="min-h-0 overflow-y-auto px-3 pb-[max(1rem,env(safe-area-inset-bottom))]" data-testid="guest-menu-sheet">

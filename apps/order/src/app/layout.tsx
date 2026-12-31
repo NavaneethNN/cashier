@@ -16,11 +16,13 @@ import "./styles/spend-goal.css";
  * - English: Figtree, a clean, friendly geometric sans made for apps: round letters, a large x-height and
  *   clear figures, so names and prices read at a glance on a dim phone. One family, set apart by weight.
  *   Rounder type was liked more and read as easier (Velasco et al., 2015).
+ *   Latin-ext is there for the rupee sign: every price needs it, so it is fetched with the page, not after it.
  * - Tamil: Noto Sans Tamil, Google's Tamil sans, familiar from Android, with weights that match Figtree's.
- *   The browser takes its glyphs only for Tamil letters, and downloads it only when Tamil is on the page.
+ *   The browser takes its glyphs only for Tamil letters, and downloads it only when Tamil is on the page:
+ *   not fetched ahead (no preload), so a phone on weak data doesn't spend 50 KB on letters the page doesn't show.
  */
-const english = Figtree({ variable: "--font-english", subsets: ["latin"], display: "swap" });
-const tamil = Noto_Sans_Tamil({ variable: "--font-tamil", subsets: ["tamil"], display: "swap" });
+const english = Figtree({ variable: "--font-english", subsets: ["latin", "latin-ext"], display: "swap" });
+const tamil = Noto_Sans_Tamil({ variable: "--font-tamil", subsets: ["tamil"], display: "swap", preload: false });
 
 export const metadata: Metadata = {
   title: { default: "Order to your seat · KG Cinemas", template: "%s · KG Cinemas" },

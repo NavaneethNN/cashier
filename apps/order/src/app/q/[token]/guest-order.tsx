@@ -1,11 +1,11 @@
 "use client";
 
 import { useLayoutEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { refundText } from "@/lib/cart-lines";
 import { OrdersButton } from "@/components/order-links";
 import { cartKey, draftKey, liveGoal } from "@/lib/guest-storage";
 import { answer, FLIGHT_MS } from "@/lib/motion";
-import { Dialog, DialogContent } from "@kg/ui/dialog";
 import { formatRupeesShort } from "@kg/core/cash";
 import { totals } from "@kg/qr/cart";
 import type { GuestMenu } from "@kg/qr/orders";
@@ -13,7 +13,6 @@ import type { GuestUpsell } from "@kg/qr/upsell";
 import { lineKey } from "@kg/qr/pricing";
 import type { Delivery } from "@kg/qr/seats";
 import { zonedClock } from "@kg/qr/show-times";
-import { Checkout, PAGE } from "./checkout/checkout";
 import { MenuHome } from "./menu-home";
 import { OrderBar } from "./order-bar";
 import { GoalLine } from "./spend-goal";
@@ -23,6 +22,9 @@ import { useGuestCart } from "./use-guest-cart";
 import { usePaidReturn } from "./use-paid-return";
 import { useSpendGoal } from "./use-spend-goal";
 import { useUpsellOffer } from "./use-upsell-offer";
+
+// Opens only on a tap: fetched once the menu works (lib/later.ts).
+const CheckoutDialog = dynamic(() => import("./checkout/checkout-dialog").then((m) => m.CheckoutDialog), { ssr: false });
 
 const NOTE = "rounded-2xl bg-amber-300/10 p-4 text-sm leading-6 font-medium text-amber-200";
 
@@ -133,33 +135,29 @@ export function GuestOrder({
         />
       )}
 
-      <Dialog open={checkout} onOpenChange={setCheckout}>
-        <DialogContent className={PAGE} showCloseButton={false}>
-          {checkout && (
-            <Checkout
-              token={token}
-              screen={screen}
-              shows={shows}
-              allDeliveries={deliveries}
-              cart={cart}
-              lines={lines}
-              onCart={update}
-              total={subtotalPaise}
-              soldOut={soldOut.length > 0}
-              spendTarget={spendTarget}
-              goal={goal}
-              onGoal={keepGoal}
-              test={test}
-              onPlaced={(usedGoal) => {
-                localStorage.removeItem(cartKey(token));
-                sessionStorage.removeItem(draftKey(token));
-                if (usedGoal && goal) keepGoal({ ...goal, used: true });
-              }}
-              onClose={() => setCheckout(false)}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+      <CheckoutDialog
+        open={checkout}
+        onOpenChange={setCheckout}
+        token={token}
+        screen={screen}
+        shows={shows}
+        allDeliveries={deliveries}
+        cart={cart}
+        lines={lines}
+        onCart={update}
+        total={subtotalPaise}
+        soldOut={soldOut.length > 0}
+        spendTarget={spendTarget}
+        goal={goal}
+        onGoal={keepGoal}
+        test={test}
+        onPlaced={(usedGoal) => {
+          localStorage.removeItem(cartKey(token));
+          sessionStorage.removeItem(draftKey(token));
+          if (usedGoal && goal) keepGoal({ ...goal, used: true });
+        }}
+        onClose={() => setCheckout(false)}
+      />
     </div>
   );
 }
