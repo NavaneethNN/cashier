@@ -306,8 +306,15 @@
     {
       "idx": 43,
       "version": "7",
-      "when": 1798565922636,
-      "tag": "0043_live_notify",
+      "when": 1798572928970,
+      "tag": "0043_qr_spend_targets",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798572988970,
+      "tag": "0044_live_notify",
       "breakpoints": true
     }
   ]

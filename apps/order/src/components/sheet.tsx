@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-/** The dialog as a sheet from the bottom of a phone, a window on anything wider (guest-theme.css, `.guest-sheet`). */
+/** The dialog as a sheet from the bottom of a phone, a window on anything wider (styles/sheets.css, `.guest-sheet`). */
 export const SHEET = "guest-sheet flex max-h-[92dvh] flex-col gap-0 overflow-hidden rounded-[1.75rem] p-0 text-base ring-white/10 sm:max-w-md";
 
 /** The sheet's buttons: always in view under what scrolls. */

@@ -8,6 +8,7 @@ import { qrMenuItems, qrMenuItemSizes, qrUpsells } from "@kg/db/schema";
 import { type ActionResult, runAction, UserError } from "@kg/core/action";
 import { auditStatement } from "@kg/core/audit";
 import { QrInputError } from "@kg/qr/errors";
+import { getQrSetting, qrSettingWrite } from "@kg/qr/qr-setting";
 import { checkUpsellRule, HEADLINE_MAX, UPSELL_ACTIONS, UPSELL_STRATEGY_KEYS, type UpsellMenuItem, type UpsellStrategy } from "@kg/qr/upsell";
 import { assertPermission } from "@/lib/auth/dal";
 import { fieldErrorsOf, uuidSchema } from "@/lib/validation";
@@ -161,5 +162,22 @@ export async function deleteUpsell(input: { id: string }): Promise<ActionResult>
       }),
     ]);
     return done("Upsell rule deleted.");
+  });
+}
+
+/** Turns the spend target on or off (./spend-target.ts works out each target; there is nothing else to set). */
+export async function setSpendTarget(input: { on: boolean }): Promise<ActionResult> {
+  return runAction(async () => {
+    const session = await assertPermission("qr_upsell", "EDIT");
+    const { on } = parsed(z.object({ on: z.boolean() }), input);
+    const current = await getQrSetting();
+    if (current.spendTarget === on) return { ok: true };
+    await atomic([
+      ...qrSettingWrite(current, { spendTarget: on }, session, "QR_SPEND_TARGET_SET", {
+        oldValue: { spendTarget: current.spendTarget },
+        newValue: { spendTarget: on },
+      }),
+    ]);
+    return done(on ? "Spend target on: guests see it the next time they open their bill." : "Spend target off.");
   });
 }

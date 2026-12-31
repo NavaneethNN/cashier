@@ -10,6 +10,7 @@ import {
   type Adjustments,
   applyAdjustments,
   carryShortage,
+  followPrevious,
   type ClosingRow,
   type ClosingSnapshot,
   combineLocations,
@@ -184,20 +185,16 @@ export async function getClosingPeriod(date: string, period: VistaPeriod, opts: 
   const catalogLoad = Promise.all([getCatalog(), recordsLoad]).then(([c, r]) => periodCatalog(c, r));
   // The physical openings (not needed to read the previous shift's differences).
   const openingsLoad = opts.previous === false ? Promise.resolve(null) : getPeriodOpenings(date, period, plan);
-  // The previous shifts are read only while one of this period's sheets is open (a locked sheet keeps what it showed).
+  // The previous shifts, also for locked sheets: their Prev. shift difference follows a later correction of the previous shift.
   const previousLoad: Promise<{ mode: OperationMode; sheet: PreviousSheet; data: ClosingPeriod }[] | null> =
     opts.previous === false
       ? Promise.resolve(null)
-      : recordsLoad.then(async (r) =>
-          (["gold", "lobby-lounge", "kitchen"] as const).every((k) => r.get(k)?.lock)
-            ? null
-            : Promise.all(
-                prevs.map(async (p) => ({
-                  mode: p.mode,
-                  sheet: { label: p.label, products: p.products },
-                  data: await getClosingPeriod(p.date, p.period, { previous: false }),
-                })),
-              ),
+      : Promise.all(
+          prevs.map(async (p) => ({
+            mode: p.mode,
+            sheet: { label: p.label, products: p.products },
+            data: await getClosingPeriod(p.date, p.period, { previous: false }),
+          })),
         );
   const [p, records, openings, catalog, sheetCatalog] = await Promise.all([
     catalogLoad.then((c) =>
@@ -242,7 +239,8 @@ export async function getClosingPeriod(date: string, period: VistaPeriod, opts: 
       previousDifferences(loc.key),
       carry,
     );
-    const rows = snapshot ? snapshot.rows : live;
+    // Locked: its own figures as locked, its Prev. shift difference as the previous shift is now (not when read as a previous shift).
+    const rows = snapshot ? (previous ? followPrevious(snapshot.rows, previousDifferences(loc.key), carry) : snapshot.rows) : live;
     const counted = snapshot ? snapshot.counted : loc.sheet.counted;
     return {
       key: loc.key,

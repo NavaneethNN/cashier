@@ -1,10 +1,11 @@
 import "server-only";
-import { and, asc, between, count, desc, eq, ilike, inArray, or } from "drizzle-orm";
+import { and, asc, between, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { db } from "@kg/db";
 import { dataTables, isTestMode } from "@kg/core/test-mode";
-import { type DataTables, sections, stockEntries, stockEntryItems, type StockEntryStatus } from "@kg/db/schema";
+import { type DataTables, sections, stockEntries, stockEntryItems, type StockEntryStatus, users } from "@kg/db/schema";
 import { toNumber } from "@kg/core/quantity";
 import type { CountShift } from "@/lib/count-shift";
+import { COUNT_EDIT_ACTIONS, type CountEdit, lastEditAfterSubmit } from "@/lib/closing-edits";
 
 export type EntryItem = {
   id: string;
@@ -122,7 +123,30 @@ export type EntrySummary = {
   closedAt: Date | null;
   itemCount: number;
   closedCount: number;
+  /** The latest staff edit or admin correction made after the closing was submitted. */
+  lastEdit: CountEdit | null;
 };
+
+/**
+ * The latest change logged for each entry (staff edit or admin correction) and who made it.
+ * Pair with lastEditAfterSubmit: a change from before the closing was submitted is not an edit of it.
+ */
+export async function getLatestCountEdits(entryIds: string[]): Promise<Map<string, CountEdit>> {
+  if (entryIds.length === 0) return new Map();
+  const { auditLogs } = await dataTables();
+  const rows = await db
+    .selectDistinctOn([auditLogs.entityId], {
+      entryId: auditLogs.entityId,
+      at: auditLogs.createdAt,
+      // Staff edits log the name they signed in with; corrections are the admin's own.
+      by: sql<string | null>`coalesce(${auditLogs.newValue} ->> 'staffName', ${users.fullName})`,
+    })
+    .from(auditLogs)
+    .leftJoin(users, eq(users.id, auditLogs.userId))
+    .where(and(eq(auditLogs.entityType, "stock_entry"), inArray(auditLogs.entityId, entryIds), inArray(auditLogs.action, [...COUNT_EDIT_ACTIONS])))
+    .orderBy(auditLogs.entityId, desc(auditLogs.createdAt));
+  return new Map(rows.filter((r) => r.entryId).map((r) => [r.entryId!, { at: r.at, by: r.by }]));
+}
 
 /** Lightweight per-entry summaries (no item rows) for dashboards and report lists. */
 export async function getEntrySummaries(from: string, to: string, sectionId?: string): Promise<EntrySummary[]> {
@@ -147,7 +171,11 @@ export async function getEntrySummaries(from: string, to: string, sectionId?: st
     .where(and(between(stockEntries.businessDate, from, to), sectionId ? eq(stockEntries.sectionId, sectionId) : undefined))
     .groupBy(stockEntries.id)
     .orderBy(desc(stockEntries.businessDate));
-  return rows.map((r) => ({ ...r, shift: r.shift as CountShift }));
+  const edits = await getLatestCountEdits(rows.filter((r) => r.closingSubmittedAt).map((r) => r.id));
+  return rows.map((r) => {
+    const edit = edits.get(r.id);
+    return { ...r, shift: r.shift as CountShift, lastEdit: lastEditAfterSubmit(r.closingSubmittedAt, edit ? [edit] : []) };
+  });
 }
 
 export type ActivityRow = {

@@ -55,7 +55,11 @@ async function Sales({ searchParams }: Pick<PageProps<"/admin/qr-sales">, "searc
         </Link>
       </div>
       <dl className="grid gap-2 sm:grid-cols-4" data-testid="qr-sales-totals">
-        <Stat label="Sales" value={formatRupees(r.salesPaise)} note={`${r.orders} orders${r.cancelled ? `, ${r.cancelled} cancelled` : ""}`} />
+        <Stat
+          label="Sales"
+          value={formatRupees(r.salesPaise)}
+          note={`${r.orders} orders${r.cancelled ? `, ${r.cancelled} cancelled` : ""}${r.discountPaise ? `, after ${formatRupees(r.discountPaise)} off` : ""}`}
+        />
         <Stat
           label="Cash given back"
           value={formatRupees(r.refunds.givenPaise)}

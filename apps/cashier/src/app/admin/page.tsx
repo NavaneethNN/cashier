@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ArrowRight, Download, FileSpreadsheet } from "lucide-react";
+import { ArrowRight, Download, FileSpreadsheet, Hourglass, UserX } from "lucide-react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { DateInput, FilterForm } from "@/components/filters";
 import { PageHeader } from "@/components/page-header";
@@ -18,8 +18,16 @@ import { getQrSetting } from "@kg/qr/qr-setting";
 import { dayStatus } from "@/lib/constants";
 import { COUNT_SHIFTS, type CountShift, SHIFT_LABEL } from "@/lib/count-shift";
 import { getCountableCounts } from "@/lib/data/products";
+import { getSectionPeople } from "@/lib/data/roster";
+import { getRosterShifts, getWorkShifts } from "@/lib/data/shifts";
+import { getEveningGate } from "@/lib/data/evening-gate";
+import { lateMorningClosings, lateMorningText } from "@/lib/evening-gate";
+import { shiftTimes } from "@/lib/shifts";
+import { formatTime } from "@kg/core/dates";
+import { noEveningCloserText, sectionsWithoutEveningCloser } from "@/lib/evening-roster";
 import { getStockSections } from "@/lib/data/sections";
 import { getEntrySummaries, type EntrySummary } from "@/lib/data/stock";
+import { type CountEdit, timeBeside } from "@/lib/closing-edits";
 import { formatDateLong, formatDateTime, getBusinessDate } from "@kg/core/dates";
 import { parseDate, toQuery } from "@/lib/search-params";
 
@@ -64,6 +72,11 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
   const morningPending =
     date === today && sections.some((s) => s.isActive && (counts.get(s.id) ?? 0) > 0 && !["COMPLETED", "CLOSED"].includes(dayStatus(entryOf(s.id, "MORNING"))));
   const awaitingClose = summaries.filter((s) => dayStatus(s) === "COMPLETED").length;
+  // Today only: a section whose team has nobody who may do the Evening closing (29 Dec 2026: no
+  // Evening staff on the roster, so a closer signing in would have found nothing to count).
+  const noCloser = date === today ? await eveningCloserGaps(today, sections, counts, summaries) : [];
+  // Today only: a Morning closing still missing after the Morning shift ended keeps every Evening count locked.
+  const late = date === today ? await lateMorning(today) : null;
 
   return (
     <>
@@ -102,6 +115,42 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
 
       {morningPending && <AutoRefresh seconds={15} />}
 
+      {late && late.pending.length > 0 && (
+        <div className="flex items-start gap-3 rounded-2xl border border-warning/40 bg-warning/10 p-4" data-testid="late-morning" role="status">
+          <Hourglass className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden />
+          <div className="min-w-0 space-y-1">
+            <p className="font-medium">{lateMorningText(late.pending)}</p>
+            <p className="text-sm text-muted-foreground">
+              The Morning shift ended at {formatTime(late.due)}. Ask {late.pending.length === 1 ? "that section" : "those sections"} to submit, or open the
+              evening closing early in Settings.
+            </p>
+            {can(access, "settings") && (
+              <Link href="/admin/settings" className={buttonVariants({ variant: "outline", size: "sm", className: "mt-1" })}>
+                Open Settings <ArrowRight />
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+
+      {noCloser.length > 0 && (
+        <div className="flex items-start gap-3 rounded-2xl border border-warning/40 bg-warning/10 p-4" data-testid="no-evening-closer" role="status">
+          <UserX className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden />
+          <div className="min-w-0 space-y-1">
+            <p className="font-medium">{noEveningCloserText(noCloser)}</p>
+            <p className="text-sm text-muted-foreground">
+              Closers can count only the sections they are on today&apos;s roster for. Put them on the Duty Roster with an Evening shift and their section
+              before they close.
+            </p>
+            {can(access, "roster") && (
+              <Link href="/admin/roster" className={buttonVariants({ variant: "outline", size: "sm", className: "mt-1" })}>
+                Open Duty Roster <ArrowRight />
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {sections.map((section) => (
           <SectionCard
@@ -129,6 +178,28 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
       </Link>
     </>
   );
+}
+
+/** Today's late Morning closings: those the Evening closing still waits for once the Morning shift has ended. */
+async function lateMorning(today: string) {
+  const [gate, shifts] = await Promise.all([getEveningGate(today), getWorkShifts()]);
+  const ends = shifts.filter((s) => s.isActive && s.worksAs === "MORNING").map((s) => shiftTimes(s, today).end.getTime());
+  if (ends.length === 0) return null;
+  const due = new Date(Math.max(...ends));
+  return { due, pending: lateMorningClosings(gate, due) };
+}
+
+/** Today's sections that close stock but have nobody on the roster who may do their Evening closing. */
+async function eveningCloserGaps(
+  today: string,
+  sections: { id: string; name: string; isActive: boolean }[],
+  counts: Map<string, number>,
+  summaries: EntrySummary[],
+) {
+  const [people, shifts] = await Promise.all([getSectionPeople(today), getRosterShifts(today)]);
+  const required = sections.filter((s) => s.isActive && (counts.get(s.id) ?? 0) > 0);
+  const done = new Set(summaries.filter((s) => s.shift === "EVENING" && ["COMPLETED", "CLOSED"].includes(dayStatus(s))).map((s) => s.sectionId));
+  return sectionsWithoutEveningCloser(required, people, (userId) => shifts[userId]?.worksAs, done);
 }
 
 /** The dashboard of a role without Stock Closing: a card for each area it opens. */
@@ -194,6 +265,7 @@ function SectionCard({
                   done={closingDone}
                   by={closingDone ? summary?.closingStaffName : null}
                   at={closingDone ? summary?.closingSubmittedAt : null}
+                  edit={closingDone ? summary?.lastEdit : null}
                   status={<StatusBadge status={status} />}
                 />
               </div>
@@ -230,6 +302,7 @@ function Step({
   total,
   by,
   at,
+  edit,
   missing = "Not submitted",
   done = false,
   status,
@@ -239,6 +312,8 @@ function Step({
   total: number;
   by?: string | null;
   at?: Date | null;
+  /** The latest change after submitting: shown first, with the submission under it. */
+  edit?: CountEdit | null;
   /** What to say when nothing is submitted. */
   missing?: string;
   /** Submitted: products left blank were simply not counted (the section does not stock them). */
@@ -257,15 +332,26 @@ function Step({
       <div className="h-1.5 overflow-hidden rounded-full bg-muted">
         <div className={pct === 100 || done ? "h-full bg-success" : "h-full bg-primary"} style={{ width: `${done ? 100 : pct}%` }} />
       </div>
-      <p className="truncate text-xs text-muted-foreground">
-        {by ? (
-          <>
-            <span className="text-foreground">{by}</span> · {formatDateTime(at)}
-          </>
-        ) : (
-          missing
-        )}
-      </p>
+      {by && edit ? (
+        <div className="space-y-0.5 text-xs text-muted-foreground" data-testid="closing-edited">
+          <p className="truncate">
+            Edited by <span className="text-foreground">{edit.by ?? "someone"}</span> · <span className="text-foreground">{formatDateTime(edit.at)}</span>
+          </p>
+          <p className="truncate">
+            Submitted by {by} · {timeBeside(at, edit.at)}
+          </p>
+        </div>
+      ) : (
+        <p className="truncate text-xs text-muted-foreground">
+          {by ? (
+            <>
+              <span className="text-foreground">{by}</span> · {formatDateTime(at)}
+            </>
+          ) : (
+            missing
+          )}
+        </p>
+      )}
     </div>
   );
 }

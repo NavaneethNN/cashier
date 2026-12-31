@@ -7,6 +7,7 @@ import { canPayOnline, guestMenu, orderableShows, screenByToken } from "@kg/qr/o
 import { CLOSED_TEXT, guestAccess } from "@kg/qr/test-pass";
 import { guestUpsells } from "@kg/qr/upsell-store";
 import { Notice } from "@/components/notice";
+import { OrdersWhenClosed } from "@/components/order-links";
 import { GuestOrder } from "./guest-order";
 
 export const metadata: Metadata = { title: "Order to your seat" };
@@ -60,13 +61,17 @@ async function Guest({ params, searchParams }: Pick<PageProps<"/q/[token]">, "pa
   const [{ token }, { test }] = await Promise.all([params, searchParams]);
   const pass = typeof test === "string" ? test : null;
   const [setting, screen, access] = await Promise.all([getQrSetting(), screenByToken(token), guestAccess(pass)]);
+  const closed = (title: string, text: string) => (
+    <Notice title={title} text={text}>
+      {/* Orders made before it closed are still on their way. */}
+      <OrdersWhenClosed token={token} test={pass} />
+    </Notice>
+  );
   if (!screen) return <Notice title="This QR code isn't in use" text="Please order at the counter." />;
-  if ("closed" in access) return <Notice title={screen.name} text={CLOSED_TEXT[access.closed]} />;
-  if (!setting.guestsCanOrder) return <Notice title={screen.name} text="Ordering from your seat isn't open right now. Please visit the counter." />;
+  if ("closed" in access) return closed(screen.name, CLOSED_TEXT[access.closed]);
+  if (!setting.guestsCanOrder) return closed(screen.name, "Ordering from your seat isn't open right now. Please visit the counter.");
   if (setting.paused)
-    return (
-      <Notice title={screen.name} text={setting.pauseNote ?? "We've stopped taking orders for a little while. Please try again soon, or visit the counter."} />
-    );
+    return closed(screen.name, setting.pauseNote ?? "We've stopped taking orders for a little while. Please try again soon, or visit the counter.");
   const [shows, menu, pay, upsells] = await Promise.all([
     setting.useShows ? orderableShows(screen.id, setting.windows, setting.deliveries) : null,
     guestMenu(access.tables),
@@ -77,10 +82,9 @@ async function Guest({ params, searchParams }: Pick<PageProps<"/q/[token]">, "pa
       return [];
     }),
   ]);
-  if (!pay) return <Notice title={screen.name} text="Ordering from your seat isn't open right now. Please visit the counter." />;
-  if (shows?.length === 0)
-    return <Notice title={screen.name} text="No show on this screen is taking orders right now. Orders open shortly before each show." />;
-  if (menu.length === 0) return <Notice title={screen.name} text="The menu isn't ready yet. Please visit the counter." />;
+  if (!pay) return closed(screen.name, "Ordering from your seat isn't open right now. Please visit the counter.");
+  if (shows?.length === 0) return closed(screen.name, "No show on this screen is taking orders right now. Orders open shortly before each show.");
+  if (menu.length === 0) return closed(screen.name, "The menu isn't ready yet. Please visit the counter.");
   return (
     <GuestOrder
       token={token}
@@ -92,6 +96,7 @@ async function Guest({ params, searchParams }: Pick<PageProps<"/q/[token]">, "pa
       }
       menu={menu}
       upsells={upsells}
+      spendTarget={setting.spendTarget}
       test={access.test ? pass : null}
     />
   );

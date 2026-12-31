@@ -7,7 +7,7 @@ import { formatRupeesShort } from "@kg/core/cash";
 import { type GuestUpsell, upsellExtra, upsellHeadline } from "@kg/qr/upsell";
 import { CategoryArt } from "@/components/category-icon";
 import type { Found } from "@/lib/menu";
-import { photoUrl } from "./menu-item";
+import { photoUrl } from "@/lib/menu-items";
 
 /** Where on the page an item was added from, so its suggestion shows right there. */
 export type Place = "list" | "search" | "rail" | "sheet";

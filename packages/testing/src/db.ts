@@ -23,6 +23,8 @@ export type Tx = Parameters<Parameters<TestDb["transaction"]>[0]>[0];
 const transactions = drizzle({ client: writes, schema });
 export const withTransaction = <T>(fn: (tx: Tx) => Promise<T>): Promise<T> => transactions.transaction(fn);
 
+type Query = { sql: string; params: unknown[] };
+
 /** Several statements in one transaction, all or nothing. */
 export async function atomic(items: BatchItem<"pg">[]): Promise<unknown[]> {
   const client = await writes.connect();
@@ -30,7 +32,9 @@ export async function atomic(items: BatchItem<"pg">[]): Promise<unknown[]> {
     await client.query("BEGIN");
     const results: unknown[] = [];
     for (const item of items) {
-      const { sql, params } = (item as unknown as { toSQL(): { sql: string; params: unknown[] } }).toSQL();
+      // Query builders have toSQL(); raw db.execute(sql`...`) statements have getQuery().
+      const statement = item as unknown as { toSQL?(): Query; getQuery?(): Query };
+      const { sql, params } = statement.toSQL ? statement.toSQL() : statement.getQuery!();
       results.push(await client.query(sql, params));
     }
     await client.query("COMMIT");

@@ -94,7 +94,7 @@ export function QrOrderCard({ card, caps, sections }: { card: OrderCard<OrderVie
         <p>
           {count} {count === 1 ? "item" : "items"}
           {!isRequest && ` · ${o.guestName}`}
-          {hands && o.paid && ` · Paid ${formatRupees(o.subtotalPaise)}`}
+          {hands && o.paid && ` · Paid ${formatRupees(o.subtotalPaise - o.discountPaise)}`}
           {accepted?.by && ` · Accepted by ${accepted.by} at ${formatTime(accepted.at)}`}
         </p>
         {others.length > 0 && <p>Also from {others.map((p) => sectionOf(p.sectionId, sections)).join(", ")}</p>}

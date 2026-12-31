@@ -4,10 +4,15 @@ import { Suspense } from "react";
 import { getTestMode } from "@kg/core/test-mode";
 import { TestModeStrip } from "@kg/ui/test-mode-strip";
 import "@kg/ui/globals.css";
-import "./guest-theme.css";
+import "./styles/theme.css";
+import "./styles/surfaces.css";
+import "./styles/motion.css";
+import "./styles/sheets.css";
+import "./styles/offer.css";
+import "./styles/spend-goal.css";
 
 /*
- * One font per language, each picked on its own merits (guest-theme.css puts them in one stack).
+ * One font per language, each picked on its own merits (styles/theme.css puts them in one stack).
  * - English: Figtree, a clean, friendly geometric sans made for apps: round letters, a large x-height and
  *   clear figures, so names and prices read at a glance on a dim phone. One family, set apart by weight.
  *   Rounder type was liked more and read as easier (Velasco et al., 2015).
@@ -23,10 +28,10 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-// Matches --background in guest-theme.css, so the phone's bars stay dark too.
+// Matches --background in styles/theme.css, so the phone's bars stay dark too.
 export const viewport: Viewport = { themeColor: "#0e0d0c", colorScheme: "dark", width: "device-width", initialScale: 1, interactiveWidget: "resizes-content" };
 
-/** Guest pages (no sign-in): a phone-sized column, always dark (guest-theme.css) for use inside the auditorium. */
+/** Guest pages (no sign-in): a phone-sized column, always dark (styles/theme.css) for use inside the auditorium. */
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en-IN" className={`${english.variable} ${tamil.variable} dark h-full antialiased`}>

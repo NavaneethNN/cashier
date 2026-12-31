@@ -1,5 +1,5 @@
 {
-  "id": "a14db5b8-27ed-4fb2-aa49-dd6e221e3fc8",
+  "id": "66fb5782-82e5-4f0b-ad7b-bc54b5716cd5",
   "prevId": "a1f711d5-5f75-4789-aeab-202cc8bfe394",
   "version": "7",
   "dialect": "postgresql",
@@ -3950,6 +3950,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "discount_paise": {
+          "name": "discount_paise",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "idempotency_key": {
           "name": "idempotency_key",
           "type": "varchar(64)",
@@ -4221,6 +4228,10 @@
         "qr_orders_subtotal_range": {
           "name": "qr_orders_subtotal_range",
           "value": "\"qr_orders\".\"subtotal_paise\" >= 0"
+        },
+        "qr_orders_discount_range": {
+          "name": "qr_orders_discount_range",
+          "value": "\"qr_orders\".\"discount_paise\" >= 0 AND \"qr_orders\".\"discount_paise\" <= \"qr_orders\".\"subtotal_paise\""
         },
         "qr_orders_workflow_valid": {
           "name": "qr_orders_workflow_valid",
@@ -4928,6 +4939,183 @@
         "qr_shows_times_order": {
           "name": "qr_shows_times_order",
           "value": "\"qr_shows\".\"ends_at\" > \"qr_shows\".\"starts_at\" AND (\"qr_shows\".\"interval_at\" IS NULL OR (\"qr_shows\".\"interval_at\" > \"qr_shows\".\"starts_at\" AND \"qr_shows\".\"interval_at\" < \"qr_shows\".\"ends_at\"))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.qr_spend_targets": {
+      "name": "qr_spend_targets",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "screen_id": {
+          "name": "screen_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scope": {
+          "name": "scope",
+          "type": "varchar(60)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "device": {
+          "name": "device",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seat": {
+          "name": "seat",
+          "type": "varchar(4)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cart_paise": {
+          "name": "cart_paise",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target_paise": {
+          "name": "target_paise",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reward_paise": {
+          "name": "reward_paise",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "qr_spend_targets_device_unique": {
+          "name": "qr_spend_targets_device_unique",
+          "columns": [
+            {
+              "expression": "screen_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "scope",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "device",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "qr_spend_targets_seat_idx": {
+          "name": "qr_spend_targets_seat_idx",
+          "columns": [
+            {
+              "expression": "screen_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "scope",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "seat",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "qr_spend_targets_order_idx": {
+          "name": "qr_spend_targets_order_idx",
+          "columns": [
+            {
+              "expression": "order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "qr_spend_targets_screen_id_qr_screens_id_fk": {
+          "name": "qr_spend_targets_screen_id_qr_screens_id_fk",
+          "tableFrom": "qr_spend_targets",
+          "tableTo": "qr_screens",
+          "columnsFrom": [
+            "screen_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "qr_spend_targets_order_id_qr_orders_id_fk": {
+          "name": "qr_spend_targets_order_id_qr_orders_id_fk",
+          "tableFrom": "qr_spend_targets",
+          "tableTo": "qr_orders",
+          "columnsFrom": [
+            "order_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "qr_spend_targets_amounts": {
+          "name": "qr_spend_targets_amounts",
+          "value": "\"qr_spend_targets\".\"cart_paise\" > 0 AND \"qr_spend_targets\".\"target_paise\" > \"qr_spend_targets\".\"cart_paise\" AND \"qr_spend_targets\".\"reward_paise\" > 0"
         }
       },
       "isRLSEnabled": false
@@ -9512,6 +9700,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "discount_paise": {
+          "name": "discount_paise",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "idempotency_key": {
           "name": "idempotency_key",
           "type": "varchar(64)",
@@ -9784,6 +9979,10 @@
           "name": "qr_orders_subtotal_range",
           "value": "\"test\".\"qr_orders\".\"subtotal_paise\" >= 0"
         },
+        "qr_orders_discount_range": {
+          "name": "qr_orders_discount_range",
+          "value": "\"test\".\"qr_orders\".\"discount_paise\" >= 0 AND \"test\".\"qr_orders\".\"discount_paise\" <= \"test\".\"qr_orders\".\"subtotal_paise\""
+        },
         "qr_orders_workflow_valid": {
           "name": "qr_orders_workflow_valid",
           "value": "\"test\".\"qr_orders\".\"workflow\" IN ('parts', 'single', 'separate')"
@@ -10005,6 +10204,184 @@
         "qr_refunds_given_complete": {
           "name": "qr_refunds_given_complete",
           "value": "\"test\".\"qr_refunds\".\"given_at\" IS NOT NULL OR (\"test\".\"qr_refunds\".\"given_by\" IS NULL AND \"test\".\"qr_refunds\".\"given_note\" IS NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "test.qr_spend_targets": {
+      "name": "qr_spend_targets",
+      "schema": "test",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "screen_id": {
+          "name": "screen_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scope": {
+          "name": "scope",
+          "type": "varchar(60)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "device": {
+          "name": "device",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seat": {
+          "name": "seat",
+          "type": "varchar(4)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cart_paise": {
+          "name": "cart_paise",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target_paise": {
+          "name": "target_paise",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reward_paise": {
+          "name": "reward_paise",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "qr_spend_targets_device_unique": {
+          "name": "qr_spend_targets_device_unique",
+          "columns": [
+            {
+              "expression": "screen_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "scope",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "device",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "qr_spend_targets_seat_idx": {
+          "name": "qr_spend_targets_seat_idx",
+          "columns": [
+            {
+              "expression": "screen_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "scope",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "seat",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "qr_spend_targets_order_idx": {
+          "name": "qr_spend_targets_order_idx",
+          "columns": [
+            {
+              "expression": "order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "qr_spend_targets_screen_id_qr_screens_id_fk": {
+          "name": "qr_spend_targets_screen_id_qr_screens_id_fk",
+          "tableFrom": "qr_spend_targets",
+          "tableTo": "qr_screens",
+          "columnsFrom": [
+            "screen_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "qr_spend_targets_order_id_qr_orders_id_fk": {
+          "name": "qr_spend_targets_order_id_qr_orders_id_fk",
+          "tableFrom": "qr_spend_targets",
+          "tableTo": "qr_orders",
+          "schemaTo": "test",
+          "columnsFrom": [
+            "order_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "qr_spend_targets_amounts": {
+          "name": "qr_spend_targets_amounts",
+          "value": "\"test\".\"qr_spend_targets\".\"cart_paise\" > 0 AND \"test\".\"qr_spend_targets\".\"target_paise\" > \"test\".\"qr_spend_targets\".\"cart_paise\" AND \"test\".\"qr_spend_targets\".\"reward_paise\" > 0"
         }
       },
       "isRLSEnabled": false

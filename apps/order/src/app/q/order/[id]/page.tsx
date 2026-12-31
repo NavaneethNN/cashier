@@ -1,10 +1,14 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { Check, CheckCircle2, ChefHat, Clock, HandPlatter, XCircle } from "lucide-react";
+import { Check, XCircle } from "lucide-react";
 import { cn } from "cn";
 import { Brand } from "@/components/brand";
+import { AllOrders, OrderMore } from "@/components/order-links";
 import { OrderLive } from "@/components/order-live";
+import { StepBar } from "@/components/step-bar";
+import { orderSteps, partLabel } from "@/lib/order-steps";
 import { formatRupeesShort } from "@kg/core/cash";
+import { guestCard } from "@kg/qr/guest-history";
 import { orderPlace } from "@kg/qr/order-place";
 import { getGuestOrder, qrGuestVersion, sectionNames } from "@kg/qr/orders";
 
@@ -19,23 +23,9 @@ export default function TrackerPage({ params, searchParams }: PageProps<"/q/orde
 }
 
 /**
- * Received → being prepared → delivered; an order to collect is also called when it is ready.
  * The guest keeps this page open during the film: dark like the menu, and nothing on it keeps moving. Later, "Order again for the
  * interval" (idea 12) goes under the order, as a second order with its own UPI payment.
  */
-const stepsFor = (collect: boolean) => [
-  { key: "placed", label: "Order received", icon: Clock },
-  { key: "preparing", label: "Being prepared", icon: ChefHat },
-  ...(collect ? [{ key: "ready", label: "Ready: please collect it", icon: CheckCircle2 }] : []),
-  { key: "served", label: collect ? "Collected" : "Delivered to your seat", icon: HandPlatter },
-];
-/** For a seat, a finished part waiting to be brought is still "being prepared". */
-const stepKey = (status: string, collect: boolean) => (status === "accepted" || (status === "ready" && !collect) ? "preparing" : status);
-const partLabel = (status: string, collect: boolean) =>
-  ({ placed: "Received", preparing: "Being prepared", ready: "Ready to collect", served: collect ? "Collected" : "Delivered", cancelled: "Cancelled" })[
-    stepKey(status, collect)
-  ];
-
 async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">, "params" | "searchParams">) {
   const { id } = await params;
   const k = (await searchParams).k;
@@ -49,8 +39,7 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
   // Several deliveries (or counters to collect from): show where each part stands.
   const names = order.workflow === "separate" && order.parts.length > 1 ? await sectionNames() : null;
   const collect = order.delivery === "collect";
-  const steps = stepsFor(collect);
-  const rank = steps.findIndex((s) => s.key === stepKey(order.status, collect));
+  const { steps, at: rank } = orderSteps(order.status, collect);
   const finished = order.status === "served" || order.status === "cancelled";
   // Also kept up to date until the guest has their money back.
   const waiting = !finished || order.refund?.given === false;
@@ -58,7 +47,10 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
   return (
     <div className="mx-auto w-full max-w-lg space-y-3.5 px-3.5 pt-3" data-testid="guest-tracker">
       {waiting && version && <OrderLive id={id} orderKey={key} version={version} />}
-      <Brand className="rise justify-start px-1.5 pb-1" />
+      <div className="rise flex min-h-11 items-center justify-between gap-3 px-1.5">
+        <Brand />
+        <AllOrders card={guestCard(order)} />
+      </div>
 
       <section className="guest-light rise relative overflow-hidden rounded-3xl bg-card px-5 pt-5 pb-6 ring-1 ring-white/6 [--i:1]">
         <span className="seam absolute inset-x-8 top-0" aria-hidden />
@@ -80,12 +72,7 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
               {place.where}
               {place.when && ` · ${place.when}`}
             </p>
-            {/* One part of the bar for each step: lit up to where the order is. Nothing in it moves during the film. */}
-            <div className="mt-5 flex gap-1.5" aria-hidden>
-              {steps.map((s, i) => (
-                <span key={s.key} className={cn("h-1.5 flex-1 rounded-full", i <= rank ? "gold" : "bg-white/10")} />
-              ))}
-            </div>
+            <StepBar steps={steps.length} at={rank} className="mt-5" />
           </>
         )}
         <div className="kg-frame mt-6 flex items-end justify-between gap-4 rounded-2xl px-4 py-3.5">
@@ -159,9 +146,15 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
             </ul>
           </div>
         ))}
-        <p className="dashed font-display mt-4 flex justify-between border-t pt-4 text-lg font-extrabold">
+        {order.discountPaise > 0 && (
+          <p className="dashed mt-4 flex justify-between border-t pt-4 text-[15px] text-(--highlight)" data-testid="guest-order-discount">
+            <span>Spend target reward</span>
+            <span className="tabular-nums">−{formatRupeesShort(order.discountPaise)}</span>
+          </p>
+        )}
+        <p className={`dashed font-display flex justify-between pt-4 text-lg font-extrabold ${order.discountPaise > 0 ? "mt-2" : "mt-4 border-t"}`}>
           <span>{order.paid ? "Paid" : "Total"}</span>
-          <span className="tabular-nums">{formatRupeesShort(order.subtotalPaise)}</span>
+          <span className="tabular-nums">{formatRupeesShort(order.subtotalPaise - order.discountPaise)}</span>
         </p>
       </section>
       {!finished && (
@@ -169,6 +162,9 @@ async function Tracker({ params, searchParams }: Pick<PageProps<"/q/order/[id]">
           This page updates by itself. You can keep it open, or show the order number at the counter.
         </p>
       )}
+      <div className="flex justify-center pt-1">
+        <OrderMore id={id} />
+      </div>
     </div>
   );
 }

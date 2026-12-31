@@ -15,6 +15,8 @@
  *   and make no items, and the people in them have none on their Orders screen.
  * - `pickupStep`: the delivering section confirms it fetched the other sections' items (`parts`).
  * - `hideGuest`: a section making items for another one sees "From Ground Floor", not the guest and seat.
+ * - `spendTarget`: guests get one spend target at checkout, with money off once their order reaches it
+ *   (./spend-target.ts). Off by default; Admin → Upsell.
  * - `onlinePayments`: guests pay with Razorpay (super admins, Admin → Payments; needs keys). It is the
  *   only way to pay, so nobody can order while it is off.
  */
@@ -37,6 +39,7 @@ export type QrSetting = {
   deliveries: Delivery[];
   windows: QrWindows;
   onlinePayments: boolean;
+  spendTarget: boolean;
   since: string | null;
   byName: string | null;
 };
@@ -66,6 +69,7 @@ export function cleanQrSetting(raw: unknown): QrSetting {
     deliveries,
     windows: cleanWindows(v.windows),
     onlinePayments,
+    spendTarget: v.spendTarget === true,
     since: typeof v.since === "string" && !Number.isNaN(Date.parse(v.since)) ? v.since : null,
     byName: typeof v.byName === "string" ? v.byName : null,
   };

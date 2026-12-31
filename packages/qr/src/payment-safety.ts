@@ -111,12 +111,31 @@ export async function findLostPayments(t: DataTables, limit = 10): Promise<numbe
     .returning(columns(t));
   await Promise.all(
     claimed.map((row) =>
-      settle(t, keys, row).catch((error) => {
-        console.error("[qr] payment check failed", row.id, error instanceof Error ? error.name : "");
+      settle(t, keys, row).catch(async (error) => {
+        console.error("[qr] payment check failed", row.id, describe(error));
+        // A paid checkout's second look (maybeTwice) runs only while checkedAt is unset or early, so a
+        // failed look would never be tried again: clear it so the next run asks once more.
+        if (row.status === "paid")
+          await db
+            .update(p)
+            .set({ checkedAt: null })
+            .where(eq(p.id, row.id))
+            .catch(() => {});
       }),
     ),
   );
   return claimed.length;
+}
+
+/**
+ * What went wrong, for the logs: the error's name, its first line (a failed query's SQL without its
+ * values, or Razorpay's status) and its cause's name or code. Never guest details or keys.
+ */
+export function describe(error: unknown): string {
+  if (!(error instanceof Error)) return "";
+  const first = error.message.split("\n")[0]?.slice(0, 200) ?? "";
+  const cause = error.cause as { name?: string; code?: string } | undefined;
+  return [error.name, first, cause?.code ?? cause?.name].filter(Boolean).join(" | ");
 }
 
 let lastRun = 0;
@@ -129,7 +148,7 @@ export async function paymentUpkeep(): Promise<void> {
     try {
       await findLostPayments(t);
     } catch (error) {
-      console.error("[qr] payment upkeep failed", error instanceof Error ? error.name : "");
+      console.error("[qr] payment upkeep failed", describe(error));
     }
   }
 }

@@ -24,7 +24,7 @@ import { addPerson, section } from "@kg/testing/people";
 import { settled } from "@kg/testing/request";
 import { startOnlineCheckout } from "../src/checkout";
 import { confirmOnlinePayment, handleRazorpayWebhook } from "../src/online-payments";
-import { type Checked, changeOrder, getOrder, insertOrder } from "../src/orders";
+import { type Checked, changeOrder, getGuestOrders, getOrder, insertOrder } from "../src/orders";
 import { findGuestPayment, findLostPayments } from "../src/payment-safety";
 import { giveRefund } from "../src/refunds";
 import { seal } from "../src/secret-box";
@@ -249,6 +249,40 @@ test("a cancelled order's cash is put down once, and given once", async () => {
   const give = () => giveRefund(refunds[0]!.id, officer.id, null);
   const given = await Promise.allSettled([give(), give()]);
   assert.deepEqual(given.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+});
+
+test("a guest's history: only with each order's secret, only the last 4 hours, and again only when something changed", async () => {
+  const officer = await addPerson("History Officer", "super_admin");
+  const [a, b] = [await checkout(), await checkout(popcorn, 2)];
+  await browser(pay(a.razorpayOrderId));
+  await browser(pay(b.razorpayOrderId, { amount: 2 * PRICE }));
+  const [first, second] = [(await ordersOf(a.id))[0]!, (await ordersOf(b.id))[0]!];
+  const refs = [first, second].map((o) => ({ id: o.id, key: o.guestKey }));
+  const ids = async (asked: typeof refs) => (await getGuestOrders(asked, null)).orders!.map((o) => o.id);
+  assert.deepEqual(await ids(refs), [second.id, first.id]);
+  // One order's secret doesn't open another, and rubbish is no error.
+  assert.deepEqual(await ids([{ id: first.id, key: second.guestKey }, refs[1]!, { id: "-".repeat(36), key: "x" }, { id: "", key: "" }]), [second.id]);
+  assert.deepEqual(await getGuestOrders([], null), { version: "", orders: [] });
+
+  const { version } = await getGuestOrders(refs, null);
+  assert.deepEqual(await getGuestOrders(refs, version), { version, orders: null });
+  await changeOrder((await getOrder(second.id))!, { to: "cancelled", cancelReason: "Sold out" }, officer.id, "QR_ORDER_CANCELLED");
+  const cancelled = await getGuestOrders(refs, version);
+  assert.equal(cancelled.orders![0]!.status, "cancelled");
+  assert.equal(cancelled.orders![0]!.refund?.given, false);
+  // The cash given back is news too.
+  await giveRefund((await refundsOf(b.id))[0]!.id, officer.id, null);
+  assert.equal((await getGuestOrders(refs, cancelled.version)).orders?.[0]!.refund?.given, true);
+
+  const age = (minutes: number) =>
+    db
+      .update(qrOrders)
+      .set({ createdAt: sql`now() - make_interval(mins => ${minutes})` })
+      .where(eq(qrOrders.id, first.id));
+  await age(4 * 60 - 1);
+  assert.deepEqual(await ids(refs), [second.id, first.id]);
+  await age(4 * 60);
+  assert.deepEqual(await ids(refs), [second.id]);
 });
 
 /* ---------------------------------------------------------------- */

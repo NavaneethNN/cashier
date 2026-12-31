@@ -595,6 +595,26 @@ export function withShortage(row: ClosingRow, prevShortage: number | null, carry
   return { ...row, prevShortage, variance: net };
 }
 
+/**
+ * A locked sheet's rows with the previous shift's difference as it is now. The lock keeps every
+ * figure of the sheet itself, but its Prev. shift difference comes from another sheet: when a
+ * past shift's physical closing is corrected later (for example a shift nobody counted, entered
+ * by the office the next day), the following shift shows the corrected difference, and its
+ * variance follows it when the locked sheet had the checkbox on. A row whose difference changed
+ * since the lock says what it was then.
+ */
+export function followPrevious(rows: ClosingRow[], previous: Map<string, number>, carry: boolean): ClosingRow[] {
+  return rows.map((r) => {
+    const now = previous.get(vistaKey(r.name)) ?? null;
+    if (now === r.prevShortage) return r;
+    const was = r.prevShortage === null ? "blank" : fromMilli(toMilli(r.prevShortage));
+    const next = withShortage(r, now, carry);
+    return { ...next, flags: [...r.flags.filter((f) => !f.startsWith(PREV_WAS)), `${PREV_WAS} ${was} when the sheet was locked`] };
+  });
+}
+
+const PREV_WAS = "Prev. shift difference was";
+
 /** Red for a shortage, white when it balances, green for an excess; none without both figures. */
 export function toneOf(row: Pick<ClosingRow, "variance">): Tone {
   if (row.variance === null) return "none";

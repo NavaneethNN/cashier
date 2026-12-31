@@ -1,0 +1,114 @@
+/* Sheets and the checkout page: how they open, steps inside them, autofill, the loading shimmer, and less motion for guests who ask. */
+
+/* Behind a sheet: dim the menu. */
+:root.dark [data-slot="dialog-overlay"] {
+  background-color: rgb(6 5 4 / 0.74);
+  animation-duration: 0.35s;
+}
+/* A sheet slides up from the bottom of a phone; a window on anything wider. */
+@media (max-width: 639px) {
+  .guest-sheet {
+    inset: auto 0 0;
+    max-width: none;
+    translate: 0;
+    border-radius: 1.5rem 1.5rem 0 0;
+  }
+  .guest-sheet[data-open] {
+    animation: sheet 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .guest-sheet[data-closed] {
+    animation: sheet 0.22s ease-in reverse forwards;
+  }
+  /* The cart and checkout: the whole screen, like a page of its own. */
+  .guest-page {
+    inset: 0;
+    max-width: none;
+    max-height: none;
+    height: 100dvh;
+    translate: 0;
+    border-radius: 0;
+  }
+  .guest-page[data-open] {
+    animation: page 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .guest-page[data-closed] {
+    animation: page 0.22s ease-in reverse forwards;
+  }
+}
+/* Each sheet opens with the red and gold seam along its top edge. */
+.guest-sheet::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0 2.5rem auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(176 34 27 / 0.8) 22%, #dcbb6e 50%, rgb(176 34 27 / 0.8) 78%, transparent);
+  pointer-events: none;
+}
+@keyframes sheet {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes page {
+  from {
+    transform: translateX(100%);
+  }
+}
+/* A step inside a sheet, or the next question in it. */
+.step {
+  animation: step 0.32s var(--ease-soft);
+}
+@keyframes step {
+  from {
+    opacity: 0;
+    transform: translateX(0.75rem);
+  }
+}
+/* A name the phone fills in keeps the page's colours. */
+.guest-sheet input:-webkit-autofill,
+.guest-page input:-webkit-autofill {
+  -webkit-text-fill-color: var(--foreground);
+  transition: background-color 99999s;
+}
+
+/* Waiting for the menu: a soft light passes over the shapes of what is coming. */
+.shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: #1b1916;
+}
+.shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, rgb(255 255 255 / 0.05) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: shimmer 1.4s infinite;
+}
+@keyframes shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fill[data-touched],
+  .roll[data-to] > *,
+  .bar-in,
+  .order-photo,
+  .rise,
+  .hint,
+  .pop,
+  .step,
+  .shimmer::after,
+  .guest-sheet[data-open],
+  .guest-sheet[data-closed],
+  .guest-page[data-open],
+  .guest-page[data-closed] {
+    animation: none;
+  }
+  .roll-out {
+    display: none;
+  }
+}

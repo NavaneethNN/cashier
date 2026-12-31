@@ -27,6 +27,7 @@ import { notifyStaff } from "./alerts";
 import { batchOf } from "./batches";
 import { recentRuns, runsStamp } from "./batch-store";
 import { QrInputError } from "./errors";
+import { HISTORY_HOURS, HISTORY_MAX } from "./guest-history";
 import { isOrderStatus, OPEN_STATUSES, type OrderStatus, type PaidVia } from "./order-status";
 import { loadPaymentKeys } from "./payment-keys";
 import { cleanPhone } from "./phone";
@@ -59,6 +60,8 @@ import {
   screenOrderLimit,
 } from "./seats";
 import { deliverySections } from "./section-people";
+import { cancelRefund, discountFor } from "./spend-target";
+import { targetScope, usableTarget } from "./spend-target-store";
 import { QR_SETTING_KEY, type QrSetting } from "./settings";
 import { BOTH_TABLES } from "./test-pass";
 
@@ -298,6 +301,8 @@ export type PlaceInput = {
   previousKey: string | null;
   /** A random id kept on the guest's phone, for the limit on orders per phone. */
   device: string | null;
+  /** The spend target the guest's bill showed (./spend-target.ts), if any: `totalPaise` has its money off once reached. */
+  spendTargetId?: string | null;
 };
 
 /**
@@ -316,6 +321,8 @@ function paidLately(t: DataTables, screenId: string): Promise<number> {
 }
 
 const DEVICE = /^[\w-]{16,64}$/;
+/** Matches no spend target: orders without one update nothing. */
+const NO_TARGET = "00000000-0000-0000-0000-000000000000";
 
 /** Stock products one of a line uses: kept with the order, so past days don't change with the menu. */
 export type StockUse = { productId: string; name: string; unit: string; quantity: number };
@@ -340,7 +347,13 @@ export type Checked = {
   /** `prepSectionId` makes it; `sectionId` handles it (absent in checkouts kept before there was a difference). */
   lines: (PricedLine & { prepSectionId: string | null; sectionId?: string | null; stock?: StockUse[] })[];
   subtotalPaise: number;
+  /** Money off from a spend target, and which one (absent in checkouts kept before there were any). */
+  discountPaise?: number;
+  spendTargetId?: string | null;
 };
+
+/** What the guest pays for a checked order: its subtotal less any money off. */
+export const payablePaise = (c: Pick<Checked, "subtotalPaise" | "discountPaise">) => c.subtotalPaise - (c.discountPaise ?? 0);
 
 export const PRICE_CHANGED = "A price just changed. Check the new total, then tap Pay again.";
 
@@ -408,7 +421,13 @@ export async function checkCheckout(t: DataTables, input: PlaceInput, setting: Q
   } catch (e) {
     return asUser(e);
   }
-  if (priced.subtotalPaise !== input.totalPaise) throw new UserError(PRICE_CHANGED);
+  const device = input.device && DEVICE.test(input.device) ? input.device : null;
+  const target =
+    setting.spendTarget && input.spendTargetId
+      ? await usableTarget(t, input.spendTargetId, { screenId: screen.id, scope: targetScope(show?.id ?? null), device, seat })
+      : null;
+  const discountPaise = discountFor(target, priced.subtotalPaise);
+  if (priced.subtotalPaise - discountPaise !== input.totalPaise) throw new UserError(PRICE_CHANGED);
   const order = sectionsInUse.map((x) => x.id);
   const active = new Set(order);
   const serving = servingSection(screen, seat, active);
@@ -421,7 +440,6 @@ export async function checkCheckout(t: DataTables, input: PlaceInput, setting: Q
       order,
     );
   // Counted last, so only orders that can go through use up the limit.
-  const device = input.device && DEVICE.test(input.device) ? input.device : null;
   const [phoneOk, networkOk, paid] = await Promise.all([
     device === null
       ? underLimit(`nophone:${screen.id}:${ip}`, LIMITS.noPhone, LIMITS.windowMinutes)
@@ -449,6 +467,7 @@ export async function checkCheckout(t: DataTables, input: PlaceInput, setting: Q
       return { ...l, prepSectionId, sectionId: handlerOf(prepSectionId, setting.handledBy, active), stock: links(l.itemId, l.sizeId) };
     }),
     subtotalPaise: priced.subtotalPaise,
+    ...(discountPaise > 0 && { discountPaise, spendTargetId: target!.id }),
   };
   return { checked, limits: menuRows.filter((m) => m.dailyLimit !== null).map((m) => ({ itemId: m.id, name: m.name, limit: m.dailyLimit! })) };
 }
@@ -528,7 +547,7 @@ export async function insertOrder(t: DataTables, c: Checked, payment: { id: stri
   const isPaid = and(
     eq(p.status, "paid"),
     isNotNull(p.razorpayPaymentId),
-    eq(p.amountPaise, c.subtotalPaise),
+    eq(p.amountPaise, payablePaise(c)),
     // The same kind of key as the saved ones: a test payment makes nothing once live keys are in use (`sameKind`).
     sql`left(${p.keyId}, 9) = (select left(${qrPaymentSettings.keyId}, 9) from ${qrPaymentSettings})`,
   );
@@ -569,6 +588,7 @@ export async function insertOrder(t: DataTables, c: Checked, payment: { id: stri
           guestPhone: c.guestPhone,
           notes: c.notes,
           subtotalPaise: c.subtotalPaise,
+          discountPaise: c.discountPaise ?? 0,
           idempotencyKey,
           guestKey,
           paidAt: payment.paidAt ?? new Date(),
@@ -593,6 +613,11 @@ export async function insertOrder(t: DataTables, c: Checked, payment: { id: stri
       db.insert(t.qrOrderParts).values(split.parts.map((p) => ({ orderId, ...p }))),
       db.insert(t.qrOrderEvents).values({ orderId, fromStatus: null, toStatus: "placed", note: "Paid online" }),
       db.update(t.qrOnlinePayments).set({ orderId }).where(eq(t.qrOnlinePayments.id, payment.id)),
+      // The spend target is used. A second checkout that raced this one keeps the money off it was paid with.
+      db
+        .update(t.qrSpendTargets)
+        .set({ orderId })
+        .where(and(eq(t.qrSpendTargets.id, c.spendTargetId ?? NO_TARGET), isNull(t.qrSpendTargets.orderId))),
       db.insert(t.auditLogs).values({
         userId: null,
         action: "QR_ORDER_PAID_ONLINE",
@@ -604,6 +629,7 @@ export async function insertOrder(t: DataTables, c: Checked, payment: { id: stri
           delivery: c.delivery,
           seat: c.seat,
           subtotalPaise: c.subtotalPaise,
+          ...(c.discountPaise && { discountPaise: c.discountPaise }),
           items: c.lines.map((l) => `${l.quantity} x ${itemLabel(l.name, l.sizeName)}`),
           paid: "online",
         })}::jsonb`,
@@ -674,6 +700,8 @@ export type OrderView = {
   guestPhone: string | null;
   notes: string | null;
   subtotalPaise: number;
+  /** Money off from a spend target: the guest paid `subtotalPaise` less this. */
+  discountPaise: number;
   paid: boolean;
   paymentMethod: PaidVia | null;
   paidAt: Date | null;
@@ -716,6 +744,7 @@ async function loadOrders(t: DataTables, where: SQL | undefined, order: "asc" | 
       guestPhone: t.qrOrders.guestPhone,
       notes: t.qrOrders.notes,
       subtotalPaise: t.qrOrders.subtotalPaise,
+      discountPaise: t.qrOrders.discountPaise,
       paidAt: t.qrOrders.paidAt,
       paymentMethod: t.qrOrders.paymentMethod,
       paidByName: paidBy,
@@ -857,7 +886,7 @@ export async function qrBoardVersion(): Promise<string> {
   return [getBusinessDate(), row?.at ?? "-", row?.open ?? 0, row?.setting ?? "-", row?.refunds ?? 0, row?.batches ?? "-"].join("|");
 }
 
-const ORDER_ID = /^[0-9a-f-]{36}$/i;
+const ORDER_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const GUEST_KEY = /^[\w-]{16,40}$/;
 
 /** The guest tracker's stamp: when their order last changed (null without the right secret). */
@@ -881,6 +910,37 @@ export async function getGuestOrder(id: string, key: string): Promise<OrderView 
     if (order) return order;
   }
   return null;
+}
+
+/**
+ * The orders a guest's browser keeps in their history, newest first: only with each one's secret, and only those of
+ * the last HISTORY_HOURS (./guest-history.ts). `version` changes whenever one of them does; `orders` is null when it
+ * is still `seen`, so an open history page that asks again costs one small query.
+ */
+export async function getGuestOrders(
+  refs: readonly { id: string; key: string }[],
+  seen: string | null,
+): Promise<{ version: string; orders: OrderView[] | null }> {
+  const valid = refs.filter((r) => ORDER_ID.test(r.id) && GUEST_KEY.test(r.key)).slice(0, HISTORY_MAX);
+  if (valid.length === 0) return { version: "", orders: [] };
+  const mine = (t: DataTables) =>
+    and(
+      or(...valid.map((r) => and(eq(t.qrOrders.id, r.id), eq(t.qrOrders.guestKey, r.key)))),
+      gt(t.qrOrders.createdAt, sql`now() - make_interval(hours => ${HISTORY_HOURS})`),
+    );
+  const stamps = await Promise.all(
+    BOTH_TABLES.map((t) =>
+      db
+        .select({ at: sql<string>`${t.qrOrders.updatedAt}::text` })
+        .from(t.qrOrders)
+        .where(mine(t))
+        .orderBy(asc(t.qrOrders.createdAt), asc(t.qrOrders.id)),
+    ),
+  );
+  const version = stamps.map((rows) => rows.map((r) => r.at).join()).join("|");
+  if (version === seen) return { version, orders: null };
+  const found = await Promise.all(BOTH_TABLES.map((t, n) => (stamps[n]!.length ? loadOrders(t, mine(t), "desc", HISTORY_MAX) : [])));
+  return { version, orders: found.flat().sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()) };
 }
 
 export async function getOrder(id: string): Promise<OrderView | null> {
@@ -937,6 +997,8 @@ export async function changeOrder(
         seat: t.qrOrders.seat,
         workflow: t.qrOrders.workflow,
         serveSectionId: t.qrOrders.serveSectionId,
+        subtotalPaise: t.qrOrders.subtotalPaise,
+        discountPaise: t.qrOrders.discountPaise,
       })
       .from(t.qrOrders)
       .where(eq(t.qrOrders.id, orderId))
@@ -1018,6 +1080,20 @@ export async function changeOrder(
         .from(t.qrOrderItems)
         .where(eq(t.qrOrderItems.orderId, orderId));
       refundPaise = items.filter((i) => gone.includes(i.partNo)).reduce((sum, i) => sum + i.pricePaise * i.quantity, 0);
+      // Money off from a spend target: give back the cancelled items' share, never more than was paid.
+      if (cur.discountPaise > 0 && refundPaise > 0) {
+        const [{ refunded }] = await tx
+          .select({ refunded: sql<number>`coalesce(sum(${t.qrRefunds.amountPaise}), 0)`.mapWith(Number) })
+          .from(t.qrRefunds)
+          .where(and(eq(t.qrRefunds.orderId, orderId), eq(t.qrRefunds.kind, "cancelled")));
+        refundPaise = cancelRefund({
+          subtotalPaise: cur.subtotalPaise,
+          discountPaise: cur.discountPaise,
+          cancelledLinesPaise: refundPaise,
+          refundedPaise: refunded,
+          whole: status === "cancelled",
+        });
+      }
       const [payment] = await tx
         .select({ id: t.qrOnlinePayments.id, razorpayPaymentId: t.qrOnlinePayments.razorpayPaymentId })
         .from(t.qrOnlinePayments)

@@ -234,7 +234,14 @@ function OrderRow({
         <div className="flex flex-col gap-3 lg:shrink-0 lg:items-end">
           <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/40 px-3.5 py-1.5 lg:block lg:text-right">
             <p className="text-sm font-medium">{o.paid ? `Paid · ${PAID_VIA_LABEL[o.paymentMethod ?? "cash"]}` : "Not paid"}</p>
-            <p className={cn("text-base font-extrabold tabular-nums", o.paid ? "text-primary" : "text-red-700")}>{formatRupees(o.subtotalPaise)}</p>
+            <p className={cn("text-base font-extrabold tabular-nums", o.paid ? "text-primary" : "text-red-700")}>
+              {formatRupees(o.subtotalPaise - o.discountPaise)}
+            </p>
+            {o.discountPaise > 0 && (
+              <p className="text-xs text-muted-foreground" data-testid="order-discount">
+                {formatRupees(o.subtotalPaise)} less {formatRupees(o.discountPaise)} spend target off
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2 lg:max-w-xl lg:justify-end">
             {caps.changes && open && orderCards([o], null, pickupStep).map((c) => <RowStep key={c.partNo ?? 0} card={c} sections={sections} />)}
