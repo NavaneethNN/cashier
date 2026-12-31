@@ -559,7 +559,19 @@ Guests scan the QR code of their screen and order from their phone, without sign
   Calculations with no screen are in `lib/`: `menu-layout.ts` (filters, sort, quick picks, the budget chip),
   `cart-lines.ts`, `guest-storage.ts` (what the phone keeps) and `reach.ts` (retries on a weak signal).
 - **The order tracker** shows the status in words, a bar with a part per step, the order number in gold, the
-  steps and the order summary. Nothing on it moves during the film.
+  steps and the order summary. Nothing on it moves during the film. In the browser the order was made in, it also
+  leads to _All orders_ and back to the menu.
+- **Order history** (`/q/<code>/orders`, the _Orders_ button at the top of the menu, with how many there are): every order made
+  in that browser in the last 4 hours, on any screen, newest first, with its number, status, place, items, amount paid
+  and any cash to collect. Tapping one opens its tracker. While an order is on its way the list updates by itself every
+  10 seconds. It can still be opened while ordering is paused or closed.
+  - There is no sign-in, so the browser remembers the orders, in localStorage: it survives closing the tab and scanning again, and
+    unlike a cookie isn't sent with every request. It keeps each order's id and secret and how it was when last seen,
+    which is what shows without a connection. No name or phone number is in the list.
+  - The server (`/api/orders`) answers only for an order's own secret, and only for its first 4 hours. After that the order is
+    also removed from the phone. The time is `HISTORY_HOURS` in `packages/qr/src/guest-history.ts`; the phone's side is
+    `apps/order/src/lib/order-history.ts`.
+  - Another phone or browser, or a private window once closed, has its own list. The tracker's link keeps working as before.
 - **When guests can order:** at any time, by default. No shows are listed or typed in. _Use show times_
   brings back the show list in Admin → Screens, the ordering windows around each show and _At the interval_
   delivery. Staff can **Pause ordering** on every screen, with a message guests read; orders already placed stay.
@@ -845,8 +857,10 @@ apps/cashier/src/           staff and office app (sign-in)
 apps/cashier/scripts/       seeds
 apps/order/src/             customer ordering app (public, no sign-in)
   app/q/[token]             a screen's menu, cart and checkout
+  app/q/[token]/orders      the orders made in this browser in the last 4 hours
   app/q/order/[id]          the guest's order tracker (needs the key in its link)
   app/api/live              has this guest's order changed?
+  app/api/orders            the orders in a guest's history, as they are now (needs each one's key)
   app/api/razorpay          Razorpay webhook (signed, then looked up at Razorpay; optional)
   app/api/photo/[id]        a menu item's photo
   actions/order.ts          place an order, start and confirm an online payment, find a paid one again

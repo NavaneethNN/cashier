@@ -11,6 +11,7 @@ import { findGuestPayment, paymentUpkeep } from "@kg/qr/payment-safety";
 import { DELIVERIES } from "@kg/qr/seats";
 import type { GuestSpendTarget } from "@kg/qr/spend-target";
 import { askSpendTarget } from "@kg/qr/spend-target-ask";
+import { trackerPath } from "@/lib/order-history";
 
 const linesSchema = z
   .array(z.object({ itemId: z.string().max(40), sizeId: z.string().max(40).nullish(), quantity: z.number(), notes: z.string().max(200).optional() }))
@@ -39,10 +40,14 @@ const placeSchema = z.object({
 export type PlaceQrOrderInput = z.input<typeof placeSchema>;
 
 /** Where a paid checkout ended: its order's page, or money the guest collects at the counter. */
-export type Paid = { kind: "order"; path: string } | { kind: "refund"; amountPaise: number };
+export type Paid = { kind: "order"; path: string; id: string; key: string; number: number } | { kind: "refund"; amountPaise: number };
 export type OnlineStart = Paid | { kind: "pay"; keyId: string; razorpayOrderId: string; amountPaise: number };
 
-const asPaid = (s: Settled): Paid => (s.kind === "order" ? { kind: "order", path: `/q/order/${s.order.id}?k=${s.order.guestKey}` } : s);
+const asPaid = (s: Settled): Paid => {
+  if (s.kind !== "order") return s;
+  const { id, guestKey: key, number } = s.order;
+  return { kind: "order", path: trackerPath({ id, key }), id, key, number };
+};
 
 /** Checks a guest's order and opens a Razorpay payment for it (the order is made once it is paid). */
 export async function startQrOnlineCheckout(input: PlaceQrOrderInput): Promise<ActionResult<OnlineStart>> {

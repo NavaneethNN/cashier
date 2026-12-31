@@ -1,6 +1,7 @@
 import { confirmQrOnlinePayment, findQrPayment, type Paid, startQrOnlineCheckout } from "@/actions/order";
 import { refundText } from "@/lib/cart-lines";
 import { deviceId, guestKey, newKey, payingKey } from "@/lib/guest-storage";
+import { keepOrder } from "@/lib/order-history";
 import { payWithRazorpay } from "@/lib/razorpay-checkout";
 import { reach } from "@/lib/reach";
 import type { CartLine } from "@kg/qr/cart";
@@ -71,6 +72,7 @@ export async function payOnline({ order, test, checkout, name, phone, descriptio
       forget();
       return fail(refundText(done.amountPaise));
     }
+    keepOrder({ ...done, token, test });
     setStep("Order placed!");
     onPlaced();
     router.push(done.path);

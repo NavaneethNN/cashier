@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { refundText } from "@/lib/cart-lines";
+import { OrdersButton } from "@/components/order-links";
 import { cartKey, draftKey, liveGoal } from "@/lib/guest-storage";
 import { answer, FLIGHT_MS } from "@/lib/motion";
 import { Dialog, DialogContent } from "@kg/ui/dialog";
@@ -60,7 +61,7 @@ export function GuestOrder({
   const [checkout, setCheckout] = useState(false);
   const [landMs, setLandMs] = useState(0);
   const [refund, setRefund] = useState<number | null>(null);
-  usePaidReturn(token, setRefund);
+  usePaidReturn(token, test, setRefund);
   const { offer, changed, onOffer } = useUpsellOffer({ token, cart, lines, upsells, update });
 
   const { count, subtotalPaise } = totals(cart, prices);
@@ -76,6 +77,8 @@ export function GuestOrder({
   const barGoal = spendTarget && !checkout ? liveGoal(goal, goal?.showId ?? null) : null;
 
   useBackClose(checkout, () => setCheckout(false));
+  // Next keeps this page, hidden, after the guest is taken to their order: coming back, the paid checkout isn't open any more.
+  useLayoutEffect(() => () => setCheckout(false), []);
   const collectOnly = deliveries.every((d) => d === "collect");
   const film = shows?.[0];
   const line = film
@@ -101,6 +104,7 @@ export function GuestOrder({
       <MenuHome
         screen={screen.name}
         line={line}
+        orders={<OrdersButton token={token} test={test} />}
         menu={menu}
         cart={cart}
         offer={offer}

@@ -4,13 +4,14 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { findQrPayment } from "@/actions/order";
 import { cartKey, goalKey, payingKey } from "@/lib/guest-storage";
+import { keepOrder } from "@/lib/order-history";
 import { sleep } from "@/lib/reach";
 
 /**
- * Back after the page closed while paying: if the payment went through, go to its order.
- * `onRefund`: the payment came too late to make the order, with its amount.
+ * Back after the page closed while paying: if the payment went through, its order joins the history and is opened.
+ * `onRefund`: the payment came too late to make the order, with its amount. `stay`: on the history page, where it shows.
  */
-export function usePaidReturn(token: string, onRefund: (amountPaise: number) => void) {
+export function usePaidReturn(token: string, test: string | null, onRefund: (amountPaise: number) => void, stay = false) {
   const router = useRouter();
   useEffect(() => {
     const saved = localStorage.getItem(payingKey(token));
@@ -32,12 +33,14 @@ export function usePaidReturn(token: string, onRefund: (amountPaise: number) => 
         localStorage.removeItem(cartKey(token));
         // The order may have used the spend target: the bill asks again next time.
         sessionStorage.removeItem(goalKey(token));
-        return router.push(r.data.path);
+        keepOrder({ ...r.data, token, test });
+        if (!stay) router.push(r.data.path);
+        return;
       }
     };
     void look();
     return () => {
       stopped = true;
     };
-  }, [token, router, onRefund]);
+  }, [token, test, router, onRefund, stay]);
 }

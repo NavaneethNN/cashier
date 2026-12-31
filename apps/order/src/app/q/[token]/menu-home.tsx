@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Dices } from "lucide-react";
 import { cn } from "cn";
 import type { CartLine } from "@kg/qr/cart";
@@ -37,6 +37,7 @@ import { useBackClose } from "./use-back-close";
 export function MenuHome({
   screen,
   line,
+  orders,
   menu,
   cart,
   onChange,
@@ -46,6 +47,8 @@ export function MenuHome({
 }: {
   screen: string;
   line: string;
+  /** The way to the guest's order history. */
+  orders: ReactNode;
   menu: GuestMenu;
   cart: CartLine[];
   onChange: ChangeCart;
@@ -111,7 +114,7 @@ export function MenuHome({
 
   return (
     <div data-testid="guest-menu">
-      <MenuHeader screen={screen} line={line} vegMode={mixed ? { on: only === "veg", onChange: (on) => setOnly(on ? "veg" : "all") } : null} />
+      <MenuHeader screen={screen} line={line} orders={orders} vegMode={mixed ? { on: only === "veg", onChange: (on) => setOnly(on ? "veg" : "all") } : null} />
       <div className="sticky top-0 z-30 bg-background/88 px-4 py-2.5 backdrop-blur-xl">
         <div className="flex gap-2.5">
           <SearchBar menu={menu} onOpen={() => setOpen("search")} />

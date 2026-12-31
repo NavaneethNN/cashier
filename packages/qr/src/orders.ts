@@ -27,6 +27,7 @@ import { notifyStaff } from "./alerts";
 import { batchOf } from "./batches";
 import { recentRuns, runsStamp } from "./batch-store";
 import { QrInputError } from "./errors";
+import { HISTORY_HOURS, HISTORY_MAX } from "./guest-history";
 import { isOrderStatus, OPEN_STATUSES, type OrderStatus, type PaidVia } from "./order-status";
 import { loadPaymentKeys } from "./payment-keys";
 import { cleanPhone } from "./phone";
@@ -885,7 +886,7 @@ export async function qrBoardVersion(): Promise<string> {
   return [getBusinessDate(), row?.at ?? "-", row?.open ?? 0, row?.setting ?? "-", row?.refunds ?? 0, row?.batches ?? "-"].join("|");
 }
 
-const ORDER_ID = /^[0-9a-f-]{36}$/i;
+const ORDER_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const GUEST_KEY = /^[\w-]{16,40}$/;
 
 /** The guest tracker's stamp: when their order last changed (null without the right secret). */
@@ -909,6 +910,37 @@ export async function getGuestOrder(id: string, key: string): Promise<OrderView 
     if (order) return order;
   }
   return null;
+}
+
+/**
+ * The orders a guest's browser keeps in their history, newest first: only with each one's secret, and only those of
+ * the last HISTORY_HOURS (./guest-history.ts). `version` changes whenever one of them does; `orders` is null when it
+ * is still `seen`, so an open history page that asks again costs one small query.
+ */
+export async function getGuestOrders(
+  refs: readonly { id: string; key: string }[],
+  seen: string | null,
+): Promise<{ version: string; orders: OrderView[] | null }> {
+  const valid = refs.filter((r) => ORDER_ID.test(r.id) && GUEST_KEY.test(r.key)).slice(0, HISTORY_MAX);
+  if (valid.length === 0) return { version: "", orders: [] };
+  const mine = (t: DataTables) =>
+    and(
+      or(...valid.map((r) => and(eq(t.qrOrders.id, r.id), eq(t.qrOrders.guestKey, r.key)))),
+      gt(t.qrOrders.createdAt, sql`now() - make_interval(hours => ${HISTORY_HOURS})`),
+    );
+  const stamps = await Promise.all(
+    BOTH_TABLES.map((t) =>
+      db
+        .select({ at: sql<string>`${t.qrOrders.updatedAt}::text` })
+        .from(t.qrOrders)
+        .where(mine(t))
+        .orderBy(asc(t.qrOrders.createdAt), asc(t.qrOrders.id)),
+    ),
+  );
+  const version = stamps.map((rows) => rows.map((r) => r.at).join()).join("|");
+  if (version === seen) return { version, orders: null };
+  const found = await Promise.all(BOTH_TABLES.map((t, n) => (stamps[n]!.length ? loadOrders(t, mine(t), "desc", HISTORY_MAX) : [])));
+  return { version, orders: found.flat().sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()) };
 }
 
 export async function getOrder(id: string): Promise<OrderView | null> {

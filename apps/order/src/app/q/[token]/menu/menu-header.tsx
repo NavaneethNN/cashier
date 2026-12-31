@@ -1,13 +1,24 @@
 "use client";
 
 import Image from "next/image";
+import type { ReactNode } from "react";
 import { Armchair } from "lucide-react";
 import { cn } from "cn";
 import badge from "@/app/icon.png";
 import { GoldLine } from "@/components/category-icon";
 
-/** The top of the menu: the KG badge, the screen and the show line, and Veg mode when the menu has both kinds. */
-export function MenuHeader({ screen, line, vegMode }: { screen: string; line: string; vegMode: { on: boolean; onChange: (on: boolean) => void } | null }) {
+/** The top of the menu: the KG badge, the screen and the show line, the guest's orders, and Veg mode when the menu has both kinds. */
+export function MenuHeader({
+  screen,
+  line,
+  orders,
+  vegMode,
+}: {
+  screen: string;
+  line: string;
+  orders: ReactNode;
+  vegMode: { on: boolean; onChange: (on: boolean) => void } | null;
+}) {
   return (
     <>
       <GoldLine />
@@ -28,6 +39,7 @@ export function MenuHeader({ screen, line, vegMode }: { screen: string; line: st
           </p>
           <p className="truncate text-[13px] text-muted-foreground">KG Cinemas · {line}</p>
         </div>
+        {orders}
         {vegMode && <VegMode on={vegMode.on} onChange={vegMode.onChange} />}
       </header>
       <div className="seam mx-4" aria-hidden />
