@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Suspense } from "react";
 import { NavigationProgress } from "@/components/navigation-progress";
+import { NewYearGreeting } from "@/components/new-year/new-year-greeting";
 import { TestModeBanner } from "@/components/test-mode-banner";
 import { Toaster } from "@/components/toaster";
 import { WorkBar } from "@/components/work-bar";
@@ -35,6 +36,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <WorkBar />
         </Suspense>
         <Toaster />
+        <Suspense fallback={null}>
+          <NewYearGreeting />
+        </Suspense>
       </body>
     </html>
   );
