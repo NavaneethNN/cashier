@@ -115,3 +115,21 @@ export function withEveningOverride(
   if (entry) next[date] = entry;
   return next;
 }
+
+/**
+ * Sections whose Morning closing is late: the Evening closing is still locked for every
+ * section and the Morning shift has ended (`due`: the latest end of the active Morning
+ * shifts). On 30 Dec 2026 the Lounge's came in at 1:37 AM, so every Evening count waited
+ * for it; the dashboard warns the office from the end of the Morning shift so someone can
+ * chase it, or open the Evening closing early in Settings.
+ */
+export function lateMorningClosings(gate: EveningGate, due: Date | null, now: Date = new Date()): GateSection[] {
+  return !gate.open && due !== null && now >= due ? gate.pending : [];
+}
+
+/** The dashboard line: "Lounge's morning closing isn't in yet, so the evening closing is still locked for every section." */
+export function lateMorningText(pending: readonly GateSection[]): string {
+  const names = pending.map((s) => s.name);
+  const whose = names.length === 1 ? `${names[0]}'s morning closing isn't` : `The morning closings of ${listNames(names)} aren't`;
+  return `${whose} in yet, so the evening closing is still locked for every section.`;
+}

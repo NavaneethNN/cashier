@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ArrowRight, Download, FileSpreadsheet, UserX } from "lucide-react";
+import { ArrowRight, Download, FileSpreadsheet, Hourglass, UserX } from "lucide-react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { DateInput, FilterForm } from "@/components/filters";
 import { PageHeader } from "@/components/page-header";
@@ -19,7 +19,11 @@ import { dayStatus } from "@/lib/constants";
 import { COUNT_SHIFTS, type CountShift, SHIFT_LABEL } from "@/lib/count-shift";
 import { getCountableCounts } from "@/lib/data/products";
 import { getSectionPeople } from "@/lib/data/roster";
-import { getRosterShifts } from "@/lib/data/shifts";
+import { getRosterShifts, getWorkShifts } from "@/lib/data/shifts";
+import { getEveningGate } from "@/lib/data/evening-gate";
+import { lateMorningClosings, lateMorningText } from "@/lib/evening-gate";
+import { shiftTimes } from "@/lib/shifts";
+import { formatTime } from "@kg/core/dates";
 import { noEveningCloserText, sectionsWithoutEveningCloser } from "@/lib/evening-roster";
 import { getStockSections } from "@/lib/data/sections";
 import { getEntrySummaries, type EntrySummary } from "@/lib/data/stock";
@@ -71,6 +75,8 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
   // Today only: a section whose team has nobody who may do the Evening closing (29 Dec 2026: no
   // Evening staff on the roster, so a closer signing in would have found nothing to count).
   const noCloser = date === today ? await eveningCloserGaps(today, sections, counts, summaries) : [];
+  // Today only: a Morning closing still missing after the Morning shift ended keeps every Evening count locked.
+  const late = date === today ? await lateMorning(today) : null;
 
   return (
     <>
@@ -108,6 +114,24 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
       </div>
 
       {morningPending && <AutoRefresh seconds={15} />}
+
+      {late && late.pending.length > 0 && (
+        <div className="flex items-start gap-3 rounded-2xl border border-warning/40 bg-warning/10 p-4" data-testid="late-morning" role="status">
+          <Hourglass className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden />
+          <div className="min-w-0 space-y-1">
+            <p className="font-medium">{lateMorningText(late.pending)}</p>
+            <p className="text-sm text-muted-foreground">
+              The Morning shift ended at {formatTime(late.due)}. Ask {late.pending.length === 1 ? "that section" : "those sections"} to submit, or open the
+              evening closing early in Settings.
+            </p>
+            {can(access, "settings") && (
+              <Link href="/admin/settings" className={buttonVariants({ variant: "outline", size: "sm", className: "mt-1" })}>
+                Open Settings <ArrowRight />
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
 
       {noCloser.length > 0 && (
         <div className="flex items-start gap-3 rounded-2xl border border-warning/40 bg-warning/10 p-4" data-testid="no-evening-closer" role="status">
@@ -154,6 +178,15 @@ async function Dashboard({ searchParams }: Pick<PageProps<"/admin">, "searchPara
       </Link>
     </>
   );
+}
+
+/** Today's late Morning closings: those the Evening closing still waits for once the Morning shift has ended. */
+async function lateMorning(today: string) {
+  const [gate, shifts] = await Promise.all([getEveningGate(today), getWorkShifts()]);
+  const ends = shifts.filter((s) => s.isActive && s.worksAs === "MORNING").map((s) => shiftTimes(s, today).end.getTime());
+  if (ends.length === 0) return null;
+  const due = new Date(Math.max(...ends));
+  return { due, pending: lateMorningClosings(gate, due) };
 }
 
 /** Today's sections that close stock but have nobody on the roster who may do their Evening closing. */
